@@ -74,7 +74,7 @@ steps:
       SONAR_TOKEN:
         from_secret: SONAR_TOKEN
     commands:
-      - sonar-scanner
+      - sonar-scanner -Dsonar.projectKey=streamertools
 
   - template: docker-build-push
     name: docker-core
