@@ -4,16 +4,16 @@
  * never talks to YouTube directly.
  */
 import type { OutboundCommand } from '@streamtool/shared';
-import type { BanManager } from './banManager.js';
-import type { GoogleAccountAuth } from './googleAuth.js';
+import type { BanManager } from './ban-manager.js';
+import type { GoogleAccountAuth } from './google-auth.js';
 import type { YoutubeChatPoller } from './poller.js';
-import type { ChatSendLimiter } from './rateLimiter.js';
+import type { ChatSendLimiter } from './rate-limiter.js';
 import {
   deleteLiveChatMessage,
   insertLiveChatBan,
   insertLiveChatMessage,
   updateStreamInfo,
-} from './youtubeApi.js';
+} from './youtube-api.js';
 
 export interface CommandHandlerDeps {
   poller: YoutubeChatPoller;
@@ -40,10 +40,9 @@ export function createCommandHandler(
           console.warn('[youtube] chat.send dropped — no active live chat or empty message');
           return;
         }
-        deps.sendLimiter.enqueue(async () => {
-          const token = await senderAuth.getAccessToken();
-          await insertLiveChatMessage(token, liveChatId, message);
-        });
+        deps.sendLimiter.enqueue(() =>
+          insertLiveChatMessage(senderAuth.youtube, liveChatId, message),
+        );
         return;
       }
 
@@ -54,8 +53,9 @@ export function createCommandHandler(
           console.warn('[youtube] mod.ban dropped — missing liveChatId or userId');
           return;
         }
-        const token = await deps.streamerAuth.getAccessToken();
-        await insertLiveChatBan(token, liveChatId, userId, { type: 'permanent' });
+        await insertLiveChatBan(deps.streamerAuth.youtube, liveChatId, userId, {
+          type: 'permanent',
+        });
         return;
       }
 
@@ -97,8 +97,7 @@ export function createCommandHandler(
           console.warn('[youtube] mod.delete_message dropped — missing messageId');
           return;
         }
-        const token = await deps.streamerAuth.getAccessToken();
-        await deleteLiveChatMessage(token, messageId);
+        await deleteLiveChatMessage(deps.streamerAuth.youtube, messageId);
         return;
       }
 
@@ -108,8 +107,7 @@ export function createCommandHandler(
           console.warn('[youtube] stream.update_info dropped — no active broadcast detected');
           return;
         }
-        const token = await deps.streamerAuth.getAccessToken();
-        await updateStreamInfo(token, broadcastId, {
+        await updateStreamInfo(deps.streamerAuth.youtube, broadcastId, {
           title: command.payload.title as string | undefined,
           description: command.payload.description as string | undefined,
           categoryId: command.payload.categoryId as string | undefined,
