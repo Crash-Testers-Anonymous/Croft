@@ -1,5 +1,5 @@
 # Build from the repo root: docker build -f packages/core/Dockerfile .
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /repo
 RUN apk add --no-cache libc6-compat
 COPY package.json package-lock.json* ./
@@ -12,7 +12,7 @@ RUN npm run build --workspace @streamtool/shared \
  && npm run build --workspace @streamtool/db \
  && npm run build --workspace @streamtool/core
 
-FROM node:22-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /repo
 RUN addgroup -g 1001 -S nodejs && adduser -S streamtool -u 1001
 ENV NODE_ENV=production
