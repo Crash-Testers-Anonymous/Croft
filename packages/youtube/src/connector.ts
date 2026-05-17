@@ -1,0 +1,119 @@
+/**
+ * Implements Phase 13's PlatformConnector interface — proves this service
+ * conforms to the same contract Twitch/TikTok (and any future platform)
+ * do. YouTube stays its own deployable service; this class is the
+ * connect/disconnect/isConnected surface an orchestrator could drive.
+ */
+import type { Database } from '@streamtool/db';
+import {
+  COMMANDS_CHANNEL,
+  type OutboundCommand,
+  type PlatformConnector,
+  STREAM_EVENTS_CHANNEL,
+  type StreamEvent,
+} from '@streamtool/shared';
+import { Redis } from 'ioredis';
+import { BanManager } from './ban-manager.js';
+import { createCommandHandler } from './commands.js';
+import { type GoogleAccountAuth, loadGoogleAccounts } from './google-auth.js';
+import { YoutubeChatPoller } from './poller.js';
+import { ChatSendLimiter } from './rate-limiter.js';
+
+export interface YoutubeConnectorConfig {
+  db: Database;
+  redisUrl: string;
+}
+
+export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfig> {
+  private publisher: Redis | null = null;
+  private commandsSubscriber: Redis | null = null;
+  private poller: YoutubeChatPoller | null = null;
+  private accounts: GoogleAccountAuth[] = [];
+  private connected = false;
+
+  async connect(config: YoutubeConnectorConfig): Promise<void> {
+    const { db, redisUrl } = config;
+
+    this.accounts = await loadGoogleAccounts(db);
+    const streamerAuth = this.accounts.find((a) => a.role === 'streamer') ?? null;
+    const botAuth = this.accounts.find((a) => a.role === 'bot') ?? null;
+
+    if (!streamerAuth) {
+      console.warn(
+        '[youtube] no streamer platform_accounts row with a BYO OAuth client configured — ' +
+          'connect YouTube from the Dashboard (see GET /setup). This connector stays ' +
+          'disconnected until one is added.',
+      );
+      return;
+    }
+
+    this.publisher = new Redis(redisUrl);
+    this.commandsSubscriber = new Redis(redisUrl);
+
+    const publish = async (event: Omit<StreamEvent, 'id' | 'timestamp'>): Promise<void> => {
+      const full: StreamEvent = {
+        ...event,
+        id: crypto.randomUUID(),
+        timestamp: new Date().toISOString(),
+      };
+      await this.publisher?.publish(STREAM_EVENTS_CHANNEL, JSON.stringify(full));
+    };
+
+    const banManager = new BanManager(db);
+    const sendLimiter = new ChatSendLimiter();
+    this.poller = new YoutubeChatPoller(streamerAuth, publish);
+
+    await banManager.recoverPending(streamerAuth);
+    await this.poller.start();
+
+    const handleCommand = createCommandHandler({
+      poller: this.poller,
+      streamerAuth,
+      botAuth,
+      sendLimiter,
+      banManager,
+    });
+
+    this.commandsSubscriber.subscribe(COMMANDS_CHANNEL, (err) => {
+      if (err) console.error(`[youtube] failed to subscribe to ${COMMANDS_CHANNEL}:`, err);
+    });
+    this.commandsSubscriber.on('message', (channel, message) => {
+      if (channel !== COMMANDS_CHANNEL) return;
+      let command: OutboundCommand;
+      try {
+        command = JSON.parse(message) as OutboundCommand;
+      } catch (err) {
+        console.error('[youtube] failed to parse command from Redis:', err);
+        return;
+      }
+      handleCommand(command).catch((err) => {
+        console.error(`[youtube] error handling command "${command.type}":`, err);
+      });
+    });
+
+    this.connected = true;
+  }
+
+  async disconnect(): Promise<void> {
+    this.poller?.stop();
+    await this.commandsSubscriber?.quit();
+    await this.publisher?.quit();
+    this.connected = false;
+  }
+
+  isConnected(): boolean {
+    return this.connected;
+  }
+
+  get accountRoles(): Array<'streamer' | 'bot'> {
+    return this.accounts.map((a) => a.role);
+  }
+
+  get isLive(): boolean {
+    return this.poller?.isLive ?? false;
+  }
+
+  get liveChatId(): string | null {
+    return this.poller?.currentLiveChatId ?? null;
+  }
+}
