@@ -1,13 +1,17 @@
 /**
  * Consumes OutboundCommands core dispatches with target: 'twitch' (see
- * packages/core/src/plugins/dispatch.ts and packages/core/src/redis.ts —
- * COMMANDS_CHANNEL's value is duplicated here rather than importing
- * @streamtool/core, since core depends on nothing Twitch-specific by design).
+ * packages/core/src/plugins/dispatch.ts and packages/core/src/redis.ts).
+ *
+ * COMMANDS_CHANNEL/OutboundCommand are duplicated here rather than imported
+ * from @streamtool/shared — per PR review, they've moved there canonically
+ * on the YouTube connector's branch (PR #3), but that hasn't merged to main
+ * yet, so shared doesn't export them here yet. Switch this to a shared
+ * import once #3 lands; tracked, not forgotten.
  */
+import type { ApiClient } from '@twurple/api';
 import type { Redis } from 'ioredis';
 import * as api from './api.js';
-import type { TwitchApiClient } from './auth.js';
-import type { ChatRateLimiter } from './ratelimiter.js';
+import type { TwitchChatClient } from './chat.js';
 
 const COMMANDS_CHANNEL = 'streamtool:commands';
 
@@ -19,11 +23,10 @@ interface OutboundCommand {
 
 export interface CommandDeps {
   broadcasterId: string;
-  /** Streamer's own token — required for predictions/polls/clips/commercial/channel info (broadcaster-scoped). */
-  streamerApi: TwitchApiClient | null;
-  /** Bot (or streamer, if no separate bot account configured) — used for moderation + shoutouts (moderator-scoped). */
-  modApi: TwitchApiClient | null;
-  rateLimiter: ChatRateLimiter | null;
+  /** ID of the account acting as moderator for mod-scoped calls — the bot account, or the streamer if no bot is configured. */
+  moderatorId: string;
+  api: ApiClient;
+  chat: TwitchChatClient | null;
 }
 
 export function subscribeToCommands(subscriber: Redis, deps: CommandDeps): void {
@@ -47,19 +50,19 @@ export function subscribeToCommands(subscriber: Redis, deps: CommandDeps): void 
 
 async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promise<void> {
   const { payload, type } = command;
-  const { broadcasterId, streamerApi, modApi, rateLimiter } = deps;
+  const { broadcasterId, moderatorId, api: apiClient, chat } = deps;
 
   switch (type) {
     case 'chat.send': {
-      if (!rateLimiter) throw new Error('chat not connected');
-      rateLimiter.enqueue(String(payload.text ?? ''));
+      if (!chat) throw new Error('chat not connected');
+      await chat.say(String(payload.text ?? ''));
       return;
     }
     case 'mod.timeout': {
-      if (!modApi) throw new Error('no moderator-capable account configured');
       await api.timeoutUser(
-        modApi,
+        apiClient,
         broadcasterId,
+        moderatorId,
         String(payload.userId),
         Number(payload.durationSeconds ?? 600),
         payload.reason ? String(payload.reason) : undefined,
@@ -67,56 +70,55 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
       return;
     }
     case 'mod.ban': {
-      if (!modApi) throw new Error('no moderator-capable account configured');
       await api.banUser(
-        modApi,
+        apiClient,
         broadcasterId,
+        moderatorId,
         String(payload.userId),
         payload.reason ? String(payload.reason) : undefined,
       );
       return;
     }
     case 'mod.unban': {
-      if (!modApi) throw new Error('no moderator-capable account configured');
-      await api.unbanUser(modApi, broadcasterId, String(payload.userId));
+      await api.unbanUser(apiClient, broadcasterId, moderatorId, String(payload.userId));
       return;
     }
     case 'mod.delete_message': {
-      if (!modApi) throw new Error('no moderator-capable account configured');
       await api.deleteMessage(
-        modApi,
+        apiClient,
         broadcasterId,
+        moderatorId,
         payload.messageId ? String(payload.messageId) : undefined,
       );
       return;
     }
     case 'stream.update_info': {
-      if (!streamerApi) throw new Error('streamer account not connected');
-      await api.updateChannelInfo(streamerApi, broadcasterId, {
+      await api.updateChannelInfo(apiClient, broadcasterId, {
         title: payload.title ? String(payload.title) : undefined,
         gameId: payload.gameId ? String(payload.gameId) : undefined,
       });
       return;
     }
     case 'twitch.start_commercial': {
-      if (!streamerApi) throw new Error('streamer account not connected');
-      await api.startCommercial(streamerApi, broadcasterId, Number(payload.length ?? 30));
+      await api.startCommercial(apiClient, broadcasterId, Number(payload.length ?? 30));
       return;
     }
     case 'twitch.shoutout': {
-      if (!modApi) throw new Error('no moderator-capable account configured');
-      await api.sendShoutout(modApi, broadcasterId, String(payload.toBroadcasterId));
+      await api.sendShoutout(
+        apiClient,
+        broadcasterId,
+        String(payload.toBroadcasterId),
+        moderatorId,
+      );
       return;
     }
     case 'twitch.create_clip': {
-      if (!streamerApi) throw new Error('streamer account not connected');
-      await api.createClip(streamerApi, broadcasterId);
+      await api.createClip(apiClient, broadcasterId);
       return;
     }
     case 'twitch.prediction.create': {
-      if (!streamerApi) throw new Error('streamer account not connected');
       await api.createPrediction(
-        streamerApi,
+        apiClient,
         broadcasterId,
         String(payload.title),
         (payload.outcomes as string[]) ?? [],
@@ -125,9 +127,8 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
       return;
     }
     case 'twitch.prediction.resolve': {
-      if (!streamerApi) throw new Error('streamer account not connected');
       await api.resolvePrediction(
-        streamerApi,
+        apiClient,
         broadcasterId,
         String(payload.predictionId),
         payload.status as 'RESOLVED' | 'CANCELED' | 'LOCKED',
@@ -136,9 +137,8 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
       return;
     }
     case 'twitch.poll.create': {
-      if (!streamerApi) throw new Error('streamer account not connected');
       await api.createPoll(
-        streamerApi,
+        apiClient,
         broadcasterId,
         String(payload.title),
         (payload.choices as string[]) ?? [],

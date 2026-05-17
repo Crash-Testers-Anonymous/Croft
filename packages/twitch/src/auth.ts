@@ -4,28 +4,29 @@
  * access/refresh token — is stored encrypted in platform_accounts and only
  * ever decrypted in-process here. Nothing Twitch-specific is baked into the
  * codebase itself.
+ *
+ * Token refresh/storage is delegated to @twurple/auth's RefreshingAuthProvider
+ * rather than hand-rolled, per PR review — it already handles refresh races,
+ * cached-failure backoff, and per-user/per-intent token resolution correctly.
  */
-
 import { type Database, schema } from '@streamtool/db';
 import { decryptSecret, encryptSecret } from '@streamtool/shared';
+import { type AccessToken, RefreshingAuthProvider } from '@twurple/auth';
 import { and, eq } from 'drizzle-orm';
-
-const TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
 
 export type AccountRole = 'streamer' | 'bot';
 
-export interface TwitchAccount {
+interface AccountRow {
   role: AccountRole;
   clientId: string;
   clientSecret: string;
   accessToken: string;
   refreshToken: string;
-  externalUserId: string | null;
+  externalUserId: string;
   username: string | null;
 }
 
-/** Loads and decrypts a platform_accounts row for 'twitch'. Returns null if not yet connected. */
-export async function loadAccount(db: Database, role: AccountRole): Promise<TwitchAccount | null> {
+async function loadRow(db: Database, role: AccountRole): Promise<AccountRow | null> {
   const [row] = await db
     .select()
     .from(schema.platformAccounts)
@@ -34,7 +35,13 @@ export async function loadAccount(db: Database, role: AccountRole): Promise<Twit
     )
     .limit(1);
 
-  if (!row?.oauthClientId || !row.oauthClientSecret || !row.accessToken || !row.refreshToken) {
+  if (
+    !row?.oauthClientId ||
+    !row.oauthClientSecret ||
+    !row.accessToken ||
+    !row.refreshToken ||
+    !row.externalUserId
+  ) {
     return null;
   }
 
@@ -49,107 +56,90 @@ export async function loadAccount(db: Database, role: AccountRole): Promise<Twit
   };
 }
 
-interface RefreshResponse {
-  access_token: string;
-  refresh_token: string;
-  expires_in: number;
-  scope: string[];
-  token_type: string;
+/**
+ * expiresIn/obtainmentTimestamp are unknown at load time (we only persist the
+ * token strings), so both are set to 0 — RefreshingAuthProvider treats that as
+ * already-expired and proactively refreshes on first use, which both gets us
+ * a real expiry to track going forward and confirms the stored token is live.
+ */
+function toAccessToken(row: AccountRow): AccessToken {
+  return {
+    accessToken: row.accessToken,
+    refreshToken: row.refreshToken,
+    scope: [],
+    expiresIn: 0,
+    obtainmentTimestamp: 0,
+  };
 }
 
-/** Refreshes against Twitch's own token endpoint using the streamer's own client id/secret — no third-party relay. */
-export async function refreshAccessToken(
+async function persistRefreshedToken(
   db: Database,
-  account: TwitchAccount,
-): Promise<TwitchAccount> {
-  const body = new URLSearchParams({
-    grant_type: 'refresh_token',
-    refresh_token: account.refreshToken,
-    client_id: account.clientId,
-    client_secret: account.clientSecret,
-  });
-
-  const res = await fetch(TOKEN_URL, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body,
-  });
-  if (!res.ok) {
-    throw new Error(
-      `[twitch] token refresh failed for ${account.role}: ${res.status} ${await res.text()}`,
-    );
-  }
-  const data = (await res.json()) as RefreshResponse;
-
+  role: AccountRole,
+  token: AccessToken,
+): Promise<void> {
   await db
     .update(schema.platformAccounts)
     .set({
-      accessToken: encryptSecret(data.access_token),
-      refreshToken: encryptSecret(data.refresh_token),
+      accessToken: encryptSecret(token.accessToken),
+      refreshToken: token.refreshToken ? encryptSecret(token.refreshToken) : undefined,
       updatedAt: new Date(),
     })
     .where(
-      and(
-        eq(schema.platformAccounts.platform, 'twitch'),
-        eq(schema.platformAccounts.role, account.role),
-      ),
+      and(eq(schema.platformAccounts.platform, 'twitch'), eq(schema.platformAccounts.role, role)),
     );
+}
 
-  return { ...account, accessToken: data.access_token, refreshToken: data.refresh_token };
+export interface TwitchAuth {
+  authProvider: RefreshingAuthProvider;
+  streamerUserId: string;
+  streamerUsername: string | null;
+  /** null when no separate bot account is configured — callers should fall back to streamerUserId. */
+  botUserId: string | null;
 }
 
 /**
- * Wraps fetch to Twitch's Helix/IRC-adjacent APIs: attaches Client-Id + Bearer,
- * and transparently refreshes + retries once on a 401 (expired access token).
+ * Builds one RefreshingAuthProvider for the whole service. Twurple's `asUser`
+ * context-switching (see api.ts) requires every user it acts as to be
+ * registered on the SAME auth provider/app — which matches how Twitch bot
+ * accounts actually work in practice: one Developer app, authorized twice
+ * (once as the streamer, once as the bot). The streamer row's client id/secret
+ * is treated as that one app; a bot row's own oauthClientId/Secret columns (if
+ * ever populated differently) are intentionally not used for a second app.
  */
-export class TwitchApiClient {
-  private account: TwitchAccount;
+export async function buildAuth(db: Database): Promise<TwitchAuth | null> {
+  const streamerRow = await loadRow(db, 'streamer');
+  if (!streamerRow) return null;
 
-  constructor(
-    private readonly db: Database,
-    account: TwitchAccount,
-  ) {
-    this.account = account;
+  const authProvider = new RefreshingAuthProvider({
+    clientId: streamerRow.clientId,
+    clientSecret: streamerRow.clientSecret,
+  });
+  authProvider.onRefresh((userId, token) => {
+    void persistRefreshedToken(
+      db,
+      userId === streamerRow.externalUserId ? 'streamer' : 'bot',
+      token,
+    ).catch((err) =>
+      console.error(`[twitch] failed to persist refreshed token for ${userId}:`, err),
+    );
+  });
+
+  authProvider.addUser(streamerRow.externalUserId, toAccessToken(streamerRow), ['streamer']);
+
+  const botRow = await loadRow(db, 'bot');
+  let botUserId: string | null = null;
+  if (botRow) {
+    authProvider.addUser(botRow.externalUserId, toAccessToken(botRow), ['chat', 'bot']);
+    botUserId = botRow.externalUserId;
+  } else {
+    // No separate bot account configured — the streamer's own token doubles as chat/mod intent.
+    authProvider.addIntentsToUser(streamerRow.externalUserId, ['chat', 'bot']);
   }
 
-  get userId(): string | null {
-    return this.account.externalUserId;
-  }
-
-  get username(): string | null {
-    return this.account.username;
-  }
-
-  get clientId(): string {
-    return this.account.clientId;
-  }
-
-  get accessToken(): string {
-    return this.account.accessToken;
-  }
-
-  async request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
-    const res = await fetch(`https://api.twitch.tv/helix${path}`, {
-      ...init,
-      headers: {
-        ...init.headers,
-        'Client-Id': this.account.clientId,
-        Authorization: `Bearer ${this.account.accessToken}`,
-      },
-    });
-    if (res.status === 401 && retry) {
-      this.account = await refreshAccessToken(this.db, this.account);
-      return this.request(path, init, false);
-    }
-    return res;
-  }
-}
-
-export async function createApiClient(
-  db: Database,
-  role: AccountRole,
-): Promise<TwitchApiClient | null> {
-  const account = await loadAccount(db, role);
-  if (!account) return null;
-  return new TwitchApiClient(db, account);
+  return {
+    authProvider,
+    streamerUserId: streamerRow.externalUserId,
+    streamerUsername: streamerRow.username,
+    botUserId,
+  };
 }

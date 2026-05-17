@@ -5,15 +5,15 @@
  * doesn't round-trip Helix on every page load.
  */
 import { type Database, schema } from '@streamtool/db';
+import type { ApiClient } from '@twurple/api';
 import { eq } from 'drizzle-orm';
 import express, { type Express } from 'express';
 import * as api from './api.js';
-import type { TwitchApiClient } from './auth.js';
 
 export interface HttpDeps {
   db: Database;
   broadcasterId: string;
-  streamerApi: TwitchApiClient | null;
+  api: ApiClient | null;
 }
 
 export function createHttpApp(deps: HttpDeps): Express {
@@ -27,8 +27,8 @@ export function createHttpApp(deps: HttpDeps): Express {
   });
 
   app.post('/rewards', async (req, res) => {
-    if (!deps.streamerApi) return res.status(409).json({ error: 'streamer account not connected' });
-    const reward = await api.createReward(deps.streamerApi, deps.broadcasterId, {
+    if (!deps.api) return res.status(409).json({ error: 'streamer account not connected' });
+    const reward = await api.createReward(deps.api, deps.broadcasterId, {
       title: req.body.title,
       cost: req.body.cost,
       prompt: req.body.prompt,
@@ -42,9 +42,9 @@ export function createHttpApp(deps: HttpDeps): Express {
         title: reward.title,
         cost: reward.cost,
         prompt: reward.prompt,
-        enabled: reward.is_enabled,
-        backgroundColor: reward.background_color,
-        isUserInputRequired: reward.is_user_input_required,
+        enabled: reward.isEnabled,
+        backgroundColor: reward.backgroundColor,
+        isUserInputRequired: reward.userInputRequired,
         linkedActionId: req.body.linkedActionId ?? null,
       })
       .returning();
@@ -52,7 +52,7 @@ export function createHttpApp(deps: HttpDeps): Express {
   });
 
   app.put('/rewards/:id', async (req, res) => {
-    if (!deps.streamerApi) return res.status(409).json({ error: 'streamer account not connected' });
+    if (!deps.api) return res.status(409).json({ error: 'streamer account not connected' });
     const id = Number(req.params.id);
     const [existing] = await deps.db
       .select()
@@ -61,7 +61,7 @@ export function createHttpApp(deps: HttpDeps): Express {
       .limit(1);
     if (!existing) return res.status(404).json({ error: 'not found' });
 
-    const reward = await api.updateReward(deps.streamerApi, deps.broadcasterId, existing.rewardId, {
+    const reward = await api.updateReward(deps.api, deps.broadcasterId, existing.rewardId, {
       title: req.body.title,
       cost: req.body.cost,
       prompt: req.body.prompt,
@@ -74,8 +74,8 @@ export function createHttpApp(deps: HttpDeps): Express {
         title: reward.title,
         cost: reward.cost,
         prompt: reward.prompt,
-        enabled: reward.is_enabled,
-        backgroundColor: reward.background_color,
+        enabled: reward.isEnabled,
+        backgroundColor: reward.backgroundColor,
         linkedActionId: req.body.linkedActionId ?? existing.linkedActionId,
         updatedAt: new Date(),
       })
@@ -85,7 +85,7 @@ export function createHttpApp(deps: HttpDeps): Express {
   });
 
   app.delete('/rewards/:id', async (req, res) => {
-    if (!deps.streamerApi) return res.status(409).json({ error: 'streamer account not connected' });
+    if (!deps.api) return res.status(409).json({ error: 'streamer account not connected' });
     const id = Number(req.params.id);
     const [existing] = await deps.db
       .select()
@@ -94,7 +94,7 @@ export function createHttpApp(deps: HttpDeps): Express {
       .limit(1);
     if (!existing) return res.status(404).json({ error: 'not found' });
 
-    await api.deleteReward(deps.streamerApi, deps.broadcasterId, existing.rewardId);
+    await api.deleteReward(deps.api, deps.broadcasterId, existing.rewardId);
     await deps.db
       .delete(schema.twitchChannelPointRewards)
       .where(eq(schema.twitchChannelPointRewards.id, id));
@@ -102,7 +102,7 @@ export function createHttpApp(deps: HttpDeps): Express {
   });
 
   app.post('/rewards/:id/redemptions/:redemptionId', async (req, res) => {
-    if (!deps.streamerApi) return res.status(409).json({ error: 'streamer account not connected' });
+    if (!deps.api) return res.status(409).json({ error: 'streamer account not connected' });
     const id = Number(req.params.id);
     const [existing] = await deps.db
       .select()
@@ -113,7 +113,7 @@ export function createHttpApp(deps: HttpDeps): Express {
 
     const status = req.body.status === 'fulfilled' ? 'FULFILLED' : 'CANCELED';
     await api.updateRedemptionStatus(
-      deps.streamerApi,
+      deps.api,
       deps.broadcasterId,
       existing.rewardId,
       req.params.redemptionId,
