@@ -292,6 +292,25 @@ export const twitchChannelPointRewards = pgTable('twitch_channel_point_rewards',
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+// --- YouTube connector (Phase 4) ---
+
+/**
+ * YouTube has no native "timeout" — mod.timeout is implemented as a temporary
+ * liveChatBan plus our own scheduled removal, so the service must persist
+ * pending removals to survive a restart (an in-memory-only timer would leave
+ * a viewer banned forever if the process restarted mid-timeout).
+ */
+export const youtubeTimedBans = pgTable('youtube_timed_bans', {
+  id: serial('id').primaryKey(),
+  liveChatId: varchar('live_chat_id', { length: 255 }).notNull(),
+  banId: varchar('ban_id', { length: 255 }).notNull(), // YouTube's liveChatBan resource id
+  bannedUserId: varchar('banned_user_id', { length: 255 }).notNull(),
+  bannedUsername: varchar('banned_username', { length: 255 }),
+  expiresAt: timestamp('expires_at').notNull(),
+  liftedAt: timestamp('lifted_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 // --- Plugin registry (Phase 13) ---
 
 export const plugins = pgTable('plugins', {
