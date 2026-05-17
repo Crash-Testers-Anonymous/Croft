@@ -10,6 +10,7 @@ import { runSandboxedCode } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { publishCommand } from '../redis.js';
 import * as repo from '../repo.js';
+import { CONNECTOR_BY_PLATFORM } from './platform-targets.js';
 import { registerActionStep } from './registry.js';
 
 export interface BuiltinStepDeps {
@@ -17,13 +18,6 @@ export interface BuiltinStepDeps {
   publisher: Redis;
   wsBroadcast: (message: unknown) => void;
 }
-
-const CONNECTOR_BY_PLATFORM: Record<string, string> = {
-  twitch: 'twitch',
-  youtube: 'youtube',
-  tiktok: 'tiktok',
-  discord: 'integrations',
-};
 
 export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   const { db, publisher, wsBroadcast } = deps;
