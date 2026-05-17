@@ -6,65 +6,65 @@
  */
 import type { Database } from '@streamtool/db';
 import type { PlatformConnector } from '@streamtool/shared';
+import { ApiClient } from '@twurple/api';
 import { Redis } from 'ioredis';
-import { createApiClient, loadAccount, type TwitchApiClient } from './auth.js';
+import { buildAuth } from './auth.js';
 import { TwitchChatClient } from './chat.js';
 import { type CommandDeps, subscribeToCommands } from './commands.js';
 import { EventSubClient } from './eventsub.js';
-import { ChatRateLimiter } from './ratelimiter.js';
 
 export interface TwitchConnectorConfig {
   db: Database;
   redisUrl: string;
 }
 
-/** Verified bots / mods get Twitch's higher chat rate limit; adjust via config once that status is known. */
-const NORMAL_CHAT_CAPACITY = 20;
-const MOD_CHAT_CAPACITY = 100;
-
 export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig> {
   private publisher: Redis | null = null;
   private subscriber: Redis | null = null;
   private eventSub: EventSubClient | null = null;
   private chat: TwitchChatClient | null = null;
-  private rateLimiter: ChatRateLimiter | null = null;
   private connected = false;
 
   async connect(config: TwitchConnectorConfig): Promise<void> {
     const { db, redisUrl } = config;
 
-    const streamerAccount = await loadAccount(db, 'streamer');
-    if (!streamerAccount?.externalUserId) {
+    const auth = await buildAuth(db);
+    if (!auth) {
       throw new Error(
         '[twitch] no streamer account configured — connect one via the Dashboard first',
       );
     }
-    const streamerApi = await createApiClient(db, 'streamer');
-    const botApi = (await createApiClient(db, 'bot')) ?? streamerApi;
-    if (!streamerApi) throw new Error('[twitch] failed to build streamer API client');
+    const apiClient = new ApiClient({ authProvider: auth.authProvider });
+    const moderatorId = auth.botUserId ?? auth.streamerUserId;
 
     this.publisher = new Redis(redisUrl);
     this.subscriber = new Redis(redisUrl);
 
-    this.eventSub = new EventSubClient(streamerApi, this.publisher);
+    this.eventSub = new EventSubClient(apiClient, this.publisher, auth.streamerUserId, moderatorId);
     this.eventSub.connect();
 
-    const chatAccount = (await loadAccount(db, 'bot')) ?? streamerAccount;
-    this.chat = new TwitchChatClient(chatAccount, streamerAccount.username ?? '', this.publisher);
+    // The streamer is always a mod of their own channel; a separate bot account's mod
+    // status has to be checked — claiming isAlwaysMod incorrectly would make Twurple skip
+    // the standard rate limit and get the bot flagged/throttled by Twitch, which is exactly
+    // what this connector is supposed to prevent.
+    const isAlwaysMod = auth.botUserId
+      ? await apiClient.moderation.checkUserMod(auth.streamerUserId, auth.botUserId)
+      : true;
+
+    this.chat = new TwitchChatClient({
+      authProvider: auth.authProvider,
+      channelLogin: auth.streamerUsername ?? '',
+      publisher: this.publisher,
+      isAlwaysMod,
+      botLevel: auth.botUserId ? 'known' : 'none',
+    });
     this.chat.connect();
 
-    this.rateLimiter = new ChatRateLimiter(
-      (text) => this.chat?.sendRaw(text),
-      NORMAL_CHAT_CAPACITY,
-    );
-    // Bot account modded in its own channel qualifies for the higher bucket immediately.
-    if (botApi !== streamerApi) this.rateLimiter.setCapacity(MOD_CHAT_CAPACITY);
-
     const commandDeps: CommandDeps = {
-      broadcasterId: streamerAccount.externalUserId,
-      streamerApi,
-      modApi: botApi as TwitchApiClient,
-      rateLimiter: this.rateLimiter,
+      broadcasterId: auth.streamerUserId,
+      moderatorId,
+      api: apiClient,
+      chat: this.chat,
     };
     subscribeToCommands(this.subscriber, commandDeps);
 

@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createDb } from '@streamtool/db';
-import { createApiClient, loadAccount } from './auth.js';
+import { ApiClient } from '@twurple/api';
+import { buildAuth } from './auth.js';
 import { TwitchConnector } from './connector.js';
 import { createHttpApp } from './http.js';
 
@@ -11,10 +12,10 @@ async function main() {
   const db = createDb();
   const connector = new TwitchConnector();
 
-  const streamerAccount = await loadAccount(db, 'streamer');
-  const streamerApi = streamerAccount ? await createApiClient(db, 'streamer') : null;
+  const auth = await buildAuth(db);
+  const apiClient = auth ? new ApiClient({ authProvider: auth.authProvider }) : null;
 
-  if (streamerAccount?.externalUserId && REDIS_URL) {
+  if (auth && REDIS_URL) {
     try {
       await connector.connect({ db, redisUrl: REDIS_URL });
       console.log('[twitch] connected: EventSub + chat + command dispatch live');
@@ -29,8 +30,8 @@ async function main() {
 
   const app = createHttpApp({
     db,
-    broadcasterId: streamerAccount?.externalUserId ?? '',
-    streamerApi,
+    broadcasterId: auth?.streamerUserId ?? '',
+    api: apiClient,
   });
   const server = createServer(app);
   server.listen(PORT, () => {
