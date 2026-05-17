@@ -108,3 +108,12 @@ export type UserLevel =
 
 /** Redis pub/sub channel every StreamEvent is published to. Downstream services subscribe here. */
 export const STREAM_EVENTS_CHANNEL = 'streamtool:events';
+
+/** Redis pub/sub channel core dispatches outbound commands on. Connector/integration/tts/ai services subscribe and filter by `target`. */
+export const COMMANDS_CHANNEL = 'streamtool:commands';
+
+export interface OutboundCommand {
+  target: string; // 'twitch' | 'youtube' | 'tiktok' | 'integrations' | 'tts' | 'ai' | 'overlays'
+  type: string; // e.g. 'chat.send', 'obs.command', 'mod.timeout'
+  payload: Record<string, unknown>;
+}
