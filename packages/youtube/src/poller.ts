@@ -7,14 +7,14 @@
 import type { StreamEvent } from '@streamtool/shared';
 import { POLL_INTERVAL_MS_DEFAULT, POLL_INTERVAL_MS_MAX } from './config.js';
 import { mapLiveChatMessageToEvent, streamOfflineEvent, streamOnlineEvent } from './events.js';
-import type { GoogleAccountAuth } from './googleAuth.js';
+import type { GoogleAccountAuth } from './google-auth.js';
 import { AdaptivePoller, sleep } from './quota.js';
 import {
   findActiveBroadcast,
   isChatEndedError,
   isQuotaError,
   listLiveChatMessages,
-} from './youtubeApi.js';
+} from './youtube-api.js';
 
 type PublishFn = (event: Omit<StreamEvent, 'id' | 'timestamp'>) => Promise<void>;
 
@@ -64,8 +64,7 @@ export class YoutubeChatPoller {
           }
         }
 
-        const token = await this.auth.getAccessToken();
-        const page = await listLiveChatMessages(token, this.liveChatId, this.pageToken);
+        const page = await listLiveChatMessages(this.auth.youtube, this.liveChatId, this.pageToken);
         this.pageToken = page.nextPageToken;
         this.adaptive.onSuccess();
 
@@ -94,8 +93,7 @@ export class YoutubeChatPoller {
   }
 
   private async detectBroadcast(): Promise<void> {
-    const token = await this.auth.getAccessToken();
-    const broadcast = await findActiveBroadcast(token);
+    const broadcast = await findActiveBroadcast(this.auth.youtube);
     if (!broadcast) return;
     this.broadcastId = broadcast.id;
     this.liveChatId = broadcast.liveChatId;

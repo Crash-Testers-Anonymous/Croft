@@ -3,12 +3,12 @@
  * as a temporary liveChatBan plus our own scheduled removal, persisted so a
  * service restart can't leave someone banned forever. This limitation (no
  * true timeout primitive) must be surfaced in the Dashboard, not silently
- * papered over — see SETUP.md.
+ * papered over — see setup-docs.ts.
  */
 import type { Database } from '@streamtool/db';
-import type { GoogleAccountAuth } from './googleAuth.js';
+import type { GoogleAccountAuth } from './google-auth.js';
 import * as repo from './repo.js';
-import { deleteLiveChatBan, insertLiveChatBan } from './youtubeApi.js';
+import { deleteLiveChatBan, insertLiveChatBan } from './youtube-api.js';
 
 /** liveChatBans' own `temporary` type caps banDurationSeconds at 24h; our scheduled removal covers longer requests. */
 const MAX_API_BAN_DURATION_SEC = 86_400;
@@ -42,9 +42,8 @@ export class BanManager {
     username: string,
     durationSec: number,
   ): Promise<void> {
-    const token = await auth.getAccessToken();
     const apiDuration = Math.min(durationSec, MAX_API_BAN_DURATION_SEC);
-    const ban = await insertLiveChatBan(token, liveChatId, userId, {
+    const ban = await insertLiveChatBan(auth.youtube, liveChatId, userId, {
       type: 'temporary',
       durationSeconds: apiDuration,
     });
@@ -85,8 +84,7 @@ export class BanManager {
 
   private async lift(auth: GoogleAccountAuth, rowId: number, banId: string): Promise<void> {
     try {
-      const token = await auth.getAccessToken();
-      await deleteLiveChatBan(token, banId);
+      await deleteLiveChatBan(auth.youtube, banId);
     } catch (err) {
       // Already-expired/removed bans 404 here — that's the desired end state, not a failure.
       console.warn(

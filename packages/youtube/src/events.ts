@@ -5,7 +5,7 @@
  */
 import type { StreamEvent, StreamEventSource } from '@streamtool/shared';
 import { COMMAND_PREFIX } from './config.js';
-import type { LiveChatMessageItem } from './youtubeApi.js';
+import type { LiveChatMessageItem } from './youtube-api.js';
 
 type UnpublishedEvent = Omit<StreamEvent, 'id' | 'timestamp'>;
 
@@ -29,7 +29,7 @@ function sourceFrom(item: LiveChatMessageItem): StreamEventSource {
     userId: author?.channelId ?? 'unknown',
     username: author?.channelId ?? 'unknown',
     displayName: author?.displayName ?? author?.channelId ?? 'unknown',
-    avatarUrl: author?.profileImageUrl,
+    avatarUrl: author?.profileImageUrl ?? undefined,
   };
 }
 
@@ -41,8 +41,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
 
   switch (snippet.type) {
     case 'textMessageEvent': {
-      const details = snippet.textMessageDetails as { messageText?: string } | undefined;
-      const text = details?.messageText ?? '';
+      const text = snippet.textMessageDetails?.messageText ?? '';
       const isCommand = text.startsWith(COMMAND_PREFIX);
       if (!isCommand) {
         return {
@@ -64,15 +63,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
     }
 
     case 'superChatEvent': {
-      const details = snippet.superChatDetails as
-        | {
-            amountMicros?: string;
-            currency?: string;
-            amountDisplayString?: string;
-            tier?: number;
-            userComment?: string;
-          }
-        | undefined;
+      const details = snippet.superChatDetails;
       return {
         platform: 'youtube',
         type: 'superchat',
@@ -91,15 +82,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
     }
 
     case 'superStickerEvent': {
-      const details = snippet.superStickerDetails as
-        | {
-            amountMicros?: string;
-            currency?: string;
-            amountDisplayString?: string;
-            tier?: number;
-            superSticker?: { stickerId?: string };
-          }
-        | undefined;
+      const details = snippet.superStickerDetails;
       return {
         platform: 'youtube',
         type: 'superchat',
@@ -110,7 +93,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
           currency: details?.currency,
           amountDisplay: details?.amountDisplayString,
           tier: details?.tier,
-          stickerId: details?.superSticker?.stickerId,
+          stickerId: details?.superStickerMetadata?.stickerId,
           messageId: item.id,
         },
         raw: item,
@@ -118,9 +101,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
     }
 
     case 'newSponsorEvent': {
-      const details = snippet.newSponsorDetails as
-        | { memberLevelName?: string; isUpgrade?: boolean }
-        | undefined;
+      const details = snippet.newSponsorDetails;
       return {
         platform: 'youtube',
         type: 'subscribe',
@@ -135,9 +116,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
     }
 
     case 'memberMilestoneChatEvent': {
-      const details = snippet.memberMilestoneChatDetails as
-        | { memberLevelName?: string; memberMonth?: number; userComment?: string }
-        | undefined;
+      const details = snippet.memberMilestoneChatDetails;
       return {
         platform: 'youtube',
         type: 'subscribe.milestone',
@@ -153,9 +132,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
     }
 
     case 'membershipGiftingEvent': {
-      const details = snippet.membershipGiftingDetails as
-        | { giftMembershipsCount?: number; giftMembershipsLevelName?: string }
-        | undefined;
+      const details = snippet.membershipGiftingDetails;
       return {
         platform: 'youtube',
         type: 'gift',
@@ -170,9 +147,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
     }
 
     case 'giftMembershipReceivedEvent': {
-      const details = snippet.giftMembershipReceivedDetails as
-        | { memberLevelName?: string; gifterChannelId?: string }
-        | undefined;
+      const details = snippet.giftMembershipReceivedDetails;
       return {
         platform: 'youtube',
         type: 'subscribe.gift',
@@ -187,24 +162,17 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
     }
 
     case 'messageDeletedEvent': {
-      const details = snippet.messageDeletedDetails as { deletedMessageId?: string } | undefined;
       return {
         platform: 'youtube',
         type: 'message.delete',
         source,
-        data: { deletedMessageId: details?.deletedMessageId },
+        data: { deletedMessageId: snippet.messageDeletedDetails?.deletedMessageId },
         raw: item,
       };
     }
 
     case 'userBannedEvent': {
-      const details = snippet.userBannedDetails as
-        | {
-            banType?: string;
-            banDurationSeconds?: string;
-            bannedUserDetails?: { channelId?: string; displayName?: string };
-          }
-        | undefined;
+      const details = snippet.userBannedDetails;
       const banned = details?.bannedUserDetails;
       return {
         platform: 'youtube',
