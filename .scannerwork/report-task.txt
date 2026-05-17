@@ -1,0 +1,6 @@
+projectKey=streamertools
+serverUrl=https://git.example.com
+serverVersion=26.7.0.124771
+dashboardUrl=https://git.example.com/dashboard?id=streamertools
+ceTaskId=13841823-e81f-454f-ae27-9fc34ea1fe04
+ceTaskUrl=https://git.example.com/api/ce/task?id=13841823-e81f-454f-ae27-9fc34ea1fe04
