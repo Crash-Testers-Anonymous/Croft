@@ -1,0 +1,17 @@
+{
+  "name": "@streamtool/dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "echo 'Phase 10: scaffold the actual Next.js app here (next dev)' && exit 1",
+    "build": "echo 'Phase 10: scaffold the actual Next.js app here (next build)' && exit 0",
+    "start": "echo 'Phase 10: scaffold the actual Next.js app here (next start)' && exit 1"
+  },
+  "dependencies": {
+    "@streamtool/shared": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

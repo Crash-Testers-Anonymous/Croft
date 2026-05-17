@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022"],
+    "strict": true,
+    "declaration": true,
+    "composite": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true
+  },
+  "files": [],
+  "references": [
+    { "path": "packages/shared" },
+    { "path": "packages/db" },
+    { "path": "packages/core" },
+    { "path": "packages/twitch" },
+    { "path": "packages/youtube" },
+    { "path": "packages/tiktok" },
+    { "path": "packages/integrations" },
+    { "path": "packages/tts" },
+    { "path": "packages/ai" },
+    { "path": "packages/overlays" },
+    { "path": "packages/public-api" },
+    { "path": "packages/electron-overlay" }
+  ]
+}

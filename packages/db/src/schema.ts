@@ -1,0 +1,280 @@
+import {
+  bigserial,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+  uniqueIndex,
+  varchar,
+} from 'drizzle-orm/pg-core';
+
+// --- Dashboard auth ---
+
+export const users = pgTable('users', {
+  id: serial('id').primaryKey(),
+  username: varchar('username', { length: 255 }).notNull().unique(),
+  passwordHash: text('password_hash'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// --- Actions / triggers / action steps (Phase 2) ---
+
+export const actions = pgTable('actions', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull(),
+  enabled: boolean('enabled').default(true).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** trigger_type: 'event' | 'timer'. condition_tree is a nested AND/OR JSON tree for event triggers. */
+export const triggers = pgTable('triggers', {
+  id: serial('id').primaryKey(),
+  actionId: integer('action_id')
+    .references(() => actions.id, { onDelete: 'cascade' })
+    .notNull(),
+  triggerType: varchar('trigger_type', { length: 32 }).notNull().default('event'),
+  conditionTree: jsonb('condition_tree').$type<Record<string, unknown>>(),
+  cooldownMs: integer('cooldown_ms').default(0).notNull(),
+  cooldownScope: varchar('cooldown_scope', { length: 16 }).default('global').notNull(), // 'global' | 'per-user'
+  channelPointCost: integer('channel_point_cost'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const actionSteps = pgTable('action_steps', {
+  id: serial('id').primaryKey(),
+  actionId: integer('action_id')
+    .references(() => actions.id, { onDelete: 'cascade' })
+    .notNull(),
+  position: integer('position').notNull(),
+  stepType: varchar('step_type', { length: 64 }).notNull(),
+  params: jsonb('params').$type<Record<string, unknown>>().default({}).notNull(),
+});
+
+/** Backing table for Phase 2's scheduled/timer trigger type. */
+export const scheduledTriggers = pgTable('scheduled_triggers', {
+  id: serial('id').primaryKey(),
+  actionId: integer('action_id')
+    .references(() => actions.id, { onDelete: 'cascade' })
+    .notNull(),
+  intervalMs: integer('interval_ms'),
+  cronExpr: varchar('cron_expr', { length: 128 }),
+  lastRunAt: timestamp('last_run_at'),
+  enabled: boolean('enabled').default(true).notNull(),
+});
+
+// --- Variables ---
+
+export const variables = pgTable(
+  'variables',
+  {
+    id: serial('id').primaryKey(),
+    scope: varchar('scope', { length: 16 }).notNull(), // 'global' | 'user'
+    key: varchar('key', { length: 255 }).notNull(),
+    userId: varchar('user_id', { length: 255 }),
+    value: jsonb('value'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('variables_scope_key_user_idx').on(t.scope, t.key, t.userId)],
+);
+
+// --- Chat log (opt-in) ---
+
+export const chatMessages = pgTable(
+  'chat_messages',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    sessionId: integer('session_id'),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }),
+    content: text('content').notNull(),
+    timestamp: timestamp('timestamp').defaultNow().notNull(),
+  },
+  (t) => [index('chat_messages_session_idx').on(t.sessionId)],
+);
+
+export const streamSessions = pgTable('stream_sessions', {
+  id: serial('id').primaryKey(),
+  platform: varchar('platform', { length: 32 }).notNull(),
+  startedAt: timestamp('started_at').defaultNow().notNull(),
+  endedAt: timestamp('ended_at'),
+  peakViewers: integer('peak_viewers').default(0),
+});
+
+// --- Event log (subs, raids, donations, predictions, etc.) ---
+
+export const events = pgTable(
+  'events',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    type: varchar('type', { length: 64 }).notNull(),
+    sourceUserId: varchar('source_user_id', { length: 255 }),
+    sourceUsername: varchar('source_username', { length: 255 }),
+    data: jsonb('data').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('events_type_idx').on(t.type), index('events_created_idx').on(t.createdAt)],
+);
+
+// --- Overlays (Phase 7) ---
+
+export const overlays = pgTable('overlays', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull().unique(),
+  type: varchar('type', { length: 16 }).notNull(), // 'builtin' | 'user'
+  filePath: text('file_path').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// --- TTS / SFX (Phase 8) ---
+
+export const ttsQueueHistory = pgTable('tts_queue_history', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  itemType: varchar('item_type', { length: 16 }).notNull(), // 'tts' | 'sfx' | 'media'
+  payload: jsonb('payload').$type<Record<string, unknown>>(),
+  playedAt: timestamp('played_at').defaultNow().notNull(),
+});
+
+export const sfxLibrary = pgTable('sfx_library', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull(),
+  filePath: text('file_path').notNull(),
+  uploadedAt: timestamp('uploaded_at').defaultNow().notNull(),
+});
+
+// --- AI personas (Phase 9) ---
+
+export const personas = pgTable('personas', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull(),
+  avatarUrl: text('avatar_url'),
+  systemPrompt: text('system_prompt').notNull(),
+  ollamaModel: varchar('ollama_model', { length: 255 }).notNull(),
+  voiceProfileId: varchar('voice_profile_id', { length: 255 }),
+  memoryScope: varchar('memory_scope', { length: 16 }).default('session').notNull(), // 'global'|'per-user'|'session'
+  triggerConfig: jsonb('trigger_config').$type<Record<string, unknown>>(),
+  cooldownMs: integer('cooldown_ms').default(0).notNull(),
+  moodModifiers: jsonb('mood_modifiers').$type<Record<string, unknown>>(),
+  enabled: boolean('enabled').default(true).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const personaMemory = pgTable('persona_memory', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  personaId: integer('persona_id')
+    .references(() => personas.id, { onDelete: 'cascade' })
+    .notNull(),
+  scopeKey: varchar('scope_key', { length: 255 }).notNull(), // user_id | 'global' | session_id
+  messages: jsonb('messages')
+    .$type<Array<{ role: string; content: string }>>()
+    .default([])
+    .notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// --- Integrations config (Phase 6) ---
+
+/** config holds encrypted secrets (webhook secrets, API keys) — never store plaintext. */
+export const integrations = pgTable('integrations', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 64 }).notNull().unique(),
+  enabled: boolean('enabled').default(false).notNull(),
+  config: jsonb('config').$type<Record<string, unknown>>().default({}).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// --- Platform accounts — BYO OAuth credentials (Phase 1/3/4 requirement) ---
+
+/**
+ * oauthClientId/oauthClientSecret are the STREAMER'S OWN Twitch Developer
+ * app / Google Cloud OAuth client — never a value shared across installs.
+ * All four secret columns are encrypted with packages/shared's crypto util
+ * before being written here.
+ */
+export const platformAccounts = pgTable('platform_accounts', {
+  id: serial('id').primaryKey(),
+  platform: varchar('platform', { length: 32 }).notNull(), // 'twitch' | 'youtube' | 'tiktok'
+  role: varchar('role', { length: 16 }).notNull(), // 'streamer' | 'bot'
+  oauthClientId: text('oauth_client_id'),
+  oauthClientSecret: text('oauth_client_secret'),
+  accessToken: text('access_token'),
+  refreshToken: text('refresh_token'),
+  externalUserId: varchar('external_user_id', { length: 255 }),
+  username: varchar('username', { length: 255 }),
+  connectedAt: timestamp('connected_at'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// --- Loyalty / watch-time / rewards store (Phase 2/10/14) ---
+
+/** Platform-agnostic currency ledger — works for Twitch, YouTube, and TikTok viewers alike. */
+export const loyaltyPoints = pgTable(
+  'loyalty_points',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    balance: bigserial('balance', { mode: 'number' }).notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('loyalty_points_platform_user_idx').on(t.platform, t.userId)],
+);
+
+export const redemptionStoreItems = pgTable('redemption_store_items', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull(),
+  cost: integer('cost').notNull(),
+  description: text('description'),
+  enabled: boolean('enabled').default(true).notNull(),
+  fulfillmentType: varchar('fulfillment_type', { length: 16 }).default('manual').notNull(), // 'manual'|'action_trigger'
+  linkedActionId: integer('linked_action_id').references(() => actions.id, {
+    onDelete: 'set null',
+  }),
+});
+
+export const redemptionLog = pgTable('redemption_log', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  itemId: integer('item_id')
+    .references(() => redemptionStoreItems.id, { onDelete: 'cascade' })
+    .notNull(),
+  platform: varchar('platform', { length: 32 }).notNull(),
+  userId: varchar('user_id', { length: 255 }).notNull(),
+  username: varchar('username', { length: 255 }).notNull(),
+  redeemedAt: timestamp('redeemed_at').defaultNow().notNull(),
+  status: varchar('status', { length: 16 }).default('pending').notNull(), // 'pending'|'fulfilled'|'rejected'
+});
+
+/** Backing table for watch-time accrual — maintained from viewer.join/viewer.leave events. */
+export const activeViewers = pgTable(
+  'active_viewers',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    joinedAt: timestamp('joined_at').defaultNow().notNull(),
+    lastSeenAt: timestamp('last_seen_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('active_viewers_platform_user_idx').on(t.platform, t.userId)],
+);
+
+// --- Plugin registry (Phase 13) ---
+
+export const plugins = pgTable('plugins', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull().unique(),
+  type: varchar('type', { length: 16 }).notNull(), // 'platform'|'integration'|'action-step'|'feature'
+  enabled: boolean('enabled').default(true).notNull(),
+  config: jsonb('config').$type<Record<string, unknown>>().default({}).notNull(),
+});
