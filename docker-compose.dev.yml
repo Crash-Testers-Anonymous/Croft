@@ -1,0 +1,68 @@
+# Hot-reload overrides for local development: `make dev` uses this on top of
+# docker-compose.yml. Each service mounts its source and runs `tsx watch`
+# instead of the compiled dist/ build.
+
+services:
+  core:
+    build: { target: build }
+    command: ["npx", "tsx", "watch", "packages/core/src/index.ts"]
+    volumes:
+      - ./packages:/repo/packages
+      - ./plugins:/repo/plugins
+      - /repo/node_modules
+
+  twitch:
+    build: { target: build }
+    command: ["npx", "tsx", "watch", "packages/twitch/src/index.ts"]
+    volumes:
+      - ./packages:/repo/packages
+      - /repo/node_modules
+
+  youtube:
+    build: { target: build }
+    command: ["npx", "tsx", "watch", "packages/youtube/src/index.ts"]
+    volumes:
+      - ./packages:/repo/packages
+      - /repo/node_modules
+
+  tiktok:
+    build: { target: build }
+    command: ["npx", "tsx", "watch", "packages/tiktok/src/index.ts"]
+    volumes:
+      - ./packages:/repo/packages
+      - /repo/node_modules
+
+  integrations:
+    build: { target: build }
+    command: ["npx", "tsx", "watch", "packages/integrations/src/index.ts"]
+    volumes:
+      - ./packages:/repo/packages
+      - /repo/node_modules
+
+  tts:
+    build: { target: build }
+    command: ["npx", "tsx", "watch", "packages/tts/src/index.ts"]
+    volumes:
+      - ./packages:/repo/packages
+      - /repo/node_modules
+
+  ai:
+    build: { target: build }
+    command: ["npx", "tsx", "watch", "packages/ai/src/index.ts"]
+    volumes:
+      - ./packages:/repo/packages
+      - /repo/node_modules
+
+  overlays:
+    build: { target: build }
+    command: ["npx", "tsx", "watch", "packages/overlays/src/index.ts"]
+    volumes:
+      - ./packages:/repo/packages
+      - /repo/node_modules
+
+  public-api:
+    build: { target: build }
+    command: ["npx", "tsx", "watch", "packages/public-api/src/index.ts"]
+    volumes:
+      - ./packages:/repo/packages
+      - /repo/node_modules

@@ -1,0 +1,221 @@
+# streamtool CI — https://ci.ctz.fyi
+#
+# Ten images from one repo (nine backend services + dashboard placeholder).
+# All Dockerfiles take the repo root as build context (npm workspaces hoist
+# dependencies to the root node_modules), so no `context:` override is needed.
+#
+# Templates: https://ci-templates.i.ctz.fyi/
+#
+# PARALLEL BY DESIGN, same pattern as onsit's pipeline: once any step sets
+# `depends_on`, Woodpecker switches from "run steps in file order" to a DAG.
+# Every docker-build-push step here depends on nothing, so all ten start
+# immediately alongside `build` rather than waiting in line — wall-clock is
+# roughly the slowest single step, not the sum of all of them.
+
+when:
+  event: [push, tag, manual]
+  branch: [main]
+
+steps:
+  # Plain steps, not `template: node-build`/`eslint`, on purpose — a `when:`
+  # set on a templated step gets dropped by the expander (verified on onsit),
+  # which would re-run these on every tag push for no reason.
+  - name: build
+    image: node:22-alpine
+    depends_on: []
+    when:
+      - event: [push, manual]
+        branch: main
+    commands:
+      - npm ci
+      - npm run db:generate
+      - npm run build
+
+  # No `npm ci` here — Woodpecker shares /woodpecker/src across steps in a
+  # pipeline, so the install from `build` is already present.
+  - name: lint
+    image: node:22-alpine
+    depends_on: [build]
+    when:
+      - event: [push, manual]
+        branch: main
+    commands:
+      - npx biome ci .
+
+  # Advisory, not a gate (--exit-code 0) until the backlog's triaged. No
+  # dependency on `build` — Trivy reads package-lock.json + source directly.
+  - name: trivy-scan
+    image: aquasec/trivy
+    depends_on: []
+    when:
+      - event: [push, manual]
+        branch: main
+    commands:
+      - >-
+        trivy fs
+        --scanners vuln,secret,misconfig
+        --severity CRITICAL,HIGH
+        --no-progress
+        --exit-code 0
+        --skip-dirs node_modules
+        --skip-dirs dist
+        .
+
+  # Waits on `build` — TypeScript analysis is type-aware and needs
+  # node_modules actually installed to resolve types correctly.
+  - name: sonarqube-scan
+    image: sonarsource/sonar-scanner-cli
+    depends_on: [build]
+    when:
+      - event: [push, manual]
+        branch: main
+    environment:
+      SONAR_HOST_URL: https://sonarqube.ctz.fyi
+      SONAR_TOKEN:
+        from_secret: SONAR_TOKEN
+    commands:
+      - sonar-scanner
+
+  - template: docker-build-push
+    name: docker-core
+    image: streamtool-core
+    dockerfile: packages/core/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: []
+
+  - template: docker-build-push
+    name: docker-twitch
+    image: streamtool-twitch
+    dockerfile: packages/twitch/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: []
+
+  - template: docker-build-push
+    name: docker-youtube
+    image: streamtool-youtube
+    dockerfile: packages/youtube/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: []
+
+  - template: docker-build-push
+    name: docker-tiktok
+    image: streamtool-tiktok
+    dockerfile: packages/tiktok/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: []
+
+  - template: docker-build-push
+    name: docker-integrations
+    image: streamtool-integrations
+    dockerfile: packages/integrations/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: []
+
+  - template: docker-build-push
+    name: docker-tts
+    image: streamtool-tts
+    dockerfile: packages/tts/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: []
+
+  - template: docker-build-push
+    name: docker-ai
+    image: streamtool-ai
+    dockerfile: packages/ai/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: []
+
+  - template: docker-build-push
+    name: docker-overlays
+    image: streamtool-overlays
+    dockerfile: packages/overlays/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: []
+
+  - template: docker-build-push
+    name: docker-public-api
+    image: streamtool-public-api
+    dockerfile: packages/public-api/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: []
+
+  - template: docker-build-push
+    name: docker-dashboard
+    image: streamtool-dashboard
+    dockerfile: packages/dashboard/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: []
+
+  # Waits on everything — a broken build or failed image push must never get
+  # tagged as a release. The pushed tag this creates triggers
+  # docker-tag-release-* below in a separate pipeline run for the tag event.
+  - template: git-tag-bump
+    depends_on:
+      [
+        build,
+        lint,
+        trivy-scan,
+        sonarqube-scan,
+        docker-core,
+        docker-twitch,
+        docker-youtube,
+        docker-tiktok,
+        docker-integrations,
+        docker-tts,
+        docker-ai,
+        docker-overlays,
+        docker-public-api,
+        docker-dashboard,
+      ]
+
+  # Registry-side retag of the already-pushed :latest image, not a rebuild —
+  # see the template's own docs for the reasoning.
+  - template: docker-tag-release
+    name: docker-tag-release-core
+    image: streamtool-core
+
+  - template: docker-tag-release
+    name: docker-tag-release-twitch
+    image: streamtool-twitch
+
+  - template: docker-tag-release
+    name: docker-tag-release-youtube
+    image: streamtool-youtube
+
+  - template: docker-tag-release
+    name: docker-tag-release-tiktok
+    image: streamtool-tiktok
+
+  - template: docker-tag-release
+    name: docker-tag-release-integrations
+    image: streamtool-integrations
+
+  - template: docker-tag-release
+    name: docker-tag-release-tts
+    image: streamtool-tts
+
+  - template: docker-tag-release
+    name: docker-tag-release-ai
+    image: streamtool-ai
+
+  - template: docker-tag-release
+    name: docker-tag-release-overlays
+    image: streamtool-overlays
+
+  - template: docker-tag-release
+    name: docker-tag-release-public-api
+    image: streamtool-public-api
+
+  - template: docker-tag-release
+    name: docker-tag-release-dashboard
+    image: streamtool-dashboard

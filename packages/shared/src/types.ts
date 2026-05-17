@@ -1,0 +1,106 @@
+/**
+ * The normalized event every connector/integration publishes to Redis, and
+ * every downstream service (core, overlays, tts, ai, public-api) consumes.
+ * See docs on Phase 1 in Vikunja for the full rationale.
+ */
+
+export type Platform =
+  | 'twitch'
+  | 'youtube'
+  | 'tiktok'
+  | 'streamelements'
+  | 'pulsoid'
+  | 'kofi'
+  | 'patreon'
+  | 'throne'
+  | 'obs'
+  | 'vtubestudio'
+  | 'osc'
+  | 'midi'
+  | 'discord'
+  | 'websocket-client'
+  | 'http-poll'
+  | 'internal';
+
+export type EventType =
+  // Chat
+  | 'chat.message'
+  | 'chat.command'
+  // Follow / Sub
+  | 'follow'
+  | 'subscribe'
+  | 'subscribe.gift'
+  | 'subscribe.milestone'
+  // Financial
+  | 'cheer'
+  | 'superchat'
+  | 'gift'
+  | 'donation'
+  // Raids / Hosts
+  | 'raid'
+  | 'host'
+  // Channel Points
+  | 'redeem'
+  // Stream state
+  | 'stream.online'
+  | 'stream.offline'
+  | 'viewer.join'
+  | 'viewer.leave'
+  // Moderation (inbound — things that happened)
+  | 'ban'
+  | 'timeout'
+  | 'message.delete'
+  // Twitch Predictions / Polls / Hype Train (real EventSub events)
+  | 'prediction.begin'
+  | 'prediction.progress'
+  | 'prediction.lock'
+  | 'prediction.end'
+  | 'poll.begin'
+  | 'poll.progress'
+  | 'poll.end'
+  | 'hypetrain.begin'
+  | 'hypetrain.progress'
+  | 'hypetrain.end'
+  | 'hypetrain.cooldown'
+  // Loyalty (internal)
+  | 'points.awarded'
+  | 'watchtime.tick'
+  // Third-party
+  | 'heartrate.update'
+  | 'obs.scene.change'
+  | 'vtubestudio.model.change'
+  | 'vtubestudio.hotkey.trigger'
+  | 'osc.message'
+  | 'midi.note'
+  | 'midi.cc'
+  | 'kofi.donation'
+  | 'discord.message';
+
+export interface StreamEventSource {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl?: string;
+}
+
+export interface StreamEvent<TData = Record<string, unknown>> {
+  id: string;
+  timestamp: string;
+  platform: Platform;
+  type: EventType;
+  source: StreamEventSource;
+  data: TData;
+  /** Original upstream payload, kept for debugging. Never rely on this in trigger logic. */
+  raw?: unknown;
+}
+
+export type UserLevel =
+  | 'everyone'
+  | 'follower'
+  | 'subscriber'
+  | 'vip'
+  | 'moderator'
+  | 'broadcaster';
+
+/** Redis pub/sub channel every StreamEvent is published to. Downstream services subscribe here. */
+export const STREAM_EVENTS_CHANNEL = 'streamtool:events';
