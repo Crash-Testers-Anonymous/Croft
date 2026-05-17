@@ -5,11 +5,11 @@
  * Twitch's own reconnect protocol (session_reconnect) and keepalive timeout
  * are both handled here — see https://dev.twitch.tv/docs/eventsub/handling-websocket-events/.
  */
-import { publishEvent } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import WebSocket from 'ws';
 import type { TwitchApiClient } from './auth.js';
 import { normalizeEventSubNotification } from './normalize.js';
+import { publishEvent } from './redis.js';
 
 const EVENTSUB_WS_URL = 'wss://eventsub.wss.twitch.tv/ws';
 
@@ -20,10 +20,22 @@ interface SubscriptionDef {
 }
 
 const SUBSCRIPTIONS: SubscriptionDef[] = [
-  { type: 'channel.follow', version: '2', condition: (b, m) => ({ broadcaster_user_id: b, moderator_user_id: m }) },
+  {
+    type: 'channel.follow',
+    version: '2',
+    condition: (b, m) => ({ broadcaster_user_id: b, moderator_user_id: m }),
+  },
   { type: 'channel.subscribe', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
-  { type: 'channel.subscription.gift', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
-  { type: 'channel.subscription.message', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
+  {
+    type: 'channel.subscription.gift',
+    version: '1',
+    condition: (b) => ({ broadcaster_user_id: b }),
+  },
+  {
+    type: 'channel.subscription.message',
+    version: '1',
+    condition: (b) => ({ broadcaster_user_id: b }),
+  },
   { type: 'channel.cheer', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
   { type: 'channel.raid', version: '1', condition: (b) => ({ to_broadcaster_user_id: b }) },
   {
@@ -34,15 +46,31 @@ const SUBSCRIPTIONS: SubscriptionDef[] = [
   { type: 'stream.online', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
   { type: 'stream.offline', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
   { type: 'channel.ban', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
-  { type: 'channel.prediction.begin', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
-  { type: 'channel.prediction.progress', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
+  {
+    type: 'channel.prediction.begin',
+    version: '1',
+    condition: (b) => ({ broadcaster_user_id: b }),
+  },
+  {
+    type: 'channel.prediction.progress',
+    version: '1',
+    condition: (b) => ({ broadcaster_user_id: b }),
+  },
   { type: 'channel.prediction.lock', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
   { type: 'channel.prediction.end', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
   { type: 'channel.poll.begin', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
   { type: 'channel.poll.progress', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
   { type: 'channel.poll.end', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
-  { type: 'channel.hype_train.begin', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
-  { type: 'channel.hype_train.progress', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
+  {
+    type: 'channel.hype_train.begin',
+    version: '1',
+    condition: (b) => ({ broadcaster_user_id: b }),
+  },
+  {
+    type: 'channel.hype_train.progress',
+    version: '1',
+    condition: (b) => ({ broadcaster_user_id: b }),
+  },
   { type: 'channel.hype_train.end', version: '1', condition: (b) => ({ broadcaster_user_id: b }) },
 ];
 
@@ -94,8 +122,8 @@ export class EventSubClient {
     }, this.keepaliveTimeoutMs * 2);
   }
 
-  // biome-ignore lint/suspicious/noExplicitAny: raw EventSub message envelope
   private async handleMessage(raw: string): Promise<void> {
+    // biome-ignore lint/suspicious/noExplicitAny: raw EventSub message envelope, shape varies per message_type
     let msg: any;
     try {
       msg = JSON.parse(raw);

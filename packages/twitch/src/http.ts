@@ -95,7 +95,9 @@ export function createHttpApp(deps: HttpDeps): Express {
     if (!existing) return res.status(404).json({ error: 'not found' });
 
     await api.deleteReward(deps.streamerApi, deps.broadcasterId, existing.rewardId);
-    await deps.db.delete(schema.twitchChannelPointRewards).where(eq(schema.twitchChannelPointRewards.id, id));
+    await deps.db
+      .delete(schema.twitchChannelPointRewards)
+      .where(eq(schema.twitchChannelPointRewards.id, id));
     res.status(204).end();
   });
 

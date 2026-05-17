@@ -122,8 +122,7 @@ const HANDLERS: Record<string, (event: TwitchEvent, raw: unknown) => Draft | nul
     raw,
   }),
   'channel.prediction.begin': (event, raw) => predictionEvent('prediction.begin', event, raw),
-  'channel.prediction.progress': (event, raw) =>
-    predictionEvent('prediction.progress', event, raw),
+  'channel.prediction.progress': (event, raw) => predictionEvent('prediction.progress', event, raw),
   'channel.prediction.lock': (event, raw) => predictionEvent('prediction.lock', event, raw),
   'channel.prediction.end': (event, raw) => predictionEvent('prediction.end', event, raw),
   'channel.poll.begin': (event, raw) => pollEvent('poll.begin', event, raw),
