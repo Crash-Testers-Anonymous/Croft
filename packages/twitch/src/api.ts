@@ -8,7 +8,9 @@ import type { TwitchApiClient } from './auth.js';
 async function helixJson<T>(api: TwitchApiClient, path: string, init?: RequestInit): Promise<T> {
   const res = await api.request(path, init);
   if (!res.ok) {
-    throw new Error(`[twitch] Helix ${init?.method ?? 'GET'} ${path} failed: ${res.status} ${await res.text()}`);
+    throw new Error(
+      `[twitch] Helix ${init?.method ?? 'GET'} ${path} failed: ${res.status} ${await res.text()}`,
+    );
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -88,7 +90,11 @@ export async function startCommercial(
   broadcasterId: string,
   length: number,
 ): Promise<void> {
-  await helixJson(api, '/channels/commercial', jsonInit('POST', { broadcaster_id: broadcasterId, length }));
+  await helixJson(
+    api,
+    '/channels/commercial',
+    jsonInit('POST', { broadcaster_id: broadcasterId, length }),
+  );
 }
 
 export async function sendShoutout(
@@ -187,7 +193,10 @@ export interface HelixReward {
   is_user_input_required: boolean;
 }
 
-export async function listRewards(api: TwitchApiClient, broadcasterId: string): Promise<HelixReward[]> {
+export async function listRewards(
+  api: TwitchApiClient,
+  broadcasterId: string,
+): Promise<HelixReward[]> {
   const result = await helixJson<{ data: HelixReward[] }>(
     api,
     `/channel_points/custom_rewards?broadcaster_id=${broadcasterId}`,
@@ -198,7 +207,13 @@ export async function listRewards(api: TwitchApiClient, broadcasterId: string): 
 export async function createReward(
   api: TwitchApiClient,
   broadcasterId: string,
-  fields: { title: string; cost: number; prompt?: string; isUserInputRequired?: boolean; backgroundColor?: string },
+  fields: {
+    title: string;
+    cost: number;
+    prompt?: string;
+    isUserInputRequired?: boolean;
+    backgroundColor?: string;
+  },
 ): Promise<HelixReward> {
   const result = await helixJson<{ data: HelixReward[] }>(
     api,
@@ -218,7 +233,13 @@ export async function updateReward(
   api: TwitchApiClient,
   broadcasterId: string,
   rewardId: string,
-  fields: Partial<{ title: string; cost: number; prompt: string; isEnabled: boolean; backgroundColor: string }>,
+  fields: Partial<{
+    title: string;
+    cost: number;
+    prompt: string;
+    isEnabled: boolean;
+    backgroundColor: string;
+  }>,
 ): Promise<HelixReward> {
   const result = await helixJson<{ data: HelixReward[] }>(
     api,

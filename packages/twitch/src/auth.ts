@@ -5,8 +5,9 @@
  * ever decrypted in-process here. Nothing Twitch-specific is baked into the
  * codebase itself.
  */
-import { decryptSecret, encryptSecret } from '@streamtool/shared';
+
 import { type Database, schema } from '@streamtool/db';
+import { decryptSecret, encryptSecret } from '@streamtool/shared';
 import { and, eq } from 'drizzle-orm';
 
 const TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
@@ -74,7 +75,9 @@ export async function refreshAccessToken(
     body,
   });
   if (!res.ok) {
-    throw new Error(`[twitch] token refresh failed for ${account.role}: ${res.status} ${await res.text()}`);
+    throw new Error(
+      `[twitch] token refresh failed for ${account.role}: ${res.status} ${await res.text()}`,
+    );
   }
   const data = (await res.json()) as RefreshResponse;
 

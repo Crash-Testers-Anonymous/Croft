@@ -5,10 +5,11 @@
  * (message.delete), and JOIN/PART (viewer.join/leave, best-effort — Twitch
  * only sends membership events reliably in smaller channels).
  */
-import { publishEvent, type StreamEvent } from '@streamtool/shared';
+import type { StreamEvent } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import WebSocket from 'ws';
 import type { TwitchAccount } from './auth.js';
+import { publishEvent } from './redis.js';
 
 const CHAT_WS_URL = 'wss://irc-ws.chat.twitch.tv:443';
 const COMMAND_PREFIX = '!';
@@ -167,7 +168,13 @@ export class TwitchChatClient {
       type: isCommand ? 'chat.command' : 'chat.message',
       source,
       data: isCommand
-        ? { command: commandName, args, rawText: text, badges: msg.tags.badges, bits: msg.tags.bits }
+        ? {
+            command: commandName,
+            args,
+            rawText: text,
+            badges: msg.tags.badges,
+            bits: msg.tags.bits,
+          }
         : { text, badges: msg.tags.badges, emotes: msg.tags.emotes, bits: msg.tags.bits },
       raw: msg.tags,
     });

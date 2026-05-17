@@ -68,7 +68,12 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
     }
     case 'mod.ban': {
       if (!modApi) throw new Error('no moderator-capable account configured');
-      await api.banUser(modApi, broadcasterId, String(payload.userId), payload.reason ? String(payload.reason) : undefined);
+      await api.banUser(
+        modApi,
+        broadcasterId,
+        String(payload.userId),
+        payload.reason ? String(payload.reason) : undefined,
+      );
       return;
     }
     case 'mod.unban': {
@@ -78,7 +83,11 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
     }
     case 'mod.delete_message': {
       if (!modApi) throw new Error('no moderator-capable account configured');
-      await api.deleteMessage(modApi, broadcasterId, payload.messageId ? String(payload.messageId) : undefined);
+      await api.deleteMessage(
+        modApi,
+        broadcasterId,
+        payload.messageId ? String(payload.messageId) : undefined,
+      );
       return;
     }
     case 'stream.update_info': {
