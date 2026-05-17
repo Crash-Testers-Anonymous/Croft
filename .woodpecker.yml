@@ -21,7 +21,7 @@ steps:
   # set on a templated step gets dropped by the expander (verified on onsit),
   # which would re-run these on every tag push for no reason.
   - name: build
-    image: node:22-alpine
+    image: node:24-alpine
     depends_on: []
     when:
       - event: [push, manual]
@@ -34,7 +34,7 @@ steps:
   # No `npm ci` here — Woodpecker shares /woodpecker/src across steps in a
   # pipeline, so the install from `build` is already present.
   - name: lint
-    image: node:22-alpine
+    image: node:24-alpine
     depends_on: [build]
     when:
       - event: [push, manual]
