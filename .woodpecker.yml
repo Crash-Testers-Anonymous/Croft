@@ -116,13 +116,20 @@ steps:
     buildx_driver_opt: network=host
     depends_on: []
 
+  # Second wave — this cluster's Woodpecker runs the Kubernetes step
+  # executor (every step is its own pod), and firing all 10 docker builds
+  # at once means 10 simultaneous pod-creates against an already-loaded
+  # control plane. Staggering into two waves of 5 via depends_on halves
+  # the peak simultaneous pod count — costs a bit of wall-clock, buys a lot
+  # of reliability on a shared cluster. Revisit if the cluster gets more
+  # headroom or dedicated CI capacity.
   - template: docker-build-push
     name: docker-tts
     image: streamtool-tts
     dockerfile: packages/tts/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: []
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
 
   - template: docker-build-push
     name: docker-ai
@@ -130,7 +137,7 @@ steps:
     dockerfile: packages/ai/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: []
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
 
   - template: docker-build-push
     name: docker-overlays
@@ -138,7 +145,7 @@ steps:
     dockerfile: packages/overlays/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: []
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
 
   - template: docker-build-push
     name: docker-public-api
@@ -146,7 +153,7 @@ steps:
     dockerfile: packages/public-api/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: []
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
 
   - template: docker-build-push
     name: docker-dashboard
@@ -154,7 +161,7 @@ steps:
     dockerfile: packages/dashboard/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: []
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
 
   # Waits on everything — a broken build or failed image push must never get
   # tagged as a release. The pushed tag this creates triggers
