@@ -1,14 +1,13 @@
-import { STREAM_EVENTS_CHANNEL, type StreamEvent } from '@streamtool/shared';
+import {
+  COMMANDS_CHANNEL,
+  type OutboundCommand,
+  STREAM_EVENTS_CHANNEL,
+  type StreamEvent,
+} from '@streamtool/shared';
 import { Redis } from 'ioredis';
 
-/** Outbound commands core dispatches to the connector/integration/tts/ai service that owns them. */
-export const COMMANDS_CHANNEL = 'streamtool:commands';
-
-export interface OutboundCommand {
-  target: string; // 'twitch' | 'youtube' | 'tiktok' | 'integrations' | 'tts' | 'ai' | 'overlays'
-  type: string; // e.g. 'chat.send', 'obs.command', 'mod.timeout'
-  payload: Record<string, unknown>;
-}
+export type { OutboundCommand };
+export { COMMANDS_CHANNEL };
 
 export function createRedisClients(url = process.env.REDIS_URL) {
   if (!url) throw new Error('REDIS_URL is not set.');
