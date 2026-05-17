@@ -6,15 +6,25 @@
  * publishes cleanly; nothing is listening yet, which is expected and not a
  * bug — see each step's target service in AGENT_PROMPTS.md.
  */
-import type { ActionStep, ActionStepContext } from '@streamtool/shared';
+import type { ActionStep, ActionStepContext, Platform } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { publishCommand } from '../redis.js';
+import { CONNECTOR_BY_PLATFORM } from './platform-targets.js';
 import { registerActionStep } from './registry.js';
 
+/**
+ * Steps that exist on more than one platform connector (moderation,
+ * stream info) must route to whichever connector owns the triggering
+ * event, not a fixed platform. `target` on those defs is only the
+ * fallback used when neither an explicit `params.platform` nor
+ * `context.event.platform` resolves via CONNECTOR_BY_PLATFORM.
+ */
 interface DispatchStepDef {
   type: string;
   target: string;
   description: string;
+  /** True for steps implemented by more than one platform connector. */
+  dynamicTarget?: boolean;
 }
 
 const DISPATCH_STEPS: DispatchStepDef[] = [
@@ -46,12 +56,24 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
   {
     type: 'mod.timeout',
     target: 'twitch',
-    description: 'Timeout a user (platform-specific handling per connector)',
+    dynamicTarget: true,
+    description:
+      'Timeout a user (platform-specific handling per connector — e.g. YouTube maps this to a timed ban)',
   },
-  { type: 'mod.ban', target: 'twitch', description: 'Ban a user' },
-  { type: 'mod.unban', target: 'twitch', description: 'Unban a user' },
-  { type: 'mod.delete_message', target: 'twitch', description: 'Delete a chat message' },
-  { type: 'stream.update_info', target: 'twitch', description: 'Update stream title/category' },
+  { type: 'mod.ban', target: 'twitch', dynamicTarget: true, description: 'Ban a user' },
+  { type: 'mod.unban', target: 'twitch', dynamicTarget: true, description: 'Unban a user' },
+  {
+    type: 'mod.delete_message',
+    target: 'twitch',
+    dynamicTarget: true,
+    description: 'Delete a chat message',
+  },
+  {
+    type: 'stream.update_info',
+    target: 'twitch',
+    dynamicTarget: true,
+    description: 'Update stream title/category',
+  },
   { type: 'twitch.start_commercial', target: 'twitch', description: 'Start an ad break' },
   { type: 'twitch.shoutout', target: 'twitch', description: 'Send a Twitch Shoutout' },
   { type: 'twitch.create_clip', target: 'twitch', description: 'Create a clip of the last ~30s' },
@@ -81,9 +103,14 @@ function makeDispatchStep(def: DispatchStepDef, publisher: Redis): ActionStep {
   return {
     type: def.type,
     schema: { type: 'object', properties: { target: { const: def.target } } },
-    async execute(_context: ActionStepContext, params: Record<string, unknown>) {
+    async execute(context: ActionStepContext, params: Record<string, unknown>) {
+      const target = def.dynamicTarget
+        ? (CONNECTOR_BY_PLATFORM[params.platform as Platform] ??
+          CONNECTOR_BY_PLATFORM[context.event.platform] ??
+          def.target)
+        : def.target;
       try {
-        await publishCommand(publisher, { target: def.target, type: def.type, payload: params });
+        await publishCommand(publisher, { target, type: def.type, payload: params });
         return { ok: true };
       } catch (err) {
         return { ok: false, error: (err as Error).message };
