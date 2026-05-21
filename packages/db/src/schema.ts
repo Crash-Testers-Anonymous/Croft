@@ -324,3 +324,45 @@ export const plugins = pgTable('plugins', {
   enabled: boolean('enabled').default(true).notNull(),
   config: jsonb('config').$type<Record<string, unknown>>().default({}).notNull(),
 });
+
+// --- Generic connections (Phase 6) ---
+//
+// The fixed integrations (StreamElements, OBS, VTube Studio, ...) are one row
+// each in `integrations` above, keyed by name. The two generic integrations
+// (websocket-client, http-poll) instead let the streamer define any number of
+// named instances, so each gets its own table keyed by instance name.
+
+/**
+ * authHeaderValue is encrypted with packages/shared's crypto util before
+ * being written here, same as every other secret column.
+ */
+export const websocketClientInstances = pgTable('websocket_client_instances', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull().unique(),
+  enabled: boolean('enabled').default(true).notNull(),
+  url: text('url').notNull(),
+  authHeaderName: varchar('auth_header_name', { length: 255 }),
+  authHeaderValue: text('auth_header_value'),
+  /** { initialDelayMs, maxDelayMs } for reconnect backoff. */
+  reconnectPolicy: jsonb('reconnect_policy').$type<Record<string, unknown>>().default({}).notNull(),
+  /** JSONPath-based rules mapping an incoming JSON message to a StreamEvent, e.g. [{ eventType, sourcePath, dataPath }]. */
+  mapping: jsonb('mapping').$type<Array<Record<string, unknown>>>().default([]).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** lastValue caches the last extracted value per instance, needed to diff on the next poll. */
+export const httpPollInstances = pgTable('http_poll_instances', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull().unique(),
+  enabled: boolean('enabled').default(true).notNull(),
+  url: text('url').notNull(),
+  method: varchar('method', { length: 8 }).default('GET').notNull(),
+  headers: jsonb('headers').$type<Record<string, string>>().default({}).notNull(),
+  pollIntervalMs: integer('poll_interval_ms').default(30000).notNull(),
+  jsonPath: varchar('json_path', { length: 512 }).notNull(),
+  diffStrategy: varchar('diff_strategy', { length: 32 }).default('any-change').notNull(), // 'any-change'|'numeric-increase'|'new-array-item'
+  lastValue: jsonb('last_value'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});

@@ -1,0 +1,74 @@
+/**
+ * Single HTTP server for every webhook receiver and generic-connection REST
+ * endpoint. Each integration mounts its own router at /integrations/<name> —
+ * this file stays generic over the integration list.
+ */
+import type { Database } from '@streamtool/db';
+import { STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
+import express, { type Express } from 'express';
+import { encryptFields, upsertIntegrationRow } from './config.js';
+import { MODULES } from './integrations/index.js';
+import type { LoadedIntegration } from './registry.js';
+
+export function createHttpApp(integrations: LoadedIntegration[], db: Database): Express {
+  const app = express();
+
+  // Webhook signature checks (Patreon) need the raw body bytes, which
+  // express.json() otherwise discards after parsing — capture them here so
+  // every route can verify against the exact bytes the sender signed.
+  app.use(
+    express.json({
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody: Buffer }).rawBody = buf;
+      },
+    }),
+  );
+  app.use(express.urlencoded({ extended: true }));
+
+  app.get('/health', (_req, res) => {
+    res.json({
+      service: 'integrations',
+      status: 'ok',
+      eventsChannel: STREAM_EVENTS_CHANNEL,
+      integrations: integrations.map((i) => ({ name: i.name, enabled: i.enabled })),
+    });
+  });
+
+  // Generic config CRUD, shared by every integration — the Dashboard reads
+  // `configSchema` to render a form and PUTs back to this same route
+  // regardless of which integration it's configuring. A restart is required
+  // to pick up new config today (no live-reload of connections).
+  app.get('/integrations', (_req, res) => {
+    res.json(
+      MODULES.map((mod) => ({
+        name: mod.name,
+        configSchema: mod.configSchema,
+        enabled: integrations.find((i) => i.name === mod.name)?.enabled ?? false,
+        connected: integrations.find((i) => i.name === mod.name)?.instance.isConnected() ?? false,
+      })),
+    );
+  });
+
+  app.put('/integrations/:name/config', async (req, res) => {
+    const mod = MODULES.find((m) => m.name === req.params.name);
+    if (!mod) {
+      res.status(404).json({ error: `unknown integration "${req.params.name}"` });
+      return;
+    }
+    const { enabled, config } = req.body as { enabled?: boolean; config?: Record<string, unknown> };
+    await upsertIntegrationRow(db, mod.name, {
+      enabled,
+      config: encryptFields(config ?? {}, mod.secretFields ?? []),
+    });
+    res.json({ ok: true, restartRequired: true });
+  });
+
+  for (const integration of integrations) {
+    if (!integration.instance.registerRoutes) continue;
+    const router = express.Router();
+    integration.instance.registerRoutes(router);
+    app.use(`/integrations/${integration.name}`, router);
+  }
+
+  return app;
+}

@@ -78,7 +78,15 @@ export type EventType =
   | 'midi.note'
   | 'midi.cc'
   | 'kofi.donation'
-  | 'discord.message';
+  | 'discord.message'
+  | 'vtubestudio.tracking.lost'
+  | 'vtubestudio.tracking.found'
+  // Generic connections (Phase 6) — the streamer-configured "logical" event
+  // type lives in `data.eventType` / `data.instanceName` rather than here,
+  // since these two cover an open set of third-party services the fixed
+  // EventType union can't enumerate in advance.
+  | 'websocket.client.message'
+  | 'http.poll.change';
 
 export interface StreamEventSource {
   userId: string;

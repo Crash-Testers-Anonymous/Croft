@@ -1,0 +1,39 @@
+/**
+ * The contract every integration in this service implements. This is the
+ * extension point: adding a new integration means writing one file that
+ * exports an IntegrationModule and adding it to the MODULES list in
+ * integrations/index.ts — nothing else in this service changes.
+ */
+import type { Database } from '@streamtool/db';
+import type { ActionStepResult, Integration, StreamEvent } from '@streamtool/shared';
+import type { Router } from 'express';
+
+export type { ActionStepResult } from '@streamtool/shared';
+
+export type PublishEvent = (event: Omit<StreamEvent, 'id' | 'timestamp'>) => Promise<void>;
+
+export interface IntegrationDeps {
+  db: Database;
+  /** This integration's own row from the `integrations` table — undefined if never configured. Secrets already decrypted. */
+  config: Record<string, unknown>;
+  publish: PublishEvent;
+}
+
+export interface RunningIntegration extends Integration {
+  /** Mount webhook/REST routes for this integration, under /integrations/<name>/. Only needed by webhook receivers and generic-connection instance CRUD. */
+  registerRoutes?(router: Router): void;
+  /** Handle an OutboundCommand whose type is one of this module's commandTypes. */
+  handleCommand?(type: string, payload: Record<string, unknown>): Promise<ActionStepResult>;
+}
+
+export interface IntegrationModule {
+  /** Unique name — matches the `integrations.name` DB column and the route mount point. */
+  name: string;
+  /** JSON Schema for this integration's config, used to render the Dashboard's config form. */
+  configSchema?: Record<string, unknown>;
+  /** OutboundCommand types this integration handles, e.g. ['obs.command']. Used to route commands.ts without trial-and-error dispatch. */
+  commandTypes?: string[];
+  /** Config keys that hold secrets — encrypted before being written by the generic PUT /integrations/:name/config route, decrypted by registry.ts before create() is called. */
+  secretFields?: string[];
+  create(deps: IntegrationDeps): RunningIntegration;
+}

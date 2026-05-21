@@ -12,9 +12,20 @@
   },
   "dependencies": {
     "@streamtool/shared": "*",
-    "@streamtool/db": "*"
+    "@streamtool/db": "*",
+    "discord.js": "^14.16.3",
+    "drizzle-orm": "^0.36.4",
+    "express": "^4.21.1",
+    "ioredis": "^5.4.1",
+    "jsonpath-plus": "^10.2.0",
+    "midi": "^2.0.0",
+    "obs-websocket-js": "^5.0.6",
+    "osc": "^2.4.5",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/ws": "^8.5.13",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3"
   }
