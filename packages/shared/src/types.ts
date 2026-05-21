@@ -46,6 +46,10 @@ export type EventType =
   | 'stream.offline'
   | 'viewer.join'
   | 'viewer.leave'
+  | 'viewer.count'
+  // Social (native TikTok events with no Twitch/YouTube equivalent)
+  | 'like'
+  | 'share'
   // Moderation (inbound — things that happened)
   | 'ban'
   | 'timeout'
