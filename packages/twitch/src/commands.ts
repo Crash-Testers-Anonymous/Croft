@@ -26,7 +26,12 @@ export function subscribeToCommands(subscriber: Redis, deps: CommandDeps): void 
     if (channel !== COMMANDS_CHANNEL) return;
     let command: OutboundCommand;
     try {
-      command = JSON.parse(message);
+      const parsed = JSON.parse(message);
+      // JSON.parse succeeds on valid-but-non-object payloads (`"null"`, `"42"`,
+      // `"[]"`) — reading `.target` off those would throw synchronously inside
+      // this event handler, outside any try/catch, crashing the process.
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return;
+      command = parsed;
     } catch {
       return;
     }
@@ -73,12 +78,11 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
       return;
     }
     case 'mod.delete_message': {
-      await api.deleteMessage(
-        apiClient,
-        broadcasterId,
-        moderatorId,
-        payload.messageId ? String(payload.messageId) : undefined,
-      );
+      // Twurple/Helix treat an omitted messageId as "clear all chat" — never
+      // forward a missing/falsy id, or a malformed command silently purges
+      // the entire channel's chat history instead of failing loudly.
+      if (!payload.messageId) throw new Error('mod.delete_message requires payload.messageId');
+      await api.deleteMessage(apiClient, broadcasterId, moderatorId, String(payload.messageId));
       return;
     }
     case 'stream.update_info': {

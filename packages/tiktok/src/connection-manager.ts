@@ -74,7 +74,11 @@ export class ConnectionManager {
     adapter.on('viewerJoin', (event) => this.publish(normalize.normalizeViewerJoin(event)));
 
     adapter.on('like', (event) => {
-      this.likeThrottle.push('likes', { user: event.user, likeCount: event.likeCount });
+      // Keyed per user, not a single shared 'likes' key — otherwise likes from
+      // different viewers landing in the same throttle window get summed
+      // together and published under whichever user's like happened to be
+      // the last to arrive, misattributing everyone else's count to them.
+      this.likeThrottle.push(event.user.userId, { user: event.user, likeCount: event.likeCount });
     });
 
     adapter.on('roomUser', (event) => {
@@ -82,7 +86,14 @@ export class ConnectionManager {
     });
 
     adapter.on('streamEnd', () => {
-      this.publish(normalize.normalizeStreamOffline('stream ended'));
+      // The library always follows a control-message stream end with its own
+      // internal disconnect() → 'disconnected' event. Clear wasConnected here
+      // so that handler's `if (this.wasConnected)` guard doesn't publish a
+      // second, redundant stream.offline right behind this one.
+      if (this.wasConnected) {
+        this.wasConnected = false;
+        this.publish(normalize.normalizeStreamOffline('stream ended'));
+      }
     });
   }
 
@@ -104,7 +115,19 @@ export class ConnectionManager {
     if (username === this.username && sessionId === this.sessionId) return;
     this.username = username;
     this.sessionId = sessionId;
+    // The adapter fires 'disconnected' synchronously from within disconnect(),
+    // before it resolves. Guard with `stopped` (as stop() does) so that
+    // handler's scheduleReconnect() doesn't arm a timer here — left unguarded,
+    // that stale timer fires ~1 backoff interval after the manual reconnect
+    // below already succeeded, opening a second live connection to the same
+    // room and doubling every downstream event.
+    this.stopped = true;
     await this.adapter.disconnect();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.stopped = false;
     this.backoff.reset();
     await this.attemptConnect();
   }

@@ -34,6 +34,11 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
         '[twitch] no streamer account configured — connect one via the Dashboard first',
       );
     }
+    if (!auth.streamerUsername) {
+      throw new Error(
+        '[twitch] streamer account has no username on record — reconnect it via the Dashboard',
+      );
+    }
     const apiClient = new ApiClient({ authProvider: auth.authProvider });
     const moderatorId = auth.botUserId ?? auth.streamerUserId;
 
@@ -53,7 +58,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
 
     this.chat = new TwitchChatClient({
       authProvider: auth.authProvider,
-      channelLogin: auth.streamerUsername ?? '',
+      channelLogin: auth.streamerUsername,
       publisher: this.publisher,
       isAlwaysMod,
       botLevel: auth.botUserId ? 'known' : 'none',

@@ -98,17 +98,32 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
   },
 ];
 
-/** mod.timeout on YouTube has no native primitive — connector maps it to a timed ban, per Phase 4 spec. */
 function makeDispatchStep(def: DispatchStepDef, publisher: Redis): ActionStep {
   return {
     type: def.type,
     schema: { type: 'object', properties: { target: { const: def.target } } },
     async execute(context: ActionStepContext, params: Record<string, unknown>) {
-      const target = def.dynamicTarget
-        ? (CONNECTOR_BY_PLATFORM[params.platform as Platform] ??
-          CONNECTOR_BY_PLATFORM[context.event.platform] ??
-          def.target)
-        : def.target;
+      let target: string;
+      if (def.dynamicTarget) {
+        const resolved =
+          CONNECTOR_BY_PLATFORM[params.platform as Platform] ??
+          CONNECTOR_BY_PLATFORM[context.event.platform];
+        if (!resolved) {
+          // Fail closed rather than falling back to def.target (a fixed
+          // platform, e.g. 'twitch') — that fallback is exactly the bug this
+          // dynamic-target routing replaced: a moderation command triggered
+          // by an event on an unmapped platform (e.g. a timer trigger with
+          // no explicit params.platform) would otherwise silently dispatch
+          // to the wrong connector instead of surfacing the gap.
+          return {
+            ok: false,
+            error: `no connector target for platform "${context.event.platform}"`,
+          };
+        }
+        target = resolved;
+      } else {
+        target = def.target;
+      }
       try {
         await publishCommand(publisher, { target, type: def.type, payload: params });
         return { ok: true };
