@@ -1,0 +1,88 @@
+/**
+ * Twitch EventSub over WebSocket, via @twurple/eventsub-ws's EventSubWsListener
+ * per PR review — replaces the hand-rolled session_welcome/keepalive/reconnect
+ * state machine with a maintained client that already implements Twitch's
+ * reconnect semantics correctly. Registers every Phase 3 subscription type
+ * and normalizes each typed event to a StreamEvent.
+ */
+import type { StreamEvent } from '@streamtool/shared';
+import type { ApiClient } from '@twurple/api';
+import { EventSubWsListener } from '@twurple/eventsub-ws';
+import type { Redis } from 'ioredis';
+import * as normalize from './normalize.js';
+import { publishEvent } from './redis.js';
+
+type Draft = Omit<StreamEvent, 'id' | 'timestamp'>;
+
+export class EventSubClient {
+  private readonly listener: EventSubWsListener;
+
+  constructor(
+    api: ApiClient,
+    private readonly publisher: Redis,
+    broadcasterId: string,
+    moderatorId: string,
+  ) {
+    this.listener = new EventSubWsListener({ apiClient: api });
+    this.registerSubscriptions(broadcasterId, moderatorId);
+  }
+
+  connect(): void {
+    this.listener.start();
+  }
+
+  disconnect(): void {
+    this.listener.stop();
+  }
+
+  private publish(draft: Draft): void {
+    void publishEvent(this.publisher, draft).catch((err) =>
+      console.error('[twitch] failed to publish EventSub event:', err),
+    );
+  }
+
+  private registerSubscriptions(broadcasterId: string, moderatorId: string): void {
+    const l = this.listener;
+
+    l.onChannelFollow(broadcasterId, moderatorId, (e) => this.publish(normalize.follow(e)));
+    l.onChannelSubscription(broadcasterId, (e) => this.publish(normalize.subscribe(e)));
+    l.onChannelSubscriptionGift(broadcasterId, (e) => this.publish(normalize.subscribeGift(e)));
+    l.onChannelSubscriptionMessage(broadcasterId, (e) =>
+      this.publish(normalize.subscribeMilestone(e)),
+    );
+    l.onChannelCheer(broadcasterId, (e) => this.publish(normalize.cheer(e)));
+    l.onChannelRaidTo(broadcasterId, (e) => this.publish(normalize.raid(e)));
+    l.onChannelRedemptionAdd(broadcasterId, (e) => this.publish(normalize.redemptionAdd(e)));
+    l.onStreamOnline(broadcasterId, (e) => this.publish(normalize.streamOnline(e)));
+    l.onStreamOffline(broadcasterId, (e) => this.publish(normalize.streamOffline(e)));
+    l.onChannelBan(broadcasterId, (e) => this.publish(normalize.ban(e)));
+
+    l.onChannelPredictionBegin(broadcasterId, (e) =>
+      this.publish(normalize.prediction('prediction.begin', e)),
+    );
+    l.onChannelPredictionProgress(broadcasterId, (e) =>
+      this.publish(normalize.prediction('prediction.progress', e)),
+    );
+    l.onChannelPredictionLock(broadcasterId, (e) =>
+      this.publish(normalize.prediction('prediction.lock', e)),
+    );
+    l.onChannelPredictionEnd(broadcasterId, (e) =>
+      this.publish(normalize.prediction('prediction.end', e)),
+    );
+
+    l.onChannelPollBegin(broadcasterId, (e) => this.publish(normalize.poll('poll.begin', e)));
+    l.onChannelPollProgress(broadcasterId, (e) => this.publish(normalize.poll('poll.progress', e)));
+    l.onChannelPollEnd(broadcasterId, (e) => this.publish(normalize.poll('poll.end', e)));
+
+    l.onChannelHypeTrainBegin(broadcasterId, (e) =>
+      this.publish(normalize.hypeTrain('hypetrain.begin', e)),
+    );
+    l.onChannelHypeTrainProgress(broadcasterId, (e) =>
+      this.publish(normalize.hypeTrain('hypetrain.progress', e)),
+    );
+    l.onChannelHypeTrainEnd(broadcasterId, (e) => {
+      this.publish(normalize.hypeTrain('hypetrain.end', e));
+      this.publish(normalize.hypeTrainCooldown(e));
+    });
+  }
+}

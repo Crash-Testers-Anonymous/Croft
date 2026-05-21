@@ -269,6 +269,29 @@ export const activeViewers = pgTable(
   (t) => [uniqueIndex('active_viewers_platform_user_idx').on(t.platform, t.userId)],
 );
 
+// --- Twitch channel point rewards (Phase 3) ---
+
+/**
+ * Mirrors Twitch's Custom Reward object. rewardId is Twitch's own id — source
+ * of truth is Twitch's API; this table is a local cache the Dashboard reads
+ * without round-tripping Helix on every page load.
+ */
+export const twitchChannelPointRewards = pgTable('twitch_channel_point_rewards', {
+  id: serial('id').primaryKey(),
+  rewardId: varchar('reward_id', { length: 255 }).notNull().unique(),
+  title: varchar('title', { length: 255 }).notNull(),
+  cost: integer('cost').notNull(),
+  prompt: text('prompt'),
+  enabled: boolean('enabled').default(true).notNull(),
+  backgroundColor: varchar('background_color', { length: 16 }),
+  isUserInputRequired: boolean('is_user_input_required').default(false).notNull(),
+  linkedActionId: integer('linked_action_id').references(() => actions.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 // --- YouTube connector (Phase 4) ---
 
 /**

@@ -1,0 +1,137 @@
+/**
+ * Twitch Chat via @twurple/chat's ChatClient, per PR review — replaces
+ * hand-rolled IRC-over-WebSocket parsing with a maintained client that
+ * already handles PRIVMSG/CLEARCHAT/CLEARMSG/JOIN/PART and has its own
+ * built-in outbound rate limiting (see connector.ts's isAlwaysMod/botLevel
+ * wiring — ratelimiter.ts is gone, Twurple owns this now).
+ */
+import type { StreamEvent } from '@streamtool/shared';
+import type { AuthProvider } from '@twurple/auth';
+import { ChatClient, type TwitchBotLevel } from '@twurple/chat';
+import type { Redis } from 'ioredis';
+import { publishEvent } from './redis.js';
+
+const COMMAND_PREFIX = '!';
+
+type Draft = Omit<StreamEvent, 'id' | 'timestamp'>;
+
+export interface ChatClientOptions {
+  authProvider: AuthProvider;
+  channelLogin: string;
+  publisher: Redis;
+  /** True once we know the chat account is modded in the channel — raises Twitch's own rate limit. */
+  isAlwaysMod?: boolean;
+  botLevel?: TwitchBotLevel;
+}
+
+export class TwitchChatClient {
+  private readonly client: ChatClient;
+  private readonly channelLogin: string;
+  private readonly publisher: Redis;
+
+  constructor(options: ChatClientOptions) {
+    this.channelLogin = options.channelLogin.toLowerCase();
+    this.publisher = options.publisher;
+    this.client = new ChatClient({
+      authProvider: options.authProvider,
+      authIntents: ['chat'],
+      channels: [this.channelLogin],
+      requestMembershipEvents: true,
+      isAlwaysMod: options.isAlwaysMod ?? false,
+      botLevel: options.botLevel ?? 'none',
+    });
+
+    this.client.onMessage((_channel, user, text, msg) => void this.handleMessage(user, text, msg));
+    this.client.onTimeout(
+      (_channel, user, durationSeconds, msg) =>
+        void this.publish({
+          platform: 'twitch',
+          type: 'timeout',
+          source: { userId: msg.targetUserId ?? '', username: user, displayName: user },
+          data: { durationSeconds },
+          raw: msg,
+        }),
+    );
+    this.client.onBan(
+      (_channel, user, msg) =>
+        void this.publish({
+          platform: 'twitch',
+          type: 'ban',
+          source: { userId: msg.targetUserId ?? '', username: user, displayName: user },
+          data: {},
+          raw: msg,
+        }),
+    );
+    this.client.onMessageRemove(
+      (_channel, messageId, msg) =>
+        void this.publish({
+          platform: 'twitch',
+          type: 'message.delete',
+          source: { userId: '', username: msg.userName, displayName: msg.userName },
+          data: { messageId },
+          raw: msg,
+        }),
+    );
+    this.client.onJoin(
+      (_channel, user) =>
+        void this.publish({
+          platform: 'twitch',
+          type: 'viewer.join',
+          source: { userId: '', username: user, displayName: user },
+          data: {},
+        }),
+    );
+    this.client.onPart(
+      (_channel, user) =>
+        void this.publish({
+          platform: 'twitch',
+          type: 'viewer.leave',
+          source: { userId: '', username: user, displayName: user },
+          data: {},
+        }),
+    );
+  }
+
+  connect(): void {
+    this.client.connect();
+  }
+
+  disconnect(): void {
+    this.client.quit();
+  }
+
+  /** Say a message as the connected account — Twurple's own rate limiter applies. */
+  async say(text: string): Promise<void> {
+    await this.client.say(this.channelLogin, text);
+  }
+
+  private async publish(draft: Draft): Promise<void> {
+    await publishEvent(this.publisher, draft);
+  }
+
+  // biome-ignore lint/suspicious/noExplicitAny: @twurple/chat's ChatMessage type, kept loose to avoid re-exporting it
+  private async handleMessage(user: string, text: string, msg: any): Promise<void> {
+    const source = {
+      userId: msg.userInfo?.userId ?? '',
+      username: user,
+      displayName: msg.userInfo?.displayName ?? user,
+    };
+    const isCommand = text.startsWith(COMMAND_PREFIX);
+    const [commandName, ...args] = isCommand ? text.slice(COMMAND_PREFIX.length).split(' ') : [];
+
+    await this.publish({
+      platform: 'twitch',
+      type: isCommand ? 'chat.command' : 'chat.message',
+      source,
+      data: isCommand
+        ? { command: commandName, args, rawText: text, bits: msg.bits }
+        : {
+            text,
+            bits: msg.bits,
+            isCheer: msg.isCheer,
+            emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
+          },
+      raw: msg,
+    });
+  }
+}
