@@ -25,6 +25,8 @@ export type ConditionNode =
   | { kind: 'or'; children: ConditionNode[] }
   | { kind: 'clause'; clause: ConditionClause };
 
+const MAX_REGEX_INPUT_LENGTH = 300;
+
 const USER_LEVEL_RANK: Record<UserLevel, number> = {
   everyone: 0,
   follower: 1,
@@ -56,7 +58,7 @@ export async function evaluateConditionTree(
       for (const child of node.children) {
         if (await evaluateConditionTree(child, ctx)) return true;
       }
-      return node.children.length === 0;
+      return false; // an OR with no children (or none matching) has nothing to be true about
     }
     case 'clause':
       return evaluateClause(node.clause, ctx);
@@ -80,8 +82,13 @@ async function evaluateClause(
     case 'regex': {
       const text = extractField(event, clause.field);
       if (typeof text !== 'string') return false;
+      // Bounds worst-case backtracking cost by capping input length regardless of the pattern —
+      // a ReDoS pattern's blowup scales with input length, so a short cap keeps even a
+      // pathological pattern's worst case small. Complements (not replaces) the write-time
+      // heuristic below; see isLikelyCatastrophicRegex.
+      const bounded = text.slice(0, MAX_REGEX_INPUT_LENGTH);
       try {
-        return new RegExp(clause.pattern, clause.flags).test(text);
+        return new RegExp(clause.pattern, clause.flags).test(bounded);
       } catch {
         return false; // malformed regex saved by a user — fail closed, don't crash the engine
       }
@@ -104,6 +111,35 @@ function extractField(event: StreamEvent, field?: string): unknown {
 }
 
 type VariableOp = '=' | '!=' | '>' | '>=' | '<' | '<=';
+
+// --- Write-time ReDoS heuristic (used by http.ts's PUT /actions/:id/trigger) ---
+
+// Catches the classic catastrophic-backtracking shape — a quantified group nested inside another
+// quantifier, e.g. `(a+)+`, `(a*)*` — the single most common cause of pathological regex blowup.
+// This is a heuristic, not a full grammar analysis; it's a second line of defense on top of the
+// input-length cap above, which bounds worst-case cost regardless of what slips past this check.
+const NESTED_QUANTIFIER_RE = /\([^()]*[+*][^()]*\)[+*]/;
+
+export function isLikelyCatastrophicRegex(pattern: string): boolean {
+  return NESTED_QUANTIFIER_RE.test(pattern);
+}
+
+/** Walks an (untyped, since it arrives as raw JSON off the wire) condition tree and returns every regex pattern that looks catastrophic. */
+export function findDangerousRegexPatterns(node: unknown): string[] {
+  if (!node || typeof node !== 'object') return [];
+  const n = node as {
+    kind?: string;
+    children?: unknown[];
+    clause?: { kind?: string; pattern?: string };
+  };
+  if (n.kind === 'and' || n.kind === 'or') {
+    return (n.children ?? []).flatMap((child) => findDangerousRegexPatterns(child));
+  }
+  if (n.kind === 'clause' && n.clause?.kind === 'regex' && typeof n.clause.pattern === 'string') {
+    return isLikelyCatastrophicRegex(n.clause.pattern) ? [n.clause.pattern] : [];
+  }
+  return [];
+}
 
 function compareVariable(actual: unknown, op: VariableOp, expected: unknown): boolean {
   switch (op) {

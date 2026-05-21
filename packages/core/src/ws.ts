@@ -13,7 +13,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import type { StreamEvent } from '@streamtool/shared';
+import { constantTimeEqual, type StreamEvent } from '@streamtool/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { ExecutorDeps } from './executor.js';
 import { runActionById } from './executor.js';
@@ -21,9 +21,13 @@ import { runActionById } from './executor.js';
 interface ClientState {
   authenticated: boolean;
   subscriptions: Set<string>; // "source.type", e.g. "twitch.follow", or "*" for everything
+  isAlive: boolean;
 }
 
 const clients = new Map<WebSocket, ClientState>();
+
+const HEARTBEAT_INTERVAL_MS = 30_000;
+const MAX_CLIENTS = Number(process.env.CORE_WS_MAX_CLIENTS ?? 200);
 
 function eventKey(event: StreamEvent): string {
   return `${event.platform}.${event.type}`;
@@ -34,82 +38,147 @@ export function createWsServer(
   deps: ExecutorDeps,
   authToken?: string,
 ) {
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  if (!authToken) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        '[core] CORE_WS_TOKEN is not set. Refusing to start an open WS server in production — ' +
+          'generate one with `openssl rand -base64 32` and set CORE_WS_TOKEN in .env.',
+      );
+    }
+    console.warn(
+      '[core] CORE_WS_TOKEN is not set — WS server is UNAUTHENTICATED. Only acceptable for local development.',
+    );
+  }
+
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 * 1024 });
 
   wss.on('connection', (socket: WebSocket, _req: IncomingMessage) => {
-    const state: ClientState = { authenticated: !authToken, subscriptions: new Set() };
+    if (clients.size >= MAX_CLIENTS) {
+      socket.close(1013, 'too many connections');
+      return;
+    }
+
+    const state: ClientState = {
+      authenticated: !authToken,
+      subscriptions: new Set(),
+      isAlive: true,
+    };
     clients.set(socket, state);
 
-    socket.on('message', async (raw) => {
-      let message: Record<string, unknown>;
-      try {
-        message = JSON.parse(raw.toString());
-      } catch {
-        socket.send(JSON.stringify({ status: 'error', error: 'invalid JSON' }));
-        return;
-      }
+    socket.on('pong', () => {
+      state.isAlive = true;
+    });
 
-      const id = message.id as string | undefined;
+    // An unhandled 'error' event on a ws socket is not caught anywhere else and would otherwise
+    // crash the process — every socket needs its own listener even if all it does is log.
+    socket.on('error', (err) => {
+      console.error('[core] ws client error:', err.message);
+    });
 
-      if (message.request === 'Auth') {
-        state.authenticated = !authToken || message.token === authToken;
-        socket.send(JSON.stringify({ status: state.authenticated ? 'ok' : 'error', id }));
-        return;
-      }
-
-      if (!state.authenticated) {
-        socket.send(JSON.stringify({ status: 'error', error: 'not authenticated', id }));
-        return;
-      }
-
-      switch (message.request) {
-        case 'Subscribe': {
-          const events = (message.events as Record<string, string[]>) ?? {};
-          for (const [source, types] of Object.entries(events)) {
-            for (const type of types) {
-              state.subscriptions.add(type === '*' ? `${source}.*` : `${source}.${type}`);
-            }
-          }
-          socket.send(JSON.stringify({ status: 'ok', id }));
-          break;
-        }
-        case 'Unsubscribe': {
-          const events = (message.events as Record<string, string[]>) ?? {};
-          for (const [source, types] of Object.entries(events)) {
-            for (const type of types) state.subscriptions.delete(`${source}.${type}`);
-          }
-          socket.send(JSON.stringify({ status: 'ok', id }));
-          break;
-        }
-        case 'DoAction': {
-          const action = message.action as { id?: number } | undefined;
-          if (!action?.id) {
-            socket.send(JSON.stringify({ status: 'error', error: 'missing action.id', id }));
-            break;
-          }
-          const syntheticEvent: StreamEvent = {
-            id: randomUUID(),
-            timestamp: new Date().toISOString(),
-            platform: 'internal',
-            type: 'chat.command',
-            source: { userId: 'ws-client', username: 'ws-client', displayName: 'WebSocket Client' },
-            data: (message.args as Record<string, unknown>) ?? {},
-          };
-          await runActionById(action.id, syntheticEvent, deps);
-          socket.send(JSON.stringify({ status: 'ok', id }));
-          break;
-        }
-        default:
-          socket.send(
-            JSON.stringify({ status: 'error', error: `unknown request "${message.request}"`, id }),
-          );
-      }
+    socket.on('message', (raw) => {
+      void handleMessage(socket, state, raw, deps, authToken).catch((err) => {
+        console.error('[core] ws message handling failed:', err);
+      });
     });
 
     socket.on('close', () => clients.delete(socket));
   });
 
+  wss.on('error', (err) => {
+    console.error('[core] ws server error:', err.message);
+  });
+
+  // Dead-connection detection — a half-open TCP connection (client's machine slept, network
+  // dropped mid-session) never fires 'close' on its own. Ping every 30s; a client that didn't
+  // pong since the last ping gets terminated so it stops occupying a slot forever.
+  const heartbeat = setInterval(() => {
+    for (const [socket, state] of clients) {
+      if (!state.isAlive) {
+        socket.terminate();
+        clients.delete(socket);
+        continue;
+      }
+      state.isAlive = false;
+      socket.ping();
+    }
+  }, HEARTBEAT_INTERVAL_MS);
+  wss.on('close', () => clearInterval(heartbeat));
+
   return wss;
+}
+
+async function handleMessage(
+  socket: WebSocket,
+  state: ClientState,
+  raw: import('ws').RawData,
+  deps: ExecutorDeps,
+  authToken: string | undefined,
+): Promise<void> {
+  let message: Record<string, unknown>;
+  try {
+    message = JSON.parse(raw.toString());
+  } catch {
+    socket.send(JSON.stringify({ status: 'error', error: 'invalid JSON' }));
+    return;
+  }
+
+  const id = message.id as string | undefined;
+
+  if (message.request === 'Auth') {
+    const presented = typeof message.token === 'string' ? message.token : '';
+    state.authenticated =
+      !authToken || (presented.length > 0 && constantTimeEqual(presented, authToken));
+    socket.send(JSON.stringify({ status: state.authenticated ? 'ok' : 'error', id }));
+    return;
+  }
+
+  if (!state.authenticated) {
+    socket.send(JSON.stringify({ status: 'error', error: 'not authenticated', id }));
+    return;
+  }
+
+  switch (message.request) {
+    case 'Subscribe': {
+      const events = (message.events as Record<string, string[]>) ?? {};
+      for (const [source, types] of Object.entries(events)) {
+        for (const type of types) {
+          state.subscriptions.add(type === '*' ? `${source}.*` : `${source}.${type}`);
+        }
+      }
+      socket.send(JSON.stringify({ status: 'ok', id }));
+      break;
+    }
+    case 'Unsubscribe': {
+      const events = (message.events as Record<string, string[]>) ?? {};
+      for (const [source, types] of Object.entries(events)) {
+        for (const type of types) state.subscriptions.delete(`${source}.${type}`);
+      }
+      socket.send(JSON.stringify({ status: 'ok', id }));
+      break;
+    }
+    case 'DoAction': {
+      const action = message.action as { id?: number } | undefined;
+      if (!action?.id) {
+        socket.send(JSON.stringify({ status: 'error', error: 'missing action.id', id }));
+        break;
+      }
+      const syntheticEvent: StreamEvent = {
+        id: randomUUID(),
+        timestamp: new Date().toISOString(),
+        platform: 'internal',
+        type: 'chat.command',
+        source: { userId: 'ws-client', username: 'ws-client', displayName: 'WebSocket Client' },
+        data: (message.args as Record<string, unknown>) ?? {},
+      };
+      await runActionById(action.id, syntheticEvent, deps);
+      socket.send(JSON.stringify({ status: 'ok', id }));
+      break;
+    }
+    default:
+      socket.send(
+        JSON.stringify({ status: 'error', error: `unknown request "${message.request}"`, id }),
+      );
+  }
 }
 
 /** Broadcasts a StreamEvent to every subscribed, authenticated client — the "universal event firehose". */
