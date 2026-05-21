@@ -1,0 +1,36 @@
+/**
+ * The one place that knows about every integration. Adding a new
+ * integration means: write src/integrations/<name>.ts exporting an
+ * IntegrationModule, import it here, and add it to MODULES — registry.ts,
+ * http.ts, and commands.ts are all generic over this list and never need to
+ * change.
+ */
+
+import type { IntegrationModule } from '../types.js';
+import { discordModule } from './discord.js';
+import { httpPollModule } from './http-poll.js';
+import { kofiModule } from './kofi.js';
+import { midiModule } from './midi.js';
+import { obsModule } from './obs.js';
+import { oscModule } from './osc.js';
+import { patreonModule } from './patreon.js';
+import { pulsoidModule } from './pulsoid.js';
+import { streamElementsModule } from './streamelements.js';
+import { throneModule } from './throne.js';
+import { vtubeStudioModule } from './vtubestudio.js';
+import { websocketClientModule } from './websocket-client.js';
+
+export const MODULES: IntegrationModule[] = [
+  streamElementsModule,
+  kofiModule,
+  patreonModule,
+  throneModule,
+  pulsoidModule,
+  obsModule,
+  vtubeStudioModule,
+  oscModule,
+  midiModule,
+  discordModule,
+  websocketClientModule,
+  httpPollModule,
+];
