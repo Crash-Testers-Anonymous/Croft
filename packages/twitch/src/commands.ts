@@ -1,25 +1,14 @@
 /**
  * Consumes OutboundCommands core dispatches with target: 'twitch' (see
  * packages/core/src/plugins/dispatch.ts and packages/core/src/redis.ts).
- *
- * COMMANDS_CHANNEL/OutboundCommand are duplicated here rather than imported
- * from @streamtool/shared — per PR review, they've moved there canonically
- * on the YouTube connector's branch (PR #3), but that hasn't merged to main
- * yet, so shared doesn't export them here yet. Switch this to a shared
- * import once #3 lands; tracked, not forgotten.
+ * COMMANDS_CHANNEL/OutboundCommand now come from @streamtool/shared —
+ * canonicalized there by PR #3, which has merged to main.
  */
+import { COMMANDS_CHANNEL, type OutboundCommand } from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import type { Redis } from 'ioredis';
 import * as api from './api.js';
 import type { TwitchChatClient } from './chat.js';
-
-const COMMANDS_CHANNEL = 'streamtool:commands';
-
-interface OutboundCommand {
-  target: string;
-  type: string;
-  payload: Record<string, unknown>;
-}
 
 export interface CommandDeps {
   broadcasterId: string;
