@@ -37,7 +37,13 @@ export class ChatSendLimiter {
         try {
           await job();
         } catch (err) {
-          console.error('[youtube] chat.send job failed:', err);
+          // Message only — see poller.ts for why the raw Gaxios error object
+          // (which embeds the outbound request's Authorization header) must
+          // never be logged.
+          console.error(
+            '[youtube] chat.send job failed:',
+            err instanceof Error ? err.message : err,
+          );
         }
       }
       this.draining = false;
