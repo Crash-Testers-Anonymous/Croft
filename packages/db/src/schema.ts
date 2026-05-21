@@ -1,4 +1,5 @@
 import {
+  bigint,
   bigserial,
   boolean,
   index,
@@ -225,7 +226,10 @@ export const loyaltyPoints = pgTable(
     platform: varchar('platform', { length: 32 }).notNull(),
     userId: varchar('user_id', { length: 255 }).notNull(),
     username: varchar('username', { length: 255 }).notNull(),
-    balance: bigserial('balance', { mode: 'number' }).notNull(),
+    // Was `bigserial` — a sequence-backed auto-increment column, not a value column. That gave
+    // every install a pointless sequence and a spurious DEFAULT nextval() on any insert that
+    // omitted balance. `bigint` is a plain 64-bit value column, which is what a balance is.
+    balance: bigint('balance', { mode: 'number' }).default(0).notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (t) => [uniqueIndex('loyalty_points_platform_user_idx').on(t.platform, t.userId)],

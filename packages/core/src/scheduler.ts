@@ -13,7 +13,12 @@ const WATCHTIME_TICK_MS = 60_000;
 const DEFAULT_POINTS_PER_TICK = 1;
 
 export function startScheduledTriggerLoop(deps: ExecutorDeps): NodeJS.Timeout {
+  // Without this, a tick that takes longer than SCHEDULER_POLL_MS to run (a slow action step, a
+  // DB blip) overlaps with the next tick and can fire the same due trigger twice.
+  let running = false;
   return setInterval(async () => {
+    if (running) return;
+    running = true;
     try {
       const due = await repo.loadDueScheduledTriggers(deps.db);
       for (const row of due) {
@@ -30,6 +35,8 @@ export function startScheduledTriggerLoop(deps: ExecutorDeps): NodeJS.Timeout {
       }
     } catch (err) {
       console.error('[core:scheduler] error running scheduled triggers:', err);
+    } finally {
+      running = false;
     }
   }, SCHEDULER_POLL_MS);
 }
@@ -46,20 +53,18 @@ export function startWatchTimeLoop(
   deps: ExecutorDeps,
   pointsPerTick = DEFAULT_POINTS_PER_TICK,
 ): NodeJS.Timeout {
+  let running = false;
   return setInterval(async () => {
+    if (running) return;
+    running = true;
     try {
-      const viewers = await repo.listActiveViewers(deps.db);
-      for (const viewer of viewers) {
-        await repo.adjustLoyaltyBalance(
-          deps.db,
-          viewer.platform,
-          viewer.userId,
-          viewer.username,
-          pointsPerTick,
-        );
-      }
+      // One statement for every active viewer instead of one sequential round-trip per viewer —
+      // at 10k concurrent viewers the old loop was 10k one-at-a-time updates every 60s.
+      await repo.accrueWatchTimePoints(deps.db, pointsPerTick);
     } catch (err) {
       console.error('[core:scheduler] error running watch-time accrual:', err);
+    } finally {
+      running = false;
     }
   }, WATCHTIME_TICK_MS);
 }
