@@ -28,6 +28,7 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
   private publisher: Redis | null = null;
   private commandsSubscriber: Redis | null = null;
   private poller: YoutubeChatPoller | null = null;
+  private banManager: BanManager | null = null;
   private accounts: GoogleAccountAuth[] = [];
   private connected = false;
 
@@ -60,6 +61,7 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
     };
 
     const banManager = new BanManager(db);
+    this.banManager = banManager;
     const sendLimiter = new ChatSendLimiter();
     this.poller = new YoutubeChatPoller(streamerAuth, publish);
 
@@ -87,7 +89,10 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
         return;
       }
       handleCommand(command).catch((err) => {
-        console.error(`[youtube] error handling command "${command.type}":`, err);
+        console.error(
+          `[youtube] error handling command "${command.type}":`,
+          err instanceof Error ? err.message : err,
+        );
       });
     });
 
@@ -96,6 +101,13 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
 
   async disconnect(): Promise<void> {
     this.poller?.stop();
+    // Without this, a disconnect() → connect() cycle (no process restart)
+    // constructs a fresh BanManager whose recoverPending() reloads the same
+    // still-pending youtube_timed_bans rows and re-schedules them alongside
+    // this instance's still-running timers — every pending ban ends up
+    // double-scheduled.
+    this.banManager?.stopAll();
+    this.banManager = null;
     await this.commandsSubscriber?.quit();
     await this.publisher?.quit();
     this.connected = false;

@@ -85,7 +85,10 @@ export class YoutubeChatPoller {
         } else if (isChatEndedError(err)) {
           await this.handleStreamOffline();
         } else {
-          console.error('[youtube] poll error:', err);
+          // Log only the message, never the raw error object — a Gaxios
+          // error's `.config` carries the outbound request's headers,
+          // including the OAuth2Client's `Authorization: Bearer <token>`.
+          console.error('[youtube] poll error:', err instanceof Error ? err.message : err);
         }
         await sleep(this.adaptive.nextInterval());
       }
