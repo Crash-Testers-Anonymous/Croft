@@ -9,7 +9,7 @@ import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { type ConditionNode, evaluateConditionTree } from './conditions.js';
 import { actionStepRegistry } from './plugins/registry.js';
-import { publishEvent } from './redis.js';
+import { publishEvent, tryAcquireCooldown } from './redis.js';
 import type { LoadedAction } from './repo.js';
 import * as repo from './repo.js';
 
@@ -17,6 +17,18 @@ export interface ExecutorDeps {
   db: Database;
   publisher: Redis;
 }
+
+/** What runAction actually needs — deliberately NOT LoadedAction, which also carries a `trigger`
+ * that only exists for actions reached through event-trigger matching. Actions run "by id" (the
+ * WS DoAction request, the REST test-fire endpoint, scheduled triggers, points.redeem's linked
+ * action) have no trigger context, so making it optional-but-typed-as-required and papering over
+ * that with `undefined as never` was a type hole waiting to become a null deref. */
+type RunnableAction = Pick<LoadedAction, 'id' | 'name' | 'steps'>;
+
+/** Runaway-chain backstop for points.redeem's linked-action firing (see runAction below) — a
+ * redemption item linked to an action that (directly or transitively) redeems itself would
+ * otherwise recurse forever. */
+const MAX_ACTION_CHAIN_DEPTH = 5;
 
 function buildContext(deps: ExecutorDeps, event: StreamEvent): ActionStepContext {
   return {
@@ -31,9 +43,10 @@ function buildContext(deps: ExecutorDeps, event: StreamEvent): ActionStepContext
 
 /** Runs one action's ordered steps sequentially against a triggering event. Stops early if a step fails. */
 export async function runAction(
-  action: LoadedAction,
+  action: RunnableAction,
   event: StreamEvent,
   deps: ExecutorDeps,
+  chainDepth = 0,
 ): Promise<{ ok: boolean; ranSteps: number }> {
   const context = buildContext(deps, event);
   let ranSteps = 0;
@@ -57,15 +70,27 @@ export async function runAction(
     ) {
       break;
     }
+    // points.redeem reports a linkedActionId when the redeemed item's fulfillment type is
+    // 'action_trigger' (see plugins/builtin.ts) — this is the executor side of actually running it,
+    // which the step itself can't do (it only has ActionStepContext, not ExecutorDeps/runActionById).
+    if (step.stepType === 'points.redeem' && chainDepth < MAX_ACTION_CHAIN_DEPTH) {
+      const linkedActionId = (result.output as { linkedActionId?: unknown } | undefined)
+        ?.linkedActionId;
+      if (typeof linkedActionId === 'number') {
+        await runActionById(linkedActionId, event, deps, chainDepth + 1);
+      }
+    }
   }
   return { ok: true, ranSteps };
 }
 
-/** Runs an action by id, loading its steps fresh — used by scheduled triggers and the REST test-fire endpoint. */
+/** Runs an action by id, loading its steps fresh — used by scheduled triggers, the WS DoAction
+ * request, the REST test-fire endpoint, and points.redeem's linked-action chaining. */
 export async function runActionById(
   actionId: number,
   event: StreamEvent,
   deps: ExecutorDeps,
+  chainDepth = 0,
 ): Promise<void> {
   const [action] = await deps.db
     .select()
@@ -74,11 +99,7 @@ export async function runActionById(
     .limit(1);
   if (!action) return;
   const steps = await repo.loadActionSteps(deps.db, actionId);
-  await runAction(
-    { id: action.id, name: action.name, trigger: undefined as never, steps },
-    event,
-    deps,
-  );
+  await runAction({ id: action.id, name: action.name, steps }, event, deps, chainDepth);
 }
 
 /** Evaluates every enabled event-trigger action against an inbound StreamEvent and runs the matches. */
@@ -97,16 +118,17 @@ export async function handleInboundEvent(
     if (!matched) continue;
 
     const cooldownScope = trigger.cooldownScope === 'per-user' ? 'per-user' : 'global';
-    const onCooldown = await repo.isOnCooldown(
-      deps.db,
+    // Atomic check-and-set — see redis.ts's tryAcquireCooldown for why this replaced the old
+    // Postgres read-then-write, which raced under concurrent events.
+    const acquired = await tryAcquireCooldown(
+      deps.publisher,
       trigger.id,
       cooldownScope,
       event.source.userId,
       trigger.cooldownMs,
     );
-    if (onCooldown) continue;
+    if (!acquired) continue;
 
-    await repo.markCooldown(deps.db, trigger.id, cooldownScope, event.source.userId);
     await runAction(action, event, deps);
   }
 }

@@ -10,8 +10,15 @@ import { runSandboxedCode } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { publishCommand } from '../redis.js';
 import * as repo from '../repo.js';
+import { assertPublicHttpUrl } from '../ssrf-guard.js';
 import { CONNECTOR_BY_PLATFORM } from './platform-targets.js';
 import { registerActionStep } from './registry.js';
+
+// One action step can't pin an event handler slot indefinitely — bounds delay's `ms` and
+// http.request's round-trip so a bad/malicious action can't stall the (bounded-concurrency, but
+// still finite) event-handling pool forever.
+const MAX_DELAY_MS = 5 * 60_000;
+const HTTP_REQUEST_TIMEOUT_MS = 10_000;
 
 export interface BuiltinStepDeps {
   db: Database;
@@ -143,7 +150,8 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
     type: 'delay',
     schema: { type: 'object', properties: { ms: { type: 'number' } } },
     async execute(_context, params) {
-      await new Promise((resolve) => setTimeout(resolve, Number(params.ms ?? 0)));
+      const ms = Math.min(Math.max(0, Number(params.ms ?? 0)), MAX_DELAY_MS);
+      await new Promise((resolve) => setTimeout(resolve, ms));
       return { ok: true };
     },
   });
@@ -166,10 +174,13 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
     },
     async execute(_context, params) {
       try {
-        const response = await fetch(String(params.url), {
+        const url = String(params.url ?? '');
+        await assertPublicHttpUrl(url);
+        const response = await fetch(url, {
           method: String(params.method ?? 'GET'),
           headers: { 'content-type': 'application/json' },
           body: params.body ? JSON.stringify(params.body) : undefined,
+          signal: AbortSignal.timeout(HTTP_REQUEST_TIMEOUT_MS),
         });
         return { ok: response.ok, output: { status: response.status } };
       } catch (err) {
