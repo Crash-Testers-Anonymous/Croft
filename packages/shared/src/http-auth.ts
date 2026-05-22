@@ -48,8 +48,16 @@ export function resolveServiceToken(envVar = 'SERVICE_TOKEN'): string | undefine
 
 export interface ServiceAuthOptions {
   serviceName: string;
-  /** Paths that skip auth (webhook receivers with their own signature check, /health). Defaults to ['/health']. */
+  /**
+   * Paths that skip auth. An entry ending in '/' matches as a prefix (e.g. '/audio/' matches
+   * '/audio/<filename>') — for static file serving a browser <audio>/<img> tag fetches directly
+   * and can't attach a Bearer header. Everything else matches exactly. Defaults to ['/health'].
+   */
   publicPaths?: string[];
+}
+
+function isPublicPath(path: string, publicPaths: string[]): boolean {
+  return publicPaths.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p));
 }
 
 /**
@@ -58,7 +66,7 @@ export interface ServiceAuthOptions {
  * meant to blow up `main()` the same way a missing DATABASE_URL does.
  */
 export function requireServiceToken(token: string | undefined, opts: ServiceAuthOptions) {
-  const publicPaths = new Set(opts.publicPaths ?? DEFAULT_PUBLIC_PATHS);
+  const publicPaths = opts.publicPaths ?? DEFAULT_PUBLIC_PATHS;
 
   if (!token) {
     if (process.env.NODE_ENV === 'production') {
@@ -74,7 +82,7 @@ export function requireServiceToken(token: string | undefined, opts: ServiceAuth
   }
 
   return (req: MinimalRequest, res: MinimalResponse, next: MinimalNext): void => {
-    if (!token || publicPaths.has(req.path)) {
+    if (!token || isPublicPath(req.path, publicPaths)) {
       next();
       return;
     }

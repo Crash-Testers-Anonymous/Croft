@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import type { Database } from '@streamtool/db';
-import type { Platform } from '@streamtool/shared';
+import { type Platform, requireServiceToken, resolveServiceToken } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import multer, { MulterError } from 'multer';
 import { AUDIO_CACHE_DIR, contentTypeForFile, getAudioDurationMs, SFX_DIR } from './audio.js';
@@ -62,6 +62,14 @@ const upload = multer({
 
 export function createHttpApp(deps: HttpDeps): Express {
   const app = express();
+  // /audio/ and /sfx-files/ stay public — whatever eventually plays this audio (an overlay's
+  // <audio> element, a browser fetch) can't attach a Bearer header the way a REST client can.
+  app.use(
+    requireServiceToken(resolveServiceToken(), {
+      serviceName: 'tts',
+      publicPaths: ['/health', '/audio/', '/sfx-files/'],
+    }),
+  );
   app.use(express.json());
 
   app.get('/health', (_req, res) => res.json({ service: 'tts', status: 'ok' }));
