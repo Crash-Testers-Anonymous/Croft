@@ -4,14 +4,32 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "echo 'Phase 10: scaffold the actual Next.js app here (next dev)' && exit 1",
-    "build": "echo 'Phase 10: scaffold the actual Next.js app here (next build)' && exit 0",
-    "start": "echo 'Phase 10: scaffold the actual Next.js app here (next start)' && exit 1"
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint"
   },
   "dependencies": {
-    "@streamtool/shared": "*"
+    "@monaco-editor/react": "^4.7.0",
+    "@streamtool/db": "*",
+    "@streamtool/shared": "*",
+    "bcryptjs": "^2.4.3",
+    "drizzle-orm": "^0.36.4",
+    "iron-session": "^8.0.4",
+    "next": "16.3.0",
+    "openid-client": "^6.1.7",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
-    "typescript": "^5.7.3"
+    "@tailwindcss/postcss": "^4",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.3.0",
+    "tailwindcss": "^4",
+    "typescript": "^5"
   }
 }

@@ -22,6 +22,13 @@
       "when": 1785537099082,
       "tag": "0002_green_arachne",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1785815518607,
+      "tag": "0003_slippery_whistler",
+      "breakpoints": true
     }
   ]
 }
