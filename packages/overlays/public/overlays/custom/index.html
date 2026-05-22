@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>custom overlay</title>
+    <!--
+      Blank starter template. Copy this folder's index.html into
+      packages/overlays/user/<your-name>.html (or a
+      packages/overlays/user/<your-name>/index.html folder if you need
+      separate CSS/JS files) and it'll be auto-discovered and served at
+      /overlays/user/<your-name>.
+
+      streamtool.js is auto-injected into every overlay page — no <script
+      src> needed here. It exposes a global `streamtool`:
+
+        streamtool.on('follow', (event) => { ... })   // one event type
+        streamtool.on('*', (event) => { ... })         // everything this
+                                                         // overlay receives
+        streamtool.send({ type: 'my.message', data: {} }) // send upstream
+        streamtool.ready(() => { ... })                // WS handshake done
+        streamtool.config                              // set once ready
+
+      `event` is a StreamEvent (see @streamtool/shared): { id, timestamp,
+      platform, type, source: { userId, username, displayName, avatarUrl },
+      data, raw }.
+
+      Custom overlays (the 'custom' built-in and anything you drop in
+      user/) receive every event this overlays service forwards — no
+      server-side event-type filter is applied, unlike the built-in
+      templates.
+    -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        overflow: hidden;
+        font-family: 'Segoe UI', Arial, sans-serif;
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="output"></div>
+    <script>
+      streamtool.on('*', (event) => {
+        var el = document.createElement('div');
+        el.textContent = `${event.type} from ${event.source.displayName}`;
+        document.getElementById('output').appendChild(el);
+      });
+    </script>
+  </body>
+</html>
