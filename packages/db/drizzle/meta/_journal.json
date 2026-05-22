@@ -38,13 +38,6 @@
       "breakpoints": true
     },
     {
-      "idx": 4,
-      "version": "7",
-      "when": 1785815864303,
-      "tag": "0004_confused_bullseye",
-      "breakpoints": true
-    },
-    {
       "idx": 5,
       "version": "7",
       "when": 1785817488889,
