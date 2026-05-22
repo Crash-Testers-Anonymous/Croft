@@ -20,9 +20,17 @@ export interface ChatTtsSettings {
 
 export type EngineName = 'piper' | 'elevenlabs' | 'azure' | 'google';
 
+export interface CostControlSettings {
+  /** Total characters billed engines (elevenlabs/azure/google) may synthesize per UTC day before falling back to piper. 0 = unlimited. */
+  dailyCloudCharacterBudget: number;
+  /** Minimum time between cloud-engine speaks for the same platform+userId — protects the daily budget from one user's chat spam. 0 = no cooldown. */
+  perUserCloudCooldownMs: number;
+}
+
 export interface TtsSettings {
   defaultEngine: EngineName;
   chatTts: ChatTtsSettings;
+  costControl: CostControlSettings;
 }
 
 const DEFAULT_SETTINGS: TtsSettings = {
@@ -33,6 +41,10 @@ const DEFAULT_SETTINGS: TtsSettings = {
     blockedWords: [],
     maxMessageLength: 200,
   },
+  costControl: {
+    dailyCloudCharacterBudget: 20_000,
+    perUserCloudCooldownMs: 15_000,
+  },
 };
 
 export async function getTtsSettings(db: Database): Promise<TtsSettings> {
@@ -41,6 +53,10 @@ export async function getTtsSettings(db: Database): Promise<TtsSettings> {
   return {
     defaultEngine: (config.defaultEngine as EngineName) ?? DEFAULT_SETTINGS.defaultEngine,
     chatTts: { ...DEFAULT_SETTINGS.chatTts, ...(config.chatTts as Partial<ChatTtsSettings>) },
+    costControl: {
+      ...DEFAULT_SETTINGS.costControl,
+      ...(config.costControl as Partial<CostControlSettings>),
+    },
   };
 }
 

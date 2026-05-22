@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './fetch-timeout.js';
 import type { SynthesizeResult, TtsEngine } from './types.js';
 
 const DEFAULT_VOICE = 'en-US-Standard-C';
@@ -13,7 +14,7 @@ export function createGoogleEngine(apiKey: string): TtsEngine {
       const langMatch = voice.match(/^[a-z]{2}-[A-Z]{2}/);
       const languageCode = langMatch ? langMatch[0] : 'en-US';
 
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
         {
           method: 'POST',

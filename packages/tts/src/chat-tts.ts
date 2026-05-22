@@ -10,6 +10,7 @@ import { STREAM_EVENTS_CHANNEL, type StreamEvent, type UserLevel } from '@stream
 import type { Redis } from 'ioredis';
 import type { PlaybackQueue } from './queue.js';
 import * as repo from './repo.js';
+import { getCachedTtsSettings } from './settings-cache.js';
 
 const USER_LEVEL_RANK: Record<UserLevel, number> = {
   everyone: 0,
@@ -50,7 +51,7 @@ async function handleChatMessage(
   db: Database,
   queue: PlaybackQueue,
 ): Promise<void> {
-  const settings = await repo.getTtsSettings(db);
+  const settings = await getCachedTtsSettings(db);
   if (!settings.chatTts.enabled) return;
   if (settings.chatTts.platforms && !settings.chatTts.platforms.includes(event.platform)) return;
 

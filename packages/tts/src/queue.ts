@@ -11,6 +11,11 @@ export type QueuePriority = 'alert' | 'event' | 'chat';
 
 const PRIORITY_RANK: Record<QueuePriority, number> = { alert: 0, event: 1, chat: 2 };
 
+/** Backstop for engines/spawns that don't have (or fail to honor) their own timeout — never blocks the queue forever. */
+const DEFAULT_RESOLVE_TIMEOUT_MS = 90_000;
+const DEFAULT_MAX_DURATION_MS = 120_000;
+const DEFAULT_MAX_PENDING = 200;
+
 export interface QueueItem {
   id: string;
   type: QueueItemType;
@@ -24,6 +29,8 @@ export interface ResolvedAudio {
   url: string;
   contentType: string;
   durationMs: number;
+  /** Deletes the underlying file(s), if any — called once the item has finished/been skipped/discarded. Omit for persisted library content (SFX) that must survive past this play. */
+  cleanup?: () => Promise<void>;
 }
 
 export interface NowPlaying {
@@ -31,32 +38,43 @@ export interface NowPlaying {
   audioUrl: string;
   contentType: string;
   durationMs: number;
+  /** True when the resolved audio was longer than maxDurationMs and got cut off. */
+  truncated: boolean;
   startedAt: string;
 }
 
 export interface QueueState {
   current: NowPlaying | null;
   pending: QueueItem[];
+  droppedCount: number;
 }
 
 export interface PlaybackQueueDeps {
-  /** Synthesizes/looks up/fetches the item's audio. Throwing skips the item and logs. */
+  /** Synthesizes/looks up/fetches the item's audio. Throwing (or timing out) skips the item and logs. */
   resolveAudio: (item: QueueItem) => Promise<ResolvedAudio>;
   /** Called once an item has actually finished (or been skipped) playing. */
   onHistory: (item: QueueItem) => void;
   /** Called after every state change — publish to Redis/REST callers here. */
   onUpdate: (state: QueueState) => void;
   onError?: (item: QueueItem, err: unknown) => void;
+  /** Called when an item is dropped to stay under maxPending — surface this so the dashboard can show it happened. */
+  onDropped?: (item: QueueItem) => void;
   /** Hard cap in case duration probing is wildly wrong — never blocks the queue forever. Default 2 minutes. */
   maxDurationMs?: number;
+  /** Backstop timeout around resolveAudio in case an engine/spawn hangs without honoring its own timeout. Default 90s. */
+  resolveTimeoutMs?: number;
+  /** Caps `pending` — past this, the oldest lowest-priority item is dropped to make room. Default 200. */
+  maxPending?: number;
 }
 
 export class PlaybackQueue {
   private pending: QueueItem[] = [];
   private current: NowPlaying | null = null;
+  private currentCleanup: (() => Promise<void>) | null = null;
   private resolving: QueueItem | null = null;
   private readonly skippedWhileResolving = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private droppedCount = 0;
 
   constructor(private readonly deps: PlaybackQueueDeps) {}
 
@@ -72,17 +90,15 @@ export class PlaybackQueue {
       payload,
       enqueuedAt: new Date().toISOString(),
     };
-    this.pending.push(item);
-    // Array.prototype.sort is stable (guaranteed since ES2019) — a full
-    // re-sort on every enqueue still preserves FIFO order within a priority.
-    this.pending.sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]);
+    this.insertSorted(item);
+    this.enforceCapacity();
     this.emit();
     void this.tryPlayNext();
     return item;
   }
 
   getState(): QueueState {
-    return { current: this.current, pending: [...this.pending] };
+    return { current: this.current, pending: [...this.pending], droppedCount: this.droppedCount };
   }
 
   /** Removes a pending item, or skips it if it's currently playing/resolving. Returns false if no match. */
@@ -107,14 +123,43 @@ export class PlaybackQueue {
     if (this.current) {
       this.clearTimer();
       const finished = this.current.item;
+      const cleanup = this.currentCleanup;
       this.current = null;
+      this.currentCleanup = null;
       this.deps.onHistory(finished);
       this.emit();
+      void cleanup?.().catch((err) =>
+        this.deps.onError?.(finished, new Error(`cleanup failed: ${(err as Error).message}`)),
+      );
       void this.tryPlayNext();
       return;
     }
     if (this.resolving) {
       this.skippedWhileResolving.add(this.resolving.id);
+    }
+  }
+
+  /** Inserts keeping priority order (alert < event < chat) while preserving FIFO within a tier — O(n) shift, no full re-sort. */
+  private insertSorted(item: QueueItem): void {
+    const rank = PRIORITY_RANK[item.priority];
+    let i = this.pending.length;
+    while (i > 0 && PRIORITY_RANK[this.pending[i - 1].priority] > rank) {
+      i--;
+    }
+    this.pending.splice(i, 0, item);
+  }
+
+  /** Drops the oldest item at the worst present priority tier until back under the cap. */
+  private enforceCapacity(): void {
+    const max = this.deps.maxPending ?? DEFAULT_MAX_PENDING;
+    while (this.pending.length > max) {
+      // pending is priority-sorted ascending rank, so the tail holds the
+      // worst tier; its first entry is the oldest one in that tier.
+      const worstRank = PRIORITY_RANK[this.pending[this.pending.length - 1].priority];
+      const index = this.pending.findIndex((i) => PRIORITY_RANK[i.priority] === worstRank);
+      const [dropped] = this.pending.splice(index, 1);
+      this.droppedCount++;
+      this.deps.onDropped?.(dropped);
     }
   }
 
@@ -131,29 +176,47 @@ export class PlaybackQueue {
     this.resolving = item;
     this.emit();
 
+    const timeoutMs = this.deps.resolveTimeoutMs ?? DEFAULT_RESOLVE_TIMEOUT_MS;
     let resolved: ResolvedAudio | null = null;
     try {
-      resolved = await this.deps.resolveAudio(item);
+      resolved = await Promise.race([
+        this.deps.resolveAudio(item),
+        new Promise<never>((_, reject) => {
+          setTimeout(
+            () => reject(new Error(`resolveAudio timed out after ${timeoutMs}ms`)),
+            timeoutMs,
+          );
+        }),
+      ]);
     } catch (err) {
       this.deps.onError?.(item, err);
     }
     this.resolving = null;
 
     // Skipped/removed while resolving (a slow cloud API call, a yt-dlp
-    // fetch) — never played, so no history entry, just move on.
-    if (this.skippedWhileResolving.delete(item.id) || !resolved) {
+    // fetch) — never played, so no history entry. Still clean up any file
+    // it managed to produce before losing the race, or it leaks on disk.
+    if (this.skippedWhileResolving.delete(item.id)) {
+      void resolved?.cleanup?.().catch(() => {});
+      void this.tryPlayNext();
+      return;
+    }
+    if (!resolved) {
       void this.tryPlayNext();
       return;
     }
 
-    const durationMs = Math.min(resolved.durationMs, this.deps.maxDurationMs ?? 120_000);
+    const maxDurationMs = this.deps.maxDurationMs ?? DEFAULT_MAX_DURATION_MS;
+    const durationMs = Math.min(resolved.durationMs, maxDurationMs);
     this.current = {
       item,
       audioUrl: resolved.url,
       contentType: resolved.contentType,
       durationMs,
+      truncated: resolved.durationMs > maxDurationMs,
       startedAt: new Date().toISOString(),
     };
+    this.currentCleanup = resolved.cleanup ?? null;
     this.emit();
     this.timer = setTimeout(() => this.advance(), durationMs);
   }
@@ -161,10 +224,15 @@ export class PlaybackQueue {
   private advance(): void {
     if (!this.current) return;
     const finished = this.current.item;
+    const cleanup = this.currentCleanup;
     this.current = null;
+    this.currentCleanup = null;
     this.timer = null;
     this.deps.onHistory(finished);
     this.emit();
+    void cleanup?.().catch((err) =>
+      this.deps.onError?.(finished, new Error(`cleanup failed: ${(err as Error).message}`)),
+    );
     void this.tryPlayNext();
   }
 
