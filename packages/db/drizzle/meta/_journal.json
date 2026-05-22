@@ -43,6 +43,13 @@
       "when": 1785815864303,
       "tag": "0004_confused_bullseye",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1785817488889,
+      "tag": "0005_mute_raider",
+      "breakpoints": true
     }
   ]
 }
