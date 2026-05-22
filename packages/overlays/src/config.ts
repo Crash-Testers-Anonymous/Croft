@@ -13,3 +13,9 @@ export const BUILTIN_OVERLAYS_DIR = fileURLToPath(new URL('../public/overlays', 
 // docker-compose.yml for the volume mount.
 export const USER_OVERLAYS_DIR =
   process.env.USER_OVERLAYS_DIR ?? fileURLToPath(new URL('../user', import.meta.url));
+
+// Shared secret gating the overlay WS firehose and mutating REST endpoints.
+// Unset = no auth, same "fine for local dev" convention as core's
+// CORE_WS_TOKEN — but overlays ship chat/donor PII over an unauthenticated
+// WS with no CORS protection, so this should always be set outside dev.
+export const OVERLAYS_TOKEN = process.env.OVERLAYS_TOKEN;

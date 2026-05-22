@@ -13,10 +13,22 @@ export type ResetPeriod = 'session' | 'daily' | 'monthly' | 'all-time';
 
 export interface TipCupConfig {
   resetPeriod: ResetPeriod;
+  timezone: string;
   goalUnits: number;
   unitLabel: string;
   conversionRates: Record<string, number>;
 }
+
+/** Event types extractUnits() can ever produce a non-null result for — lets callers skip
+ * touching config/DB entirely for the chat.message-per-second hot path. */
+export const FINANCIAL_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'cheer',
+  'subscribe',
+  'subscribe.gift',
+  'superchat',
+  'gift',
+  'donation',
+]);
 
 // Sane defaults, overridable per-streamer via PATCH /overlays/tip-cup/config.
 // Values are "how many of this unit equal 1 configured unit (unitLabel)".
@@ -28,31 +40,51 @@ const DEFAULT_RATES: Record<string, number> = {
   'youtube.subscribe': 4.99, // flat estimate per new/upgraded membership
   'youtube.gift.membership': 4.99, // per gifted membership
   'tiktok.gift.diamond': 0.005,
-  'donation.default': 1, // donation/superchat events already carry a real currency amount
+  'donation.default': 1, // assumed already denominated in the configured unit (unitLabel)
+  // approximate, streamer-overridable — converts a currency-tagged donation/superchat amount
+  // into the configured unit; USD 1.0 is the implicit baseline if unitLabel is a $ amount
+  'donation.currency.USD': 1,
+  'donation.currency.EUR': 0.92,
+  'donation.currency.GBP': 0.79,
+  'donation.currency.JPY': 149,
+  'donation.currency.CAD': 1.36,
+  'donation.currency.AUD': 1.51,
 };
 
 const CONFIG_ROW_ID = 1;
 
+function toConfig(row: typeof tipCupConfig.$inferSelect): TipCupConfig {
+  return {
+    resetPeriod: row.resetPeriod as ResetPeriod,
+    timezone: row.timezone,
+    goalUnits: row.goalUnits,
+    unitLabel: row.unitLabel,
+    conversionRates: { ...DEFAULT_RATES, ...row.conversionRates },
+  };
+}
+
+// In-memory cache so the hot event path (one Postgres round trip per financial event) doesn't
+// hit the DB — invalidated on every updateTipCupConfig() call, refetched lazily after that.
+let cached: TipCupConfig | null = null;
+
 export async function getTipCupConfig(db: Database): Promise<TipCupConfig> {
+  if (cached) return cached;
+
   const [row] = await db.select().from(tipCupConfig).where(eq(tipCupConfig.id, CONFIG_ROW_ID));
   if (row) {
-    return {
-      resetPeriod: row.resetPeriod as ResetPeriod,
-      goalUnits: row.goalUnits,
-      unitLabel: row.unitLabel,
-      conversionRates: { ...DEFAULT_RATES, ...row.conversionRates },
-    };
+    cached = toConfig(row);
+    return cached;
   }
-  const [created] = await db
+
+  // race-safe: two concurrent first-events both take this path, onConflictDoNothing lets the
+  // loser's insert become a no-op instead of a unique-violation, then both re-select the winner's row
+  await db
     .insert(tipCupConfig)
-    .values({ id: CONFIG_ROW_ID, resetPeriod: 'session', goalUnits: 100, unitLabel: '$' })
-    .returning();
-  return {
-    resetPeriod: created.resetPeriod as ResetPeriod,
-    goalUnits: created.goalUnits,
-    unitLabel: created.unitLabel,
-    conversionRates: { ...DEFAULT_RATES, ...created.conversionRates },
-  };
+    .values({ id: CONFIG_ROW_ID })
+    .onConflictDoNothing({ target: tipCupConfig.id });
+  const [created] = await db.select().from(tipCupConfig).where(eq(tipCupConfig.id, CONFIG_ROW_ID));
+  cached = toConfig(created);
+  return cached;
 }
 
 export async function updateTipCupConfig(
@@ -64,12 +96,14 @@ export async function updateTipCupConfig(
     .update(tipCupConfig)
     .set({
       ...(patch.resetPeriod ? { resetPeriod: patch.resetPeriod } : {}),
+      ...(patch.timezone ? { timezone: patch.timezone } : {}),
       ...(patch.goalUnits !== undefined ? { goalUnits: patch.goalUnits } : {}),
       ...(patch.unitLabel ? { unitLabel: patch.unitLabel } : {}),
       ...(patch.conversionRates ? { conversionRates: patch.conversionRates } : {}),
       updatedAt: new Date(),
     })
     .where(eq(tipCupConfig.id, CONFIG_ROW_ID));
+  cached = null;
   return getTipCupConfig(db);
 }
 
@@ -80,17 +114,46 @@ export function markSessionStart(): void {
   sessionStartedAt = new Date();
 }
 
-export function currentPeriodKey(resetPeriod: ResetPeriod, now = new Date()): string {
+/** yyyy-mm-dd / yyyy-mm in the given IANA zone, not UTC — a streamer well west of UTC
+ * would otherwise see their "daily" goal reset mid-afternoon local time. */
+function localDateParts(
+  date: Date,
+  timezone: string,
+): { year: string; month: string; day: string } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+  return { year: get('year'), month: get('month'), day: get('day') };
+}
+
+export function currentPeriodKey(
+  resetPeriod: ResetPeriod,
+  timezone = 'UTC',
+  now = new Date(),
+): string {
   switch (resetPeriod) {
     case 'session':
       return `session:${sessionStartedAt.toISOString()}`;
-    case 'daily':
-      return `daily:${now.toISOString().slice(0, 10)}`;
-    case 'monthly':
-      return `monthly:${now.toISOString().slice(0, 7)}`;
+    case 'daily': {
+      const { year, month, day } = localDateParts(now, timezone);
+      return `daily:${year}-${month}-${day}`;
+    }
+    case 'monthly': {
+      const { year, month } = localDateParts(now, timezone);
+      return `monthly:${year}-${month}`;
+    }
     case 'all-time':
       return 'all-time';
   }
+}
+
+function currencyRate(rates: Record<string, number>, currency: unknown): number {
+  if (typeof currency !== 'string') return rates['donation.default'] ?? 1;
+  return rates[`donation.currency.${currency.toUpperCase()}`] ?? rates['donation.default'] ?? 1;
 }
 
 /** Returns the number of configured units this event contributes, or null if it's not financial. */
@@ -121,8 +184,9 @@ export function extractUnits(event: StreamEvent, rates: Record<string, number>):
       );
     }
     case 'superchat': {
+      // amountMicros is denominated in event.data.currency, not necessarily the configured unit
       const amountMicros = Number(event.data.amountMicros ?? 0);
-      return (amountMicros / 1_000_000) * rate('donation.default', 1);
+      return amountMicros / 1_000_000 / currencyRate(rates, event.data.currency);
     }
     case 'gift': {
       if (event.platform === 'youtube') {
@@ -139,7 +203,7 @@ export function extractUnits(event: StreamEvent, rates: Record<string, number>):
     }
     case 'donation': {
       const amount = Number(event.data.amount ?? event.data.amountUsd ?? 0);
-      return amount * rate('donation.default', 1);
+      return event.data.currency ? amount / currencyRate(rates, event.data.currency) : amount;
     }
     default:
       return null;

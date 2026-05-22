@@ -153,6 +153,9 @@ export const tipCupTotals = pgTable('tip_cup_totals', {
 export const tipCupConfig = pgTable('tip_cup_config', {
   id: serial('id').primaryKey(),
   resetPeriod: varchar('reset_period', { length: 16 }).default('session').notNull(), // 'session'|'daily'|'monthly'|'all-time'
+  // IANA zone (e.g. 'America/Los_Angeles') the daily/monthly period boundary is computed in —
+  // without this, "daily" resets at midnight UTC regardless of where the streamer actually is.
+  timezone: varchar('timezone', { length: 64 }).default('UTC').notNull(),
   goalUnits: real('goal_units').default(100).notNull(),
   unitLabel: varchar('unit_label', { length: 16 }).default('$').notNull(),
   conversionRates: jsonb('conversion_rates').$type<Record<string, number>>().default({}).notNull(),
