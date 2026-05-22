@@ -111,4 +111,27 @@ describe('requireServiceToken', () => {
     expect(called).toBe(true);
     expect(res.statusCode).toBe(0);
   });
+
+  it('treats a publicPaths entry ending in "/" as a prefix, everything else as exact', () => {
+    const middleware = requireServiceToken('correct-token', {
+      serviceName: 'test',
+      publicPaths: ['/health', '/audio/'],
+    });
+
+    const audioRes = fakeRes();
+    let audioCalled = false;
+    middleware(fakeReq('/audio/some-file.mp3'), audioRes as never, () => {
+      audioCalled = true;
+    });
+    expect(audioCalled).toBe(true);
+
+    // '/audioz' must not match the '/audio/' prefix.
+    const notAudioRes = fakeRes();
+    let notAudioCalled = false;
+    middleware(fakeReq('/audioz'), notAudioRes as never, () => {
+      notAudioCalled = true;
+    });
+    expect(notAudioCalled).toBe(false);
+    expect(notAudioRes.statusCode).toBe(401);
+  });
 });
