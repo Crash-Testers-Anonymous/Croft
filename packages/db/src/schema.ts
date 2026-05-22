@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  real,
   serial,
   text,
   timestamp,
@@ -132,6 +133,30 @@ export const overlays = pgTable('overlays', {
   type: varchar('type', { length: 16 }).notNull(), // 'builtin' | 'user'
   filePath: text('file_path').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+/**
+ * Running totals for the tip-cup/support-meter overlay, keyed by a period key
+ * derived from tipCupConfig.resetPeriod (e.g. 'session', 'daily:2026-08-03',
+ * 'monthly:2026-08', 'all-time'). Not a ledger — just an upserted counter,
+ * incremented as financial StreamEvents (cheer, subscribe, superchat, gift,
+ * donation, ...) arrive, normalized to one unit via tipCupConfig.conversionRates.
+ */
+export const tipCupTotals = pgTable('tip_cup_totals', {
+  id: serial('id').primaryKey(),
+  periodKey: varchar('period_key', { length: 64 }).notNull().unique(),
+  totalUnits: real('total_units').default(0).notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** Singleton config row (id 1) for the tip-cup overlay's reset period, goal, and per-source conversion rates. */
+export const tipCupConfig = pgTable('tip_cup_config', {
+  id: serial('id').primaryKey(),
+  resetPeriod: varchar('reset_period', { length: 16 }).default('session').notNull(), // 'session'|'daily'|'monthly'|'all-time'
+  goalUnits: real('goal_units').default(100).notNull(),
+  unitLabel: varchar('unit_label', { length: 16 }).default('$').notNull(),
+  conversionRates: jsonb('conversion_rates').$type<Record<string, number>>().default({}).notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
 // --- TTS / SFX (Phase 8) ---
