@@ -69,13 +69,23 @@ export async function discoverPlugins(rootDir: string): Promise<DiscoveredPlugin
       const raw = await readFile(manifestPath, 'utf8');
       const manifest = JSON.parse(raw) as PluginManifest;
       validateManifest(manifest, manifestPath);
-      found.push({ manifest, entryPath: path.join(dir, manifest.entry), dir });
+      found.push({ manifest, entryPath: resolveEntryPath(dir, manifest.entry), dir });
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue; // not a plugin dir
       console.warn(`[plugin-loader] skipping ${dir}: ${(err as Error).message}`);
     }
   }
   return found;
+}
+
+/** Resolves manifest.entry under the plugin's own dir and refuses to leave it — a manifest is untrusted input. */
+function resolveEntryPath(dir: string, entry: string): string {
+  const root = path.resolve(dir) + path.sep;
+  const resolved = path.resolve(dir, entry);
+  if (!resolved.startsWith(root)) {
+    throw new Error(`plugin entry "${entry}" escapes its plugin directory "${dir}"`);
+  }
+  return resolved;
 }
 
 function validateManifest(manifest: PluginManifest, source: string): void {

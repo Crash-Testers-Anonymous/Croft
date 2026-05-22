@@ -78,7 +78,15 @@ export type EventType =
   | 'midi.note'
   | 'midi.cc'
   | 'kofi.donation'
-  | 'discord.message';
+  | 'discord.message'
+  | 'vtubestudio.tracking.lost'
+  | 'vtubestudio.tracking.found'
+  // Generic connections (Phase 6) — the streamer-configured "logical" event
+  // type lives in `data.eventType` / `data.instanceName` rather than here,
+  // since these two cover an open set of third-party services the fixed
+  // EventType union can't enumerate in advance.
+  | 'websocket.client.message'
+  | 'http.poll.change';
 
 export interface StreamEventSource {
   userId: string;
@@ -111,6 +119,9 @@ export const STREAM_EVENTS_CHANNEL = 'streamtool:events';
 
 /** Redis pub/sub channel core dispatches outbound commands on. Connector/integration/tts/ai services subscribe and filter by `target`. */
 export const COMMANDS_CHANNEL = 'streamtool:commands';
+
+/** Redis pub/sub channel the tts service publishes queue state on after every change — dashboard subscribes for a live "now playing" view. */
+export const TTS_QUEUE_CHANNEL = 'streamtool:tts:queue';
 
 export interface OutboundCommand {
   target: string; // 'twitch' | 'youtube' | 'tiktok' | 'integrations' | 'tts' | 'ai' | 'overlays'

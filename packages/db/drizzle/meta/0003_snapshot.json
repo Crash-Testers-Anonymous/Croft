@@ -1,5 +1,5 @@
 {
-  "id": "39390e6a-107f-4d13-93a8-fa635776ef69",
+  "id": "262f259b-bd55-412b-b252-bbd8a72c6cd4",
   "prevId": "67235623-aeb5-4d01-b089-f1edf3c73d09",
   "version": "7",
   "dialect": "postgresql",
@@ -437,9 +437,10 @@
         },
         "balance": {
           "name": "balance",
-          "type": "bigserial",
+          "type": "bigint",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": 0
         },
         "updated_at": {
           "name": "updated_at",
@@ -1359,24 +1360,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "twitch_user_id": {
-          "name": "twitch_user_id",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "youtube_user_id": {
-          "name": "youtube_user_id",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "keycloak_sub": {
-          "name": "keycloak_sub",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -1394,27 +1377,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "username"
-          ]
-        },
-        "users_twitch_user_id_unique": {
-          "name": "users_twitch_user_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "twitch_user_id"
-          ]
-        },
-        "users_youtube_user_id_unique": {
-          "name": "users_youtube_user_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "youtube_user_id"
-          ]
-        },
-        "users_keycloak_sub_unique": {
-          "name": "users_keycloak_sub_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "keycloak_sub"
           ]
         }
       },

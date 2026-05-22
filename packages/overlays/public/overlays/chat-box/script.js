@@ -1,0 +1,102 @@
+(() => {
+  var MAX_VISIBLE = 40;
+  var FADE_AFTER_MS = 25000;
+  var container = document.getElementById('messages');
+
+  function isSafeImageUrl(url) {
+    try {
+      const parsed = new URL(url, window.location.href);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  /** Twitch chat carries { [emoteId]: ["start-end", ...] } offsets into the raw text.
+   * Returns an array of DOM nodes (text + <img>) — never a string — so an emoteId or
+   * avatarUrl containing markup can't reach innerHTML. */
+  function renderTwitchText(text, emoteOffsets) {
+    var ranges = [];
+    Object.keys(emoteOffsets || {}).forEach((emoteId) => {
+      (emoteOffsets[emoteId] || []).forEach((range) => {
+        var parts = String(range).split('-');
+        var start = Number(parts[0]);
+        var end = Number(parts[1]);
+        if (!Number.isNaN(start) && !Number.isNaN(end) && /^[a-zA-Z0-9_-]+$/.test(emoteId)) {
+          ranges.push({ start: start, end: end, emoteId: emoteId });
+        }
+      });
+    });
+    if (ranges.length === 0) return [document.createTextNode(text)];
+
+    ranges.sort((a, b) => a.start - b.start);
+
+    var nodes = [];
+    var cursor = 0;
+    ranges.forEach((r) => {
+      if (r.start < cursor) return; // overlapping/out-of-order, skip defensively
+      nodes.push(document.createTextNode(text.slice(cursor, r.start)));
+      var img = document.createElement('img');
+      img.className = 'emote';
+      img.alt = '';
+      img.src = `https://static-cdn.jtvnw.net/emoticons/v2/${r.emoteId}/default/dark/3.0`;
+      nodes.push(img);
+      cursor = r.end + 1;
+    });
+    nodes.push(document.createTextNode(text.slice(cursor)));
+    return nodes;
+  }
+
+  /** Always returns an array of DOM nodes. */
+  function messageNodes(event) {
+    if (event.type === 'chat.command') {
+      const commandText = `!${event.data.command || ''} ${(event.data.args || []).join(' ')}`;
+      return [document.createTextNode(commandText)];
+    }
+    var text = event.data.text || event.data.message || '';
+    if (event.platform === 'twitch' && event.data.emoteOffsets) {
+      return renderTwitchText(text, event.data.emoteOffsets);
+    }
+    return [document.createTextNode(text)];
+  }
+
+  function addMessage(event) {
+    var name = event.source?.displayName || 'unknown';
+    var el = document.createElement('div');
+    el.className = 'message';
+
+    if (event.source?.avatarUrl && isSafeImageUrl(event.source.avatarUrl)) {
+      const avatar = document.createElement('img');
+      avatar.className = 'avatar';
+      avatar.alt = '';
+      avatar.src = event.source.avatarUrl; // assigning .src (not building markup) can't break out of the attribute
+      el.appendChild(avatar);
+    }
+
+    var body = document.createElement('span');
+    var nameEl = document.createElement('span');
+    nameEl.className = 'name';
+    nameEl.textContent = `${name}:`;
+    body.appendChild(nameEl);
+    messageNodes(event).forEach((node) => {
+      body.appendChild(node);
+    });
+    el.appendChild(body);
+
+    container.appendChild(el);
+
+    while (container.children.length > MAX_VISIBLE) {
+      container.removeChild(container.firstChild);
+    }
+
+    setTimeout(() => {
+      el.classList.add('fading');
+      setTimeout(() => {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }, 1000);
+    }, FADE_AFTER_MS);
+  }
+
+  streamtool.on('chat.message', addMessage);
+  streamtool.on('chat.command', addMessage);
+})();

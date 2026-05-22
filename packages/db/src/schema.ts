@@ -1,10 +1,12 @@
 import {
+  bigint,
   bigserial,
   boolean,
   index,
   integer,
   jsonb,
   pgTable,
+  real,
   serial,
   text,
   timestamp,
@@ -142,6 +144,33 @@ export const overlays = pgTable('overlays', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+/**
+ * Running totals for the tip-cup/support-meter overlay, keyed by a period key
+ * derived from tipCupConfig.resetPeriod (e.g. 'session', 'daily:2026-08-03',
+ * 'monthly:2026-08', 'all-time'). Not a ledger — just an upserted counter,
+ * incremented as financial StreamEvents (cheer, subscribe, superchat, gift,
+ * donation, ...) arrive, normalized to one unit via tipCupConfig.conversionRates.
+ */
+export const tipCupTotals = pgTable('tip_cup_totals', {
+  id: serial('id').primaryKey(),
+  periodKey: varchar('period_key', { length: 64 }).notNull().unique(),
+  totalUnits: real('total_units').default(0).notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** Singleton config row (id 1) for the tip-cup overlay's reset period, goal, and per-source conversion rates. */
+export const tipCupConfig = pgTable('tip_cup_config', {
+  id: serial('id').primaryKey(),
+  resetPeriod: varchar('reset_period', { length: 16 }).default('session').notNull(), // 'session'|'daily'|'monthly'|'all-time'
+  // IANA zone (e.g. 'America/Los_Angeles') the daily/monthly period boundary is computed in —
+  // without this, "daily" resets at midnight UTC regardless of where the streamer actually is.
+  timezone: varchar('timezone', { length: 64 }).default('UTC').notNull(),
+  goalUnits: real('goal_units').default(100).notNull(),
+  unitLabel: varchar('unit_label', { length: 16 }).default('$').notNull(),
+  conversionRates: jsonb('conversion_rates').$type<Record<string, number>>().default({}).notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 // --- TTS / SFX (Phase 8) ---
 
 export const ttsQueueHistory = pgTable('tts_queue_history', {
@@ -155,8 +184,25 @@ export const sfxLibrary = pgTable('sfx_library', {
   id: serial('id').primaryKey(),
   name: varchar('name', { length: 255 }).notNull(),
   filePath: text('file_path').notNull(),
+  durationMs: integer('duration_ms'),
   uploadedAt: timestamp('uploaded_at').defaultNow().notNull(),
 });
+
+/** Per-user TTS voice assignment, keyed by platform+userId — read on every chat/redemption TTS speak. */
+export const voiceProfiles = pgTable(
+  'voice_profiles',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }),
+    engine: varchar('engine', { length: 32 }).notNull(), // 'piper'|'elevenlabs'|'azure'|'google'
+    voiceId: varchar('voice_id', { length: 255 }).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('voice_profiles_platform_user_idx').on(t.platform, t.userId)],
+);
 
 // --- AI personas (Phase 9) ---
 
@@ -234,7 +280,10 @@ export const loyaltyPoints = pgTable(
     platform: varchar('platform', { length: 32 }).notNull(),
     userId: varchar('user_id', { length: 255 }).notNull(),
     username: varchar('username', { length: 255 }).notNull(),
-    balance: bigserial('balance', { mode: 'number' }).notNull(),
+    // Was `bigserial` — a sequence-backed auto-increment column, not a value column. That gave
+    // every install a pointless sequence and a spurious DEFAULT nextval() on any insert that
+    // omitted balance. `bigint` is a plain 64-bit value column, which is what a balance is.
+    balance: bigint('balance', { mode: 'number' }).default(0).notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (t) => [uniqueIndex('loyalty_points_platform_user_idx').on(t.platform, t.userId)],
@@ -328,4 +377,46 @@ export const plugins = pgTable('plugins', {
   type: varchar('type', { length: 16 }).notNull(), // 'platform'|'integration'|'action-step'|'feature'
   enabled: boolean('enabled').default(true).notNull(),
   config: jsonb('config').$type<Record<string, unknown>>().default({}).notNull(),
+});
+
+// --- Generic connections (Phase 6) ---
+//
+// The fixed integrations (StreamElements, OBS, VTube Studio, ...) are one row
+// each in `integrations` above, keyed by name. The two generic integrations
+// (websocket-client, http-poll) instead let the streamer define any number of
+// named instances, so each gets its own table keyed by instance name.
+
+/**
+ * authHeaderValue is encrypted with packages/shared's crypto util before
+ * being written here, same as every other secret column.
+ */
+export const websocketClientInstances = pgTable('websocket_client_instances', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull().unique(),
+  enabled: boolean('enabled').default(true).notNull(),
+  url: text('url').notNull(),
+  authHeaderName: varchar('auth_header_name', { length: 255 }),
+  authHeaderValue: text('auth_header_value'),
+  /** { initialDelayMs, maxDelayMs } for reconnect backoff. */
+  reconnectPolicy: jsonb('reconnect_policy').$type<Record<string, unknown>>().default({}).notNull(),
+  /** JSONPath-based rules mapping an incoming JSON message to a StreamEvent, e.g. [{ eventType, sourcePath, dataPath }]. */
+  mapping: jsonb('mapping').$type<Array<Record<string, unknown>>>().default([]).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/** lastValue caches the last extracted value per instance, needed to diff on the next poll. */
+export const httpPollInstances = pgTable('http_poll_instances', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull().unique(),
+  enabled: boolean('enabled').default(true).notNull(),
+  url: text('url').notNull(),
+  method: varchar('method', { length: 8 }).default('GET').notNull(),
+  headers: jsonb('headers').$type<Record<string, string>>().default({}).notNull(),
+  pollIntervalMs: integer('poll_interval_ms').default(30000).notNull(),
+  jsonPath: varchar('json_path', { length: 512 }).notNull(),
+  diffStrategy: varchar('diff_strategy', { length: 32 }).default('any-change').notNull(), // 'any-change'|'numeric-increase'|'new-array-item'
+  lastValue: jsonb('last_value'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

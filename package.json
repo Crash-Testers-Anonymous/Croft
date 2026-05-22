@@ -19,10 +19,12 @@
     "dev": "docker compose -f docker-compose.yml -f docker-compose.dev.yml up",
     "lint": "biome check .",
     "lint:fix": "biome check . --write",
-    "format": "biome format . --write"
+    "format": "biome format . --write",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.2.0",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
   }
 }

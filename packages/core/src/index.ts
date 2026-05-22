@@ -1,16 +1,19 @@
 import { createServer } from 'node:http';
 import { createDb } from '@streamtool/db';
+import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { createHttpApp } from './http.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
 import { registerDispatchSteps } from './plugins/dispatch.js';
-import { createRedisClients, subscribeToEvents } from './redis.js';
+import { createRedisClients, subscribeToActionsChanged, subscribeToEvents } from './redis.js';
 import * as repo from './repo.js';
 import { startScheduledTriggerLoop, startWatchTimeLoop } from './scheduler.js';
 import { broadcastEvent, broadcastRaw, createWsServer } from './ws.js';
 
 const PORT = Number(process.env.PORT ?? 4000);
-const WS_AUTH_TOKEN = process.env.CORE_WS_TOKEN; // unset = no auth required, fine for local dev
+const WS_AUTH_TOKEN = process.env.CORE_WS_TOKEN; // unset = no auth required outside production, see ws.ts
+const MAX_CONCURRENT_EVENTS = Number(process.env.CORE_MAX_CONCURRENT_EVENTS ?? 32);
+const EVENT_BACKLOG_WARN_THRESHOLD = 200;
 
 async function main() {
   const db = createDb();
@@ -24,16 +27,29 @@ async function main() {
   const server = createServer(app);
   createWsServer(server, deps, WS_AUTH_TOKEN);
 
-  // Reload enabled actions on every inbound event rather than caching — simplest
-  // way to stay correct with REST-driven action/trigger edits. Revisit with a
-  // cache + invalidation-on-write if this becomes a bottleneck at scale.
-  subscribeToEvents(subscriber, async (event) => {
+  // Cache invalidated on every action/trigger/step write via http.ts — see repo.ts's
+  // loadEnabledEventActions and redis.ts's publishActionsChanged/subscribeToActionsChanged (the
+  // latter is what keeps a SECOND core replica's cache in sync with an edit made against the
+  // first's REST API).
+  subscribeToActionsChanged(subscriber, () => repo.invalidateActionCache());
+
+  // Bounds how many events are processed concurrently — Redis keeps delivering messages
+  // regardless of how fast the previous one finished, so an unbounded handler here means a raid
+  // or gift-sub bomb opens unboundedly many concurrent DB connections at once. See concurrency.ts.
+  const eventLimiter = new ConcurrencyLimiter(MAX_CONCURRENT_EVENTS);
+
+  subscribeToEvents(subscriber, (event) => {
     broadcastEvent(event);
-    try {
-      const loadedActions = await repo.loadEnabledEventActions(db);
-      await handleInboundEvent(event, loadedActions, deps);
-    } catch (err) {
-      console.error('[core] error handling inbound event:', err);
+    void eventLimiter.run(async () => {
+      try {
+        const loadedActions = await repo.loadEnabledEventActions(db);
+        await handleInboundEvent(event, loadedActions, deps);
+      } catch (err) {
+        console.error('[core] error handling inbound event:', err);
+      }
+    });
+    if (eventLimiter.pending > 0 && eventLimiter.pending % EVENT_BACKLOG_WARN_THRESHOLD === 0) {
+      console.warn(`[core] event handling backlog: ${eventLimiter.pending} events queued`);
     }
   });
 
