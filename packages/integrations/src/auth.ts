@@ -2,7 +2,7 @@
  * Every route in this service except /health and the per-integration
  * /webhook receivers (which must stay open to third-party senders like
  * Ko-fi/Patreon — those are authenticated by their own secret/signature
- * instead) requires INTERNAL_API_TOKEN as a bearer token. Without this,
+ * instead) requires SERVICE_TOKEN as a bearer token. Without this,
  * anyone who can reach :4004 can rewrite integration config, enumerate host
  * MIDI hardware, or create SSRF-capable http-poll/websocket-client
  * instances — see PR #7 review.
@@ -19,9 +19,9 @@ export function requireServiceToken(token: string | undefined) {
       return;
     }
     if (!token) {
-      // Fail closed: an unset INTERNAL_API_TOKEN must not silently open every
+      // Fail closed: an unset SERVICE_TOKEN must not silently open every
       // config/instance-management route to the whole network.
-      res.status(503).json({ error: 'INTERNAL_API_TOKEN is not configured' });
+      res.status(503).json({ error: 'SERVICE_TOKEN is not configured' });
       return;
     }
     const provided = req.header('authorization')?.replace(/^Bearer\s+/i, '');
