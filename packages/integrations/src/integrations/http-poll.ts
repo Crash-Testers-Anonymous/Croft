@@ -10,7 +10,9 @@
 import { schema } from '@streamtool/db';
 import { eq } from 'drizzle-orm';
 import type { Router } from 'express';
+import { asyncHandler } from '../async-handler.js';
 import { extractJsonPath } from '../jsonpath.js';
+import { assertPublicUrl } from '../net-guard.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 
 type DiffStrategy = 'any-change' | 'numeric-increase' | 'new-array-item';
@@ -27,6 +29,10 @@ interface InstanceRow {
   lastValue: unknown;
 }
 
+const MIN_POLL_MS = 5_000;
+const FETCH_TIMEOUT_MS = 10_000;
+const MAX_BODY_BYTES = 1_000_000;
+
 function hasChanged(strategy: DiffStrategy, previous: unknown, next: unknown): boolean {
   switch (strategy) {
     case 'numeric-increase':
@@ -38,8 +44,32 @@ function hasChanged(strategy: DiffStrategy, previous: unknown, next: unknown): b
   }
 }
 
+async function readJsonCapped(response: Response): Promise<unknown> {
+  const contentLength = response.headers.get('content-length');
+  if (contentLength && Number(contentLength) > MAX_BODY_BYTES) {
+    throw new Error(`response body too large (${contentLength} bytes)`);
+  }
+  if (!response.body) return response.json();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel();
+      throw new Error(`response body exceeded ${MAX_BODY_BYTES} bytes`);
+    }
+    chunks.push(value);
+  }
+  const text = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+  return JSON.parse(text);
+}
+
 function create(deps: IntegrationDeps): RunningIntegration {
   const timers = new Map<string, NodeJS.Timeout>();
+  const inFlight = new Set<string>();
   let running = false;
 
   async function loadRows(): Promise<InstanceRow[]> {
@@ -51,9 +81,16 @@ function create(deps: IntegrationDeps): RunningIntegration {
   }
 
   async function poll(row: InstanceRow) {
+    if (inFlight.has(row.name)) return; // previous poll of this instance hasn't finished — don't stack requests on a hung endpoint
+    inFlight.add(row.name);
     try {
-      const response = await fetch(row.url, { method: row.method, headers: row.headers });
-      const json = await response.json();
+      await assertPublicUrl(row.url); // re-checked every poll, not just at create time — DNS can rebind between the two
+      const response = await fetch(row.url, {
+        method: row.method,
+        headers: row.headers,
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      const json = await readJsonCapped(response);
       const value = extractJsonPath(json, row.jsonPath);
       if (hasChanged(row.diffStrategy, row.lastValue, value)) {
         await deps.publish({
@@ -75,12 +112,15 @@ function create(deps: IntegrationDeps): RunningIntegration {
       }
     } catch (err) {
       console.error(`[integrations] http-poll "${row.name}" failed:`, (err as Error).message);
+    } finally {
+      inFlight.delete(row.name);
     }
   }
 
   function startInstance(row: InstanceRow) {
     stopInstance(row.name);
-    const timer = setInterval(() => void poll(row), row.pollIntervalMs);
+    const intervalMs = Math.max(MIN_POLL_MS, row.pollIntervalMs);
+    const timer = setInterval(() => void poll(row), intervalMs);
     timers.set(row.name, timer);
   }
 
@@ -113,36 +153,51 @@ function create(deps: IntegrationDeps): RunningIntegration {
       return running && timers.size > 0;
     },
     registerRoutes(router: Router) {
-      router.get('/instances', async (_req, res) => {
-        const rows = await deps.db.select().from(schema.httpPollInstances);
-        res.json(rows);
-      });
-      router.post('/instances', async (req, res) => {
-        const body = req.body as Partial<InstanceRow> & { enabled?: boolean };
-        if (!body.name || !body.url || !body.jsonPath) {
-          res.status(400).json({ error: 'name, url, and jsonPath are required' });
-          return;
-        }
-        await deps.db.insert(schema.httpPollInstances).values({
-          name: body.name,
-          url: body.url,
-          method: body.method ?? 'GET',
-          headers: body.headers ?? {},
-          pollIntervalMs: body.pollIntervalMs ?? 30000,
-          jsonPath: body.jsonPath,
-          diffStrategy: body.diffStrategy ?? 'any-change',
-          enabled: body.enabled ?? true,
-        });
-        if (running) await reconcile();
-        res.status(201).json({ ok: true });
-      });
-      router.delete('/instances/:name', async (req, res) => {
-        await deps.db
-          .delete(schema.httpPollInstances)
-          .where(eq(schema.httpPollInstances.name, req.params.name));
-        stopInstance(req.params.name);
-        res.json({ ok: true });
-      });
+      router.get(
+        '/instances',
+        asyncHandler(async (_req, res) => {
+          const rows = await deps.db.select().from(schema.httpPollInstances);
+          res.json(rows);
+        }),
+      );
+      router.post(
+        '/instances',
+        asyncHandler(async (req, res) => {
+          const body = req.body as Partial<InstanceRow> & { enabled?: boolean };
+          if (!body.name || !body.url || !body.jsonPath) {
+            res.status(400).json({ error: 'name, url, and jsonPath are required' });
+            return;
+          }
+          try {
+            await assertPublicUrl(body.url);
+          } catch (err) {
+            res.status(400).json({ error: (err as Error).message });
+            return;
+          }
+          await deps.db.insert(schema.httpPollInstances).values({
+            name: body.name,
+            url: body.url,
+            method: body.method ?? 'GET',
+            headers: body.headers ?? {},
+            pollIntervalMs: Math.max(MIN_POLL_MS, body.pollIntervalMs ?? 30000),
+            jsonPath: body.jsonPath,
+            diffStrategy: body.diffStrategy ?? 'any-change',
+            enabled: body.enabled ?? true,
+          });
+          if (running) await reconcile();
+          res.status(201).json({ ok: true });
+        }),
+      );
+      router.delete(
+        '/instances/:name',
+        asyncHandler(async (req, res) => {
+          await deps.db
+            .delete(schema.httpPollInstances)
+            .where(eq(schema.httpPollInstances.name, req.params.name));
+          stopInstance(req.params.name);
+          res.json({ ok: true });
+        }),
+      );
     },
   };
 }

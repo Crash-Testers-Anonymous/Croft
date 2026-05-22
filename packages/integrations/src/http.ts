@@ -5,12 +5,18 @@
  */
 import type { Database } from '@streamtool/db';
 import { STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
-import express, { type Express } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { asyncHandler } from './async-handler.js';
+import { requireServiceToken } from './auth.js';
 import { encryptFields, upsertIntegrationRow } from './config.js';
 import { MODULES } from './integrations/index.js';
 import type { LoadedIntegration } from './registry.js';
 
-export function createHttpApp(integrations: LoadedIntegration[], db: Database): Express {
+export function createHttpApp(
+  integrations: LoadedIntegration[],
+  db: Database,
+  internalApiToken: string | undefined,
+): Express {
   const app = express();
 
   // Webhook signature checks (Patreon) need the raw body bytes, which
@@ -34,6 +40,15 @@ export function createHttpApp(integrations: LoadedIntegration[], db: Database): 
     });
   });
 
+  // Everything below is internal-only: config CRUD can rewrite any
+  // integration's secrets, generic-connection instance CRUD is an SSRF
+  // primitive, and the MIDI device listing enumerates host hardware. Every
+  // integration's own registerRoutes() runs behind this too, except the
+  // /webhook paths carved out in requireServiceToken (those authenticate
+  // via their own per-integration secret instead, since the sender is a
+  // third-party service, not us).
+  app.use(requireServiceToken(internalApiToken));
+
   // Generic config CRUD, shared by every integration — the Dashboard reads
   // `configSchema` to render a form and PUTs back to this same route
   // regardless of which integration it's configuring. A restart is required
@@ -49,19 +64,25 @@ export function createHttpApp(integrations: LoadedIntegration[], db: Database): 
     );
   });
 
-  app.put('/integrations/:name/config', async (req, res) => {
-    const mod = MODULES.find((m) => m.name === req.params.name);
-    if (!mod) {
-      res.status(404).json({ error: `unknown integration "${req.params.name}"` });
-      return;
-    }
-    const { enabled, config } = req.body as { enabled?: boolean; config?: Record<string, unknown> };
-    await upsertIntegrationRow(db, mod.name, {
-      enabled,
-      config: encryptFields(config ?? {}, mod.secretFields ?? []),
-    });
-    res.json({ ok: true, restartRequired: true });
-  });
+  app.put(
+    '/integrations/:name/config',
+    asyncHandler(async (req, res) => {
+      const mod = MODULES.find((m) => m.name === req.params.name);
+      if (!mod) {
+        res.status(404).json({ error: `unknown integration "${req.params.name}"` });
+        return;
+      }
+      const { enabled, config } = req.body as {
+        enabled?: boolean;
+        config?: Record<string, unknown>;
+      };
+      await upsertIntegrationRow(db, mod.name, {
+        enabled,
+        config: encryptFields(config ?? {}, mod.secretFields ?? []),
+      });
+      res.json({ ok: true, restartRequired: true });
+    }),
+  );
 
   for (const integration of integrations) {
     if (!integration.instance.registerRoutes) continue;
@@ -69,6 +90,16 @@ export function createHttpApp(integrations: LoadedIntegration[], db: Database): 
     integration.instance.registerRoutes(router);
     app.use(`/integrations/${integration.name}`, router);
   }
+
+  // Catches errors forwarded via asyncHandler's `.catch(next)` — without
+  // this, an unhandled rejection from any route (including inside an
+  // integration's own registerRoutes) would terminate the whole process.
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[integrations] http request failed:', err instanceof Error ? err.message : err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'internal error' });
+    }
+  });
 
   return app;
 }

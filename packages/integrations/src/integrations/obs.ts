@@ -27,10 +27,14 @@ const SUPPORTED_ACTIONS = [
 ] as const;
 type ObsAction = (typeof SUPPORTED_ACTIONS)[number];
 
+const RECONNECT_DELAY_MS = 5000;
+
 function create(deps: IntegrationDeps): RunningIntegration {
   const config = deps.config as ObsConfig;
   const obs = new OBSWebSocket();
   let connected = false;
+  let running = false;
+  let reconnectTimer: NodeJS.Timeout | null = null;
 
   obs.on('CurrentProgramSceneChanged', (data) => {
     void deps.publish({
@@ -61,18 +65,40 @@ function create(deps: IntegrationDeps): RunningIntegration {
       data: { kind: 'stream', outputActive: data.outputActive, outputState: data.outputState },
     });
   });
+
+  function connect() {
+    obs.connect(config.url, config.password).then(
+      () => {
+        connected = true;
+      },
+      (err: Error) => {
+        // obs-websocket-js doesn't emit ConnectionClosed for a failed
+        // initial connect attempt, only for a drop after connecting — retry
+        // here too, or "OBS wasn't running yet at container start" becomes
+        // permanent instead of self-healing once OBS opens.
+        console.error('[integrations] obs connect failed:', err.message);
+        if (running) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
+      },
+    );
+  }
+
   obs.on('ConnectionClosed', () => {
     connected = false;
+    // OBS restarting is routine, not exceptional — without this the
+    // integration stays dead until the whole service restarts.
+    if (running) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
   });
 
   return {
     name: 'obs',
     async enable() {
       if (!config.url) return;
-      await obs.connect(config.url, config.password);
-      connected = true;
+      running = true;
+      connect();
     },
     async disable() {
+      running = false;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
       await obs.disconnect();
       connected = false;
     },

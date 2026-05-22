@@ -19,8 +19,12 @@ interface OscTarget {
 
 interface OscConfig {
   listenPort?: number;
+  /** Defaults to loopback — 0.0.0.0 would accept unauthenticated OSC (spoofable UDP, no auth) from anyone on the network, which can inject StreamEvents that fire triggers. Set explicitly to widen it. */
+  listenAddress?: string;
   targets?: OscTarget[];
 }
+
+const OPEN_TIMEOUT_MS = 5000;
 
 function create(deps: IntegrationDeps): RunningIntegration {
   const config = deps.config as OscConfig;
@@ -31,8 +35,9 @@ function create(deps: IntegrationDeps): RunningIntegration {
     name: 'osc',
     async enable() {
       if (!config.listenPort) return;
-      port = new UDPPort({ localAddress: '0.0.0.0', localPort: config.listenPort });
-      port.on('message', (message: { address: string; args: unknown[] }) => {
+      const localAddress = config.listenAddress ?? '127.0.0.1';
+      const candidate = new UDPPort({ localAddress, localPort: config.listenPort });
+      candidate.on('message', (message: { address: string; args: unknown[] }) => {
         void deps.publish({
           platform: 'osc',
           type: 'osc.message',
@@ -40,16 +45,28 @@ function create(deps: IntegrationDeps): RunningIntegration {
           data: { address: message.address, args: message.args },
         });
       });
-      port.on('ready', () => {
-        ready = true;
-      });
-      port.on('error', (err: Error) =>
+      candidate.on('error', (err: Error) =>
         console.error('[integrations] osc port error:', err.message),
       );
-      await new Promise<void>((resolve) => {
-        port?.on('ready', () => resolve());
-        port?.open();
+
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(
+            new Error(`OSC port ${config.listenPort} did not open within ${OPEN_TIMEOUT_MS}ms`),
+          );
+        }, OPEN_TIMEOUT_MS);
+        candidate.once('ready', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        candidate.once('error', (err: Error) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+        candidate.open();
       });
+      port = candidate;
+      ready = true;
     },
     async disable() {
       port?.close();
@@ -85,6 +102,7 @@ export const oscModule: IntegrationModule = {
     type: 'object',
     properties: {
       listenPort: { type: 'number' },
+      listenAddress: { type: 'string' },
       targets: {
         type: 'array',
         items: {
