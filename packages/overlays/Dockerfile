@@ -23,6 +23,8 @@ COPY --from=build --chown=streamtool:nodejs /repo/package.json ./
 COPY --from=build --chown=streamtool:nodejs /repo/packages/shared ./packages/shared
 COPY --from=build --chown=streamtool:nodejs /repo/packages/db ./packages/db
 COPY --from=build --chown=streamtool:nodejs /repo/packages/overlays/dist ./packages/overlays/dist
+COPY --from=build --chown=streamtool:nodejs /repo/packages/overlays/public ./packages/overlays/public
+COPY --from=build --chown=streamtool:nodejs /repo/packages/overlays/user ./packages/overlays/user
 COPY --from=build --chown=streamtool:nodejs /repo/packages/overlays/package.json ./packages/overlays/
 
 USER streamtool

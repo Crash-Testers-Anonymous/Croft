@@ -10,6 +10,7 @@ out/
 .env.*.local
 *.log
 npm-debug.log*
+.scannerwork/
 
 # Runtime volumes mounted in dev, not part of the repo
 plugins/*

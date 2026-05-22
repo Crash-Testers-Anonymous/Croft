@@ -5,6 +5,7 @@
  * doesn't round-trip Helix on every page load.
  */
 import { type Database, schema } from '@streamtool/db';
+import { requireServiceToken, resolveServiceToken } from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import { eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
@@ -29,6 +30,7 @@ function asyncHandler(
 
 export function createHttpApp(deps: HttpDeps): Express {
   const app = express();
+  app.use(requireServiceToken(resolveServiceToken(), { serviceName: 'twitch' }));
   app.use(express.json());
 
   app.get('/health', (_req, res) => res.json({ service: 'twitch', status: 'ok' }));

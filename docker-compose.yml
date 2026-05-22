@@ -1,22 +1,28 @@
 name: streamtool
 
 x-common-env: &common-env
-  DATABASE_URL: ${DATABASE_URL:-postgres://streamtool:streamtool@postgres:5432/streamtool}
+  NODE_ENV: ${NODE_ENV:-production}
+  DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-streamtool}:${POSTGRES_PASSWORD:-streamtool}@postgres:5432/${POSTGRES_DB:-streamtool}}
   REDIS_URL: ${REDIS_URL:-redis://redis:6379}
   SECRETS_KEY: ${SECRETS_KEY:?SECRETS_KEY must be set — see .env.example}
+  # Bearer token every service's HTTP API requires on every request except /health (and webhook
+  # receivers, which have their own signature check). See packages/shared/src/http-auth.ts —
+  # NODE_ENV=production refuses to boot without this, which is what stops core's REST API
+  # (including the code.execute action step) from ever running open on a reachable port again.
+  SERVICE_TOKEN: ${SERVICE_TOKEN:?SERVICE_TOKEN must be set — see .env.example}
 
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: streamtool
-      POSTGRES_PASSWORD: streamtool
-      POSTGRES_DB: streamtool
+      POSTGRES_USER: ${POSTGRES_USER:-streamtool}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-streamtool}
+      POSTGRES_DB: ${POSTGRES_DB:-streamtool}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U streamtool"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-streamtool}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -32,6 +38,11 @@ services:
       timeout: 5s
       retries: 10
 
+  # Every app service below binds its published port to 127.0.0.1, not 0.0.0.0 — these are
+  # internal services meant to be reached over the compose network (by `dashboard`, by each
+  # other) or from the same host during local development, never directly from the network.
+  # `dashboard` is the one exception: it's the only service meant to be reachable by a browser.
+
   core:
     build:
       context: .
@@ -40,8 +51,9 @@ services:
     environment:
       <<: *common-env
       PORT: 4000
+      CORE_WS_TOKEN: ${CORE_WS_TOKEN:?CORE_WS_TOKEN must be set — see .env.example}
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -49,6 +61,12 @@ services:
         condition: service_healthy
     volumes:
       - ./plugins:/repo/plugins
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   twitch:
     build:
@@ -59,12 +77,18 @@ services:
       <<: *common-env
       PORT: 4001
     ports:
-      - "4001:4001"
+      - "127.0.0.1:4001:4001"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4001/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   youtube:
     build:
@@ -75,12 +99,18 @@ services:
       <<: *common-env
       PORT: 4002
     ports:
-      - "4002:4002"
+      - "127.0.0.1:4002:4002"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4002/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   tiktok:
     build:
@@ -91,12 +121,18 @@ services:
       <<: *common-env
       PORT: 4003
     ports:
-      - "4003:4003"
+      - "127.0.0.1:4003:4003"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4003/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   integrations:
     build:
@@ -107,13 +143,23 @@ services:
       <<: *common-env
       PORT: 4004
     ports:
-      - "4004:4004"
-      - "9000:9000/udp" # OSC listen port (default; configurable in Dashboard)
+      - "127.0.0.1:4004:4004"
+      # Loopback-only, matching the OSC integration's default listenAddress (127.0.0.1) — widening
+      # either one without the other either breaks connectivity or reopens unauthenticated UDP
+      # event injection from the LAN. Widen both together if you need a network-reachable OSC
+      # controller.
+      - "127.0.0.1:9000:9000/udp"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4004/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   tts:
     build:
@@ -124,7 +170,7 @@ services:
       <<: *common-env
       PORT: 4005
     ports:
-      - "4005:4005"
+      - "127.0.0.1:4005:4005"
     depends_on:
       postgres:
         condition: service_healthy
@@ -132,6 +178,12 @@ services:
         condition: service_healthy
     volumes:
       - sfx-data:/repo/packages/tts/sfx
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4005/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   ai:
     build:
@@ -143,12 +195,18 @@ services:
       PORT: 4006
       OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
     ports:
-      - "4006:4006"
+      - "127.0.0.1:4006:4006"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4006/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   overlays:
     build:
@@ -158,13 +216,22 @@ services:
     environment:
       <<: *common-env
       PORT: 4007
+      OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:-}
     ports:
-      - "4007:4007"
+      - "127.0.0.1:4007:4007"
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     volumes:
       - ./packages/overlays/user:/repo/packages/overlays/user
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4007/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   public-api:
     build:
@@ -176,9 +243,15 @@ services:
       PORT: 4008
       CORE_URL: ${CORE_URL:-http://core:4000}
     ports:
-      - "4008:4008"
+      - "127.0.0.1:4008:4008"
     depends_on:
       - core
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4008/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   dashboard:
     build:
