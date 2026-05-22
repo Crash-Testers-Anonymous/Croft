@@ -144,7 +144,11 @@ services:
       PORT: 4004
     ports:
       - "127.0.0.1:4004:4004"
-      - "127.0.0.1:9000:9000/udp" # OSC listen port (default; configurable in Dashboard)
+      # Loopback-only, matching the OSC integration's default listenAddress (127.0.0.1) — widening
+      # either one without the other either breaks connectivity or reopens unauthenticated UDP
+      # event injection from the LAN. Widen both together if you need a network-reachable OSC
+      # controller.
+      - "127.0.0.1:9000:9000/udp"
     depends_on:
       postgres:
         condition: service_healthy
