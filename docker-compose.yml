@@ -216,9 +216,12 @@ services:
     environment:
       <<: *common-env
       PORT: 4007
+      OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:-}
     ports:
       - "127.0.0.1:4007:4007"
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     volumes:
