@@ -1,7 +1,31 @@
+/**
+ * Mod/streamer controls (pause/resume/stop/clear/block/remove) are driven
+ * over the overlay.trigger command channel — e.g. a chat command mapped to
+ * an action step that calls `overlay.trigger` with
+ * { overlay: 'alert-box', type: 'alert.pause' }. This overlay only reacts
+ * to them; deciding who's allowed to fire one is the action/trigger's
+ * cooldown+user-level gate (packages/core), not this file's job.
+ *
+ * Recognized control event types:
+ *   alert.pause / alert.resume   — hold the queue without dropping it
+ *   alert.stop                   — dismiss whatever's showing right now
+ *   alert.clear                  — drop the entire queue
+ *   alert.block_user / alert.unblock_user — data: { userId } — silently
+ *     drop (past-queued and future) alerts from that user
+ *   alert.remove                 — data: { id } — drop one queued alert by StreamEvent id
+ */
 (() => {
   var VISIBLE_MS = 5000;
+  var MAX_QUEUE = 20; // a 1000-sub gift bomb shouldn't queue up 80+ minutes of alerts
+  var GIFT_COALESCE_MS = 3000; // bursty gift-sub trains from one gifter collapse into one alert
+
   var queue = [];
   var showing = false;
+  var paused = false;
+  var blockedUserIds = new Set();
+  var pendingGiftsByGifter = new Map(); // userId -> { event, timer }
+  var dismissTimer = null;
+  var hideTimer = null;
 
   var ICONS = {
     follow: '💜',
@@ -48,8 +72,62 @@
     return event.data.message || event.data.comment || event.data.text || '';
   }
 
+  function sourceUserId(event) {
+    return (event.source && (event.source.userId || event.source.username)) || null;
+  }
+
+  function enqueue(event) {
+    var userId = sourceUserId(event);
+    if (userId && blockedUserIds.has(userId)) return; // blocked — drop silently
+    if (queue.length >= MAX_QUEUE) {
+      console.warn('[alert-box] queue full, dropping alert:', event.type);
+      return;
+    }
+    queue.push(event);
+    showNext();
+  }
+
+  function flushGiftCoalesce(gifterId) {
+    var pending = pendingGiftsByGifter.get(gifterId);
+    if (!pending) return;
+    pendingGiftsByGifter.delete(gifterId);
+    enqueue(pending.event);
+  }
+
+  /** Merges rapid-fire subscribe.gift events from the same gifter into one alert instead of
+   * queueing a separate alert per sub in a gift-sub train. */
+  function handleGiftEvent(event) {
+    var gifterId = sourceUserId(event);
+    if (!gifterId) {
+      enqueue(event);
+      return;
+    }
+    var pending = pendingGiftsByGifter.get(gifterId);
+    if (pending) {
+      clearTimeout(pending.timer);
+      pending.event.data = {
+        ...pending.event.data,
+        total: Number(pending.event.data.total || 1) + Number(event.data.total || 1),
+      };
+    } else {
+      pending = { event: { ...event, data: { ...event.data } }, timer: null };
+      pendingGiftsByGifter.set(gifterId, pending);
+    }
+    pending.timer = setTimeout(() => flushGiftCoalesce(gifterId), GIFT_COALESCE_MS);
+  }
+
+  function hideBox() {
+    var box = document.getElementById('alert-box');
+    box.classList.remove('visible');
+    hideTimer = setTimeout(() => {
+      box.classList.add('hidden');
+      showing = false;
+      showNext();
+    }, 300);
+  }
+
   function showNext() {
-    if (showing || queue.length === 0) return;
+    if (showing || paused || queue.length === 0) return;
     showing = true;
     var event = queue.shift();
 
@@ -63,18 +141,55 @@
       box.classList.add('visible');
     });
 
-    setTimeout(() => {
-      box.classList.remove('visible');
-      setTimeout(() => {
-        box.classList.add('hidden');
-        showing = false;
-        showNext();
-      }, 300);
-    }, VISIBLE_MS);
+    dismissTimer = setTimeout(hideBox, VISIBLE_MS);
   }
 
   streamtool.on('*', (event) => {
-    queue.push(event);
+    if (event.type === 'subscribe.gift') {
+      handleGiftEvent(event);
+    } else if (!event.type.startsWith('alert.')) {
+      enqueue(event);
+    }
+  });
+
+  streamtool.on('alert.pause', () => {
+    paused = true;
+  });
+
+  streamtool.on('alert.resume', () => {
+    paused = false;
     showNext();
+  });
+
+  streamtool.on('alert.stop', () => {
+    if (!showing) return;
+    clearTimeout(dismissTimer);
+    clearTimeout(hideTimer);
+    hideBox();
+  });
+
+  streamtool.on('alert.clear', () => {
+    queue = [];
+    pendingGiftsByGifter.forEach((pending) => {
+      clearTimeout(pending.timer);
+    });
+    pendingGiftsByGifter.clear();
+  });
+
+  streamtool.on('alert.block_user', (event) => {
+    var userId = event.data?.userId;
+    if (!userId) return;
+    blockedUserIds.add(userId);
+    queue = queue.filter((queued) => sourceUserId(queued) !== userId);
+  });
+
+  streamtool.on('alert.unblock_user', (event) => {
+    var userId = event.data?.userId;
+    if (userId) blockedUserIds.delete(userId);
+  });
+
+  streamtool.on('alert.remove', (event) => {
+    var id = event.data?.id;
+    if (id) queue = queue.filter((queued) => queued.id !== id);
   });
 })();

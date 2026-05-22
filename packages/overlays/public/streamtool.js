@@ -33,7 +33,9 @@
     var proto = global.location.protocol === 'https:' ? 'wss' : 'ws';
     var pathParts = global.location.pathname.split('/').filter(Boolean);
     // preserves the "/overlays/user/<name>" vs "/overlays/<name>" distinction
-    return `${proto}://${global.location.host}/${pathParts.join('/')}/ws`;
+    // carries ?token=... through to the WS handshake — the page URL the streamer pastes
+    // into OBS is the only place that token can come from for a browser source
+    return `${proto}://${global.location.host}/${pathParts.join('/')}/ws${global.location.search}`;
   };
 
   StreamTool.prototype._connect = function () {

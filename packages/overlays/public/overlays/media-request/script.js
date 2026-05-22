@@ -1,8 +1,9 @@
 /**
- * Driven entirely by overlay.trigger commands (this overlay has no StreamEvent
- * filter — see registry.ts). Expected payload.data shapes, pushed by the
- * media-queue action step landing in Phase 8:
- *   { type: 'media.play', data: { url or videoId, title, requestedBy } }
+ * Driven entirely by commands (this overlay has no StreamEvent filter — see
+ * registry.ts), forwarded by index.ts either as overlay.trigger payloads or
+ * as first-class media.play/media.skip commands (see DIRECT_COMMAND_TARGET_OVERLAY
+ * in packages/overlays/src/index.ts) from the Phase 8 media queue:
+ *   { type: 'media.play', data: { url, title, requestedBy } }
  *   { type: 'media.skip' }
  */
 (() => {
@@ -47,24 +48,31 @@
     }
   }
 
-  global_onYouTubeIframeAPIReady();
-
-  function global_onYouTubeIframeAPIReady() {
-    window.onYouTubeIframeAPIReady = () => {
-      player = new YT.Player('player', {
-        width: '480',
-        height: '270',
-        events: {
-          onReady: () => {
-            playerReady = true;
-            if (queue.length > 0) playNext();
-          },
-          onStateChange: (evt) => {
-            if (evt.data === YT.PlayerState.ENDED) playNext();
-          },
+  function createPlayer() {
+    player = new YT.Player('player', {
+      width: '480',
+      height: '270',
+      events: {
+        onReady: () => {
+          playerReady = true;
+          if (queue.length > 0) playNext();
         },
-      });
-    };
+        onStateChange: (evt) => {
+          if (evt.data === YT.PlayerState.ENDED) playNext();
+        },
+      },
+    });
+  }
+
+  // The IFrame API script (loaded via a separate <script> tag in index.html) calls
+  // window.onYouTubeIframeAPIReady exactly once, whenever IT finishes loading — which can
+  // race ahead of this script. If window.YT.Player already exists by the time we get here,
+  // that callback already fired and registering it now would wait forever for an event that
+  // already happened, leaving every queued request stuck.
+  if (window.YT?.Player) {
+    createPlayer();
+  } else {
+    window.onYouTubeIframeAPIReady = createPlayer;
   }
 
   streamtool.on('media.play', (event) => {

@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import { join, normalize } from 'node:path';
-import { type Database, overlays as overlaysTable } from '@streamtool/db';
+import { join } from 'node:path';
+import type { Database } from '@streamtool/db';
 import { STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
-import express, { type Express } from 'express';
-import { BUILTIN_OVERLAYS_DIR, PUBLIC_DIR } from './config.js';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR } from './config.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
-import { BUILTIN_EVENT_TYPES, BUILTIN_OVERLAY_NAMES } from './registry.js';
+import { BUILTIN_EVENT_TYPES, BUILTIN_OVERLAY_NAMES, isSafeOverlayName } from './registry.js';
 import {
   currentPeriodKey,
   getTipCupConfig,
@@ -15,12 +15,6 @@ import {
 } from './tip-cup.js';
 import { pushToOverlay } from './ws-server.js';
 
-const NAME_RE = /^[a-zA-Z0-9_-]+$/;
-
-function isSafeName(name: string): boolean {
-  return NAME_RE.test(name) && normalize(name) === name;
-}
-
 async function injectStreamtool(html: string, overlayName: string): Promise<string> {
   if (html.includes('/streamtool.js')) return html; // author already wired it in themselves
   const bootstrap =
@@ -29,6 +23,22 @@ async function injectStreamtool(html: string, overlayName: string): Promise<stri
   if (html.includes('</head>')) return html.replace('</head>', `${bootstrap}</head>`);
   if (html.includes('<body')) return html.replace(/<body[^>]*>/, (tag) => `${tag}${bootstrap}`);
   return `${bootstrap}${html}`;
+}
+
+/** Gates every endpoint that mutates on-stream state (fake alerts, donation total). Same
+ * "unset = no auth, fine for local dev" convention as core's CORE_WS_TOKEN and the overlay
+ * WS's OVERLAYS_TOKEN check in ws-server.ts — but should always be set outside dev. */
+function requireToken(req: Request, res: Response, next: NextFunction): void {
+  if (!OVERLAYS_TOKEN) {
+    next();
+    return;
+  }
+  const provided = req.get('authorization')?.replace(/^Bearer\s+/i, '') ?? req.query.token;
+  if (provided === OVERLAYS_TOKEN) {
+    next();
+    return;
+  }
+  res.status(401).json({ error: 'unauthorized' });
 }
 
 export function createHttpApp(db: Database): Express {
@@ -61,9 +71,9 @@ export function createHttpApp(db: Database): Express {
     res.json([...builtins, ...users]);
   });
 
-  app.post('/overlays/:name/test', async (req, res) => {
+  app.post('/overlays/:name/test', requireToken, async (req, res) => {
     const { name } = req.params;
-    if (!isSafeName(name)) return res.status(400).json({ error: 'invalid overlay name' });
+    if (!isSafeOverlayName(name)) return res.status(400).json({ error: 'invalid overlay name' });
     const type = (req.body?.type as string | undefined) ?? 'test.event';
     const data = (req.body?.data as Record<string, unknown> | undefined) ?? {
       message: 'Test alert!',
@@ -78,21 +88,21 @@ export function createHttpApp(db: Database): Express {
     res.json(await getTipCupConfig(db));
   });
 
-  app.post('/overlays/tip-cup/config', async (req, res) => {
+  app.post('/overlays/tip-cup/config', requireToken, async (req, res) => {
     const updated = await updateTipCupConfig(db, req.body ?? {});
     res.json(updated);
   });
 
   app.get('/overlays/tip-cup/total', async (_req, res) => {
     const config = await getTipCupConfig(db);
-    const periodKey = currentPeriodKey(config.resetPeriod);
+    const periodKey = currentPeriodKey(config.resetPeriod, config.timezone);
     const total = await getTotal(db, periodKey);
     res.json({ total, goal: config.goalUnits, unitLabel: config.unitLabel, periodKey });
   });
 
-  app.post('/overlays/tip-cup/reset', async (_req, res) => {
+  app.post('/overlays/tip-cup/reset', requireToken, async (_req, res) => {
     const config = await getTipCupConfig(db);
-    const periodKey = currentPeriodKey(config.resetPeriod);
+    const periodKey = currentPeriodKey(config.resetPeriod, config.timezone);
     await resetTotal(db, periodKey);
     pushToOverlay('tip-cup', 'tip-cup.update', {
       total: 0,
@@ -103,21 +113,16 @@ export function createHttpApp(db: Database): Express {
   });
 
   // --- User overlays: /overlays/user/<name>[/<asset>] ---
+  // Discovery (discovery.ts) owns every write to the `overlays` table's user rows —
+  // this route only ever reads the in-memory registry it maintains.
 
   app.get('/overlays/user/:name', async (req, res, next) => {
     const { name } = req.params;
-    if (!isSafeName(name)) return res.status(400).send('invalid overlay name');
+    if (!isSafeOverlayName(name)) return res.status(400).send('invalid overlay name');
     const def = getUserOverlay(name);
     if (!def) return next();
-    const filePath = def.dir.endsWith('.html') ? def.dir : join(def.dir, 'index.html');
-    // registering the overlay in the DB is discovery's job; 404 here just means "not found yet"
-    await db
-      .insert(overlaysTable)
-      .values({ name, type: 'user', filePath: def.dir })
-      .onConflictDoNothing({ target: overlaysTable.name })
-      .catch(() => {});
     try {
-      const html = await readFile(filePath, 'utf8');
+      const html = await readFile(def.entry, 'utf8');
       res.type('html').send(await injectStreamtool(html, name));
     } catch {
       res.status(404).send('overlay not found');
@@ -126,9 +131,11 @@ export function createHttpApp(db: Database): Express {
 
   app.get('/overlays/user/:name/:asset', (req, res, next) => {
     const { name, asset } = req.params;
-    if (!isSafeName(name) || !isSafeName(asset.replace(/\.[a-z0-9]+$/i, ''))) return next();
+    if (!isSafeOverlayName(name) || !isSafeOverlayName(asset.replace(/\.[a-z0-9]+$/i, ''))) {
+      return next();
+    }
     const def = getUserOverlay(name);
-    if (!def || def.dir.endsWith('.html')) return next();
+    if (!def?.hasAssets) return next();
     res.sendFile(join(def.dir, asset), (err) => {
       if (err) next();
     });
@@ -138,7 +145,7 @@ export function createHttpApp(db: Database): Express {
 
   app.get('/overlays/:name', async (req, res, next) => {
     const { name } = req.params;
-    if (!isSafeName(name) || !BUILTIN_OVERLAY_NAMES.includes(name)) return next();
+    if (!isSafeOverlayName(name) || !BUILTIN_OVERLAY_NAMES.includes(name)) return next();
     const filePath = join(BUILTIN_OVERLAYS_DIR, name, 'index.html');
     try {
       const html = await readFile(filePath, 'utf8');
@@ -150,7 +157,7 @@ export function createHttpApp(db: Database): Express {
 
   app.get('/overlays/:name/:asset', (req, res, next) => {
     const { name, asset } = req.params;
-    if (!isSafeName(name) || !BUILTIN_OVERLAY_NAMES.includes(name)) return next();
+    if (!isSafeOverlayName(name) || !BUILTIN_OVERLAY_NAMES.includes(name)) return next();
     if (!/^[a-zA-Z0-9_.-]+$/.test(asset) || asset.includes('..')) return next();
     res.sendFile(join(BUILTIN_OVERLAYS_DIR, name, asset), (err) => {
       if (err) next();

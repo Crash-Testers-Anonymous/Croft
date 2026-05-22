@@ -3,8 +3,12 @@ import type { EventType } from '@streamtool/shared';
 export interface OverlayDef {
   name: string;
   type: 'builtin' | 'user';
-  /** Absolute path to the directory containing this overlay's index.html. */
+  /** Absolute path to the directory this overlay's assets live in — used to resolve sibling asset requests. */
   dir: string;
+  /** Absolute path to the HTML file to serve for this overlay. May be outside `dir` (a bare `<name>.html` drop). */
+  entry: string;
+  /** False for a bare `<name>.html` drop — there's no sibling folder to serve css/js assets from. */
+  hasAssets: boolean;
   /** StreamEvent types forwarded to this overlay's WS clients. '*' forwards everything. */
   eventTypes: EventType[] | '*';
 }
@@ -45,3 +49,14 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
 };
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
+
+export function isBuiltinOverlayName(name: string): boolean {
+  return name in BUILTIN_EVENT_TYPES;
+}
+
+const NAME_RE = /^[a-zA-Z0-9_-]+$/;
+
+/** Shared by HTTP routing, WS auth, and discovery — an overlay name may never carry path separators or dots. */
+export function isSafeOverlayName(name: string): boolean {
+  return NAME_RE.test(name);
+}
