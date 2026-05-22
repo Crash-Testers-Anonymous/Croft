@@ -175,8 +175,25 @@ export const sfxLibrary = pgTable('sfx_library', {
   id: serial('id').primaryKey(),
   name: varchar('name', { length: 255 }).notNull(),
   filePath: text('file_path').notNull(),
+  durationMs: integer('duration_ms'),
   uploadedAt: timestamp('uploaded_at').defaultNow().notNull(),
 });
+
+/** Per-user TTS voice assignment, keyed by platform+userId — read on every chat/redemption TTS speak. */
+export const voiceProfiles = pgTable(
+  'voice_profiles',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }),
+    engine: varchar('engine', { length: 32 }).notNull(), // 'piper'|'elevenlabs'|'azure'|'google'
+    voiceId: varchar('voice_id', { length: 255 }).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('voice_profiles_platform_user_idx').on(t.platform, t.userId)],
+);
 
 // --- AI personas (Phase 9) ---
 

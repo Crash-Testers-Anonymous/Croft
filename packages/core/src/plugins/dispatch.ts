@@ -92,6 +92,11 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
   { type: 'tts.speak', target: 'tts', description: 'Queue text for TTS playback' },
   { type: 'sfx.play', target: 'tts', description: 'Queue an SFX file for playback' },
   {
+    type: 'media.play',
+    target: 'tts',
+    description: 'Fetch a YouTube URL via yt-dlp and queue it for playback',
+  },
+  {
     type: 'overlay.trigger',
     target: 'overlays',
     description: 'Fire a named event to overlay WS clients',

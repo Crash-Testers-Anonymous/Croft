@@ -120,6 +120,9 @@ export const STREAM_EVENTS_CHANNEL = 'streamtool:events';
 /** Redis pub/sub channel core dispatches outbound commands on. Connector/integration/tts/ai services subscribe and filter by `target`. */
 export const COMMANDS_CHANNEL = 'streamtool:commands';
 
+/** Redis pub/sub channel the tts service publishes queue state on after every change — dashboard subscribes for a live "now playing" view. */
+export const TTS_QUEUE_CHANNEL = 'streamtool:tts:queue';
+
 export interface OutboundCommand {
   target: string; // 'twitch' | 'youtube' | 'tiktok' | 'integrations' | 'tts' | 'ai' | 'overlays'
   type: string; // e.g. 'chat.send', 'obs.command', 'mod.timeout'
