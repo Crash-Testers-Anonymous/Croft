@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './fetch-timeout.js';
 import type { SynthesizeResult, TtsEngine } from './types.js';
 
 const DEFAULT_VOICE = 'en-US-JennyNeural';
@@ -24,7 +25,7 @@ export function createAzureEngine(apiKey: string, region: string): TtsEngine {
   return {
     async synthesize(text: string, voiceId: string | undefined): Promise<SynthesizeResult> {
       const voice = voiceId || DEFAULT_VOICE;
-      const tokenResponse = await fetch(
+      const tokenResponse = await fetchWithTimeout(
         `https://${region}.api.cognitive.microsoft.com/sts/v1.0/issueToken`,
         { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': apiKey } },
       );
@@ -37,7 +38,7 @@ export function createAzureEngine(apiKey: string, region: string): TtsEngine {
       const lang = langMatch ? langMatch[0] : 'en-US';
       const ssml = `<speak version='1.0' xml:lang='${lang}'><voice xml:lang='${lang}' name='${voice}'>${escapeXml(text)}</voice></speak>`;
 
-      const response = await fetch(
+      const response = await fetchWithTimeout(
         `https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`,
         {
           method: 'POST',

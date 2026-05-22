@@ -10,11 +10,12 @@ import { extname } from 'node:path';
 import type { Database } from '@streamtool/db';
 import type { Platform } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import multer from 'multer';
+import multer, { MulterError } from 'multer';
 import { AUDIO_CACHE_DIR, contentTypeForFile, getAudioDurationMs, SFX_DIR } from './audio.js';
 import type { PlaybackQueue } from './queue.js';
 import type { EngineName } from './repo.js';
 import * as repo from './repo.js';
+import { invalidateEngineCache, invalidateSettingsCache } from './settings-cache.js';
 
 export interface HttpDeps {
   db: Database;
@@ -22,6 +23,9 @@ export interface HttpDeps {
 }
 
 const ALLOWED_SFX_EXTENSIONS = new Set(['.mp3', '.wav']);
+const CLOUD_ENGINE_NAMES = ['elevenlabs', 'azure', 'google'] as const;
+
+class UnsupportedFileTypeError extends Error {}
 
 function asyncHandler(
   fn: (req: Request, res: Response) => Promise<unknown>,
@@ -33,7 +37,7 @@ function asyncHandler(
 
 function sfxFilename(originalName: string): string {
   const ext = extname(originalName).toLowerCase();
-  return `${randomUUID()}${ALLOWED_SFX_EXTENSIONS.has(ext) ? ext : '.mp3'}`;
+  return `${randomUUID()}${ext}`;
 }
 
 const upload = multer({
@@ -43,7 +47,16 @@ const upload = multer({
   }),
   limits: { fileSize: 20 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    cb(null, ALLOWED_SFX_EXTENSIONS.has(extname(file.originalname).toLowerCase()));
+    const ext = extname(file.originalname).toLowerCase();
+    if (!ALLOWED_SFX_EXTENSIONS.has(ext)) {
+      cb(
+        new UnsupportedFileTypeError(
+          `unsupported file type "${ext || '(none)'}" — allowed: mp3, wav`,
+        ),
+      );
+      return;
+    }
+    cb(null, true);
   },
 });
 
@@ -147,7 +160,7 @@ export function createHttpApp(deps: HttpDeps): Express {
     }),
   );
 
-  // --- Settings (default engine, chat TTS gating) ---
+  // --- Settings (default engine, chat TTS gating, cost control) ---
 
   app.get(
     '/settings',
@@ -163,8 +176,10 @@ export function createHttpApp(deps: HttpDeps): Express {
       const next = {
         defaultEngine: req.body.defaultEngine ?? settings.defaultEngine,
         chatTts: { ...settings.chatTts, ...req.body.chatTts },
+        costControl: { ...settings.costControl, ...req.body.costControl },
       };
       await repo.saveTtsSettings(deps.db, next);
+      invalidateSettingsCache();
       res.json(next);
     }),
   );
@@ -173,11 +188,12 @@ export function createHttpApp(deps: HttpDeps): Express {
   app.post(
     '/settings/credentials/:engine',
     asyncHandler(async (req, res) => {
-      const engine = req.params.engine;
-      if (!['elevenlabs', 'azure', 'google'].includes(engine)) {
+      const engine = req.params.engine as (typeof CLOUD_ENGINE_NAMES)[number];
+      if (!CLOUD_ENGINE_NAMES.includes(engine)) {
         return res.status(404).json({ error: 'unknown engine' });
       }
       await repo.saveIntegrationCredential(deps.db, `tts-${engine}`, req.body);
+      invalidateEngineCache(engine);
       res.status(204).end();
     }),
   );
@@ -197,6 +213,12 @@ export function createHttpApp(deps: HttpDeps): Express {
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof UnsupportedFileTypeError) {
+      return res.status(415).json({ error: err.message });
+    }
+    if (err instanceof MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ error: 'file exceeds the 20MB SFX upload limit' });
+    }
     console.error('[tts] http request failed:', err instanceof Error ? err.message : err);
     if (!res.headersSent) {
       res.status(500).json({ error: 'internal error' });

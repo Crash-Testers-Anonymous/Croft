@@ -1,21 +1,57 @@
 import { createServer } from 'node:http';
 import { createDb } from '@streamtool/db';
-import { ensureAudioDirs } from './audio.js';
+import { ensureAudioDirs, sweepOrphanedCacheFiles } from './audio.js';
 import { subscribeToChatMessages } from './chat-tts.js';
 import { subscribeToCommands } from './commands.js';
 import { createHttpApp } from './http.js';
 import { createAudioResolver } from './playback.js';
 import { PlaybackQueue, type QueueState } from './queue.js';
-import { createRedisClients, publishQueueUpdate } from './redis.js';
+import { createRedisClients, publishQueueUpdate, toQueueSummary } from './redis.js';
 import { recordHistory } from './repo.js';
 
 const PORT = Number(process.env.PORT ?? 4005);
+/** Caps how often the full queue state is turned into a Redis publish — a raid enqueuing hundreds of chat TTS items per second shouldn't turn into hundreds of publishes per second. */
+const QUEUE_UPDATE_THROTTLE_MS = 250;
+
+/** Leading-edge-immediate, trailing-edge-coalesced throttle: the first call in a burst publishes right away, later calls within the window collapse into one publish of the latest state. */
+function throttle<T>(fn: (arg: T) => void, intervalMs: number): (arg: T) => void {
+  let last = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let pendingArg: T | null = null;
+  return (arg: T) => {
+    const now = Date.now();
+    if (now - last >= intervalMs) {
+      last = now;
+      fn(arg);
+      return;
+    }
+    pendingArg = arg;
+    if (!timer) {
+      timer = setTimeout(
+        () => {
+          timer = null;
+          last = Date.now();
+          if (pendingArg !== null) fn(pendingArg);
+          pendingArg = null;
+        },
+        intervalMs - (now - last),
+      );
+    }
+  };
+}
 
 async function main() {
   await ensureAudioDirs();
+  await sweepOrphanedCacheFiles();
 
   const db = createDb();
   const { publisher, subscriber } = createRedisClients();
+
+  const throttledPublish = throttle((summary: ReturnType<typeof toQueueSummary>) => {
+    void publishQueueUpdate(publisher, summary).catch((err) =>
+      console.error('[tts] failed to publish queue update:', err),
+    );
+  }, QUEUE_UPDATE_THROTTLE_MS);
 
   const queue = new PlaybackQueue({
     resolveAudio: createAudioResolver(db, publisher),
@@ -25,12 +61,13 @@ async function main() {
       );
     },
     onUpdate: (state: QueueState) => {
-      void publishQueueUpdate(publisher, state).catch((err) =>
-        console.error('[tts] failed to publish queue update:', err),
-      );
+      throttledPublish(toQueueSummary(state));
     },
     onError: (item, err) => {
       console.error(`[tts] failed to resolve audio for ${item.type} item ${item.id}:`, err);
+    },
+    onDropped: (item) => {
+      console.warn(`[tts] queue full — dropped ${item.type} item ${item.id} (${item.priority})`);
     },
   });
 
