@@ -7,6 +7,7 @@
 import type { Database } from '@streamtool/db';
 import type { ActionStepResult, Integration, StreamEvent } from '@streamtool/shared';
 import type { Router } from 'express';
+import type { Redis } from 'ioredis';
 
 export type { ActionStepResult } from '@streamtool/shared';
 
@@ -17,6 +18,8 @@ export interface IntegrationDeps {
   /** This integration's own row from the `integrations` table — undefined if never configured. Secrets already decrypted. */
   config: Record<string, unknown>;
   publish: PublishEvent;
+  /** The service's shared ioredis publisher connection — available for an integration's own bookkeeping (e.g. webhook replay-dedup via SET NX), not just event publishing. */
+  redis: Redis;
 }
 
 export interface RunningIntegration extends Integration {

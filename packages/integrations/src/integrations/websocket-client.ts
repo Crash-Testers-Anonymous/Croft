@@ -13,7 +13,9 @@ import { decryptSecret, encryptSecret } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { Router } from 'express';
 import { WebSocket } from 'ws';
+import { asyncHandler } from '../async-handler.js';
 import { extractJsonPath } from '../jsonpath.js';
+import { assertPublicUrl } from '../net-guard.js';
 import type {
   ActionStepResult,
   IntegrationDeps,
@@ -44,6 +46,8 @@ interface InstanceRow {
 
 const DEFAULT_INITIAL_DELAY_MS = 1000;
 const DEFAULT_MAX_DELAY_MS = 30000;
+const MAX_PAYLOAD_BYTES = 5_000_000;
+const HEARTBEAT_INTERVAL_MS = 30_000;
 
 function applyMapping(instanceName: string, mapping: MappingRule[], message: unknown) {
   const rule =
@@ -65,11 +69,28 @@ function applyMapping(instanceName: string, mapping: MappingRule[], message: unk
   };
 }
 
+/** Cheap fingerprint of the fields that actually affect a live connection, so reconcile() can tell "instance edited" from "instance untouched". */
+function connectionFingerprint(row: InstanceRow): string {
+  return JSON.stringify({
+    url: row.url,
+    authHeaderName: row.authHeaderName,
+    authHeaderValue: row.authHeaderValue,
+    mapping: row.mapping,
+  });
+}
+
+interface ConnectionEntry {
+  socket: WebSocket | null;
+  row: InstanceRow;
+  fingerprint: string;
+  timer: NodeJS.Timeout | null;
+  heartbeat: NodeJS.Timeout | null;
+  attempt: number;
+  awaitingPong: boolean;
+}
+
 function create(deps: IntegrationDeps): RunningIntegration {
-  const connections = new Map<
-    string,
-    { socket: WebSocket | null; row: InstanceRow; timer: NodeJS.Timeout | null; attempt: number }
-  >();
+  const connections = new Map<string, ConnectionEntry>();
   let running = false;
 
   async function loadRows(): Promise<InstanceRow[]> {
@@ -88,18 +109,60 @@ function create(deps: IntegrationDeps): RunningIntegration {
     }));
   }
 
-  function connectInstance(row: InstanceRow) {
+  function stopHeartbeat(entry: ConnectionEntry) {
+    if (entry.heartbeat) clearInterval(entry.heartbeat);
+    entry.heartbeat = null;
+  }
+
+  function startHeartbeat(entry: ConnectionEntry) {
+    stopHeartbeat(entry);
+    entry.heartbeat = setInterval(() => {
+      if (!entry.socket || entry.socket.readyState !== WebSocket.OPEN) return;
+      if (entry.awaitingPong) {
+        // Half-open TCP never fires 'close' on its own — this is the only
+        // signal that the connection is actually dead and needs a reconnect.
+        entry.socket.terminate();
+        return;
+      }
+      entry.awaitingPong = true;
+      entry.socket.ping();
+    }, HEARTBEAT_INTERVAL_MS);
+  }
+
+  async function connectInstance(row: InstanceRow) {
+    try {
+      await assertPublicUrl(row.url);
+    } catch (err) {
+      console.error(
+        `[integrations] websocket-client "${row.name}" refused:`,
+        (err as Error).message,
+      );
+      return;
+    }
     const headers: Record<string, string> = {};
     if (row.authHeaderName && row.authHeaderValue)
       headers[row.authHeaderName] = row.authHeaderValue;
-    const socket = new WebSocket(row.url, { headers });
-    const entry = connections.get(row.name) ?? { socket: null, row, timer: null, attempt: 0 };
+    const socket = new WebSocket(row.url, { headers, maxPayload: MAX_PAYLOAD_BYTES });
+    const entry: ConnectionEntry = connections.get(row.name) ?? {
+      socket: null,
+      row,
+      fingerprint: connectionFingerprint(row),
+      timer: null,
+      heartbeat: null,
+      attempt: 0,
+      awaitingPong: false,
+    };
     entry.socket = socket;
     entry.row = row;
+    entry.fingerprint = connectionFingerprint(row);
     connections.set(row.name, entry);
 
     socket.on('open', () => {
       entry.attempt = 0;
+      startHeartbeat(entry);
+    });
+    socket.on('pong', () => {
+      entry.awaitingPong = false;
     });
     socket.on('message', (raw: Buffer) => {
       let parsed: unknown;
@@ -110,26 +173,27 @@ function create(deps: IntegrationDeps): RunningIntegration {
       }
       const mapped = applyMapping(row.name, row.mapping, parsed);
       if (!mapped) return;
+      const data =
+        mapped.data && typeof mapped.data === 'object' && !Array.isArray(mapped.data)
+          ? (mapped.data as object)
+          : { value: mapped.data };
       void deps.publish({
         platform: 'websocket-client',
         type: 'websocket.client.message',
         source: { userId: mapped.userId, username: mapped.username, displayName: mapped.username },
-        data: {
-          instanceName: row.name,
-          eventType: mapped.eventType,
-          ...((mapped.data as object) ?? {}),
-        },
+        data: { instanceName: row.name, eventType: mapped.eventType, ...data },
         raw: parsed,
       });
     });
     socket.on('close', () => {
       entry.socket = null;
+      stopHeartbeat(entry);
       if (!running) return;
       const initialDelay = Number(row.reconnectPolicy.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS);
       const maxDelay = Number(row.reconnectPolicy.maxDelayMs ?? DEFAULT_MAX_DELAY_MS);
       const delay = Math.min(initialDelay * 2 ** entry.attempt, maxDelay);
       entry.attempt += 1;
-      entry.timer = setTimeout(() => connectInstance(row), delay);
+      entry.timer = setTimeout(() => void connectInstance(row), delay);
     });
     socket.on('error', (err: Error) => {
       console.error(`[integrations] websocket-client "${row.name}" error:`, err.message);
@@ -140,19 +204,27 @@ function create(deps: IntegrationDeps): RunningIntegration {
     const entry = connections.get(name);
     if (!entry) return;
     if (entry.timer) clearTimeout(entry.timer);
+    stopHeartbeat(entry);
     entry.socket?.close();
     connections.delete(name);
   }
 
   async function reconcile() {
     const rows = await loadRows();
-    const wanted = new Set(rows.map((r) => r.name));
+    const wanted = new Map(rows.map((r) => [r.name, r]));
     for (const name of [...connections.keys()]) {
       if (!wanted.has(name)) disconnectInstance(name);
     }
     for (const row of rows) {
       const existing = connections.get(row.name);
-      if (!existing) connectInstance(row);
+      if (!existing) {
+        void connectInstance(row);
+        continue;
+      }
+      if (existing.fingerprint !== connectionFingerprint(row)) {
+        disconnectInstance(row.name);
+        void connectInstance(row);
+      }
     }
   }
 
@@ -179,35 +251,52 @@ function create(deps: IntegrationDeps): RunningIntegration {
       return { ok: true };
     },
     registerRoutes(router: Router) {
-      router.get('/instances', async (_req, res) => {
-        const rows = await deps.db.select().from(schema.websocketClientInstances);
-        res.json(rows.map((r) => ({ ...r, authHeaderValue: r.authHeaderValue ? '••••••' : null })));
-      });
-      router.post('/instances', async (req, res) => {
-        const body = req.body as Partial<InstanceRow> & { enabled?: boolean };
-        if (!body.name || !body.url) {
-          res.status(400).json({ error: 'name and url are required' });
-          return;
-        }
-        await deps.db.insert(schema.websocketClientInstances).values({
-          name: body.name,
-          url: body.url,
-          enabled: body.enabled ?? true,
-          authHeaderName: body.authHeaderName ?? null,
-          authHeaderValue: body.authHeaderValue ? encryptSecret(body.authHeaderValue) : null,
-          reconnectPolicy: body.reconnectPolicy ?? {},
-          mapping: (body.mapping as unknown as Record<string, unknown>[]) ?? [],
-        });
-        if (running) await reconcile();
-        res.status(201).json({ ok: true });
-      });
-      router.delete('/instances/:name', async (req, res) => {
-        await deps.db
-          .delete(schema.websocketClientInstances)
-          .where(eq(schema.websocketClientInstances.name, req.params.name));
-        disconnectInstance(req.params.name);
-        res.json({ ok: true });
-      });
+      router.get(
+        '/instances',
+        asyncHandler(async (_req, res) => {
+          const rows = await deps.db.select().from(schema.websocketClientInstances);
+          res.json(
+            rows.map((r) => ({ ...r, authHeaderValue: r.authHeaderValue ? '••••••' : null })),
+          );
+        }),
+      );
+      router.post(
+        '/instances',
+        asyncHandler(async (req, res) => {
+          const body = req.body as Partial<InstanceRow> & { enabled?: boolean };
+          if (!body.name || !body.url) {
+            res.status(400).json({ error: 'name and url are required' });
+            return;
+          }
+          try {
+            await assertPublicUrl(body.url);
+          } catch (err) {
+            res.status(400).json({ error: (err as Error).message });
+            return;
+          }
+          await deps.db.insert(schema.websocketClientInstances).values({
+            name: body.name,
+            url: body.url,
+            enabled: body.enabled ?? true,
+            authHeaderName: body.authHeaderName ?? null,
+            authHeaderValue: body.authHeaderValue ? encryptSecret(body.authHeaderValue) : null,
+            reconnectPolicy: body.reconnectPolicy ?? {},
+            mapping: (body.mapping as unknown as Record<string, unknown>[]) ?? [],
+          });
+          if (running) await reconcile();
+          res.status(201).json({ ok: true });
+        }),
+      );
+      router.delete(
+        '/instances/:name',
+        asyncHandler(async (req, res) => {
+          await deps.db
+            .delete(schema.websocketClientInstances)
+            .where(eq(schema.websocketClientInstances.name, req.params.name));
+          disconnectInstance(req.params.name);
+          res.json({ ok: true });
+        }),
+      );
     },
   };
 }

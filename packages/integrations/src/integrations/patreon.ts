@@ -4,9 +4,11 @@
  * (hex) — see https://docs.patreon.com/#webhooks. We only care about pledge
  * create/update, normalized to a `subscribe` StreamEvent.
  */
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import type { Request, Router } from 'express';
+import { asyncHandler } from '../async-handler.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
+import { secretsMatch } from '../webhook-auth.js';
 
 interface PatreonConfig {
   webhookSecret?: string;
@@ -23,11 +25,9 @@ interface JsonApiPayload {
 function verifySignature(req: Request, secret: string): boolean {
   const signature = req.header('x-patreon-signature');
   const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
-  if (!signature || !rawBody) return false;
+  if (!rawBody) return false;
   const expected = createHmac('md5', secret).update(rawBody).digest('hex');
-  const a = Buffer.from(signature);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return secretsMatch(signature, expected);
 }
 
 function create(deps: IntegrationDeps): RunningIntegration {
@@ -46,37 +46,44 @@ function create(deps: IntegrationDeps): RunningIntegration {
       return connected;
     },
     registerRoutes(router: Router) {
-      router.post('/webhook', async (req, res) => {
-        if (!config.webhookSecret || !verifySignature(req, config.webhookSecret)) {
-          res.status(401).json({ error: 'invalid signature' });
-          return;
-        }
-        const event = req.header('x-patreon-event') ?? '';
-        if (
-          !event.startsWith('members:pledge:create') &&
-          !event.startsWith('members:pledge:update')
-        ) {
-          res.status(202).json({ ignored: true });
-          return;
-        }
-        const payload = req.body as JsonApiPayload;
-        const patronId = payload.data.relationships?.patron?.data?.id;
-        const patron = payload.included?.find((i) => i.type === 'user' && i.id === patronId);
-        const name = String(patron?.attributes.full_name ?? 'unknown patron');
+      router.post(
+        '/webhook',
+        asyncHandler(async (req, res) => {
+          if (!config.webhookSecret || !verifySignature(req, config.webhookSecret)) {
+            res.status(401).json({ error: 'invalid signature' });
+            return;
+          }
+          const event = req.header('x-patreon-event') ?? '';
+          if (
+            !event.startsWith('members:pledge:create') &&
+            !event.startsWith('members:pledge:update')
+          ) {
+            res.status(202).json({ ignored: true });
+            return;
+          }
+          const payload = req.body as Partial<JsonApiPayload>;
+          if (!payload?.data?.attributes) {
+            res.status(400).json({ error: 'malformed payload' });
+            return;
+          }
+          const patronId = payload.data.relationships?.patron?.data?.id;
+          const patron = payload.included?.find((i) => i.type === 'user' && i.id === patronId);
+          const name = String(patron?.attributes.full_name ?? 'unknown patron');
 
-        await deps.publish({
-          platform: 'patreon',
-          type: 'subscribe',
-          source: { userId: patronId ?? name, username: name, displayName: name },
-          data: {
-            amountCents: payload.data.attributes.currently_entitled_amount_cents,
-            patronStatus: payload.data.attributes.patron_status,
-            event,
-          },
-          raw: payload,
-        });
-        res.status(200).json({ ok: true });
-      });
+          await deps.publish({
+            platform: 'patreon',
+            type: 'subscribe',
+            source: { userId: patronId ?? name, username: name, displayName: name },
+            data: {
+              amountCents: payload.data.attributes.currently_entitled_amount_cents,
+              patronStatus: payload.data.attributes.patron_status,
+              event,
+            },
+            raw: payload,
+          });
+          res.status(200).json({ ok: true });
+        }),
+      );
     },
   };
 }

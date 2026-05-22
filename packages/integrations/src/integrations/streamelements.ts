@@ -5,7 +5,10 @@
  * header on every request.
  */
 import type { Router } from 'express';
+import { asyncHandler } from '../async-handler.js';
+import { syntheticUserId } from '../identity.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
+import { secretsMatch } from '../webhook-auth.js';
 
 interface StreamElementsConfig {
   secret?: string;
@@ -35,36 +38,45 @@ function create(deps: IntegrationDeps): RunningIntegration {
       return connected;
     },
     registerRoutes(router: Router) {
-      router.post('/webhook', async (req, res) => {
-        if (!config.secret || req.header('x-se-secret') !== config.secret) {
-          res.status(401).json({ error: 'invalid secret' });
-          return;
-        }
-        const body = req.body as { type?: string; data?: Record<string, unknown> };
-        const mapped = body.type ? TYPE_TO_EVENT[body.type] : undefined;
-        if (!mapped) {
-          res.status(202).json({ ignored: true });
-          return;
-        }
-        const data = body.data ?? {};
-        await deps.publish({
-          platform: 'streamelements',
-          type: mapped.type,
-          source: {
-            userId: String(data.username ?? data.userId ?? 'unknown'),
-            username: String(data.username ?? 'unknown'),
-            displayName: String(data.displayName ?? data.username ?? 'unknown'),
-          },
-          data: {
-            amount: data.amount,
-            currency: data.currency,
-            message: data.message,
-            tier: data.tier,
-          },
-          raw: body,
-        });
-        res.status(200).json({ ok: true });
-      });
+      router.post(
+        '/webhook',
+        asyncHandler(async (req, res) => {
+          if (!secretsMatch(req.header('x-se-secret'), config.secret)) {
+            res.status(401).json({ error: 'invalid secret' });
+            return;
+          }
+          const body = req.body as { type?: string; data?: Record<string, unknown> };
+          const mapped = body.type ? TYPE_TO_EVENT[body.type] : undefined;
+          if (!mapped) {
+            res.status(202).json({ ignored: true });
+            return;
+          }
+          const data = body.data ?? {};
+          // StreamElements includes a persistent platform userId for
+          // follow/sub/cheer (they come from the linked Twitch/YouTube
+          // account); tips from anonymous/guest donors don't have one, so
+          // fall back to a hash rather than the attacker-chosen username.
+          const username = String(data.username ?? 'unknown');
+          const userId = data.userId ? String(data.userId) : syntheticUserId(username);
+          await deps.publish({
+            platform: 'streamelements',
+            type: mapped.type,
+            source: {
+              userId,
+              username,
+              displayName: String(data.displayName ?? username),
+            },
+            data: {
+              amount: data.amount,
+              currency: data.currency,
+              message: data.message,
+              tier: data.tier,
+            },
+            raw: body,
+          });
+          res.status(200).json({ ok: true });
+        }),
+      );
     },
   };
 }

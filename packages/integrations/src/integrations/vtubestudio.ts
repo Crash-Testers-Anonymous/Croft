@@ -25,6 +25,9 @@ interface VtsConfig {
 const PLUGIN_NAME = 'streamtool';
 const PLUGIN_DEVELOPER = 'streamtool';
 const RECONNECT_DELAY_MS = 5000;
+const REQUEST_TIMEOUT_MS = 5000;
+const MAX_PAYLOAD_BYTES = 5_000_000;
+const HEARTBEAT_INTERVAL_MS = 30_000;
 
 interface VtsMessage {
   apiName: 'VTubeStudioPublicAPI';
@@ -34,16 +37,29 @@ interface VtsMessage {
   data?: Record<string, unknown>;
 }
 
+interface PendingRequest {
+  resolve: (data: Record<string, unknown>) => void;
+  reject: (err: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
 function create(deps: IntegrationDeps): RunningIntegration {
   const config = deps.config as VtsConfig;
   let ws: WebSocket | null = null;
   let connected = false;
   let running = false;
   let reconnectTimer: NodeJS.Timeout | null = null;
-  const pending = new Map<
-    string,
-    { resolve: (data: Record<string, unknown>) => void; reject: (err: Error) => void }
-  >();
+  let heartbeatTimer: NodeJS.Timeout | null = null;
+  let awaitingPong = false;
+  const pending = new Map<string, PendingRequest>();
+
+  function settleAllPending(err: Error) {
+    for (const [id, req] of pending) {
+      clearTimeout(req.timer);
+      req.reject(err);
+      pending.delete(id);
+    }
+  }
 
   function send(
     messageType: string,
@@ -55,7 +71,10 @@ function create(deps: IntegrationDeps): RunningIntegration {
         return;
       }
       const requestID = randomUUID();
-      pending.set(requestID, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (pending.delete(requestID)) reject(new Error(`VTS request "${messageType}" timed out`));
+      }, REQUEST_TIMEOUT_MS);
+      pending.set(requestID, { resolve, reject, timer });
       const message: VtsMessage = {
         apiName: 'VTubeStudioPublicAPI',
         apiVersion: '1.0',
@@ -64,9 +83,6 @@ function create(deps: IntegrationDeps): RunningIntegration {
         data,
       };
       ws.send(JSON.stringify(message));
-      setTimeout(() => {
-        if (pending.delete(requestID)) reject(new Error(`VTS request "${messageType}" timed out`));
-      }, 5000);
     });
   }
 
@@ -138,17 +154,42 @@ function create(deps: IntegrationDeps): RunningIntegration {
     }
   }
 
+  function stopHeartbeat() {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+    awaitingPong = false;
+  }
+
+  function startHeartbeat(socket: WebSocket) {
+    stopHeartbeat();
+    heartbeatTimer = setInterval(() => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (awaitingPong) {
+        // Half-open TCP never fires 'close' on its own — terminating forces
+        // it so the reconnect loop below actually runs.
+        socket.terminate();
+        return;
+      }
+      awaitingPong = true;
+      socket.ping();
+    }, HEARTBEAT_INTERVAL_MS);
+  }
+
   function connect() {
     const url = config.url ?? 'ws://localhost:8001';
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(url, { maxPayload: MAX_PAYLOAD_BYTES });
     ws = socket;
     socket.on('open', () => {
+      startHeartbeat(socket);
       void authenticate()
         .then(() => subscribeToEvents())
         .then(() => {
           connected = true;
         })
         .catch((err) => console.error('[integrations] vtubestudio auth failed:', err.message));
+    });
+    socket.on('pong', () => {
+      awaitingPong = false;
     });
     socket.on('message', (raw: Buffer) => {
       let msg: { requestID?: string; messageType: string; data?: Record<string, unknown> };
@@ -159,6 +200,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
       }
       const waiter = msg.requestID ? pending.get(msg.requestID) : undefined;
       if (waiter && msg.requestID) {
+        clearTimeout(waiter.timer);
         pending.delete(msg.requestID);
         waiter.resolve(msg.data ?? {});
         return;
@@ -168,6 +210,8 @@ function create(deps: IntegrationDeps): RunningIntegration {
     socket.on('close', () => {
       connected = false;
       ws = null;
+      stopHeartbeat();
+      settleAllPending(new Error('VTube Studio connection closed'));
       if (running) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
     });
     socket.on('error', (err: Error) => {
@@ -191,6 +235,8 @@ function create(deps: IntegrationDeps): RunningIntegration {
     async disable() {
       running = false;
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      stopHeartbeat();
+      settleAllPending(new Error('VTube Studio integration disabled'));
       ws?.close();
       ws = null;
       connected = false;

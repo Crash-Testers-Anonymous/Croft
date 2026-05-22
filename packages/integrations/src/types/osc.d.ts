@@ -21,5 +21,7 @@ declare module 'osc' {
     on(event: 'ready', listener: () => void): void;
     on(event: 'message', listener: (message: OscMessage) => void): void;
     on(event: 'error', listener: (err: Error) => void): void;
+    once(event: 'ready', listener: () => void): void;
+    once(event: 'error', listener: (err: Error) => void): void;
   }
 }

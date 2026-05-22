@@ -96,6 +96,14 @@ function create(deps: IntegrationDeps): RunningIntegration {
             content: String(payload.message ?? ''),
             username: payload.username ? String(payload.username) : undefined,
             avatar_url: payload.avatarUrl ? String(payload.avatarUrl) : undefined,
+            // An action whose message interpolates chat input (e.g. a
+            // command echoing the viewer's text) could otherwise be made to
+            // ping @everyone/@here or an arbitrary role. Opt in explicitly
+            // via payload.allowMentions rather than defaulting to Discord's
+            // "parse everything" behavior.
+            allowed_mentions: payload.allowMentions
+              ? undefined
+              : { parse: [], roles: [], users: [] },
           }),
         });
         if (!response.ok)
@@ -125,6 +133,9 @@ export const discordModule: IntegrationModule = {
     },
   },
   commandTypes: ['discord.send'],
-  secretFields: ['botToken'],
+  // webhooks[].url is bearer-equivalent (anyone with the URL can post as the
+  // configured Discord webhook) — encrypted the same as botToken via
+  // config.ts's array-path secret support.
+  secretFields: ['botToken', 'webhooks[].url'],
   create,
 };

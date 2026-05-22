@@ -9,6 +9,7 @@
 
 import type { Router } from 'express';
 import { Input } from 'midi';
+import { asyncHandler } from '../async-handler.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 
 interface MidiConfig {
@@ -17,9 +18,15 @@ interface MidiConfig {
 
 function listPorts(): string[] {
   const probe = new Input();
-  const names: string[] = [];
-  for (let i = 0; i < probe.getPortCount(); i++) names.push(probe.getPortName(i));
-  return names;
+  try {
+    const names: string[] = [];
+    for (let i = 0; i < probe.getPortCount(); i++) names.push(probe.getPortName(i));
+    return names;
+  } finally {
+    // Unauthenticated GET /devices creates a fresh native handle every call
+    // — never closing it leaks one per request.
+    probe.closePort();
+  }
 }
 
 function create(deps: IntegrationDeps): RunningIntegration {
@@ -37,6 +44,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
       );
       if (portIndex === undefined) {
         console.error(`[integrations] midi: no port named "${config.inputPortName}" found`);
+        candidate.closePort();
         return;
       }
       candidate.on('message', (_deltaTime, message) => {
@@ -80,9 +88,12 @@ function create(deps: IntegrationDeps): RunningIntegration {
       return connected;
     },
     registerRoutes(router: Router) {
-      router.get('/devices', (_req, res) => {
-        res.json({ devices: listPorts() });
-      });
+      router.get(
+        '/devices',
+        asyncHandler(async (_req, res) => {
+          res.json({ devices: listPorts() });
+        }),
+      );
     },
   };
 }
