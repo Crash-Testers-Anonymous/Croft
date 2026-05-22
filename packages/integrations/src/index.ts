@@ -1,26 +1,57 @@
 import { createServer } from 'node:http';
-import { STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
+import { createDb } from '@streamtool/db';
+import { Redis } from 'ioredis';
+import { subscribeToCommands } from './commands.js';
+import { createHttpApp } from './http.js';
+import { loadIntegrations } from './registry.js';
 
 const PORT = Number(process.env.PORT ?? 4004);
+const REDIS_URL = process.env.REDIS_URL;
+// Same SERVICE_TOKEN every other service's HTTP API requires — see packages/shared/src/http-auth.ts.
+// This service's own auth.ts is used instead of that shared middleware because its public-path
+// carve-out needs a regex (webhook routes are named per-integration: /integrations/<name>/webhook),
+// not the shared middleware's exact-path allowlist.
+const SERVICE_TOKEN = process.env.SERVICE_TOKEN;
 
-// Skeleton health server for the integrations service. Real logic lands in its
-// own Vikunja phase — see the project's task list for the full spec.
-const server = createServer((req, res) => {
-  if (req.url === '/health') {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(
-      JSON.stringify({
-        service: 'integrations',
-        status: 'ok',
-        eventsChannel: STREAM_EVENTS_CHANNEL,
-      }),
-    );
-    return;
+async function main() {
+  if (!REDIS_URL) {
+    // A silent localhost fallback here would mask a config error as an
+    // infinite, silent reconnect loop in a container where localhost is
+    // never right — fail fast instead, same as packages/core/src/redis.ts.
+    throw new Error('REDIS_URL is not set.');
   }
-  res.writeHead(404);
-  res.end();
-});
+  if (!SERVICE_TOKEN) {
+    console.warn(
+      '[integrations] SERVICE_TOKEN not set — every non-webhook route will return 503 until it is.',
+    );
+  }
 
-server.listen(PORT, () => {
-  console.log(`[integrations] listening on :${PORT}`);
+  const db = createDb();
+  const publisher = new Redis(REDIS_URL);
+  const subscriber = new Redis(REDIS_URL);
+
+  const integrations = await loadIntegrations(db, publisher);
+  subscribeToCommands(subscriber, integrations);
+
+  const app = createHttpApp(integrations, db, SERVICE_TOKEN);
+  const server = createServer(app);
+  server.listen(PORT, () => {
+    console.log(
+      `[integrations] listening on :${PORT} (${integrations.filter((i) => i.enabled).length}/${integrations.length} integrations enabled)`,
+    );
+  });
+
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.on(signal, async () => {
+      await Promise.all(integrations.map((i) => i.instance.disable().catch(() => undefined)));
+      publisher.disconnect();
+      subscriber.disconnect();
+      server.close(() => process.exit(0));
+    });
+  }
+}
+
+main().catch((err) => {
+  console.error('[integrations] fatal error during startup:', err);
+  process.exit(1);
 });
