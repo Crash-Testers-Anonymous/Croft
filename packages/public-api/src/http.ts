@@ -1,0 +1,173 @@
+import cookieParser from 'cookie-parser';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { config } from './config.js';
+import { CoreApiError, coreApi } from './coreClient.js';
+import { requireViewer, resolveViewer } from './identity.js';
+import { rateLimit } from './rateLimit.js';
+import { logout, twitchCallback, twitchLogin } from './twitchOAuth.js';
+
+// Express 4 doesn't forward rejected promises from async handlers to error middleware — see
+// packages/core/src/http.ts, which this mirrors.
+function asyncHandler(
+  fn: (req: Request, res: Response) => Promise<unknown>,
+): (req: Request, res: Response, next: NextFunction) => void {
+  return (req, res, next) => {
+    fn(req, res).catch(next);
+  };
+}
+
+function cors(req: Request, res: Response, next: NextFunction): void {
+  const origin = req.header('origin');
+  if (origin && (config.publicOrigins.length === 0 || config.publicOrigins.includes(origin))) {
+    res.setHeader('access-control-allow-origin', origin);
+    res.setHeader('vary', 'origin');
+    res.setHeader('access-control-allow-credentials', 'true');
+  }
+  res.setHeader('access-control-allow-methods', 'GET,POST,OPTIONS');
+  res.setHeader('access-control-allow-headers', 'content-type,authorization');
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+}
+
+/**
+ * A Twitch Extension panel loads this API's frontend inside an iframe on twitch.tv /
+ * ext-twitch.tv — without an explicit frame-ancestors allowance, browsers block that by default
+ * once any framing policy is set. Configurable off for deployments that don't want iframe embeds
+ * at all.
+ */
+function frameAncestors(_req: Request, res: Response, next: NextFunction): void {
+  if (config.allowTwitchExtensionFraming) {
+    res.setHeader(
+      'content-security-policy',
+      "frame-ancestors https://*.twitch.tv https://*.ext-twitch.tv 'self'",
+    );
+  } else {
+    res.setHeader('content-security-policy', "frame-ancestors 'none'");
+  }
+  next();
+}
+
+export function createHttpApp(): Express {
+  const app = express();
+  app.set('trust proxy', process.env.TRUST_PROXY === 'true');
+  app.use(cors);
+  app.use(frameAncestors);
+  app.use(express.json());
+  app.use(cookieParser());
+
+  app.get('/health', (_req, res) => res.json({ service: 'public-api', status: 'ok' }));
+
+  app.use(rateLimit);
+  app.use(resolveViewer);
+
+  // --- Viewer identity ---
+
+  app.get('/auth/twitch/login', twitchLogin);
+  app.get('/auth/twitch/callback', asyncHandler(twitchCallback));
+  app.post('/auth/logout', logout);
+
+  app.get('/me', (req, res) => {
+    if (!req.viewer) {
+      res.status(401).json({ error: 'Not signed in.' });
+      return;
+    }
+    res.json(req.viewer);
+  });
+
+  // --- Public reads ---
+
+  app.get(
+    '/leaderboard',
+    asyncHandler(async (req, res) => {
+      const limit = Math.min(Number(req.query.limit ?? 10), 100);
+      res.json(await coreApi.getLeaderboard(limit));
+    }),
+  );
+
+  app.get(
+    '/store',
+    asyncHandler(async (_req, res) => {
+      res.json(await coreApi.getStore());
+    }),
+  );
+
+  app.get(
+    '/songqueue',
+    asyncHandler(async (_req, res) => {
+      res.json(await coreApi.getSongQueue());
+    }),
+  );
+
+  // --- Viewer-personalized endpoints ---
+
+  app.get(
+    '/me/points',
+    requireViewer,
+    asyncHandler(async (req, res) => {
+      const viewer = req.viewer!;
+      res.json(await coreApi.getBalance(viewer.platform, viewer.userId));
+    }),
+  );
+
+  app.get(
+    '/me/history',
+    requireViewer,
+    asyncHandler(async (req, res) => {
+      const viewer = req.viewer!;
+      const limit = Math.min(Number(req.query.limit ?? 25), 100);
+      res.json(await coreApi.getHistory(viewer.platform, viewer.userId, limit));
+    }),
+  );
+
+  app.post(
+    '/store/:itemId/redeem',
+    requireViewer,
+    asyncHandler(async (req, res) => {
+      const viewer = req.viewer!;
+      const itemId = Number(req.params.itemId);
+      if (!Number.isInteger(itemId)) {
+        res.status(400).json({ ok: false, error: 'Invalid item id.' });
+        return;
+      }
+      const result = await coreApi.redeem(itemId, viewer.platform, viewer.userId, viewer.username);
+      res.status(result.ok ? 200 : 400).json(result);
+    }),
+  );
+
+  app.post(
+    '/songqueue',
+    requireViewer,
+    asyncHandler(async (req, res) => {
+      const viewer = req.viewer!;
+      const query = req.body?.query;
+      if (typeof query !== 'string' || query.trim().length === 0 || query.length > 500) {
+        res.status(400).json({ ok: false, error: 'A non-empty query is required.' });
+        return;
+      }
+      const result = await coreApi.submitSongRequest(
+        viewer.platform,
+        viewer.userId,
+        viewer.username,
+        query.trim(),
+      );
+      res.status(result.ok ? 201 : 400).json(result);
+    }),
+  );
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof CoreApiError) {
+      console.error(`[public-api] core request failed: ${err.status}`, err.body);
+      res.status(502).json({ error: 'Upstream (core) request failed.' });
+      return;
+    }
+    console.error('[public-api] http request failed:', err instanceof Error ? err.message : err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'internal error' });
+    }
+  });
+
+  return app;
+}

@@ -239,11 +239,29 @@ services:
       dockerfile: packages/public-api/Dockerfile
     restart: unless-stopped
     environment:
+      # NODE_ENV/SERVICE_TOKEN from common-env are used (SERVICE_TOKEN authenticates this
+      # service's calls to core); DATABASE_URL/REDIS_URL/SECRETS_KEY are inherited but never
+      # read — this is the one service with no code path to Postgres/Redis at all (Phase 14).
       <<: *common-env
       PORT: 4008
       CORE_URL: ${CORE_URL:-http://core:4000}
+      # Signs the viewer session cookie issued after Twitch OAuth — separate from SERVICE_TOKEN
+      # since this service may run on a lower-trust, internet-facing host.
+      PUBLIC_API_SESSION_SECRET: ${PUBLIC_API_SESSION_SECRET:?PUBLIC_API_SESSION_SECRET must be set — see .env.example}
+      # Viewer-scoped Twitch app (identity-only), separate from the streamer's broadcaster app.
+      TWITCH_VIEWER_CLIENT_ID: ${TWITCH_VIEWER_CLIENT_ID:-}
+      TWITCH_VIEWER_CLIENT_SECRET: ${TWITCH_VIEWER_CLIENT_SECRET:-}
+      TWITCH_VIEWER_REDIRECT_URI: ${TWITCH_VIEWER_REDIRECT_URI:-}
+      # Set once a Twitch Extension exists (see Phase 14 notes) — unused until then.
+      TWITCH_EXTENSION_SECRET: ${TWITCH_EXTENSION_SECRET:-}
+      # Comma-separated allowlist of origins allowed to make credentialed requests.
+      PUBLIC_API_ORIGINS: ${PUBLIC_API_ORIGINS:-}
     ports:
-      - "127.0.0.1:4008:4008"
+      # Deliberately NOT loopback-only, unlike every other service above — public-api is the one
+      # internet-facing surface in the whole project by design (see Phase 14 / README). Running
+      # it alongside everything else here is a local-dev convenience; a real deployment runs it
+      # standalone via helm/streamtool-public-api on a separate host instead.
+      - "4008:4008"
     depends_on:
       - core
     healthcheck:
