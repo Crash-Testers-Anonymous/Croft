@@ -1,5 +1,5 @@
 import { type Database, personaMemory, personas } from '@streamtool/db';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { ChatMessage } from './types.js';
 
 export type Persona = typeof personas.$inferSelect;
@@ -56,32 +56,41 @@ export async function loadMemory(
   return (row?.messages as ChatMessage[] | undefined) ?? [];
 }
 
-/** Appends a user/assistant exchange and trims to MAX_MEMORY_MESSAGES, oldest first. */
+/**
+ * Appends a user/assistant exchange and trims to MAX_MEMORY_MESSAGES, oldest
+ * first. Two concurrent replies in the same scope (e.g. full-chat-mode firing
+ * twice before the first write lands) would otherwise both read the same
+ * "existing" messages and the loser's update clobbers the winner's exchange
+ * out of memory — so this locks the row for the duration of the read-modify-
+ * write instead of doing it as two separate round trips. The unique index on
+ * (personaId, scopeKey) is what makes the ON CONFLICT upsert below safe.
+ */
 export async function appendMemory(
   db: Database,
   personaId: number,
   scopeKey: string,
   exchange: ChatMessage[],
 ): Promise<void> {
-  // personaMemory has no unique constraint on (personaId, scopeKey) — Phase 1's
-  // schema treats each row as an append-only scope bucket — so upsert manually
-  // by locating the existing row rather than relying on ON CONFLICT.
-  const [existingRow] = await db
-    .select()
-    .from(personaMemory)
-    .where(and(eq(personaMemory.personaId, personaId), eq(personaMemory.scopeKey, scopeKey)))
-    .orderBy(desc(personaMemory.id))
-    .limit(1);
-  const existing = (existingRow?.messages as ChatMessage[] | undefined) ?? [];
-  const trimmed = [...existing, ...exchange].slice(-MAX_MEMORY_MESSAGES);
-  if (existingRow) {
-    await db
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(personaMemory)
+      .values({ personaId, scopeKey, messages: [] })
+      .onConflictDoNothing({ target: [personaMemory.personaId, personaMemory.scopeKey] });
+
+    const [row] = await tx
+      .select()
+      .from(personaMemory)
+      .where(and(eq(personaMemory.personaId, personaId), eq(personaMemory.scopeKey, scopeKey)))
+      .for('update')
+      .limit(1);
+
+    const existing = (row?.messages as ChatMessage[] | undefined) ?? [];
+    const trimmed = [...existing, ...exchange].slice(-MAX_MEMORY_MESSAGES);
+    await tx
       .update(personaMemory)
       .set({ messages: trimmed, updatedAt: new Date() })
-      .where(eq(personaMemory.id, existingRow.id));
-  } else {
-    await db.insert(personaMemory).values({ personaId, scopeKey, messages: trimmed });
-  }
+      .where(eq(personaMemory.id, row.id));
+  });
 }
 
 export interface MemoryScopeSummary {

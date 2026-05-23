@@ -9,7 +9,11 @@ import type { ChatEngine, ChatEngineStatus } from './types.js';
 
 export class OpenAiCompatibleError extends Error {}
 
-export function createOpenAiCompatibleEngine(baseUrl: string, apiKey?: string): ChatEngine {
+export function createOpenAiCompatibleEngine(
+  baseUrl: string,
+  timeoutMs: number,
+  apiKey?: string,
+): ChatEngine {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (apiKey) headers.authorization = `Bearer ${apiKey}`;
 
@@ -35,7 +39,7 @@ export function createOpenAiCompatibleEngine(baseUrl: string, apiKey?: string): 
         method: 'POST',
         headers,
         body: JSON.stringify({ model, messages, stream: false }),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) {
         throw new OpenAiCompatibleError(

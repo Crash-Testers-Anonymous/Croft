@@ -4,7 +4,7 @@ import type { ChatEngine, ChatEngineStatus } from './types.js';
 
 export class OllamaError extends Error {}
 
-export function createOllamaEngine(baseUrl: string): ChatEngine {
+export function createOllamaEngine(baseUrl: string, timeoutMs: number): ChatEngine {
   return {
     async checkHealth(): Promise<ChatEngineStatus> {
       try {
@@ -26,7 +26,7 @@ export function createOllamaEngine(baseUrl: string): ChatEngine {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ model, messages, stream: false }),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) {
         throw new OllamaError(`Ollama chat request failed: HTTP ${res.status} ${await res.text()}`);

@@ -8,6 +8,7 @@
  * and callers surface a clear "not configured" error rather than the
  * service refusing to start.
  */
+import { CHAT_TIMEOUT_MS } from '../config.js';
 import { createOllamaEngine } from './ollama.js';
 import { createOpenAiCompatibleEngine } from './openai-compatible.js';
 import type { ChatEngine } from './types.js';
@@ -20,6 +21,7 @@ export interface AiEngineConfig {
   provider: AiProvider;
   baseUrl?: string;
   apiKey?: string;
+  timeoutMs: number;
 }
 
 export function loadEngineConfigFromEnv(): AiEngineConfig {
@@ -28,7 +30,7 @@ export function loadEngineConfigFromEnv(): AiEngineConfig {
   // anyone who set it up before AI_BASE_URL existed.
   const baseUrl = process.env.AI_BASE_URL ?? process.env.OLLAMA_URL;
   const apiKey = process.env.AI_API_KEY;
-  return { provider, baseUrl, apiKey };
+  return { provider, baseUrl, apiKey, timeoutMs: CHAT_TIMEOUT_MS };
 }
 
 /** Returns undefined when no endpoint is configured — chat/commentary/moderation features no-op cleanly. */
@@ -36,8 +38,8 @@ export function resolveChatEngine(config: AiEngineConfig): ChatEngine | undefine
   if (!config.baseUrl) return undefined;
   switch (config.provider) {
     case 'openai':
-      return createOpenAiCompatibleEngine(config.baseUrl, config.apiKey);
+      return createOpenAiCompatibleEngine(config.baseUrl, config.timeoutMs, config.apiKey);
     default:
-      return createOllamaEngine(config.baseUrl);
+      return createOllamaEngine(config.baseUrl, config.timeoutMs);
   }
 }
