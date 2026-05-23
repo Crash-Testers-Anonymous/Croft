@@ -1,36 +1,34 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# dashboard
 
-## Getting Started
+The `dashboard` service — Next.js (App Router) web UI for configuring and managing the whole
+stack: actions, platform connections, integrations, overlays, rewards, loyalty, TTS/personas,
+analytics, and settings.
 
-First, run the development server:
+Auth is local (username/password) plus three optional SSO methods, all simultaneous: Twitch and
+YouTube OAuth reuse whatever BYO OAuth app is already configured on the Platforms page; Keycloak
+OIDC is configured separately via `KEYCLOAK_REALM_URL`/`KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENT_SECRET`.
+The first visit with no account yet creates the initial local admin login.
+
+Most pages talk to `core`'s REST API (`CORE_URL`); a few (Overlays, TTS/SFX) talk directly to
+those services since they own their own HTTP APIs. Data with no owning service yet (personas,
+platform accounts, rewards store, integrations config) is read/written directly via
+`@streamtool/db`.
+
+## Development
+
+From the repo root:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run dev --workspace @streamtool/dashboard
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Requires `DATABASE_URL`, `DASHBOARD_SESSION_SECRET` (32+ chars), and `SECRETS_KEY` set — see
+`.env.example` at the repo root. `SERVICE_TOKEN` is required once `core` enforces it.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Build
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run build --workspace @streamtool/dashboard
+```
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Docker image builds from the repo root: `docker build -f packages/dashboard/Dockerfile .`

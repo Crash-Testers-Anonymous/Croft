@@ -1,0 +1,226 @@
+import { notFound } from 'next/navigation';
+import { deleteAction, renameAction, saveSteps, saveTrigger } from '@/lib/actions-core';
+import { core } from '@/lib/core';
+import { TestFireButton } from './TestFireButton';
+
+interface ActionRow {
+  id: number;
+  name: string;
+  enabled: boolean;
+}
+interface TriggerRow {
+  triggerType: 'event' | 'timer';
+  conditionTree: Record<string, unknown> | null;
+  cooldownMs: number;
+  cooldownScope: 'global' | 'per-user';
+  channelPointCost: number | null;
+  scheduled: { intervalMs: number | null; cronExpr: string | null } | null;
+}
+interface StepRow {
+  id: number;
+  stepType: string;
+  params: Record<string, unknown>;
+}
+interface StepManifest {
+  name: string;
+  type: string;
+}
+
+export default async function ActionDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id: idParam } = await params;
+  const id = Number(idParam);
+
+  let action: ActionRow | null = null;
+  let trigger: TriggerRow | null = null;
+  let steps: StepRow[] = [];
+  let manifests: StepManifest[] = [];
+  let error: string | null = null;
+
+  try {
+    [action, trigger, steps, manifests] = await Promise.all([
+      core.get<ActionRow>(`/actions/${id}`),
+      core.get<TriggerRow | null>(`/actions/${id}/trigger`),
+      core.get<StepRow[]>(`/actions/${id}/steps`),
+      core.get<StepManifest[]>('/action-steps'),
+    ]);
+  } catch (err) {
+    error = err instanceof Error ? err.message : 'Could not reach the core service.';
+  }
+
+  if (!error && !action) notFound();
+
+  return (
+    <>
+      <div className="topbar">
+        <div>
+          <div className="crumb">panel / automation / actions</div>
+          <h1>{action?.name ?? `Action #${id}`}</h1>
+        </div>
+        <div className="topbar-spacer" />
+        {action ? <TestFireButton id={id} /> : null}
+      </div>
+      <div className="page">
+        {error ? (
+          <div className="callout danger">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+            </svg>
+            <div>
+              <b>{error}</b>
+            </div>
+          </div>
+        ) : null}
+
+        {action ? (
+          <>
+            <div className="section">
+              <div className="section-head">
+                <h2>Name</h2>
+              </div>
+              <form
+                action={renameAction.bind(null, id)}
+                className="form-card"
+                style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}
+              >
+                <div className="field" style={{ flex: 1, marginBottom: 0 }}>
+                  <input name="name" defaultValue={action.name} required />
+                </div>
+                <button type="submit" className="btn">
+                  Save
+                </button>
+              </form>
+            </div>
+
+            <div className="section">
+              <div className="section-head">
+                <h2>Trigger</h2>
+                <span className="meta">
+                  event-based or scheduled/timer, with nested AND/OR conditions
+                </span>
+              </div>
+              <form action={saveTrigger.bind(null, id)} className="form-card">
+                <div className="field">
+                  <label htmlFor="triggerType">Trigger type</label>
+                  <select
+                    id="triggerType"
+                    name="triggerType"
+                    defaultValue={trigger?.triggerType ?? 'event'}
+                  >
+                    <option value="event">event</option>
+                    <option value="timer">scheduled / timer</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="conditionTree">Condition tree (JSON, event triggers)</label>
+                  <textarea
+                    id="conditionTree"
+                    name="conditionTree"
+                    rows={5}
+                    className="mono"
+                    placeholder='{"op":"AND","clauses":[{"eventType":"hypetrain.begin"},{"platform":"twitch"}]}'
+                    defaultValue={
+                      trigger?.conditionTree ? JSON.stringify(trigger.conditionTree, null, 2) : ''
+                    }
+                  />
+                  <div className="hint">
+                    Nested AND/OR groups — shape defined by core&apos;s condition evaluator.
+                  </div>
+                </div>
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="cooldownMs">Cooldown (ms)</label>
+                    <input
+                      id="cooldownMs"
+                      name="cooldownMs"
+                      type="number"
+                      min={0}
+                      defaultValue={trigger?.cooldownMs ?? 0}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="cooldownScope">Cooldown scope</label>
+                    <select
+                      id="cooldownScope"
+                      name="cooldownScope"
+                      defaultValue={trigger?.cooldownScope ?? 'global'}
+                    >
+                      <option value="global">global</option>
+                      <option value="per-user">per-user</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="intervalMs">Interval (ms, timer triggers)</label>
+                    <input
+                      id="intervalMs"
+                      name="intervalMs"
+                      type="number"
+                      min={0}
+                      defaultValue={trigger?.scheduled?.intervalMs ?? ''}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="cronExpr">Cron expression (timer triggers)</label>
+                    <input
+                      id="cronExpr"
+                      name="cronExpr"
+                      placeholder="0 * * * *"
+                      defaultValue={trigger?.scheduled?.cronExpr ?? ''}
+                    />
+                  </div>
+                </div>
+                <button type="submit" className="btn primary">
+                  Save trigger
+                </button>
+              </form>
+            </div>
+
+            <div className="section">
+              <div className="section-head">
+                <h2>Steps</h2>
+                <span className="meta">
+                  available types: {manifests.map((m) => m.name).join(', ') || 'none registered'}
+                </span>
+              </div>
+              <form action={saveSteps.bind(null, id)} className="form-card">
+                <div className="field">
+                  <label htmlFor="steps">Steps (JSON array, run in order)</label>
+                  <textarea
+                    id="steps"
+                    name="steps"
+                    rows={10}
+                    className="mono"
+                    defaultValue={JSON.stringify(
+                      steps.map((s) => ({ stepType: s.stepType, params: s.params })),
+                      null,
+                      2,
+                    )}
+                  />
+                  <div className="hint">
+                    Each entry: {'{ "stepType": "chat.send", "params": { "message": "..." } }'}
+                  </div>
+                </div>
+                <button type="submit" className="btn primary">
+                  Save steps
+                </button>
+              </form>
+            </div>
+
+            <form action={deleteAction.bind(null, id)}>
+              <button type="submit" className="btn danger">
+                Delete this action
+              </button>
+            </form>
+          </>
+        ) : null}
+      </div>
+    </>
+  );
+}

@@ -80,6 +80,41 @@ export function createHttpApp(deps: ExecutorDeps): Express {
   );
 
   app.get(
+    '/actions/:id',
+    asyncHandler(async (req, res) => {
+      const [row] = await deps.db
+        .select()
+        .from(actions)
+        .where(eq(actions.id, Number(req.params.id)));
+      if (!row) {
+        res.status(404).json({ error: 'not found' });
+        return;
+      }
+      res.json(row);
+    }),
+  );
+
+  app.get(
+    '/actions/:id/trigger',
+    asyncHandler(async (req, res) => {
+      const actionId = Number(req.params.id);
+      const [trigger] = await deps.db
+        .select()
+        .from(triggers)
+        .where(eq(triggers.actionId, actionId));
+      if (!trigger) {
+        res.json(null);
+        return;
+      }
+      const [scheduled] = await deps.db
+        .select()
+        .from(scheduledTriggers)
+        .where(eq(scheduledTriggers.actionId, actionId));
+      res.json({ ...trigger, scheduled: scheduled ?? null });
+    }),
+  );
+
+  app.get(
     '/actions/:id/steps',
     asyncHandler(async (req, res) => {
       res.json(await repo.loadActionSteps(deps.db, Number(req.params.id)));
@@ -180,6 +215,21 @@ export function createHttpApp(deps: ExecutorDeps): Express {
   // --- Variables ---
 
   app.get(
+    '/variables',
+    asyncHandler(async (_req, res) => {
+      res.json(await repo.listVariables(deps.db));
+    }),
+  );
+
+  app.delete(
+    '/variables/:id',
+    asyncHandler(async (req, res) => {
+      await repo.deleteVariable(deps.db, Number(req.params.id));
+      res.status(204).end();
+    }),
+  );
+
+  app.get(
     '/variables/:scope/:key',
     asyncHandler(async (req, res) => {
       const scope = req.params.scope as 'global' | 'user';
@@ -215,6 +265,25 @@ export function createHttpApp(deps: ExecutorDeps): Express {
     '/loyalty/:platform/:userId',
     asyncHandler(async (req, res) => {
       const balance = await repo.getLoyaltyBalance(deps.db, req.params.platform, req.params.userId);
+      res.json({ balance });
+    }),
+  );
+
+  app.post(
+    '/loyalty/:platform/:userId/adjust',
+    asyncHandler(async (req, res) => {
+      const delta = Number(req.body.delta);
+      if (!Number.isFinite(delta) || delta === 0) {
+        res.status(400).json({ error: 'delta must be a non-zero number' });
+        return;
+      }
+      const balance = await repo.adjustLoyaltyBalance(
+        deps.db,
+        req.params.platform,
+        req.params.userId,
+        String(req.body.username ?? req.params.userId),
+        delta,
+      );
       res.json({ balance });
     }),
   );

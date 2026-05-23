@@ -1,0 +1,177 @@
+import { schema } from '@streamtool/db';
+import { eq } from 'drizzle-orm';
+import { keycloakEnabled } from '@/lib/auth/keycloak';
+import { db } from '@/lib/db';
+import { saveGeneralSettings } from '@/lib/settings-actions';
+import { RotateTokenButton } from './RotateTokenButton';
+
+export default async function SettingsPage() {
+  let config: Record<string, unknown> = {};
+  let error: string | null = null;
+  try {
+    const [row] = await db()
+      .select()
+      .from(schema.integrations)
+      .where(eq(schema.integrations.name, 'dashboard-settings'));
+    config = row?.config ?? {};
+  } catch (err) {
+    error = err instanceof Error ? err.message : 'Database unreachable';
+  }
+
+  const dbUrl = process.env.DATABASE_URL ?? '';
+  const maskedDbUrl = dbUrl.replace(/:\/\/([^:]+):([^@]+)@/, '://$1:••••••@');
+
+  return (
+    <>
+      <div className="topbar">
+        <div>
+          <div className="crumb">panel / system</div>
+          <h1>Settings</h1>
+        </div>
+      </div>
+      <div className="page">
+        {error ? (
+          <div className="callout danger">
+            <div>
+              <b>{error}</b>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="section">
+          <div className="section-head">
+            <h2>General</h2>
+          </div>
+          <form action={saveGeneralSettings} className="form-card">
+            <div className="field">
+              <label>
+                <input
+                  type="checkbox"
+                  name="chatLoggingEnabled"
+                  defaultChecked={Boolean(config.chatLoggingEnabled)}
+                  style={{ marginRight: 8 }}
+                />
+                Log chat messages (Chat Log page, per-session recap)
+              </label>
+            </div>
+            <div className="field">
+              <label htmlFor="f1_Ollama">Ollama URL</label>
+              <input
+                id="f1_Ollama"
+                name="ollamaUrl"
+                defaultValue={String(config.ollamaUrl ?? process.env.OLLAMA_URL ?? '')}
+                placeholder="http://ollama:11434"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="f2_public">public-api base URL</label>
+              <input
+                id="f2_public"
+                name="publicApiBaseUrl"
+                defaultValue={String(config.publicApiBaseUrl ?? '')}
+                placeholder="https://api.zoestreams.tv"
+              />
+              <div className="hint">
+                Where the standalone public-api service (Phase 14) is reachable, once deployed.
+              </div>
+            </div>
+            <button type="submit" className="btn primary">
+              Save
+            </button>
+          </form>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>public-api service token</h2>
+          </div>
+          <div className="form-card">
+            <p className="hint" style={{ marginTop: 0 }}>
+              public-api authenticates to core with this bearer token. Rotating it invalidates the
+              old one immediately — update public-api&apos;s own config after rotating.
+            </p>
+            <RotateTokenButton />
+          </div>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>Login methods</h2>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>method</th>
+                  <th>status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Local (username/password)</td>
+                  <td>
+                    <span className="pill live">
+                      <span className="dot live" />
+                      always available
+                    </span>
+                  </td>
+                </tr>
+                <tr>
+                  <td>Twitch OAuth</td>
+                  <td>
+                    <span className="pill off">configured on the Platforms page</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td>YouTube OAuth</td>
+                  <td>
+                    <span className="pill off">configured on the Platforms page</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td>Keycloak OIDC</td>
+                  <td>
+                    <span className={`pill ${keycloakEnabled() ? 'live' : 'off'}`}>
+                      {keycloakEnabled() ? <span className="dot live" /> : null}
+                      {keycloakEnabled()
+                        ? 'enabled'
+                        : 'set KEYCLOAK_REALM_URL / CLIENT_ID / CLIENT_SECRET'}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>Infrastructure</h2>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <tbody>
+                <tr>
+                  <td>Postgres connection string</td>
+                  <td className="mono">{maskedDbUrl || 'not set'}</td>
+                </tr>
+                <tr>
+                  <td>Redis URL</td>
+                  <td className="mono">{process.env.REDIS_URL ?? 'not set'}</td>
+                </tr>
+                <tr>
+                  <td>Core service URL</td>
+                  <td className="mono">{process.env.CORE_URL ?? 'http://core:4000'}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="hint">
+            These come from environment variables set at deploy time — edit your .env / Helm values
+            to change them.
+          </p>
+        </div>
+      </div>
+    </>
+  );
+}
