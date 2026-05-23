@@ -50,6 +50,13 @@
       "when": 1785817732446,
       "tag": "0006_left_rage",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1785840512025,
+      "tag": "0007_fancy_salo",
+      "breakpoints": true
     }
   ]
 }
