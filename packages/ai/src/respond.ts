@@ -6,6 +6,7 @@
 import type { Database } from '@streamtool/db';
 import type { OutboundCommand, Platform, StreamEventSource } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
+import { capPromptLength } from './config.js';
 import type { ChatEngine } from './engines/index.js';
 import { resolveScopeKey } from './memory-scope.js';
 import { getMoodModelOverride, getMoodPromptAppend } from './mood.js';
@@ -37,16 +38,17 @@ export async function respondWithMemory(
   source: StreamEventSource,
   sessionId: string,
 ): Promise<string> {
+  const text = capPromptLength(userText);
   const scopeKey = resolveScopeKey(persona.memoryScope as MemoryScope, source, sessionId);
   const history = await repo.loadMemory(deps.db, persona.id, scopeKey);
   const messages: ChatMessage[] = [
     { role: 'system', content: buildSystemPrompt(persona) },
     ...history,
-    { role: 'user', content: userText },
+    { role: 'user', content: text },
   ];
   const reply = await deps.engine.chat(resolveModel(persona), messages);
   await repo.appendMemory(deps.db, persona.id, scopeKey, [
-    { role: 'user', content: userText },
+    { role: 'user', content: text },
     { role: 'assistant', content: reply },
   ]);
   return reply;
@@ -60,7 +62,7 @@ export async function generateOnly(
 ): Promise<string> {
   const messages: ChatMessage[] = [
     { role: 'system', content: buildSystemPrompt(persona) },
-    { role: 'user', content: userText },
+    { role: 'user', content: capPromptLength(userText) },
   ];
   return deps.engine.chat(resolveModel(persona), messages);
 }

@@ -213,19 +213,29 @@ export const personas = pgTable('personas', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-export const personaMemory = pgTable('persona_memory', {
-  id: bigserial('id', { mode: 'number' }).primaryKey(),
-  personaId: integer('persona_id')
-    .references(() => personas.id, { onDelete: 'cascade' })
-    .notNull(),
-  scopeKey: varchar('scope_key', { length: 255 }).notNull(), // user_id | 'global' | session_id
-  messages: jsonb('messages')
-    .$type<Array<{ role: string; content: string }>>()
-    .default([])
-    .notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+/**
+ * One row per (personaId, scopeKey) bucket, enforced by a unique index —
+ * without it, two concurrent replies in the same scope both read-modify-write
+ * and one exchange silently drops. packages/ai's appendMemory relies on this
+ * index for an ON CONFLICT upsert plus a row lock, not just app-level care.
+ */
+export const personaMemory = pgTable(
+  'persona_memory',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    personaId: integer('persona_id')
+      .references(() => personas.id, { onDelete: 'cascade' })
+      .notNull(),
+    scopeKey: varchar('scope_key', { length: 255 }).notNull(), // user_id | 'global' | session_id
+    messages: jsonb('messages')
+      .$type<Array<{ role: string; content: string }>>()
+      .default([])
+      .notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('persona_memory_persona_scope_idx').on(t.personaId, t.scopeKey)],
+);
 
 // --- Integrations config (Phase 6) ---
 
