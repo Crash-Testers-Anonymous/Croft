@@ -1,0 +1,186 @@
+# Default values for the streamtool chart.
+# Deploys the main self-hosted stack: core, platform connectors, TTS, AI
+# personas, overlays, and dashboard. The public-api service is intentionally
+# NOT included here — see helm/streamtool-public-api for its own chart.
+
+namespace: streamtool
+
+image:
+  registry: harbor.ctz.fyi/library
+  # Per-service repository names default to "streamtool-<service>" via
+  # _helpers.tpl; override image.tag to pin a release instead of the
+  # chart's appVersion default.
+  tag: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# --- Ingress (Traefik on k3s by default) ---
+ingress:
+  enabled: true
+  className: traefik
+  host: streamtool.example.com
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  tls:
+    enabled: true
+    secretName: streamtool-tls
+  # The overlays service is meant to be loaded as an OBS browser source. If
+  # OBS runs on a different machine than the cluster, enable this to reach it
+  # over the same ingress host at /overlays instead of relying on network-level
+  # access to the ClusterIP service.
+  exposeOverlays: false
+
+# --- Postgres ---
+postgres:
+  internal:
+    enabled: true
+    image: postgres:16-alpine
+    storage:
+      size: 8Gi
+      storageClass: ""
+  auth:
+    database: streamtool
+    username: streamtool
+    # Password comes from the shared secret (see auth.existingSecret below),
+    # never set in plain values.
+  # Set when postgres.internal.enabled is false to point at an external server.
+  externalDatabaseUrl: ""
+
+# --- Redis ---
+redis:
+  internal:
+    enabled: true
+    image: redis:7-alpine
+    storage:
+      size: 2Gi
+      storageClass: ""
+  externalUrl: ""
+
+# --- Ollama (AI persona service backend) ---
+# Point at an existing Ollama (or any OpenAI-compatible endpoint per
+# packages/ai's AI_PROVIDER/AI_BASE_URL) — this chart does not deploy Ollama.
+ollama:
+  url: http://ollama:11434
+
+# --- Secrets ---
+# By default this chart creates a Secret from the values below (secrets.yaml).
+# Set externalSecrets.enabled to source everything from an ExternalSecret
+# against OpenBao/Vault instead — see the externalSecrets block.
+auth:
+  # Leave blank to have the chart error rather than deploy with empty secrets —
+  # every value here backs a service that refuses to boot without it.
+  secretsKey: ""
+  serviceToken: ""
+  coreWsToken: ""
+  overlaysToken: ""
+  dashboardSessionSecret: ""
+  postgresPassword: ""
+  keycloak:
+    realmUrl: ""
+    clientId: ""
+    clientSecret: ""
+
+externalSecrets:
+  enabled: false
+  # Name of the ClusterSecretStore/SecretStore (external-secrets.io) pointing
+  # at OpenBao/Vault.
+  secretStoreRef:
+    name: openbao-backend
+    kind: ClusterSecretStore
+  refreshInterval: 1h
+  # Path in the KV backend holding all of the auth.* keys above, as a single
+  # JSON/KV secret (SECRETS_KEY, SERVICE_TOKEN, CORE_WS_TOKEN, OVERLAYS_TOKEN,
+  # DASHBOARD_SESSION_SECRET, POSTGRES_PASSWORD, KEYCLOAK_CLIENT_SECRET, and
+  # DATABASE_URL/REDIS_URL when using external Postgres/Redis).
+  remoteRefKey: streamtool/production
+
+# --- Chat logging toggle ---
+# Forwarded to every connector as CHAT_LOGGING_ENABLED.
+chatLogging:
+  enabled: true
+
+# --- Persistence ---
+persistence:
+  storageClass: ""
+  overlayUser:
+    size: 1Gi
+  sfx:
+    size: 2Gi
+  plugins:
+    size: 512Mi
+
+# --- Per-service config ---
+# port/dockerfile are fixed by the app, not meant to be overridden; the
+# knobs that vary per install are replicaCount and resources.
+services:
+  core:
+    port: 4000
+    replicaCount: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 1000m, memory: 512Mi }
+  twitch:
+    port: 4001
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  youtube:
+    port: 4002
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  tiktok:
+    port: 4003
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  integrations:
+    port: 4004
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+    # OSC listener — loopback-only in docker-compose by design (see
+    # docker-compose.yml); only expose this as a ClusterIP-internal port,
+    # never through the ingress.
+    oscUdpPort: 9000
+  tts:
+    port: 4005
+    replicaCount: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 1000m, memory: 512Mi }
+  ai:
+    port: 4006
+    replicaCount: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 1000m, memory: 1Gi }
+  overlays:
+    port: 4007
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+  dashboard:
+    port: 3000
+    replicaCount: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 1000m, memory: 512Mi }
+
+# --- Horizontal Pod Autoscaling (CPU) ---
+hpa:
+  core:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 75
+  tts:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 75
