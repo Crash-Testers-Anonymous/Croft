@@ -1,0 +1,156 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Release.Name }}-secrets
+  namespace: {{ .Values.namespace }}
+type: Opaque
+{{- if not .Values.externalSecrets.enabled }}
+stringData:
+  SERVICE_TOKEN: {{ required "core.serviceToken is required when externalSecrets.enabled is false" .Values.core.serviceToken | quote }}
+  PUBLIC_API_SESSION_SECRET: {{ required "viewerAuth.sessionSecret is required when externalSecrets.enabled is false" .Values.viewerAuth.sessionSecret | quote }}
+  TWITCH_VIEWER_CLIENT_ID: {{ .Values.viewerAuth.twitchClientId | quote }}
+  TWITCH_VIEWER_CLIENT_SECRET: {{ .Values.viewerAuth.twitchClientSecret | quote }}
+  TWITCH_EXTENSION_SECRET: {{ .Values.viewerAuth.twitchExtensionSecret | quote }}
+{{- end }}
+---
+{{- if .Values.externalSecrets.enabled }}
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: {{ .Release.Name }}-external-secrets
+  namespace: {{ .Values.namespace }}
+spec:
+  refreshInterval: {{ .Values.externalSecrets.refreshInterval }}
+  secretStoreRef:
+    name: {{ .Values.externalSecrets.secretStoreRef.name }}
+    kind: {{ .Values.externalSecrets.secretStoreRef.kind }}
+  target:
+    name: {{ .Release.Name }}-secrets
+    creationPolicy: Owner
+  data:
+    - secretKey: SERVICE_TOKEN
+      remoteRef: { key: {{ .Values.externalSecrets.remoteRefKey }}, property: SERVICE_TOKEN }
+    - secretKey: PUBLIC_API_SESSION_SECRET
+      remoteRef: { key: {{ .Values.externalSecrets.remoteRefKey }}, property: PUBLIC_API_SESSION_SECRET }
+    - secretKey: TWITCH_VIEWER_CLIENT_ID
+      remoteRef: { key: {{ .Values.externalSecrets.remoteRefKey }}, property: TWITCH_VIEWER_CLIENT_ID }
+    - secretKey: TWITCH_VIEWER_CLIENT_SECRET
+      remoteRef: { key: {{ .Values.externalSecrets.remoteRefKey }}, property: TWITCH_VIEWER_CLIENT_SECRET }
+    - secretKey: TWITCH_EXTENSION_SECRET
+      remoteRef: { key: {{ .Values.externalSecrets.remoteRefKey }}, property: TWITCH_EXTENSION_SECRET }
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-public-api
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Chart.Name }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Chart.Name }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: public-api
+          image: {{ printf "%s/%s:%s" .Values.image.registry .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: PORT
+              value: {{ .Values.service.port | quote }}
+            - name: CORE_URL
+              value: {{ .Values.core.url | quote }}
+            - name: SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: SERVICE_TOKEN
+            - name: PUBLIC_API_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: PUBLIC_API_SESSION_SECRET
+            - name: TWITCH_VIEWER_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: TWITCH_VIEWER_CLIENT_ID
+            - name: TWITCH_VIEWER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: TWITCH_VIEWER_CLIENT_SECRET
+            - name: TWITCH_VIEWER_REDIRECT_URI
+              value: {{ .Values.viewerAuth.twitchRedirectUri | quote }}
+            - name: TWITCH_EXTENSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: TWITCH_EXTENSION_SECRET
+            - name: PUBLIC_API_SESSION_TTL_SECONDS
+              value: {{ .Values.viewerAuth.sessionTtlSeconds | quote }}
+            - name: PUBLIC_API_ORIGINS
+              value: {{ join "," .Values.cors.allowedOrigins | quote }}
+            - name: PUBLIC_API_ALLOW_EXTENSION_FRAMING
+              value: {{ .Values.cors.allowTwitchExtensionFraming | quote }}
+            - name: PUBLIC_API_RATE_LIMIT_WINDOW_MS
+              value: {{ .Values.rateLimit.windowMs | quote }}
+            - name: PUBLIC_API_RATE_LIMIT_MAX
+              value: {{ .Values.rateLimit.max | quote }}
+            - name: PUBLIC_API_CACHE_TTL_MS
+              value: {{ .Values.cacheTtlMs | quote }}
+            - name: TRUST_PROXY
+              value: {{ .Values.trustProxy | quote }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.service.port }}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.service.port }}
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-public-api
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.port }}

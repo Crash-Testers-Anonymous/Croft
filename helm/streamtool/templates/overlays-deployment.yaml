@@ -1,0 +1,49 @@
+{{- $ctx := merge (dict "service" "overlays" "port" .Values.services.overlays.port) . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "streamtool.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "streamtool.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.services.overlays.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "streamtool.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamtool.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: overlays
+          image: {{ include "streamtool.image" $ctx }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.services.overlays.port }}
+          env:
+            {{- include "streamtool.commonEnv" $ctx | nindent 12 }}
+            - name: OVERLAYS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "streamtool.secretName" . }}
+                  key: OVERLAYS_TOKEN
+          {{- include "streamtool.probes" $ctx | nindent 10 }}
+          resources:
+            {{- toYaml .Values.services.overlays.resources | nindent 12 }}
+          volumeMounts:
+            - name: overlay-user
+              mountPath: /repo/packages/overlays/user
+      volumes:
+        - name: overlay-user
+          persistentVolumeClaim:
+            claimName: {{ include "streamtool.fullname" (merge (dict "service" "overlay-user") .) }}
+
+---
+{{ include "streamtool.service" $ctx }}

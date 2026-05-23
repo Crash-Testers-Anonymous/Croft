@@ -1,0 +1,24 @@
+{{- if .Values.hpa.core.enabled }}
+{{- $ctx := merge (dict "service" "core") . -}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "streamtool.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "streamtool.labels" $ctx | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "streamtool.fullname" $ctx }}
+  minReplicas: {{ .Values.hpa.core.minReplicas }}
+  maxReplicas: {{ .Values.hpa.core.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.hpa.core.targetCPUUtilizationPercentage }}
+{{- end }}
