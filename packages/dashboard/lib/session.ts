@@ -7,9 +7,9 @@ export interface SessionData {
 }
 
 function sessionOptions(): SessionOptions {
-  const password = process.env.SESSION_SECRET;
+  const password = process.env.DASHBOARD_SESSION_SECRET;
   if (!password || password.length < 32) {
-    throw new Error('SESSION_SECRET must be set to a string of at least 32 characters');
+    throw new Error('DASHBOARD_SESSION_SECRET must be set to a string of at least 32 characters');
   }
   return {
     cookieName: 'streamtool_dashboard_session',
