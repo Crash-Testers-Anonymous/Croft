@@ -177,7 +177,14 @@ hpa:
   core:
     enabled: true
     minReplicas: 1
-    maxReplicas: 4
+    # core dispatches triggers/actions off a Redis PUBLISH/PSUBSCRIBE fan-out
+    # with no consumer groups, and its setInterval scheduler loops have no
+    # leader election or re-entrancy guard (see REVIEW-main.md H4). Running
+    # more than one core pod means every triggered action, loyalty award,
+    # and scheduled trigger fires once per pod. DO NOT raise this above 1
+    # until core moves to Redis Streams with consumer groups — the template
+    # (core-hpa.yaml) hard-fails the render if you do.
+    maxReplicas: 1
     targetCPUUtilizationPercentage: 75
   tts:
     enabled: true
