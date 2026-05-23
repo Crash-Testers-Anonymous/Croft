@@ -54,6 +54,10 @@ export type EventType =
   | 'ban'
   | 'timeout'
   | 'message.delete'
+  // Moderation (outbound-ish — ai's moderation-assist flags a message; a
+  // Dashboard-configured action with mod.timeout/mod.ban/mod.delete_message
+  // steps is what actually acts on it, see Phase 9)
+  | 'moderation.flag'
   // Twitch Predictions / Polls / Hype Train (real EventSub events)
   | 'prediction.begin'
   | 'prediction.progress'
