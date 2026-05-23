@@ -8,15 +8,17 @@ import {
   actions,
   activeViewers,
   type Database,
+  loyaltyLedger,
   loyaltyPoints,
   plugins,
   redemptionLog,
   redemptionStoreItems,
   scheduledTriggers,
+  songRequests,
   triggers,
   variables,
 } from '@streamtool/db';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 export interface LoadedAction {
   id: number;
@@ -172,6 +174,7 @@ export async function adjustLoyaltyBalance(
   userId: string,
   username: string,
   delta: number,
+  reason = 'adjust',
 ): Promise<number> {
   const [row] = await db
     .insert(loyaltyPoints)
@@ -185,11 +188,33 @@ export async function adjustLoyaltyBalance(
       },
     })
     .returning({ balance: loyaltyPoints.balance });
+  if (delta !== 0) {
+    await db.insert(loyaltyLedger).values({ platform, userId, delta, reason });
+  }
   return row.balance;
 }
 
 export async function getLeaderboard(db: Database, limit = 10) {
   return db.select().from(loyaltyPoints).orderBy(sql`${loyaltyPoints.balance} desc`).limit(limit);
+}
+
+/** Recent earn/spend history for the viewer-facing /me/history endpoint (Phase 14). */
+export async function getLoyaltyHistory(
+  db: Database,
+  platform: string,
+  userId: string,
+  limit = 25,
+) {
+  return db
+    .select()
+    .from(loyaltyLedger)
+    .where(and(eq(loyaltyLedger.platform, platform), eq(loyaltyLedger.userId, userId)))
+    .orderBy(desc(loyaltyLedger.createdAt))
+    .limit(limit);
+}
+
+export async function listStoreItems(db: Database) {
+  return db.select().from(redemptionStoreItems).where(eq(redemptionStoreItems.enabled, true));
 }
 
 /**
@@ -199,7 +224,8 @@ export async function getLeaderboard(db: Database, limit = 10) {
  * UPDATE, so two concurrent redemptions against the same balance serialize:
  * the second one's WHERE clause is re-evaluated against the first's already-
  * committed (lower) balance, instead of both reading the same starting
- * balance and both succeeding.
+ * balance and both succeeding. The ledger row is written in the same
+ * transaction so a crash between the two can't leave one without the other.
  */
 export async function redeemStoreItem(
   db: Database,
@@ -237,6 +263,9 @@ export async function redeemStoreItem(
 
     if (updated.length === 0) return { ok: false, error: 'Insufficient points.' };
 
+    await tx
+      .insert(loyaltyLedger)
+      .values({ platform, userId, delta: -item.cost, reason: 'redeem' });
     await tx.insert(redemptionLog).values({
       itemId,
       platform,
@@ -245,6 +274,59 @@ export async function redeemStoreItem(
       status: item.fulfillmentType === 'manual' ? 'pending' : 'fulfilled',
     });
     return { ok: true, item };
+  });
+}
+
+// --- Song requests (Phase 14 public-api front door + chat-command path share this) ---
+
+export async function listSongQueue(db: Database) {
+  return db
+    .select()
+    .from(songRequests)
+    .where(eq(songRequests.status, 'queued'))
+    .orderBy(asc(songRequests.createdAt));
+}
+
+/** Same conditional-UPDATE pattern as redeemStoreItem — avoids a check-then-decrement race. */
+export async function addSongRequest(
+  db: Database,
+  platform: string,
+  userId: string,
+  username: string,
+  query: string,
+  cost: number,
+): Promise<{ ok: boolean; error?: string; position?: number }> {
+  return db.transaction(async (tx) => {
+    if (cost > 0) {
+      await tx
+        .insert(loyaltyPoints)
+        .values({ platform, userId, username, balance: 0, updatedAt: new Date() })
+        .onConflictDoNothing({ target: [loyaltyPoints.platform, loyaltyPoints.userId] });
+
+      const updated = await tx
+        .update(loyaltyPoints)
+        .set({ balance: sql`${loyaltyPoints.balance} - ${cost}`, updatedAt: new Date() })
+        .where(
+          and(
+            eq(loyaltyPoints.platform, platform),
+            eq(loyaltyPoints.userId, userId),
+            sql`${loyaltyPoints.balance} >= ${cost}`,
+          ),
+        )
+        .returning({ balance: loyaltyPoints.balance });
+
+      if (updated.length === 0) return { ok: false, error: 'Insufficient points.' };
+      await tx
+        .insert(loyaltyLedger)
+        .values({ platform, userId, delta: -cost, reason: 'songrequest' });
+    }
+    await tx.insert(songRequests).values({ platform, userId, username, query });
+    const queue = await tx
+      .select()
+      .from(songRequests)
+      .where(eq(songRequests.status, 'queued'))
+      .orderBy(asc(songRequests.createdAt));
+    return { ok: true, position: queue.length };
   });
 }
 
