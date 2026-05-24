@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>StreamTool Overlay Settings</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <header>
+      <h1>StreamTool Overlay</h1>
+      <p class="subtitle">Transparent, always-on-top windows for your overlay URLs.</p>
+    </header>
+
+    <section class="card">
+      <label for="base-url">Overlays service URL</label>
+      <div class="row">
+        <input id="base-url" type="text" placeholder="http://localhost:4007" />
+        <button id="save-base-url" type="button">Save</button>
+      </div>
+      <p id="base-url-status" class="status"></p>
+    </section>
+
+    <section class="card">
+      <div class="row space-between">
+        <label for="available-overlays">Add overlay</label>
+        <button id="refresh-available" type="button">Refresh list</button>
+      </div>
+      <div class="row">
+        <select id="available-overlays"></select>
+        <button id="add-overlay" type="button">Add</button>
+      </div>
+      <p id="available-status" class="status"></p>
+    </section>
+
+    <section class="card">
+      <h2>Active overlays</h2>
+      <ul id="overlay-list"></ul>
+      <p id="empty-state" class="status">No overlay windows yet — add one above.</p>
+    </section>
+
+    <script src="settings.js"></script>
+  </body>
+</html>
