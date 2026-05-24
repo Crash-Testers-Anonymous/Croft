@@ -16,10 +16,19 @@ import {
 
 // --- Dashboard auth ---
 
+/**
+ * Dashboard login identities — separate from platform_accounts, which holds
+ * the bot/streamer's own platform connections. A user row can have a local
+ * password and/or any combination of the three SSO identities; all are
+ * optional and simultaneous per Phase 10's auth spec.
+ */
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   username: varchar('username', { length: 255 }).notNull().unique(),
   passwordHash: text('password_hash'),
+  twitchUserId: varchar('twitch_user_id', { length: 255 }).unique(),
+  youtubeUserId: varchar('youtube_user_id', { length: 255 }).unique(),
+  keycloakSub: varchar('keycloak_sub', { length: 255 }).unique(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

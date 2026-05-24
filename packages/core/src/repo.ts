@@ -147,6 +147,15 @@ export async function setVariable(
     });
 }
 
+/** Listing is dashboard-only (browsing/editing all variables) — action steps only ever fetch by key. */
+export function listVariables(db: Database) {
+  return db.select().from(variables).orderBy(variables.scope, variables.key);
+}
+
+export async function deleteVariable(db: Database, id: number): Promise<void> {
+  await db.delete(variables).where(eq(variables.id, id));
+}
+
 // --- Loyalty points (platform-agnostic ledger) ---
 
 export async function getLoyaltyBalance(
