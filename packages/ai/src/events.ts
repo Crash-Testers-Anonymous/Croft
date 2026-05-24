@@ -1,0 +1,61 @@
+/** Routes inbound StreamEvents to persona triggers: chat response, moderation-assist, mood, commentary. */
+import type { StreamEvent } from '@streamtool/shared';
+import { generateCommentary } from './commentary.js';
+import { isOnCooldown, markFired } from './cooldown.js';
+import { runModerationAssist } from './moderation.js';
+import { activateMood } from './mood.js';
+import type { Persona } from './repo.js';
+import * as repo from './repo.js';
+import { dispatchReply, type RespondDeps, respondWithMemory } from './respond.js';
+import { isModerationAssistEnabled, matchChatTrigger, matchesEventCommentary } from './triggers.js';
+import type { MoodModifiers } from './types.js';
+
+export async function handleStreamEvent(
+  deps: RespondDeps,
+  event: StreamEvent,
+  sessionId: string,
+): Promise<void> {
+  const personas = await repo.listEnabledPersonas(deps.db);
+
+  for (const persona of personas) {
+    activateMood(persona.id, event.type, persona.moodModifiers as MoodModifiers | null);
+  }
+
+  if (event.type === 'chat.message' || event.type === 'chat.command') {
+    await Promise.all(personas.map((persona) => handleChatEvent(deps, persona, event, sessionId)));
+    return;
+  }
+
+  await Promise.all(
+    personas
+      .filter((persona) => matchesEventCommentary(persona, event))
+      .map(async (persona) => {
+        if (isOnCooldown(persona.id, persona.cooldownMs)) return;
+        markFired(persona.id);
+        await generateCommentary(deps, persona, event);
+      }),
+  );
+}
+
+async function handleChatEvent(
+  deps: RespondDeps,
+  persona: Persona,
+  event: StreamEvent,
+  sessionId: string,
+): Promise<void> {
+  if (event.type === 'chat.message' && isModerationAssistEnabled(persona)) {
+    await runModerationAssist(deps, persona, event);
+  }
+
+  const match = matchChatTrigger(persona, event);
+  if (!match) return;
+  if (isOnCooldown(persona.id, persona.cooldownMs)) return;
+  markFired(persona.id);
+
+  try {
+    const reply = await respondWithMemory(deps, persona, match.text, event.source, sessionId);
+    await dispatchReply(deps.publisher, persona, reply, event.platform);
+  } catch (err) {
+    console.error(`[ai] chat trigger failed for persona ${persona.id}:`, err);
+  }
+}

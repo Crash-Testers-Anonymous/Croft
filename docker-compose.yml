@@ -193,7 +193,13 @@ services:
     environment:
       <<: *common-env
       PORT: 4006
-      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      # All optional — unset AI_BASE_URL/OLLAMA_URL and the service still
+      # starts, just without persona chat/commentary/moderation. Point at
+      # whatever Ollama/OpenAI-compatible endpoint you already run; this repo
+      # doesn't provision its own model server.
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      AI_BASE_URL: ${AI_BASE_URL:-${OLLAMA_URL:-}}
+      AI_API_KEY: ${AI_API_KEY:-}
     ports:
       - "127.0.0.1:4006:4006"
     depends_on:
