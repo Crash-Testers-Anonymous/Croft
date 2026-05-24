@@ -1,0 +1,19 @@
+{{/*
+Non-secret config shared across services. Currently just a placeholder for
+future non-secret toggles — chat logging and Ollama URL are wired directly
+as env vars in each deployment since they're only needed by a subset of
+services, but this keeps a single place to add repo-wide config without
+touching every deployment template.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: {{ include "streamtool.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  NODE_ENV: production
+  CHAT_LOGGING_ENABLED: {{ .Values.chatLogging.enabled | quote }}

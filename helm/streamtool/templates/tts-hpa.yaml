@@ -1,0 +1,24 @@
+{{- if .Values.hpa.tts.enabled }}
+{{- $ctx := merge (dict "service" "tts") . -}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "streamtool.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "streamtool.labels" $ctx | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "streamtool.fullname" $ctx }}
+  minReplicas: {{ .Values.hpa.tts.minReplicas }}
+  maxReplicas: {{ .Values.hpa.tts.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.hpa.tts.targetCPUUtilizationPercentage }}
+{{- end }}

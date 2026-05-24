@@ -1,0 +1,39 @@
+{{- $ctx := merge (dict "service" "ai" "port" .Values.services.ai.port) . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "streamtool.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "streamtool.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.services.ai.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "streamtool.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamtool.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: ai
+          image: {{ include "streamtool.image" $ctx }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.services.ai.port }}
+          env:
+            {{- include "streamtool.commonEnv" $ctx | nindent 12 }}
+            - name: OLLAMA_URL
+              value: {{ .Values.ollama.url | quote }}
+          {{- include "streamtool.probes" $ctx | nindent 10 }}
+          resources:
+            {{- toYaml .Values.services.ai.resources | nindent 12 }}
+
+---
+{{ include "streamtool.service" $ctx }}

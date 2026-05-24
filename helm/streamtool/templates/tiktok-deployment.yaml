@@ -1,0 +1,37 @@
+{{- $ctx := merge (dict "service" "tiktok" "port" .Values.services.tiktok.port) . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "streamtool.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "streamtool.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.services.tiktok.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "streamtool.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamtool.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: tiktok
+          image: {{ include "streamtool.image" $ctx }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.services.tiktok.port }}
+          env:
+            {{- include "streamtool.commonEnv" $ctx | nindent 12 }}
+          {{- include "streamtool.probes" $ctx | nindent 10 }}
+          resources:
+            {{- toYaml .Values.services.tiktok.resources | nindent 12 }}
+
+---
+{{ include "streamtool.service" $ctx }}
