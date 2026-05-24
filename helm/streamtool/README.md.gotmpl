@@ -1,0 +1,21 @@
+{{ template "chart.header" . }}
+{{ template "chart.badgesSection" . }}
+{{ template "chart.description" . }}
+
+## Limitations
+
+- **`core` cannot run more than one replica.** Its trigger dispatch (Redis
+  `PUBLISH`/`PSUBSCRIBE`, no consumer groups) and scheduler loops (no leader
+  election) both assume a single instance — `hpa.core.maxReplicas` is capped
+  at 1 and the `core-hpa` template refuses to render above that until core
+  moves to Redis Streams with consumer groups. `tts` has no such constraint.
+- **Postgres and Redis ship as in-chart StatefulSets, not via an operator.**
+  This is a reasonable default for a single self-hosted install, but it's a
+  single point of failure with no automated failover/backup story built in.
+  For a "thousands of streamers" scale target, point `postgres.internal.enabled`
+  / `redis.internal.enabled` at `false` and supply an externally-managed
+  database (e.g. CloudNativePG) instead — see `postgres.externalDatabaseUrl`
+  / `redis.externalUrl`.
+
+{{ template "chart.requirementsSection" . }}
+{{ template "chart.valuesSection" . }}

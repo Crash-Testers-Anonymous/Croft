@@ -1,0 +1,35 @@
+{{- if .Values.hpa.core.enabled }}
+{{- /*
+core dispatches triggers/actions off a Redis PUBLISH/PSUBSCRIBE fan-out with
+no consumer groups, and its setInterval scheduler loops have no leader
+election or re-entrancy guard (see REVIEW-main.md H4). Running more than one
+core pod means every triggered action, loyalty award, and scheduled trigger
+fires once per pod — silently, with no error. Fail the render rather than
+let that ship.
+*/}}
+{{- if gt (.Values.hpa.core.maxReplicas | int) 1 }}
+{{- fail "hpa.core.maxReplicas must stay 1 until core has consumer-group/leader-election support — see the comment above hpa.core in values.yaml and REVIEW-main.md H4. Scaling core past one replica today duplicates every triggered action and scheduled trigger." }}
+{{- end }}
+{{- $ctx := merge (dict "service" "core") . -}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "streamtool.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "streamtool.labels" $ctx | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "streamtool.fullname" $ctx }}
+  minReplicas: {{ .Values.hpa.core.minReplicas }}
+  maxReplicas: {{ .Values.hpa.core.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.hpa.core.targetCPUUtilizationPercentage }}
+{{- end }}
