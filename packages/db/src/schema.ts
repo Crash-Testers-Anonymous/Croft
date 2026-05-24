@@ -314,6 +314,36 @@ export const redemptionLog = pgTable('redemption_log', {
   status: varchar('status', { length: 16 }).default('pending').notNull(), // 'pending'|'fulfilled'|'rejected'
 });
 
+/**
+ * Per-transaction record of every loyalty balance change (earn, spend,
+ * redemption) — powers the viewer-facing history endpoint (Phase 14).
+ * `loyaltyPoints.balance` stays the fast running total; this is the audit
+ * trail behind it.
+ */
+export const loyaltyLedger = pgTable(
+  'loyalty_ledger',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    delta: integer('delta').notNull(),
+    reason: varchar('reason', { length: 64 }).notNull(), // 'points.add'|'points.subtract'|'redeem'|'songrequest'
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('loyalty_ledger_platform_user_idx').on(t.platform, t.userId, t.createdAt)],
+);
+
+/** Viewer-submitted song requests (Phase 14 public-api front door + chat-command path). */
+export const songRequests = pgTable('song_requests', {
+  id: serial('id').primaryKey(),
+  platform: varchar('platform', { length: 32 }).notNull(),
+  userId: varchar('user_id', { length: 255 }).notNull(),
+  username: varchar('username', { length: 255 }).notNull(),
+  query: text('query').notNull(),
+  status: varchar('status', { length: 16 }).default('queued').notNull(), // 'queued'|'playing'|'played'|'rejected'
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 /** Backing table for watch-time accrual — maintained from viewer.join/viewer.leave events. */
 export const activeViewers = pgTable(
   'active_viewers',
