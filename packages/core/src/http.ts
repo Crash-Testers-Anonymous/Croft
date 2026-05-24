@@ -6,7 +6,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { findDangerousRegexPatterns } from './conditions.js';
 import { type ExecutorDeps, runActionById } from './executor.js';
 import { listActionStepManifests } from './plugins/registry.js';
-import { publishActionsChanged } from './redis.js';
+import { publishActionsChanged, tryAcquireCooldown } from './redis.js';
 import * as repo from './repo.js';
 import { invalidateActionCache } from './repo.js';
 
@@ -27,6 +27,12 @@ async function invalidateActions(deps: ExecutorDeps): Promise<void> {
   invalidateActionCache();
   await publishActionsChanged(deps.publisher);
 }
+
+// Reserved trigger id for the song-request cooldown — song requests aren't tied to a
+// user-authored trigger, but reuse the same variables-backed cooldown mechanism.
+const SONG_REQUEST_COOLDOWN_TRIGGER_ID = -1;
+const SONG_REQUEST_COST = Number(process.env.SONG_REQUEST_COST ?? 0);
+const SONG_REQUEST_COOLDOWN_MS = Number(process.env.SONG_REQUEST_COOLDOWN_MS ?? 0);
 
 export function createHttpApp(deps: ExecutorDeps): Express {
   const app = express();
@@ -216,6 +222,96 @@ export function createHttpApp(deps: ExecutorDeps): Express {
     asyncHandler(async (req, res) => {
       const balance = await repo.getLoyaltyBalance(deps.db, req.params.platform, req.params.userId);
       res.json({ balance });
+    }),
+  );
+
+  app.get(
+    '/loyalty/:platform/:userId/history',
+    asyncHandler(async (req, res) => {
+      const history = await repo.getLoyaltyHistory(
+        deps.db,
+        req.params.platform,
+        req.params.userId,
+        Number(req.query.limit ?? 25),
+      );
+      res.json(history);
+    }),
+  );
+
+  app.get(
+    '/store',
+    asyncHandler(async (_req, res) => {
+      res.json(await repo.listStoreItems(deps.db));
+    }),
+  );
+
+  app.post(
+    '/store/:itemId/redeem',
+    asyncHandler(async (req, res) => {
+      const { platform, userId, username } = req.body as {
+        platform?: string;
+        userId?: string;
+        username?: string;
+      };
+      if (!platform || !userId || !username) {
+        res.status(400).json({ ok: false, error: 'platform, userId, and username are required.' });
+        return;
+      }
+      const result = await repo.redeemStoreItem(
+        deps.db,
+        Number(req.params.itemId),
+        platform,
+        userId,
+        username,
+      );
+      res.status(result.ok ? 200 : 400).json(result);
+    }),
+  );
+
+  // --- Song requests (alternate front door onto the same points system) ---
+
+  app.get(
+    '/songqueue',
+    asyncHandler(async (_req, res) => {
+      res.json(await repo.listSongQueue(deps.db));
+    }),
+  );
+
+  app.post(
+    '/songqueue',
+    asyncHandler(async (req, res) => {
+      const { platform, userId, username, query } = req.body as {
+        platform?: string;
+        userId?: string;
+        username?: string;
+        query?: string;
+      };
+      if (!platform || !userId || !username || !query) {
+        res
+          .status(400)
+          .json({ ok: false, error: 'platform, userId, username, and query are required.' });
+        return;
+      }
+      const acquired = await tryAcquireCooldown(
+        deps.publisher,
+        SONG_REQUEST_COOLDOWN_TRIGGER_ID,
+        'per-user',
+        userId,
+        SONG_REQUEST_COOLDOWN_MS,
+      );
+      if (!acquired) {
+        res.status(429).json({ ok: false, error: 'Song request cooldown active.' });
+        return;
+      }
+      const result = await repo.addSongRequest(
+        deps.db,
+        platform,
+        userId,
+        username,
+        query,
+        SONG_REQUEST_COST,
+      );
+      res.status(result.ok ? 201 : 400).json(result);
     }),
   );
 
