@@ -18,7 +18,10 @@ function asyncHandler(
 
 function cors(req: Request, res: Response, next: NextFunction): void {
   const origin = req.header('origin');
-  if (origin && (config.publicOrigins.length === 0 || config.publicOrigins.includes(origin))) {
+  // Fail closed: an empty PUBLIC_API_ORIGINS means no cross-origin credentialed request is
+  // allowed, not "allow everything" — this endpoint issues session cookies, so reflecting any
+  // Origin back with allow-credentials:true would be a permissive-by-default CORS hole.
+  if (origin && config.publicOrigins.includes(origin)) {
     res.setHeader('access-control-allow-origin', origin);
     res.setHeader('vary', 'origin');
     res.setHeader('access-control-allow-credentials', 'true');
