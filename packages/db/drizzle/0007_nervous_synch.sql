@@ -1,1 +1,0 @@
-CREATE UNIQUE INDEX IF NOT EXISTS "persona_memory_persona_scope_idx" ON "persona_memory" USING btree ("persona_id","scope_key");
