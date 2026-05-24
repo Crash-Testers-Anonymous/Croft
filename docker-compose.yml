@@ -286,10 +286,21 @@ services:
       <<: *common-env
       PORT: 3000
       CORE_URL: http://core:4000
+      OVERLAYS_URL: http://overlays:4007
+      OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:-}
+      OVERLAYS_PUBLIC_URL: ${OVERLAYS_PUBLIC_URL:-}
+      TTS_URL: http://tts:4005
+      DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?DASHBOARD_SESSION_SECRET must be set — see .env.example}
+      DASHBOARD_PUBLIC_URL: ${DASHBOARD_PUBLIC_URL:-}
+      KEYCLOAK_REALM_URL: ${KEYCLOAK_REALM_URL:-}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
     ports:
       - "3000:3000"
     depends_on:
       postgres:
+        condition: service_healthy
+      core:
         condition: service_healthy
 
 volumes:
