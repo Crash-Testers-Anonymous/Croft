@@ -25,6 +25,7 @@
     "files": [
       "dist/**/*",
       "renderer/**/*",
+      "assets/**/*",
       "package.json"
     ],
     "icon": "build/icon.png",

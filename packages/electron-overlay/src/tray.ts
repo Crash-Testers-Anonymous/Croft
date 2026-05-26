@@ -3,7 +3,13 @@ import { app, Menu, type MenuItemConstructorOptions, nativeImage, Tray } from 'e
 import type { ConfigStore } from './config-store.js';
 import type { OverlayWindowManager } from './overlay-window.js';
 
-const TRAY_ICON_PATH = fileURLToPath(new URL('../build/tray-icon.png', import.meta.url));
+// Deliberately NOT under build/ — that's electron-builder's buildResourcesDir, which it
+// explicitly excludes from the packaged app (it injects a `!build{,/**/*}` pattern, see
+// app-builder-lib/out/fileMatcher.js). build/icon.png is fine there because it's only read at
+// build time to make the installer icon; this one is read at runtime, so it has to ship inside
+// the app. Loading it from build/ works under `electron .` and silently yields a blank tray icon
+// in the packaged app.
+const TRAY_ICON_PATH = fileURLToPath(new URL('../assets/tray-icon.png', import.meta.url));
 
 export interface TrayDeps {
   store: ConfigStore;

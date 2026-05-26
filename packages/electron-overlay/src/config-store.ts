@@ -10,6 +10,17 @@ function defaultConfig(): AppConfig {
   return { baseUrl: DEFAULT_BASE_URL, overlays: [] };
 }
 
+/** config.json is a plain file on disk — a hand-edited base URL gets the same check as a typed one. */
+function isUsableBaseUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 function configPath(): string {
   return join(app.getPath('userData'), 'config.json');
 }
@@ -29,7 +40,7 @@ export class ConfigStore {
       const raw = await readFile(path, 'utf8');
       const parsed = JSON.parse(raw) as Partial<AppConfig>;
       const config: AppConfig = {
-        baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : DEFAULT_BASE_URL,
+        baseUrl: isUsableBaseUrl(parsed.baseUrl) ? parsed.baseUrl : DEFAULT_BASE_URL,
         overlays: Array.isArray(parsed.overlays) ? parsed.overlays : [],
       };
       return new ConfigStore(config, path);
@@ -49,8 +60,22 @@ export class ConfigStore {
     return this.config.baseUrl;
   }
 
+  /**
+   * Constrained to http/https: this value becomes the origin every overlay window is pinned to,
+   * and a `file://` base would turn the overlay windows into a local-file viewer. Rejected rather
+   * than silently coerced so the settings UI can surface why it didn't take.
+   */
   async setBaseUrl(baseUrl: string): Promise<void> {
-    this.config.baseUrl = baseUrl;
+    let parsed: URL;
+    try {
+      parsed = new URL(baseUrl);
+    } catch {
+      throw new Error(`"${baseUrl}" is not a valid URL.`);
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error(`Overlays service URL must be http or https, got "${parsed.protocol}".`);
+    }
+    this.config.baseUrl = parsed.toString();
     await this.persist();
   }
 
