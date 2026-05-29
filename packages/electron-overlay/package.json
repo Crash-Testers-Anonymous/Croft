@@ -3,17 +3,45 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "main": "./dist/index.js",
+  "main": "./dist/main.js",
   "scripts": {
     "build": "tsc --build",
-    "dev": "tsx watch src/index.ts",
-    "clean": "rm -rf dist"
-  },
-  "dependencies": {
-    "@streamtool/shared": "*"
+    "start": "electron .",
+    "dev": "npm run build && electron .",
+    "dist": "npm run build && electron-builder",
+    "clean": "rm -rf dist release"
   },
   "devDependencies": {
-    "tsx": "^4.19.2",
+    "electron": "^43.2.0",
+    "electron-builder": "^26.15.3",
     "typescript": "^5.7.3"
+  },
+  "build": {
+    "appId": "fyi.ctz.streamtool.overlay",
+    "productName": "StreamTool Overlay",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "icon": "build/icon.png",
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.utilities"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility"
+    }
   }
 }
