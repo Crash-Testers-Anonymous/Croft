@@ -27,6 +27,12 @@ steps:
       - event: [push, manual]
         branch: main
     commands:
+      # python3/make/g++/alsa-lib-dev: the `midi` workspace dependency
+      # (packages/integrations) has a native node-gyp addon that links
+      # against ALSA — same packages packages/integrations/Dockerfile
+      # installs for its own `npm ci`. Root `npm ci` hoists it into the
+      # top-level node_modules too, so this step needs them as well.
+      - apk add --no-cache python3 make g++ alsa-lib-dev
       - npm ci
       - npm run db:generate
       - npm run build
