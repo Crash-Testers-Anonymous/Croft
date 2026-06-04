@@ -8,9 +8,23 @@
 #
 # PARALLEL BY DESIGN, same pattern as onsit's pipeline: once any step sets
 # `depends_on`, Woodpecker switches from "run steps in file order" to a DAG.
-# Every docker-build-push step here depends on nothing, so all ten start
-# immediately alongside `build` rather than waiting in line — wall-clock is
-# roughly the slowest single step, not the sum of all of them.
+#
+# The first-wave docker-build-push steps depend on `build` (not on nothing)
+# for correctness, not speed: Woodpecker shares /woodpecker/src across every
+# step in a pipeline, and `build` runs a full-monorepo `npm ci` (which
+# deletes and recreates node_modules) + `npm run build` in that same shared
+# checkout. Running a docker step's buildx context transfer concurrently
+# with that raced against npm mid-write and intermittently copied
+# partially-extracted node_modules/@types/* directories (present but empty)
+# into every image's build context, breaking `tsc --build` inside the
+# container with "Cannot find type definition file" for whatever workspace's
+# deps npm happened to be extracting at that instant — non-deterministic,
+# hit every docker-build-push step, and impossible to repro outside CI
+# because it required a concurrently-running `build` step racing the same
+# checkout. The docker steps don't need `build`'s output (each Dockerfile
+# does its own isolated npm ci inside the container), so this only costs
+# waiting for `build` to finish before the wall-clock-heavy image builds
+# start — not a real rebuild dependency.
 
 when:
   event: [push, tag, manual]
@@ -88,7 +102,7 @@ steps:
     dockerfile: packages/core/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: []
+    depends_on: [build]
 
   - template: docker-build-push
     name: docker-twitch
@@ -96,7 +110,7 @@ steps:
     dockerfile: packages/twitch/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: []
+    depends_on: [build]
 
   - template: docker-build-push
     name: docker-youtube
@@ -104,7 +118,7 @@ steps:
     dockerfile: packages/youtube/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: []
+    depends_on: [build]
 
   - template: docker-build-push
     name: docker-tiktok
@@ -112,7 +126,7 @@ steps:
     dockerfile: packages/tiktok/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: []
+    depends_on: [build]
 
   - template: docker-build-push
     name: docker-integrations
@@ -120,7 +134,7 @@ steps:
     dockerfile: packages/integrations/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: []
+    depends_on: [build]
 
   # Second wave — this cluster's Woodpecker runs the Kubernetes step
   # executor (every step is its own pod), and firing all 10 docker builds
