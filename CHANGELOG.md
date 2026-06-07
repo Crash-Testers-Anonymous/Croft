@@ -1,3 +1,7 @@
+### Version 0.1.3
+
+- Merge pull request 'fix(ci): serialize docker-build-push steps after build to stop checkout race' (#15) from fix/woodpecker-checkout-race into main
+
 ### Version 0.1.2
 
 - Merge pull request 'feat(twitch): Phase 3 — Twitch connector (EventSub, chat, moderation, predictions/polls/hype train)' (#1) from feat/phase3-twitch-connector into main
