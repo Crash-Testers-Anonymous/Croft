@@ -8,7 +8,7 @@
  */
 
 import type { Router } from 'express';
-import { Input } from 'midi';
+import midi from 'midi';
 import { asyncHandler } from '../async-handler.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 
@@ -17,7 +17,7 @@ interface MidiConfig {
 }
 
 function listPorts(): string[] {
-  const probe = new Input();
+  const probe = new midi.Input();
   try {
     const names: string[] = [];
     for (let i = 0; i < probe.getPortCount(); i++) names.push(probe.getPortName(i));
@@ -31,14 +31,14 @@ function listPorts(): string[] {
 
 function create(deps: IntegrationDeps): RunningIntegration {
   const config = deps.config as MidiConfig;
-  let input: Input | null = null;
+  let input: InstanceType<typeof midi.Input> | null = null;
   let connected = false;
 
   return {
     name: 'midi',
     async enable() {
       if (!config.inputPortName) return;
-      const candidate = new Input();
+      const candidate = new midi.Input();
       const portIndex = Array.from({ length: candidate.getPortCount() }, (_, i) => i).find(
         (i) => candidate.getPortName(i) === config.inputPortName,
       );

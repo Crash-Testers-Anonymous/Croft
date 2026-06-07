@@ -3,7 +3,7 @@
  * messages (→ osc.message events); outbound osc.send messages go to any of
  * several configured named targets (host, port, label).
  */
-import { UDPPort } from 'osc';
+import osc from 'osc';
 import type {
   ActionStepResult,
   IntegrationDeps,
@@ -28,7 +28,7 @@ const OPEN_TIMEOUT_MS = 5000;
 
 function create(deps: IntegrationDeps): RunningIntegration {
   const config = deps.config as OscConfig;
-  let port: UDPPort | null = null;
+  let port: InstanceType<typeof osc.UDPPort> | null = null;
   let ready = false;
 
   return {
@@ -36,7 +36,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
     async enable() {
       if (!config.listenPort) return;
       const localAddress = config.listenAddress ?? '127.0.0.1';
-      const candidate = new UDPPort({ localAddress, localPort: config.listenPort });
+      const candidate = new osc.UDPPort({ localAddress, localPort: config.listenPort });
       candidate.on('message', (message: { address: string; args: unknown[] }) => {
         void deps.publish({
           platform: 'osc',
