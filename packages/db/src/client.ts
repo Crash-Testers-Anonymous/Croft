@@ -5,6 +5,26 @@ import * as schema from './schema.js';
 let pool: Pool | undefined;
 let poolConnectionString: string | undefined;
 
+// Every one of the ~9 services in this stack (ai, core, dashboard, integrations, overlays,
+// tiktok, tts, twitch, youtube) calls createDb() once at startup, and pg's Pool default `max`
+// is 10 connections. Nine services x 10 is a 90-connection ceiling against Postgres's own
+// default max_connections of 100 — one extra replica, a migration process, or an admin `psql`
+// session away from "too many clients" failures across the whole stack. Keep each service's
+// pool small by default; every value below is overridable per-service via env if a given
+// service genuinely needs more headroom.
+const DEFAULT_POOL_MAX = 5;
+// A stuck query or an abandoned transaction (e.g. a crashed request that never committed/rolled
+// back) would otherwise hold a pool connection forever, slowly starving the pool down to zero.
+const DEFAULT_STATEMENT_TIMEOUT_MS = 30_000;
+const DEFAULT_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS = 30_000;
+
+function intEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 /** One pooled connection per process. Every service calls this once at startup. */
 export function createDb(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) {
@@ -20,7 +40,15 @@ export function createDb(connectionString = process.env.DATABASE_URL) {
     );
   }
   if (!pool) {
-    pool = new Pool({ connectionString });
+    pool = new Pool({
+      connectionString,
+      max: intEnv('DB_POOL_MAX', DEFAULT_POOL_MAX),
+      statement_timeout: intEnv('DB_STATEMENT_TIMEOUT_MS', DEFAULT_STATEMENT_TIMEOUT_MS),
+      idle_in_transaction_session_timeout: intEnv(
+        'DB_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS',
+        DEFAULT_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS,
+      ),
+    });
     poolConnectionString = connectionString;
     // An idle client erroring (Postgres restart, network blip) emits an unhandled 'error' event on
     // the pool by default, which crashes the whole process rather than just losing one connection

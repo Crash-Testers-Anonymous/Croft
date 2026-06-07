@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   bigint,
   bigserial,
@@ -43,40 +44,52 @@ export const actions = pgTable('actions', {
 });
 
 /** trigger_type: 'event' | 'timer'. condition_tree is a nested AND/OR JSON tree for event triggers. */
-export const triggers = pgTable('triggers', {
-  id: serial('id').primaryKey(),
-  actionId: integer('action_id')
-    .references(() => actions.id, { onDelete: 'cascade' })
-    .notNull(),
-  triggerType: varchar('trigger_type', { length: 32 }).notNull().default('event'),
-  conditionTree: jsonb('condition_tree').$type<Record<string, unknown>>(),
-  cooldownMs: integer('cooldown_ms').default(0).notNull(),
-  cooldownScope: varchar('cooldown_scope', { length: 16 }).default('global').notNull(), // 'global' | 'per-user'
-  channelPointCost: integer('channel_point_cost'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const triggers = pgTable(
+  'triggers',
+  {
+    id: serial('id').primaryKey(),
+    actionId: integer('action_id')
+      .references(() => actions.id, { onDelete: 'cascade' })
+      .notNull(),
+    triggerType: varchar('trigger_type', { length: 32 }).notNull().default('event'),
+    conditionTree: jsonb('condition_tree').$type<Record<string, unknown>>(),
+    cooldownMs: integer('cooldown_ms').default(0).notNull(),
+    cooldownScope: varchar('cooldown_scope', { length: 16 }).default('global').notNull(), // 'global' | 'per-user'
+    channelPointCost: integer('channel_point_cost'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('triggers_action_idx').on(t.actionId)],
+);
 
-export const actionSteps = pgTable('action_steps', {
-  id: serial('id').primaryKey(),
-  actionId: integer('action_id')
-    .references(() => actions.id, { onDelete: 'cascade' })
-    .notNull(),
-  position: integer('position').notNull(),
-  stepType: varchar('step_type', { length: 64 }).notNull(),
-  params: jsonb('params').$type<Record<string, unknown>>().default({}).notNull(),
-});
+export const actionSteps = pgTable(
+  'action_steps',
+  {
+    id: serial('id').primaryKey(),
+    actionId: integer('action_id')
+      .references(() => actions.id, { onDelete: 'cascade' })
+      .notNull(),
+    position: integer('position').notNull(),
+    stepType: varchar('step_type', { length: 64 }).notNull(),
+    params: jsonb('params').$type<Record<string, unknown>>().default({}).notNull(),
+  },
+  (t) => [index('action_steps_action_idx').on(t.actionId)],
+);
 
 /** Backing table for Phase 2's scheduled/timer trigger type. */
-export const scheduledTriggers = pgTable('scheduled_triggers', {
-  id: serial('id').primaryKey(),
-  actionId: integer('action_id')
-    .references(() => actions.id, { onDelete: 'cascade' })
-    .notNull(),
-  intervalMs: integer('interval_ms'),
-  cronExpr: varchar('cron_expr', { length: 128 }),
-  lastRunAt: timestamp('last_run_at'),
-  enabled: boolean('enabled').default(true).notNull(),
-});
+export const scheduledTriggers = pgTable(
+  'scheduled_triggers',
+  {
+    id: serial('id').primaryKey(),
+    actionId: integer('action_id')
+      .references(() => actions.id, { onDelete: 'cascade' })
+      .notNull(),
+    intervalMs: integer('interval_ms'),
+    cronExpr: varchar('cron_expr', { length: 128 }),
+    lastRunAt: timestamp('last_run_at'),
+    enabled: boolean('enabled').default(true).notNull(),
+  },
+  (t) => [index('scheduled_triggers_action_idx').on(t.actionId)],
+);
 
 // --- Variables ---
 
@@ -299,29 +312,37 @@ export const loyaltyPoints = pgTable(
   (t) => [uniqueIndex('loyalty_points_platform_user_idx').on(t.platform, t.userId)],
 );
 
-export const redemptionStoreItems = pgTable('redemption_store_items', {
-  id: serial('id').primaryKey(),
-  name: varchar('name', { length: 255 }).notNull(),
-  cost: integer('cost').notNull(),
-  description: text('description'),
-  enabled: boolean('enabled').default(true).notNull(),
-  fulfillmentType: varchar('fulfillment_type', { length: 16 }).default('manual').notNull(), // 'manual'|'action_trigger'
-  linkedActionId: integer('linked_action_id').references(() => actions.id, {
-    onDelete: 'set null',
-  }),
-});
+export const redemptionStoreItems = pgTable(
+  'redemption_store_items',
+  {
+    id: serial('id').primaryKey(),
+    name: varchar('name', { length: 255 }).notNull(),
+    cost: integer('cost').notNull(),
+    description: text('description'),
+    enabled: boolean('enabled').default(true).notNull(),
+    fulfillmentType: varchar('fulfillment_type', { length: 16 }).default('manual').notNull(), // 'manual'|'action_trigger'
+    linkedActionId: integer('linked_action_id').references(() => actions.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (t) => [index('redemption_store_items_linked_action_idx').on(t.linkedActionId)],
+);
 
-export const redemptionLog = pgTable('redemption_log', {
-  id: bigserial('id', { mode: 'number' }).primaryKey(),
-  itemId: integer('item_id')
-    .references(() => redemptionStoreItems.id, { onDelete: 'cascade' })
-    .notNull(),
-  platform: varchar('platform', { length: 32 }).notNull(),
-  userId: varchar('user_id', { length: 255 }).notNull(),
-  username: varchar('username', { length: 255 }).notNull(),
-  redeemedAt: timestamp('redeemed_at').defaultNow().notNull(),
-  status: varchar('status', { length: 16 }).default('pending').notNull(), // 'pending'|'fulfilled'|'rejected'
-});
+export const redemptionLog = pgTable(
+  'redemption_log',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    itemId: integer('item_id')
+      .references(() => redemptionStoreItems.id, { onDelete: 'cascade' })
+      .notNull(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    redeemedAt: timestamp('redeemed_at').defaultNow().notNull(),
+    status: varchar('status', { length: 16 }).default('pending').notNull(), // 'pending'|'fulfilled'|'rejected'
+  },
+  (t) => [index('redemption_log_item_idx').on(t.itemId)],
+);
 
 /**
  * Per-transaction record of every loyalty balance change (earn, spend,
@@ -343,15 +364,24 @@ export const loyaltyLedger = pgTable(
 );
 
 /** Viewer-submitted song requests (Phase 14 public-api front door + chat-command path). */
-export const songRequests = pgTable('song_requests', {
-  id: serial('id').primaryKey(),
-  platform: varchar('platform', { length: 32 }).notNull(),
-  userId: varchar('user_id', { length: 255 }).notNull(),
-  username: varchar('username', { length: 255 }).notNull(),
-  query: text('query').notNull(),
-  status: varchar('status', { length: 16 }).default('queued').notNull(), // 'queued'|'playing'|'played'|'rejected'
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const songRequests = pgTable(
+  'song_requests',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    query: text('query').notNull(),
+    status: varchar('status', { length: 16 }).default('queued').notNull(), // 'queued'|'playing'|'played'|'rejected'
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    // Backs the queue-drain query pattern `WHERE status = 'queued' ORDER BY created_at` — a
+    // partial index so it only covers the (small, actively-scanned) queued slice, not the
+    // full history of played/rejected rows.
+    index('song_requests_queued_created_idx').on(t.createdAt).where(sql`${t.status} = 'queued'`),
+  ],
+);
 
 /** Backing table for watch-time accrual — maintained from viewer.join/viewer.leave events. */
 export const activeViewers = pgTable(
@@ -374,21 +404,25 @@ export const activeViewers = pgTable(
  * of truth is Twitch's API; this table is a local cache the Dashboard reads
  * without round-tripping Helix on every page load.
  */
-export const twitchChannelPointRewards = pgTable('twitch_channel_point_rewards', {
-  id: serial('id').primaryKey(),
-  rewardId: varchar('reward_id', { length: 255 }).notNull().unique(),
-  title: varchar('title', { length: 255 }).notNull(),
-  cost: integer('cost').notNull(),
-  prompt: text('prompt'),
-  enabled: boolean('enabled').default(true).notNull(),
-  backgroundColor: varchar('background_color', { length: 16 }),
-  isUserInputRequired: boolean('is_user_input_required').default(false).notNull(),
-  linkedActionId: integer('linked_action_id').references(() => actions.id, {
-    onDelete: 'set null',
-  }),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+export const twitchChannelPointRewards = pgTable(
+  'twitch_channel_point_rewards',
+  {
+    id: serial('id').primaryKey(),
+    rewardId: varchar('reward_id', { length: 255 }).notNull().unique(),
+    title: varchar('title', { length: 255 }).notNull(),
+    cost: integer('cost').notNull(),
+    prompt: text('prompt'),
+    enabled: boolean('enabled').default(true).notNull(),
+    backgroundColor: varchar('background_color', { length: 16 }),
+    isUserInputRequired: boolean('is_user_input_required').default(false).notNull(),
+    linkedActionId: integer('linked_action_id').references(() => actions.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [index('twitch_rewards_linked_action_idx').on(t.linkedActionId)],
+);
 
 // --- YouTube connector (Phase 4) ---
 

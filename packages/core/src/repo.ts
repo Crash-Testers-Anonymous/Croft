@@ -185,22 +185,26 @@ export async function adjustLoyaltyBalance(
   delta: number,
   reason = 'adjust',
 ): Promise<number> {
-  const [row] = await db
-    .insert(loyaltyPoints)
-    .values({ platform, userId, username, balance: Math.max(0, delta), updatedAt: new Date() })
-    .onConflictDoUpdate({
-      target: [loyaltyPoints.platform, loyaltyPoints.userId],
-      set: {
-        balance: sql`GREATEST(0, ${loyaltyPoints.balance} + ${delta})`,
-        username,
-        updatedAt: new Date(),
-      },
-    })
-    .returning({ balance: loyaltyPoints.balance });
-  if (delta !== 0) {
-    await db.insert(loyaltyLedger).values({ platform, userId, delta, reason });
-  }
-  return row.balance;
+  // Balance update and ledger insert must land together — a ledger write failure after a
+  // committed balance change would leave the running total without a matching audit entry.
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(loyaltyPoints)
+      .values({ platform, userId, username, balance: Math.max(0, delta), updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: [loyaltyPoints.platform, loyaltyPoints.userId],
+        set: {
+          balance: sql`GREATEST(0, ${loyaltyPoints.balance} + ${delta})`,
+          username,
+          updatedAt: new Date(),
+        },
+      })
+      .returning({ balance: loyaltyPoints.balance });
+    if (delta !== 0) {
+      await tx.insert(loyaltyLedger).values({ platform, userId, delta, reason });
+    }
+    return row.balance;
+  });
 }
 
 export async function getLeaderboard(db: Database, limit = 10) {
