@@ -1,3 +1,7 @@
+### Version 0.1.5
+
+- fix: add real health/readiness probes, internal request timeouts, graceful shutdown
+
 ### Version 0.1.4
 
 - Merge pull request 'docs: add full setup guide (secrets, platform OAuth, integrations, Compose/Helm)' (#16) from docs/setup-guide into main
