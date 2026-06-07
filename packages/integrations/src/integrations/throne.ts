@@ -9,6 +9,9 @@ import { asyncHandler } from '../async-handler.js';
 import { syntheticUserId } from '../identity.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 import { secretsMatch } from '../webhook-auth.js';
+import { isDuplicateDelivery, payloadDedupeKey } from '../webhook-dedupe.js';
+
+const DEDUPE_TTL_SECONDS = 24 * 60 * 60;
 
 interface ThroneConfig {
   secret?: string;
@@ -46,6 +49,23 @@ function create(deps: IntegrationDeps): RunningIntegration {
             return;
           }
           const payload = req.body as ThronePayload;
+          // Throne sends no delivery id and no timestamp, so we fall back
+          // to a hash of the gift's identifying fields. Trade-off: two
+          // distinct gifts of the same item, from the same sender, for the
+          // same price within the TTL window will also collapse into one —
+          // acceptable here since Throne is alert/TTS-only (not
+          // loyalty-authoritative, see the comment below).
+          const dedupeId = payloadDedupeKey([
+            payload.sender_name,
+            payload.item_name,
+            payload.item_price,
+            payload.currency,
+            payload.message,
+          ]);
+          if (await isDuplicateDelivery(deps.redis, 'throne', dedupeId, DEDUPE_TTL_SECONDS)) {
+            res.status(200).json({ ok: true, duplicate: true });
+            return;
+          }
           const name = payload.sender_name ?? 'unknown';
           await deps.publish({
             platform: 'throne',

@@ -11,6 +11,7 @@ import { asyncHandler } from '../async-handler.js';
 import { syntheticUserId } from '../identity.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 import { secretsMatch } from '../webhook-auth.js';
+import { isDuplicateDelivery } from '../webhook-dedupe.js';
 
 interface KofiConfig {
   verificationToken?: string;
@@ -77,9 +78,13 @@ function create(deps: IntegrationDeps): RunningIntegration {
             return;
           }
           if (payload.message_id) {
-            const dedupeKey = `integrations:kofi:seen:${payload.message_id}`;
-            const isNew = await deps.redis.set(dedupeKey, '1', 'EX', DEDUPE_TTL_SECONDS, 'NX');
-            if (isNew === null) {
+            const duplicate = await isDuplicateDelivery(
+              deps.redis,
+              'kofi',
+              payload.message_id,
+              DEDUPE_TTL_SECONDS,
+            );
+            if (duplicate) {
               res.status(200).json({ ok: true, duplicate: true });
               return;
             }
