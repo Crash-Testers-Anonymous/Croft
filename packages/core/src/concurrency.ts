@@ -36,4 +36,14 @@ export class ConcurrencyLimiter {
   get pending(): number {
     return this.queue.length;
   }
+
+  /** Resolves once nothing is running or queued. Used by graceful shutdown (see
+   * packages/shared/src/shutdown.ts) to bound how long it waits for in-flight event handling to
+   * finish before Postgres/Redis are closed out from under it — bounded by the caller's own
+   * shutdown deadline, not by this loop. */
+  async waitIdle(pollMs = 100): Promise<void> {
+    while (this.running > 0 || this.queue.length > 0) {
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+    }
+  }
 }

@@ -6,6 +6,14 @@
  */
 import { config } from './config.js';
 
+// core is reachable over the cluster network, not the public internet — tighter than the 10s
+// convention used elsewhere in this repo for outbound calls to third-party APIs (see
+// packages/core/src/plugins/builtin.ts's HTTP_REQUEST_TIMEOUT_MS, packages/integrations's
+// FETCH_TIMEOUT_MS). Without this, a slow/hung core would hang every viewer-facing request this
+// service proxies, indefinitely — this service absorbs public internet traffic, so that's an
+// unbounded number of hung connections, not just one.
+const REQUEST_TIMEOUT_MS = 8_000;
+
 export class CoreApiError extends Error {
   constructor(
     public status: number,
@@ -15,7 +23,7 @@ export class CoreApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function requestOnce<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (config.coreServiceToken) headers.authorization = `Bearer ${config.coreServiceToken}`;
 
@@ -23,11 +31,25 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const contentType = res.headers.get('content-type') ?? '';
   const data = contentType.includes('application/json') ? await res.json() : undefined;
   if (!res.ok) throw new CoreApiError(res.status, data);
   return data as T;
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  try {
+    return await requestOnce<T>(method, path, body);
+  } catch (err) {
+    // A single retry is only safe for idempotent reads: a CoreApiError means core actually
+    // answered (even with an error status), and any non-GET is a mutation — retrying a mutation
+    // that already applied server-side but timed out on the response back could double-apply it
+    // (e.g. double-redeem a store item, double-submit a song request). See O1 in the review.
+    if (method !== 'GET' || err instanceof CoreApiError) throw err;
+    return await requestOnce<T>(method, path, body);
+  }
 }
 
 // --- Short-TTL cache for public GET reads (leaderboard/store/songqueue) ---
@@ -52,6 +74,10 @@ async function cachedGet<T>(path: string): Promise<T> {
 }
 
 export const coreApi = {
+  // Used by GET /ready (see http.ts) — core's own /health is a pure liveness check (no auth
+  // required, see DEFAULT_PUBLIC_PATHS in @streamtool/shared), which is exactly what "is core
+  // reachable" needs here; this service has no Postgres/Redis of its own to check.
+  ping: () => requestOnce<unknown>('GET', '/health'),
   getLeaderboard: (limit: number) => cachedGet(`/loyalty/leaderboard?limit=${limit}`),
   getBalance: (platform: string, userId: string) =>
     request<{ balance: number }>('GET', `/loyalty/${platform}/${encodeURIComponent(userId)}`),

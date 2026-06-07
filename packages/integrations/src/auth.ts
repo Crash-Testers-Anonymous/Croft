@@ -1,5 +1,5 @@
 /**
- * Every route in this service except /health and the per-integration
+ * Every route in this service except /health, /ready, and the per-integration
  * /webhook receivers (which must stay open to third-party senders like
  * Ko-fi/Patreon — those are authenticated by their own secret/signature
  * instead) requires SERVICE_TOKEN as a bearer token. Without this,
@@ -10,7 +10,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 
-const PUBLIC_PATHS = [/^\/health$/, /^\/integrations\/[^/]+\/webhook$/];
+const PUBLIC_PATHS = [/^\/health$/, /^\/ready$/, /^\/integrations\/[^/]+\/webhook$/];
 
 export function requireServiceToken(token: string | undefined) {
   return (req: Request, res: Response, next: NextFunction) => {

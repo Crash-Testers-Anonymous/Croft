@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
-import { createDb } from '@streamtool/db';
+import { closeDb, createDb } from '@streamtool/db';
+import { registerGracefulShutdown } from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { subscribeToCommands } from './commands.js';
 import { createHttpApp } from './http.js';
@@ -33,7 +34,7 @@ async function main() {
   const integrations = await loadIntegrations(db, publisher);
   subscribeToCommands(subscriber, integrations);
 
-  const app = createHttpApp(integrations, db, SERVICE_TOKEN);
+  const app = createHttpApp(integrations, db, SERVICE_TOKEN, publisher);
   const server = createServer(app);
   server.listen(PORT, () => {
     console.log(
@@ -41,14 +42,15 @@ async function main() {
     );
   });
 
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-    process.on(signal, async () => {
-      await Promise.all(integrations.map((i) => i.instance.disable().catch(() => undefined)));
-      publisher.disconnect();
-      subscriber.disconnect();
-      server.close(() => process.exit(0));
-    });
-  }
+  registerGracefulShutdown({
+    serviceName: 'integrations',
+    server,
+    onStop: [
+      () => Promise.all(integrations.map((i) => i.instance.disable().catch(() => undefined))),
+    ],
+    redisClients: [publisher, subscriber],
+    pgPool: { end: closeDb },
+  });
 }
 
 main().catch((err) => {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { createDb } from '@streamtool/db';
+import { closeDb, createDb } from '@streamtool/db';
+import { registerGracefulShutdown } from '@streamtool/shared';
 import { handleAiCommand } from './commands.js';
 import { loadEngineConfigFromEnv, resolveChatEngine } from './engines/index.js';
 import { handleStreamEvent } from './events.js';
@@ -74,6 +75,14 @@ async function main() {
 
   server.listen(PORT, () => {
     console.log(`[ai] listening on :${PORT}`);
+  });
+
+  registerGracefulShutdown({
+    serviceName: 'ai',
+    server,
+    onStop: [() => subscriber.unsubscribe()],
+    redisClients: [publisher, subscriber],
+    pgPool: { end: closeDb },
   });
 }
 

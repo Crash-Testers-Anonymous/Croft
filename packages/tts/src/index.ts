@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
-import { createDb } from '@streamtool/db';
+import { closeDb, createDb } from '@streamtool/db';
+import { registerGracefulShutdown } from '@streamtool/shared';
 import { ensureAudioDirs, sweepOrphanedCacheFiles } from './audio.js';
 import { subscribeToChatMessages } from './chat-tts.js';
 import { subscribeToCommands } from './commands.js';
@@ -74,19 +75,23 @@ async function main() {
   subscribeToCommands(subscriber, queue);
   subscribeToChatMessages(subscriber, db, queue);
 
-  const app = createHttpApp({ db, queue });
+  const app = createHttpApp({ db, queue, redisPublisher: publisher });
   const server = createServer(app);
   server.listen(PORT, () => {
     console.log(`[tts] listening on :${PORT}`);
   });
 
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-    process.on(signal, () => {
-      publisher.disconnect();
-      subscriber.disconnect();
-      server.close(() => process.exit(0));
-    });
-  }
+  registerGracefulShutdown({
+    serviceName: 'tts',
+    server,
+    // Stops taking new commands/chat-TTS requests off Redis before the in-flight HTTP requests
+    // (queue reads, uploads) finish draining below — currently-playing/queued audio items are
+    // not force-drained, since letting the queue play out mid-shutdown isn't worth the extra
+    // complexity here, unlike core's action-execution backlog.
+    onStop: [() => subscriber.unsubscribe()],
+    redisClients: [publisher, subscriber],
+    pgPool: { end: closeDb },
+  });
 }
 
 main().catch((err) => {

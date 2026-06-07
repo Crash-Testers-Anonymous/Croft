@@ -1,4 +1,4 @@
-{{- $ctx := merge (dict "service" "ai" "port" .Values.services.ai.port) . -}}
+{{- $ctx := merge (dict "service" "ai" "port" .Values.services.ai.port "readyPath" "/ready") . -}}
 {{- include "streamtool.guardSingleReplica" (dict "service" "ai" "replicas" .Values.services.ai.replicaCount) }}
 apiVersion: apps/v1
 kind: Deployment

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import { createDb } from '@streamtool/db';
-import type { OutboundCommand } from '@streamtool/shared';
+import { closeDb, createDb } from '@streamtool/db';
+import { type OutboundCommand, registerGracefulShutdown } from '@streamtool/shared';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
 import { createHttpApp } from './http.js';
@@ -52,7 +52,7 @@ async function main() {
   markSessionStart();
   await startUserOverlayDiscovery(db);
 
-  const app = createHttpApp(db);
+  const app = createHttpApp(db, eventsSubscriber);
   const server = createServer(app);
   createOverlayWsServer(server);
 
@@ -88,6 +88,14 @@ async function main() {
 
   server.listen(PORT, () => {
     console.log(`[overlays] listening on :${PORT} (HTTP + overlay WS at /overlays/<name>/ws)`);
+  });
+
+  registerGracefulShutdown({
+    serviceName: 'overlays',
+    server,
+    onStop: [() => eventsSubscriber.unsubscribe(), () => commandsSubscriber.unsubscribe()],
+    redisClients: [eventsSubscriber, commandsSubscriber],
+    pgPool: { end: closeDb },
   });
 }
 

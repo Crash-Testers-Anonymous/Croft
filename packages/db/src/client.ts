@@ -32,5 +32,25 @@ export function createDb(connectionString = process.env.DATABASE_URL) {
   return drizzle(pool, { schema });
 }
 
+/** Cheapest possible round trip to confirm Postgres is actually reachable — used by each
+ * service's GET /ready (see @streamtool/shared's readiness.ts), not by /health, which stays a
+ * pure liveness check. Throws if createDb() was never called in this process. */
+export async function pingDb(): Promise<void> {
+  if (!pool) {
+    throw new Error('pingDb() called before createDb() — no pool to ping.');
+  }
+  await pool.query('SELECT 1');
+}
+
+/** Ends the pooled connection — called from each service's graceful-shutdown handler (see
+ * @streamtool/shared's shutdown.ts) so a SIGTERM doesn't just abandon open Postgres connections.
+ * A no-op if createDb() was never called. */
+export async function closeDb(): Promise<void> {
+  if (!pool) return;
+  await pool.end();
+  pool = undefined;
+  poolConnectionString = undefined;
+}
+
 export type Database = ReturnType<typeof createDb>;
 export * as schema from './schema.js';
