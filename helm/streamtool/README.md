@@ -65,6 +65,12 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | ingress.host | string | `"streamtool.example.com"` |  |
 | ingress.tls.enabled | bool | `true` |  |
 | ingress.tls.secretName | string | `"streamtool-tls"` |  |
+| migrationJob.backoffLimit | int | `2` |  |
+| migrationJob.enabled | bool | `false` |  |
+| migrationJob.resources.limits.cpu | string | `"500m"` |  |
+| migrationJob.resources.limits.memory | string | `"256Mi"` |  |
+| migrationJob.resources.requests.cpu | string | `"100m"` |  |
+| migrationJob.resources.requests.memory | string | `"128Mi"` |  |
 | namespace | string | `"streamtool"` |  |
 | ollama.url | string | `"http://ollama:11434"` |  |
 | persistence.overlayUser.size | string | `"1Gi"` |  |

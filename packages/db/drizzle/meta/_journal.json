@@ -57,6 +57,13 @@
       "when": 1785858825844,
       "tag": "0007_bored_starhawk",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1785879913561,
+      "tag": "0008_broad_jack_power",
+      "breakpoints": true
     }
   ]
 }
