@@ -1,0 +1,138 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  PlaybackQueue,
+  type PlaybackQueueDeps,
+  type QueueItem,
+  type ResolvedAudio,
+} from './queue.js';
+
+function resolvedAudio(overrides: Partial<ResolvedAudio> = {}): ResolvedAudio {
+  // Long enough that a polling `vi.waitFor` (default 50ms interval) reliably observes the
+  // "currently playing" state before it finishes — a short duration here is a flaky-test trap,
+  // not a queue bug: the item really does transition to `current` immediately, it just doesn't
+  // stay there long enough for a coarse poll to catch it.
+  return { url: '/audio/x.mp3', contentType: 'audio/mpeg', durationMs: 300, ...overrides };
+}
+
+function makeDeps(overrides: Partial<PlaybackQueueDeps> = {}): {
+  deps: PlaybackQueueDeps;
+  history: QueueItem[];
+} {
+  const history: QueueItem[] = [];
+  const deps: PlaybackQueueDeps = {
+    resolveAudio: async () => resolvedAudio(),
+    onHistory: (item) => history.push(item),
+    onUpdate: () => {},
+    ...overrides,
+  };
+  return { deps, history };
+}
+
+describe('PlaybackQueue', () => {
+  it('enqueues and plays a single item through to completion', async () => {
+    const { deps, history } = makeDeps();
+    const queue = new PlaybackQueue(deps);
+
+    queue.enqueue('tts', 'chat', { text: 'hello' });
+
+    await vi.waitFor(() => expect(queue.getState().current?.item.type).toBe('tts'));
+    expect(queue.getState().pending).toEqual([]);
+
+    await vi.waitFor(() => expect(queue.getState().current).toBeNull());
+    expect(history).toHaveLength(1);
+    expect(history[0].type).toBe('tts');
+  });
+
+  it('orders pending items by priority (alert > event > chat), FIFO within a tier', () => {
+    const { deps } = makeDeps({
+      // Never resolves, so nothing starts playing and `pending` reflects insertion/priority order.
+      resolveAudio: () => new Promise<ResolvedAudio>(() => {}),
+    });
+    const queue = new PlaybackQueue(deps);
+
+    queue.enqueue('tts', 'chat', { n: 1 });
+    queue.enqueue('sfx', 'alert', { n: 2 });
+    queue.enqueue('media', 'event', { n: 3 });
+    queue.enqueue('tts', 'chat', { n: 4 });
+    queue.enqueue('sfx', 'alert', { n: 5 });
+
+    // The first chat item (n:1) was shifted off into "resolving" immediately since the queue was
+    // idle; the rest reflect priority order (alert < event < chat) among what's left pending.
+    const pending = queue.getState().pending.map((i) => i.payload.n);
+    expect(pending).toEqual([2, 5, 3, 4]);
+  });
+
+  it('plays higher-priority items before lower-priority ones enqueued earlier', async () => {
+    const played: unknown[] = [];
+    const { deps } = makeDeps({
+      resolveAudio: async (item) => {
+        played.push(item.payload.n);
+        return resolvedAudio({ durationMs: 5 });
+      },
+    });
+    const queue = new PlaybackQueue(deps);
+
+    queue.enqueue('tts', 'chat', { n: 1 });
+    queue.enqueue('sfx', 'alert', { n: 2 });
+    queue.enqueue('media', 'event', { n: 3 });
+
+    await vi.waitFor(() => expect(played).toEqual([1, 2, 3]), { timeout: 1000 });
+    // n:1 was already resolving before n:2/n:3 arrived (queue was idle), so it plays first;
+    // after that, alert (n:2) outranks event (n:3).
+    await vi.waitFor(() => expect(queue.getState().current).toBeNull(), { timeout: 1000 });
+  });
+
+  it('drops the oldest lowest-priority item once maxPending is exceeded', () => {
+    const dropped: unknown[] = [];
+    const { deps } = makeDeps({
+      resolveAudio: () => new Promise<ResolvedAudio>(() => {}),
+      onDropped: (item) => dropped.push(item.payload.n),
+      maxPending: 2,
+    });
+    const queue = new PlaybackQueue(deps);
+
+    queue.enqueue('tts', 'chat', { n: 1 }); // starts resolving immediately (queue idle)
+    queue.enqueue('tts', 'chat', { n: 2 });
+    queue.enqueue('tts', 'chat', { n: 3 });
+    queue.enqueue('tts', 'chat', { n: 4 }); // pending is now [2,3,4], over the cap of 2 -> drop oldest (n:2)
+
+    expect(dropped).toEqual([2]);
+    expect(queue.getState().pending.map((i) => i.payload.n)).toEqual([3, 4]);
+    expect(queue.getState().droppedCount).toBe(1);
+  });
+
+  it('a failed resolveAudio skips the item (no history entry) and moves on to the next', async () => {
+    const { deps, history } = makeDeps({
+      resolveAudio: async (item) => {
+        if (item.payload.n === 1) throw new Error('synth failed');
+        return resolvedAudio({ durationMs: 5 });
+      },
+    });
+    const errors: Array<{ n: unknown }> = [];
+    deps.onError = (item, _err) => errors.push({ n: item.payload.n });
+    const queue = new PlaybackQueue(deps);
+
+    queue.enqueue('tts', 'chat', { n: 1 });
+    queue.enqueue('tts', 'chat', { n: 2 });
+
+    await vi.waitFor(() => expect(errors).toHaveLength(1), { timeout: 1000 });
+    expect(errors[0].n).toBe(1);
+    await vi.waitFor(() => expect(history.map((i) => i.payload.n)).toEqual([2]), {
+      timeout: 1000,
+    });
+  });
+
+  it('remove() drops a pending item and reports true; reports false for an unknown id', () => {
+    const { deps } = makeDeps({
+      resolveAudio: () => new Promise<ResolvedAudio>(() => {}),
+    });
+    const queue = new PlaybackQueue(deps);
+
+    queue.enqueue('tts', 'chat', { n: 1 }); // starts resolving
+    const second = queue.enqueue('tts', 'chat', { n: 2 }); // stays pending
+
+    expect(queue.remove(second.id)).toBe(true);
+    expect(queue.getState().pending).toEqual([]);
+    expect(queue.remove('does-not-exist')).toBe(false);
+  });
+});

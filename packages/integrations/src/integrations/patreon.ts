@@ -25,7 +25,7 @@ interface JsonApiPayload {
   included?: Array<{ id: string; type: string; attributes: Record<string, unknown> }>;
 }
 
-function verifySignature(req: Request, secret: string): boolean {
+export function verifySignature(req: Request, secret: string): boolean {
   const signature = req.header('x-patreon-signature');
   const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
   if (!rawBody) return false;
