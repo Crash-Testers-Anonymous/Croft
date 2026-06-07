@@ -13,8 +13,9 @@
   "dependencies": {
     "@streamtool/shared": "*",
     "@streamtool/db": "*",
-    "drizzle-orm": "^0.36.4",
-    "googleapis": "^173.0.0",
+    "drizzle-orm": "^0.45.2",
+    "@googleapis/youtube": "^34.0.0",
+    "gaxios": "^7.1.4",
     "ioredis": "^5.4.1"
   },
   "devDependencies": {
