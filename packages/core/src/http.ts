@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { actionSteps, actions, plugins, scheduledTriggers, triggers } from '@streamtool/db';
-import { requireServiceToken, resolveServiceToken, type StreamEvent } from '@streamtool/shared';
+import { actionSteps, actions, pingDb, plugins, scheduledTriggers, triggers } from '@streamtool/db';
+import {
+  createReadinessHandler,
+  requireServiceToken,
+  resolveServiceToken,
+  type StreamEvent,
+} from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { findDangerousRegexPatterns } from './conditions.js';
@@ -40,6 +45,17 @@ export function createHttpApp(deps: ExecutorDeps): Express {
   app.use(express.json());
 
   app.get('/health', (_req, res) => res.json({ service: 'core', status: 'ok' }));
+
+  // Dependency-aware: unlike /health, this fails (503) if Postgres or Redis is unreachable, so
+  // k8s stops routing traffic to a replica that's up but can't actually process events or serve
+  // most routes. See packages/shared/src/readiness.ts and the Helm chart's readinessProbe.
+  app.get(
+    '/ready',
+    createReadinessHandler([
+      { name: 'postgres', check: () => pingDb() },
+      { name: 'redis', check: () => deps.publisher.ping() },
+    ]),
+  );
 
   // --- Actions / triggers / action steps ---
 

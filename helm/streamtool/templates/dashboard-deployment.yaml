@@ -1,4 +1,4 @@
-{{- $ctx := merge (dict "service" "dashboard" "port" .Values.services.dashboard.port) . -}}
+{{- $ctx := merge (dict "service" "dashboard" "port" .Values.services.dashboard.port "healthPath" "/api/health") . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

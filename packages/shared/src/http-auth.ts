@@ -26,7 +26,7 @@ export interface MinimalResponse {
 
 export type MinimalNext = () => void;
 
-const DEFAULT_PUBLIC_PATHS = ['/health'];
+const DEFAULT_PUBLIC_PATHS = ['/health', '/ready'];
 
 /** Constant-time string compare — safe for tokens/secrets, not just equal-length buffers. */
 export function constantTimeEqual(a: string, b: string): boolean {
@@ -51,7 +51,8 @@ export interface ServiceAuthOptions {
   /**
    * Paths that skip auth. An entry ending in '/' matches as a prefix (e.g. '/audio/' matches
    * '/audio/<filename>') — for static file serving a browser <audio>/<img> tag fetches directly
-   * and can't attach a Bearer header. Everything else matches exactly. Defaults to ['/health'].
+   * and can't attach a Bearer header. Everything else matches exactly. Defaults to
+   * ['/health', '/ready'] — k8s probes hit both without an Authorization header.
    */
   publicPaths?: string[];
 }

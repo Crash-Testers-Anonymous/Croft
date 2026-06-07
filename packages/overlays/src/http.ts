@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Database } from '@streamtool/db';
-import { STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
+import { type Database, pingDb } from '@streamtool/db';
+import { createReadinessHandler, STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import type { Redis } from 'ioredis';
 import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR } from './config.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
 import { BUILTIN_EVENT_TYPES, BUILTIN_OVERLAY_NAMES, isSafeOverlayName } from './registry.js';
@@ -41,12 +42,23 @@ function requireToken(req: Request, res: Response, next: NextFunction): void {
   res.status(401).json({ error: 'unauthorized' });
 }
 
-export function createHttpApp(db: Database): Express {
+export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
   const app = express();
   app.use(express.json());
 
   app.get('/health', (_req, res) =>
     res.json({ service: 'overlays', status: 'ok', eventsChannel: STREAM_EVENTS_CHANNEL }),
+  );
+
+  // Dependency-aware: fails (503) if Postgres or Redis is unreachable, so k8s stops routing
+  // overlay page loads / tip-cup or fake-alert requests to a replica that can't actually receive
+  // events. See packages/shared/src/readiness.ts.
+  app.get(
+    '/ready',
+    createReadinessHandler([
+      { name: 'postgres', check: () => pingDb() },
+      { name: 'redis', check: () => redisSubscriber.ping() },
+    ]),
   );
 
   app.get('/streamtool.js', (_req, res) => {

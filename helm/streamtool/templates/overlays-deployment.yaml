@@ -1,4 +1,4 @@
-{{- $ctx := merge (dict "service" "overlays" "port" .Values.services.overlays.port) . -}}
+{{- $ctx := merge (dict "service" "overlays" "port" .Values.services.overlays.port "readyPath" "/ready") . -}}
 {{- /*
 overlays looks like a stateless WS fan-out at first glance, but it isn't:
 subscribeToEvents (packages/overlays/src/index.ts) accumulates financial

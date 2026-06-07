@@ -1,4 +1,6 @@
+import { pingDb } from '@streamtool/db';
 import {
+  createReadinessHandler,
   requireServiceToken,
   resolveServiceToken,
   type StreamEventSource,
@@ -20,6 +22,18 @@ export function createHttpApp(deps: RespondDeps, getEngine: () => ChatEngine | u
   app.use(express.json());
 
   app.get('/health', (_req, res) => res.json({ service: 'ai', status: 'ok' }));
+
+  // Dependency-aware: fails (503) if Postgres or Redis is unreachable. The configured AI
+  // provider (Ollama/OpenAI-compatible) is intentionally NOT checked here — it's an optional
+  // external dependency (see GET /engine/status for its live health), and this service already
+  // degrades gracefully without one (persona chat/commentary is disabled, REST API still works).
+  app.get(
+    '/ready',
+    createReadinessHandler([
+      { name: 'postgres', check: () => pingDb() },
+      { name: 'redis', check: () => deps.publisher.ping() },
+    ]),
+  );
 
   app.get('/engine/status', async (_req, res) => {
     const engine = getEngine();
