@@ -143,19 +143,25 @@ values.yaml. Expects .service and .replicas in context, e.g.:
 {{- end -}}
 
 {{/*
-Standard liveness/readiness probes against GET /health. Expects .port.
+Standard liveness/readiness probes. Expects .port. Liveness always targets .healthPath (default
+/health — pure "is the process up" check, no dependency calls). Readiness targets .readyPath if
+set, otherwise falls back to .healthPath — pass "/ready" once a service has a real
+dependency-aware readiness endpoint (see O3 / packages/shared/src/readiness.ts) so k8s stops
+routing traffic to a replica that's up but can't reach Postgres/Redis.
 */}}
 {{- define "streamtool.probes" -}}
+{{- $healthPath := .healthPath | default "/health" -}}
+{{- $readyPath := .readyPath | default $healthPath -}}
 readinessProbe:
   httpGet:
-    path: /health
+    path: {{ $readyPath }}
     port: {{ .port }}
   initialDelaySeconds: 5
   periodSeconds: 10
   timeoutSeconds: 5
 livenessProbe:
   httpGet:
-    path: /health
+    path: {{ $healthPath }}
     port: {{ .port }}
   initialDelaySeconds: 10
   periodSeconds: 15

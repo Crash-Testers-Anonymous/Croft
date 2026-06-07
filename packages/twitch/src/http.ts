@@ -4,8 +4,12 @@
  * truth; twitch_channel_point_rewards is a local cache so the Dashboard
  * doesn't round-trip Helix on every page load.
  */
-import { type Database, schema } from '@streamtool/db';
-import { requireServiceToken, resolveServiceToken } from '@streamtool/shared';
+import { type Database, pingDb, schema } from '@streamtool/db';
+import {
+  createReadinessHandler,
+  requireServiceToken,
+  resolveServiceToken,
+} from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import { eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
@@ -34,6 +38,12 @@ export function createHttpApp(deps: HttpDeps): Express {
   app.use(express.json());
 
   app.get('/health', (_req, res) => res.json({ service: 'twitch', status: 'ok' }));
+
+  // Dependency-aware: fails (503) if Postgres is unreachable. Redis/EventSub connectivity is
+  // intentionally not checked here — a streamer who hasn't connected an account yet, or a Redis
+  // blip, leaves this service running with its HTTP API (rewards CRUD, etc) still fully
+  // functional against Postgres, same as the "HTTP API still serving" behavior in index.ts.
+  app.get('/ready', createReadinessHandler([{ name: 'postgres', check: () => pingDb() }]));
 
   app.get(
     '/rewards',

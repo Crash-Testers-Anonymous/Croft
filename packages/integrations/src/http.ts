@@ -3,9 +3,10 @@
  * endpoint. Each integration mounts its own router at /integrations/<name> —
  * this file stays generic over the integration list.
  */
-import type { Database } from '@streamtool/db';
-import { STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
+import { type Database, pingDb } from '@streamtool/db';
+import { createReadinessHandler, STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import type { Redis } from 'ioredis';
 import { asyncHandler } from './async-handler.js';
 import { requireServiceToken } from './auth.js';
 import { encryptFields, upsertIntegrationRow } from './config.js';
@@ -16,6 +17,7 @@ export function createHttpApp(
   integrations: LoadedIntegration[],
   db: Database,
   internalApiToken: string | undefined,
+  redisPublisher: Redis,
 ): Express {
   const app = express();
 
@@ -39,6 +41,17 @@ export function createHttpApp(
       integrations: integrations.map((i) => ({ name: i.name, enabled: i.enabled })),
     });
   });
+
+  // Dependency-aware: fails (503) if Postgres or Redis is unreachable, so k8s stops routing
+  // webhook deliveries and Dashboard config requests to a replica that can't actually process
+  // them. See packages/shared/src/readiness.ts.
+  app.get(
+    '/ready',
+    createReadinessHandler([
+      { name: 'postgres', check: () => pingDb() },
+      { name: 'redis', check: () => redisPublisher.ping() },
+    ]),
+  );
 
   // Everything below is internal-only: config CRUD can rewrite any
   // integration's secrets, generic-connection instance CRUD is an SSRF
