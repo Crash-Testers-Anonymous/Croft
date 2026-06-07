@@ -122,7 +122,7 @@ spec:
               value: {{ .Values.trustProxy | quote }}
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: {{ .Values.service.port }}
             initialDelaySeconds: 5
             periodSeconds: 10

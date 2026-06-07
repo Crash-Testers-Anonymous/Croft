@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
-import { createDb } from '@streamtool/db';
+import { closeDb, createDb } from '@streamtool/db';
+import { registerGracefulShutdown } from '@streamtool/shared';
 import { ApiClient } from '@twurple/api';
 import { buildAuth } from './auth.js';
 import { TwitchConnector } from './connector.js';
@@ -38,12 +39,12 @@ async function main() {
     console.log(`[twitch] listening on :${PORT}`);
   });
 
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-    process.on(signal, async () => {
-      await connector.disconnect();
-      server.close(() => process.exit(0));
-    });
-  }
+  registerGracefulShutdown({
+    serviceName: 'twitch',
+    server,
+    onStop: [() => connector.disconnect()],
+    pgPool: { end: closeDb },
+  });
 }
 
 main().catch((err) => {

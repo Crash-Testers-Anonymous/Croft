@@ -1,3 +1,4 @@
+import { createReadinessHandler } from '@streamtool/shared';
 import cookieParser from 'cookie-parser';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { config } from './config.js';
@@ -62,6 +63,11 @@ export function createHttpApp(): Express {
   app.use(cookieParser());
 
   app.get('/health', (_req, res) => res.json({ service: 'public-api', status: 'ok' }));
+
+  // Dependency-aware: this service has no Postgres/Redis of its own (see config.ts) — its one
+  // required dependency is core's internal REST API, so /ready fails (503) when core can't be
+  // reached. See packages/shared/src/readiness.ts.
+  app.get('/ready', createReadinessHandler([{ name: 'core', check: () => coreApi.ping() }]));
 
   app.use(rateLimit);
   app.use(resolveViewer);

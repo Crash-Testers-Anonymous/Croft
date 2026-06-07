@@ -7,9 +7,15 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import type { Database } from '@streamtool/db';
-import { type Platform, requireServiceToken, resolveServiceToken } from '@streamtool/shared';
+import { type Database, pingDb } from '@streamtool/db';
+import {
+  createReadinessHandler,
+  type Platform,
+  requireServiceToken,
+  resolveServiceToken,
+} from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import type { Redis } from 'ioredis';
 import multer, { MulterError } from 'multer';
 import { AUDIO_CACHE_DIR, contentTypeForFile, getAudioDurationMs, SFX_DIR } from './audio.js';
 import type { PlaybackQueue } from './queue.js';
@@ -20,6 +26,7 @@ import { invalidateEngineCache, invalidateSettingsCache } from './settings-cache
 export interface HttpDeps {
   db: Database;
   queue: PlaybackQueue;
+  redisPublisher: Redis;
 }
 
 const ALLOWED_SFX_EXTENSIONS = new Set(['.mp3', '.wav']);
@@ -67,12 +74,23 @@ export function createHttpApp(deps: HttpDeps): Express {
   app.use(
     requireServiceToken(resolveServiceToken(), {
       serviceName: 'tts',
-      publicPaths: ['/health', '/audio/', '/sfx-files/'],
+      publicPaths: ['/health', '/ready', '/audio/', '/sfx-files/'],
     }),
   );
   app.use(express.json());
 
   app.get('/health', (_req, res) => res.json({ service: 'tts', status: 'ok' }));
+
+  // Dependency-aware: fails (503) if Postgres or Redis is unreachable, so k8s stops routing
+  // queue/settings/voice traffic to a replica that can't actually process it. See
+  // packages/shared/src/readiness.ts.
+  app.get(
+    '/ready',
+    createReadinessHandler([
+      { name: 'postgres', check: () => pingDb() },
+      { name: 'redis', check: () => deps.redisPublisher.ping() },
+    ]),
+  );
 
   // --- Queue ---
 

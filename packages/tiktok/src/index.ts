@@ -1,6 +1,12 @@
 import { createServer } from 'node:http';
-import { createDb } from '@streamtool/db';
-import { STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
+import { closeDb, createDb, pingDb } from '@streamtool/db';
+import {
+  createReadinessHandler,
+  type ReadinessCheck,
+  registerGracefulShutdown,
+  STREAM_EVENTS_CHANNEL,
+} from '@streamtool/shared';
+import { Redis } from 'ioredis';
 import { TikTokConnector } from './connector.js';
 
 const PORT = Number(process.env.PORT ?? 4003);
@@ -12,6 +18,11 @@ async function main() {
   const db = createDb();
   const connector = new TikTokConnector();
 
+  // Dedicated connection for GET /ready's Redis ping, kept separate from the connector's own
+  // (which only exists once connect() below succeeds) — undefined entirely when REDIS_URL isn't
+  // set, since Redis is optional here (see the warning below), not a required dependency.
+  const readinessRedis = REDIS_URL ? new Redis(REDIS_URL) : undefined;
+
   if (REDIS_URL) {
     try {
       await connector.connect({ db, redisUrl: REDIS_URL, configPollMs: CONFIG_POLL_MS });
@@ -22,6 +33,15 @@ async function main() {
   } else {
     console.warn('[tiktok] REDIS_URL not set — service will not publish events.');
   }
+
+  const readinessChecks: ReadinessCheck[] = [{ name: 'postgres', check: () => pingDb() }];
+  if (readinessRedis) {
+    readinessChecks.push({ name: 'redis', check: () => readinessRedis.ping() });
+  }
+  // Dependency-aware: fails (503) if Postgres or (when configured) Redis is unreachable. No
+  // express here (bare http.createServer), so createReadinessHandler's res is adapted to the raw
+  // http.ServerResponse below. See packages/shared/src/readiness.ts.
+  const readyHandler = createReadinessHandler(readinessChecks);
 
   const server = createServer((req, res) => {
     if (req.url === '/health') {
@@ -36,6 +56,20 @@ async function main() {
       );
       return;
     }
+    if (req.url === '/ready') {
+      void readyHandler(req, {
+        status(code: number) {
+          res.statusCode = code;
+          return this;
+        },
+        json(body: unknown) {
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify(body));
+          return this;
+        },
+      });
+      return;
+    }
     res.writeHead(404);
     res.end();
   });
@@ -44,12 +78,13 @@ async function main() {
     console.log(`[tiktok] listening on :${PORT}`);
   });
 
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-    process.on(signal, async () => {
-      await connector.disconnect();
-      server.close(() => process.exit(0));
-    });
-  }
+  registerGracefulShutdown({
+    serviceName: 'tiktok',
+    server,
+    onStop: [() => connector.disconnect()],
+    redisClients: readinessRedis ? [readinessRedis] : [],
+    pgPool: { end: closeDb },
+  });
 }
 
 main().catch((err) => {

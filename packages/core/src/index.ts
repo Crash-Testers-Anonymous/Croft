@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
-import { createDb } from '@streamtool/db';
+import { closeDb, createDb } from '@streamtool/db';
+import { registerGracefulShutdown } from '@streamtool/shared';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { createHttpApp } from './http.js';
@@ -53,11 +54,27 @@ async function main() {
     }
   });
 
-  startScheduledTriggerLoop(deps);
-  startWatchTimeLoop(deps);
+  const scheduledTriggerLoop = startScheduledTriggerLoop(deps);
+  const watchTimeLoop = startWatchTimeLoop(deps);
 
   server.listen(PORT, () => {
     console.log(`[core] listening on :${PORT} (HTTP + WS at /ws)`);
+  });
+
+  registerGracefulShutdown({
+    serviceName: 'core',
+    server,
+    onStop: [
+      () => clearInterval(scheduledTriggerLoop),
+      () => clearInterval(watchTimeLoop),
+      // Stop taking new inbound events before waiting for whatever's already running/queued to
+      // finish — otherwise the subscriber could keep handing eventLimiter more work for the
+      // whole length of the drain window below.
+      () => subscriber.unsubscribe(),
+      () => eventLimiter.waitIdle(),
+    ],
+    redisClients: [publisher, subscriber],
+    pgPool: { end: closeDb },
   });
 }
 
