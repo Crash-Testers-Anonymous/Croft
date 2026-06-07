@@ -4,11 +4,14 @@
  * (hex) — see https://docs.patreon.com/#webhooks. We only care about pledge
  * create/update, normalized to a `subscribe` StreamEvent.
  */
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type { Request, Router } from 'express';
 import { asyncHandler } from '../async-handler.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 import { secretsMatch } from '../webhook-auth.js';
+import { isDuplicateDelivery } from '../webhook-dedupe.js';
+
+const DEDUPE_TTL_SECONDS = 24 * 60 * 60;
 
 interface PatreonConfig {
   webhookSecret?: string;
@@ -52,6 +55,18 @@ function create(deps: IntegrationDeps): RunningIntegration {
           if (!config.webhookSecret || !verifySignature(req, config.webhookSecret)) {
             res.status(401).json({ error: 'invalid signature' });
             return;
+          }
+          // Patreon doesn't send a delivery/event id header, so we fall
+          // back to hashing the raw body: retries of the same delivery
+          // resend byte-identical content, and the signature check above
+          // already guarantees we're hashing an unmodified payload.
+          const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+          if (rawBody) {
+            const dedupeId = createHash('sha256').update(rawBody).digest('hex');
+            if (await isDuplicateDelivery(deps.redis, 'patreon', dedupeId, DEDUPE_TTL_SECONDS)) {
+              res.status(200).json({ ok: true, duplicate: true });
+              return;
+            }
           }
           const event = req.header('x-patreon-event') ?? '';
           if (
