@@ -1,4 +1,12 @@
 {{- $ctx := merge (dict "service" "overlays" "port" .Values.services.overlays.port) . -}}
+{{- /*
+overlays looks like a stateless WS fan-out at first glance, but it isn't:
+subscribeToEvents (packages/overlays/src/index.ts) accumulates financial
+StreamEvents into the tip-cup total (packages/overlays/src/tip-cup.ts,
+addUnits()) on every event it receives. A second replica would double-count
+every cheer/sub/superchat/gift/donation into that running total.
+*/}}
+{{- include "streamtool.guardSingleReplica" (dict "service" "overlays" "replicas" .Values.services.overlays.replicaCount) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
