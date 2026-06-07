@@ -32,7 +32,7 @@ ARG PIPER_VOICE_ONNX_SHA256=5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1
 ARG PIPER_VOICE_CONFIG_SHA256=efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      curl ca-certificates tar ffmpeg python3 python3-venv \
+      curl wget ca-certificates tar ffmpeg python3 python3-venv \
     && python3 -m venv /opt/yt-dlp-venv \
     && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp==${YTDLP_VERSION}" \
     && ln -s /opt/yt-dlp-venv/bin/yt-dlp /usr/local/bin/yt-dlp \

@@ -10,9 +10,34 @@ import {
   uploadSfx,
 } from '@/lib/tts-actions';
 
+interface QueueItem {
+  id: string;
+  type: 'tts' | 'sfx' | 'media';
+  priority: 'alert' | 'event' | 'chat';
+  payload: { text?: string; sfxId?: number; url?: string };
+  enqueuedAt: string;
+}
 interface QueueState {
-  items: { id: string; itemType: string; summary: string }[];
-  current: { id: string; itemType: string; summary: string } | null;
+  current: { item: QueueItem } | null;
+  pending: QueueItem[];
+  droppedCount: number;
+}
+
+/** Matches packages/tts's TtsPayload/SfxPayload/MediaPayload shapes — the
+ * queue itself only stores payload, not a precomputed display string. */
+function summarizeQueueItem(item: QueueItem, sfx: SfxRow[]): string {
+  switch (item.type) {
+    case 'tts':
+      return item.payload.text ?? '(no text)';
+    case 'sfx': {
+      const match = sfx.find((s) => s.id === item.payload.sfxId);
+      return match?.name ?? `sfx #${item.payload.sfxId}`;
+    }
+    case 'media':
+      return item.payload.url ?? '(no url)';
+    default:
+      return '(unknown)';
+  }
 }
 interface SfxRow {
   id: number;
@@ -77,12 +102,14 @@ export default async function TtsPage() {
         <div className="section">
           <div className="section-head">
             <h2>Queue</h2>
-            <span className="meta">{queue?.items.length ?? 0} pending</span>
+            <span className="meta">{queue?.pending.length ?? 0} pending</span>
           </div>
           <div className="flowcard" style={{ marginBottom: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>
-                {queue?.current ? `Now playing: ${queue.current.summary}` : 'Nothing playing'}
+                {queue?.current
+                  ? `Now playing: ${summarizeQueueItem(queue.current.item, sfx)}`
+                  : 'Nothing playing'}
               </span>
               <form action={skipQueue}>
                 <button type="submit" className="btn">
@@ -101,10 +128,10 @@ export default async function TtsPage() {
                 </tr>
               </thead>
               <tbody>
-                {queue?.items.map((i) => (
+                {queue?.pending.map((i) => (
                   <tr key={i.id}>
-                    <td className="mono">{i.itemType}</td>
-                    <td>{i.summary}</td>
+                    <td className="mono">{i.type}</td>
+                    <td>{summarizeQueueItem(i, sfx)}</td>
                     <td>
                       <form action={removeQueueItem.bind(null, i.id)}>
                         <button
@@ -118,7 +145,7 @@ export default async function TtsPage() {
                     </td>
                   </tr>
                 ))}
-                {(!queue || queue.items.length === 0) && !error ? (
+                {(!queue || queue.pending.length === 0) && !error ? (
                   <tr>
                     <td colSpan={3} className="empty-note">
                       Queue is empty.
