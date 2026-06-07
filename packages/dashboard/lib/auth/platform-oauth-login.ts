@@ -52,7 +52,7 @@ const SPECS: Record<LoginProvider, ProviderSpec> = {
   },
 };
 
-async function getStreamerCredentials(provider: LoginProvider) {
+async function getStreamerAccount(provider: LoginProvider) {
   const [account] = await db()
     .select()
     .from(schema.platformAccounts)
@@ -62,6 +62,11 @@ async function getStreamerCredentials(provider: LoginProvider) {
         eq(schema.platformAccounts.role, 'streamer'),
       ),
     );
+  return account ?? null;
+}
+
+async function getStreamerCredentials(provider: LoginProvider) {
+  const account = await getStreamerAccount(provider);
   if (!account?.oauthClientId || !account?.oauthClientSecret) return null;
   return {
     clientId: decryptSecret(account.oauthClientId),
@@ -123,6 +128,28 @@ export async function completeLoginCallback(
   return identity;
 }
 
+/**
+ * Verifies `identity` is the streamer account connected to this installation
+ * before it is ever allowed to sign in. Without this check, ANY Twitch or
+ * YouTube account that completes OAuth would be treated as a legitimate
+ * dashboard login — the platform login flow only proves "this person owns
+ * some Twitch/YouTube account," not "this person is the streamer running
+ * this install." Only the identity whose id matches platform_accounts'
+ * `external_user_id` (role='streamer') — i.e. the identity that was used to
+ * actually connect that platform account on the Platforms page — is
+ * authorized. There is no invite/second-identity flow yet, so this is a
+ * hard allow/deny, not a role check.
+ */
+async function assertIdentityIsStreamer(
+  provider: LoginProvider,
+  identity: { id: string; username: string },
+) {
+  const account = await getStreamerAccount(provider);
+  if (!account?.externalUserId || identity.id !== account.externalUserId) {
+    throw new Error('This identity is not authorized for this installation.');
+  }
+}
+
 export async function findOrLinkUserByIdentity(
   provider: LoginProvider,
   identity: { id: string; username: string },
@@ -131,7 +158,27 @@ export async function findOrLinkUserByIdentity(
   const [existing] = await db().select().from(schema.users).where(eq(column, identity.id));
   if (existing) return existing;
 
-  // First-time SSO login: provision a dashboard account for this identity.
+  // No user is linked to this identity yet — before provisioning or linking
+  // anything, confirm the identity is actually the connected streamer
+  // account, not an arbitrary external Twitch/YouTube user.
+  await assertIdentityIsStreamer(provider, identity);
+
+  // Single-owner invariant: this installation has at most one dashboard
+  // owner. If one already exists (however it was created — local bootstrap,
+  // another SSO provider, ...), the verified streamer identity links onto
+  // that existing account rather than silently minting a second owner row.
+  const [owner] = await db().select().from(schema.users).limit(1);
+  if (owner) {
+    const [linked] = await db()
+      .update(schema.users)
+      .set(provider === 'twitch' ? { twitchUserId: identity.id } : { youtubeUserId: identity.id })
+      .where(eq(schema.users.id, owner.id))
+      .returning();
+    return linked;
+  }
+
+  // No account exists at all yet: this verified streamer identity bootstraps
+  // the first (and, going forward, only) owner account.
   const values =
     provider === 'twitch'
       ? { username: identity.username, twitchUserId: identity.id }

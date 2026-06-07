@@ -52,12 +52,32 @@ export async function completeKeycloakCallback(
   return { sub: claims.sub, username: (claims.preferred_username as string) ?? claims.sub };
 }
 
+/**
+ * Keycloak is a self-hosted IdP the admin controls directly, so (unlike the
+ * Twitch/YouTube login flow) any identity that successfully completes OIDC
+ * against it is already trusted — there is no separate "connected streamer
+ * account" to check it against. What still needs enforcing is the
+ * single-owner invariant: this installation has at most one dashboard
+ * owner, so a first-time Keycloak login links onto the existing owner
+ * account (however it was created) instead of silently minting a second one.
+ */
 export async function findOrLinkKeycloakUser(identity: { sub: string; username: string }) {
   const [existing] = await db()
     .select()
     .from(schema.users)
     .where(eq(schema.users.keycloakSub, identity.sub));
   if (existing) return existing;
+
+  const [owner] = await db().select().from(schema.users).limit(1);
+  if (owner) {
+    const [linked] = await db()
+      .update(schema.users)
+      .set({ keycloakSub: identity.sub })
+      .where(eq(schema.users.id, owner.id))
+      .returning();
+    return linked;
+  }
+
   const [created] = await db()
     .insert(schema.users)
     .values({ username: identity.username, keycloakSub: identity.sub })
