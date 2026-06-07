@@ -6,7 +6,10 @@ platform connection (Twitch, YouTube, TikTok) authenticates with **your own**
 API credentials — no shared OAuth client, no shared quota.
 
 Full project plan and phase breakdown lives in Vikunja (project "Stream
-Overlay and Bot"). This README covers running it locally.
+Overlay and Bot"). This README covers running it locally; see
+[docs/SETUP.md](docs/SETUP.md) for the full setup guide — generating
+secrets, connecting Twitch/YouTube/TikTok, configuring integrations, and
+deploying via Docker Compose or Kubernetes/Helm.
 
 ## Why BYO OAuth credentials matters
 
