@@ -198,3 +198,20 @@ hpa:
     minReplicas: 1
     maxReplicas: 1
     targetCPUUtilizationPercentage: 75
+
+# --- DB migration Job (opt-in) ---
+# Runs `node dist/migrate.js` from packages/db (drizzle-orm's migrator, applying
+# anything under packages/db/drizzle/) as a pre-install/pre-upgrade Helm hook, using
+# the core service's image since it already bundles packages/db. Off by default —
+# migrations are still expected to be run manually (`npm run db:migrate`) unless you
+# opt in here. When enabled, the hook blocks the rest of the release from rolling out
+# until it exits 0, and Helm deletes the completed/failed Job before the next install
+# or upgrade so re-running never collides with a stale Job name.
+migrationJob:
+  enabled: false
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+  # Seconds Kubernetes waits after a failed attempt before retrying, and how many
+  # attempts before the Job (and the release) is marked failed.
+  backoffLimit: 2
