@@ -11,6 +11,10 @@ COPY . .
 RUN npm run build --workspace @streamtool/shared \
  && npm run build --workspace @streamtool/db \
  && npm run build --workspace @streamtool/tts
+# Strip devDependencies (typescript, vitest, etc.) out of node_modules before
+# it gets copied into the runtime image below — build already happened, they
+# have no reason to ship.
+RUN npm prune --omit=dev
 
 # Runtime needs piper's prebuilt binary (glibc) and yt-dlp/ffmpeg (Python +
 # a real interpreter) — alpine/musl makes both fights not worth having, so
@@ -22,7 +26,10 @@ ARG PIPER_VERSION=2023.11.14-2
 ARG PIPER_VOICE=en_US-lessac-medium
 # Pinned so every rebuild produces the same image instead of silently
 # picking up yt-dlp's latest release — bump deliberately, not by accident.
-ARG YTDLP_VERSION=2024.12.13
+# YouTube extraction changes frequently and breaks old yt-dlp releases
+# silently (playback just fails), so this pin needs periodic refreshing —
+# check https://pypi.org/project/yt-dlp/ for the current stable release.
+ARG YTDLP_VERSION=2026.7.4
 
 # Hashes captured from a verified download of the exact pinned versions
 # above (2026-08-04) — bump these alongside PIPER_VERSION/PIPER_VOICE, never
