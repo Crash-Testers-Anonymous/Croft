@@ -1,4 +1,5 @@
 {{- $ctx := merge (dict "service" "tiktok" "port" .Values.services.tiktok.port) . -}}
+{{- include "streamtool.guardSingleReplica" (dict "service" "tiktok" "replicas" .Values.services.tiktok.replicaCount) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

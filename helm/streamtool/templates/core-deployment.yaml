@@ -1,4 +1,5 @@
 {{- $ctx := merge (dict "service" "core" "port" .Values.services.core.port) . -}}
+{{- include "streamtool.guardSingleReplica" (dict "service" "core" "replicas" .Values.services.core.replicaCount) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

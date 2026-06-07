@@ -126,6 +126,23 @@ spec:
 {{- end -}}
 
 {{/*
+Fails the chart render if a service that cannot safely run more than one
+replica is configured for more than one. Every service in this chart except
+dashboard subscribes to the shared Redis pub/sub fan-out (PUBLISH/PSUBSCRIBE,
+no consumer groups) and/or owns some other de-dup responsibility (a
+process-local queue, an in-memory session, a DB accumulator) — running a
+second replica means every message/event is processed twice, not
+load-balanced. See REVIEW-main.md R2/R3 and the comment above hpa.core in
+values.yaml. Expects .service and .replicas in context, e.g.:
+  {{- include "streamtool.guardSingleReplica" (dict "service" "tts" "replicas" .Values.services.tts.replicaCount) }}
+*/}}
+{{- define "streamtool.guardSingleReplica" -}}
+{{- if gt (.replicas | int) 1 -}}
+{{- fail (printf "services.%s.replicaCount (and hpa.%s.maxReplicas, if set) must stay 1 — %s subscribes to the shared Redis pub/sub fan-out with no consumer groups (or otherwise owns de-dup responsibility that assumes a single instance), so every replica processes every message/event. Scaling past one replica duplicates work rather than distributing it. See REVIEW-main.md R2/R3." .service .service .service) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Standard liveness/readiness probes against GET /health. Expects .port.
 */}}
 {{- define "streamtool.probes" -}}

@@ -5,11 +5,20 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 
 ## Limitations
 
-- **`core` cannot run more than one replica.** Its trigger dispatch (Redis
-  `PUBLISH`/`PSUBSCRIBE`, no consumer groups) and scheduler loops (no leader
-  election) both assume a single instance — `hpa.core.maxReplicas` is capped
-  at 1 and the `core-hpa` template refuses to render above that until core
-  moves to Redis Streams with consumer groups. `tts` has no such constraint.
+- **No service in this chart can run more than one replica.** `core`,
+  `twitch`, `youtube`, `tiktok`, `integrations`, `tts`, `ai`, and `overlays`
+  all subscribe to the shared Redis `PUBLISH`/`PSUBSCRIBE` fan-out (no
+  consumer groups) and/or own some other single-instance de-dup
+  responsibility — `core`'s scheduler loops have no leader election, `tts`
+  has a process-local audio queue, `overlays` accumulates the tip-cup total
+  in-process. Every `services.<name>.replicaCount` defaults to (and every
+  `*-deployment.yaml` template fails the render above) 1; `hpa.core` and
+  `hpa.tts` are similarly capped, and `hpa.tts.enabled` defaults to `false`.
+  `core`'s scheduler additionally holds a Postgres advisory lock per tick as
+  defense in depth in case that guard is ever bypassed (manual `kubectl
+  scale`, non-Helm deployment, two local dev instances). `dashboard` and the
+  separately-installed `streamtool-public-api` chart are stateless and are
+  not subject to this limit.
 - **Postgres and Redis ship as in-chart StatefulSets, not via an operator.**
   This is a reasonable default for a single self-hosted install, but it's a
   single point of failure with no automated failover/backup story built in.
@@ -41,8 +50,8 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | hpa.core.maxReplicas | int | `1` |  |
 | hpa.core.minReplicas | int | `1` |  |
 | hpa.core.targetCPUUtilizationPercentage | int | `75` |  |
-| hpa.tts.enabled | bool | `true` |  |
-| hpa.tts.maxReplicas | int | `3` |  |
+| hpa.tts.enabled | bool | `false` |  |
+| hpa.tts.maxReplicas | int | `1` |  |
 | hpa.tts.minReplicas | int | `1` |  |
 | hpa.tts.targetCPUUtilizationPercentage | int | `75` |  |
 | image.pullPolicy | string | `"IfNotPresent"` |  |
