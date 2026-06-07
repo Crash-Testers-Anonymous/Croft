@@ -1,3 +1,7 @@
+### Version 0.1.4
+
+- Merge pull request 'docs: add full setup guide (secrets, platform OAuth, integrations, Compose/Helm)' (#16) from docs/setup-guide into main
+
 ### Version 0.1.3
 
 - Merge pull request 'fix(ci): serialize docker-build-push steps after build to stop checkout race' (#15) from fix/woodpecker-checkout-race into main
