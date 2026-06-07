@@ -19,6 +19,11 @@ COPY . .
 RUN npm run build --workspace @streamtool/shared \
  && npm run build --workspace @streamtool/db \
  && npm run build --workspace @streamtool/integrations
+# Strip devDependencies (typescript, vitest, etc.) out of node_modules before
+# it gets copied into the runtime image below — build already happened, they
+# have no reason to ship. midi is a regular dependency so its compiled
+# native addon survives the prune.
+RUN npm prune --omit=dev
 
 FROM node:24-alpine AS runtime
 WORKDIR /repo

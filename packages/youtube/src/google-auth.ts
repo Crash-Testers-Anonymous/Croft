@@ -5,7 +5,7 @@
  * for why this is the whole reason this project exists instead of
  * Streamer.bot.
  *
- * Uses googleapis' own `google.auth.OAuth2` (an OAuth2Client instance)
+ * Uses `@googleapis/youtube`'s own `auth.OAuth2` (an OAuth2Client instance)
  * rather than a hand-rolled refresh flow — it transparently caches the
  * access token, refreshes it on demand (including for every call the
  * googleapis client makes through it), and emits a 'tokens' event whenever
@@ -13,20 +13,22 @@
  * refresh) token back to the DB.
  *
  * Deliberately NOT importing `OAuth2Client` from the separate
- * `google-auth-library` package: `googleapis` bundles its own copy via
- * `googleapis-common`, and npm can resolve that to a different version
+ * `google-auth-library` package: `@googleapis/youtube` bundles its own copy
+ * via `googleapis-common`, and npm can resolve that to a different version
  * than a top-level `google-auth-library` dependency, producing two
  * structurally-incompatible classes of the same name (TS treats classes
  * with private fields as nominal, so this fails to typecheck even though
  * the two versions are otherwise compatible). Deriving the type from
- * `google.auth.OAuth2` itself sidesteps the whole problem.
+ * `auth.OAuth2` itself sidesteps the whole problem — same reason we don't
+ * add `google-auth-library` as a direct dependency here.
  */
+
+import { auth, youtube, type youtube_v3 } from '@googleapis/youtube';
 import type { Database } from '@streamtool/db';
 import { decryptSecret, encryptSecret } from '@streamtool/shared';
-import { google, type youtube_v3 } from 'googleapis';
 import * as repo from './repo.js';
 
-type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
+type OAuth2Client = InstanceType<typeof auth.OAuth2>;
 
 export interface YoutubeAccountConfig {
   id: number;
@@ -46,7 +48,7 @@ export class GoogleAccountAuth {
     private readonly db: Database,
     private readonly account: YoutubeAccountConfig,
   ) {
-    this.oauth2 = new google.auth.OAuth2(account.clientId, account.clientSecret);
+    this.oauth2 = new auth.OAuth2(account.clientId, account.clientSecret);
     this.oauth2.setCredentials({ refresh_token: account.refreshToken });
     this.oauth2.on('tokens', (tokens) => {
       if (!tokens.access_token) return;
@@ -59,7 +61,7 @@ export class GoogleAccountAuth {
           console.error(`[youtube] failed to persist refreshed tokens for ${this.label}:`, err);
         });
     });
-    this.youtube = google.youtube({ version: 'v3', auth: this.oauth2 });
+    this.youtube = youtube({ version: 'v3', auth: this.oauth2 });
   }
 
   get id(): number {
