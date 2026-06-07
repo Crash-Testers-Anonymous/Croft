@@ -187,7 +187,14 @@ hpa:
     maxReplicas: 1
     targetCPUUtilizationPercentage: 75
   tts:
-    enabled: true
+    # tts has a process-local audio queue, a shared sfx PVC, and subscribes to
+    # the same broadcast Redis pub/sub command channel as everything else —
+    # no consumer groups, so every replica plays every command. Scaling up
+    # during a raid/command burst means the same audio plays once per
+    # replica. DO NOT enable this or raise maxReplicas above 1 until tts
+    # moves off process-local queueing — the template (tts-hpa.yaml) hard-
+    # fails the render if you do. See REVIEW-main.md R2/R3.
+    enabled: false
     minReplicas: 1
-    maxReplicas: 3
+    maxReplicas: 1
     targetCPUUtilizationPercentage: 75
