@@ -1,0 +1,340 @@
+# Setup guide
+
+End-to-end guide for standing up a self-hosted streamtool install: local
+development, a production-shaped Docker Compose stack, and a Kubernetes/Helm
+deployment — plus how to connect Twitch, YouTube, TikTok, and the
+integrations. See the root [README](../README.md) for the architecture
+overview; this doc is the "how do I actually get this running" companion.
+
+## Contents
+
+- [Prerequisites](#prerequisites)
+- [1. Clone and generate secrets](#1-clone-and-generate-secrets)
+- [2. Run it — Docker Compose](#2-run-it--docker-compose)
+- [3. First-run: create your admin login](#3-first-run-create-your-admin-login)
+- [4. Connect Twitch](#4-connect-twitch)
+- [5. Connect YouTube](#5-connect-youtube)
+- [6. Connect TikTok](#6-connect-tiktok)
+- [7. Integrations](#7-integrations)
+- [8. AI personas (optional)](#8-ai-personas-optional)
+- [9. Run it — Kubernetes / Helm](#9-run-it--kubernetes--helm)
+- [10. Database migrations](#10-database-migrations)
+- [Troubleshooting](#troubleshooting)
+
+## Prerequisites
+
+- Docker + Docker Compose v2 (`docker compose version`)
+- Node.js 24+ and npm, only if you're developing outside containers
+- For Kubernetes: a cluster, Helm 3, and a container registry you control
+  (the chart's default `image.registry` points at the maintainer's private
+  Harbor instance — you must override it, see [§9](#9-run-it--kubernetes--helm))
+- Twitch Developer account, Google Cloud account (YouTube), and/or a TikTok
+  account, depending on which platforms you're connecting
+
+## 1. Clone and generate secrets
+
+```bash
+git clone <your fork/clone of the repo>
+cd streamerbots
+cp .env.example .env
+```
+
+Every self-hosted install uses its own values here — none of these are
+shared across installs, and nothing platform-specific is baked into the
+image. Generate the required secrets:
+
+```bash
+# 32-byte key, AES-256-GCM encryption for every stored credential
+# (OAuth tokens, integration secrets, TikTok session cookie)
+openssl rand -base64 32   # -> SECRETS_KEY
+
+# Bearer token every service's internal REST API requires
+openssl rand -base64 32   # -> SERVICE_TOKEN
+
+# Token for core's Streamer.bot-v0.2-compatible WebSocket server
+openssl rand -base64 32   # -> CORE_WS_TOKEN
+
+# Encrypts the dashboard's session cookie
+openssl rand -base64 32   # -> DASHBOARD_SESSION_SECRET
+```
+
+Paste each into `.env`. Everything else in `.env.example` is optional or has
+a working default — leave it blank until you need it (AI provider, Keycloak
+SSO, overlays token, public-api's viewer-facing secrets).
+
+`NODE_ENV=production` (the default) refuses to boot any service until
+`SECRETS_KEY`, `SERVICE_TOKEN`, and `CORE_WS_TOKEN` are all set. Set
+`NODE_ENV=development` if you want to defer that during early local hacking.
+
+## 2. Run it — Docker Compose
+
+Every service builds from source via `build:` in `docker-compose.yml` —
+there's no dependency on a prebuilt/pushed image, so a plain `docker compose
+up --build` (or the `make` targets below) works for anyone who clones the
+repo, with no registry access required.
+
+**Local development** (hot reload, source mounted into the containers):
+
+```bash
+make dev
+```
+
+This runs `docker-compose.yml` + `docker-compose.dev.yml`, which overrides
+each app service to build only through the Dockerfile's `build` stage and
+run `tsx watch` against your local `packages/*` instead of the compiled
+`dist/`. Edit source, the running service picks it up.
+
+**Production-shaped stack** (compiled `dist/`, no source mounts):
+
+```bash
+make up
+```
+
+Both bring up `postgres`, `redis`, and all ten app services
+(`core`, `twitch`, `youtube`, `tiktok`, `integrations`, `tts`, `ai`,
+`overlays`, `public-api`, `dashboard`). Migrations are **not** run
+automatically on container boot — run them once after Postgres is up
+(see [§10](#10-database-migrations)):
+
+```bash
+make up
+make db-migrate
+```
+
+Dashboard is at `http://localhost:3000`. Everything else binds to
+`127.0.0.1` only (not reachable from your LAN) except `dashboard` and
+`public-api`, which are meant to be reachable — see the port-binding
+comments in `docker-compose.yml` if you need to change that.
+
+```bash
+make logs   # tail all services
+make ps     # status
+make down   # stop (add -v via `make clean` to also drop volumes)
+```
+
+## 3. First-run: create your admin login
+
+Visit `http://localhost:3000`. With no accounts yet, the first visit creates
+the initial local admin login (username/password). Optional SSO — Twitch,
+YouTube (both reuse whatever OAuth app you configure in
+[§4](#4-connect-twitch)/[§5](#5-connect-youtube)), and Keycloak OIDC
+(`KEYCLOAK_REALM_URL`/`KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENT_SECRET` in
+`.env`) — layers on top of local auth, it doesn't replace it.
+
+## 4. Connect Twitch
+
+Twitch requires **your own** Twitch Developer application — streamtool never
+ships a shared OAuth client, so every install draws against its own rate
+limits.
+
+1. Go to [dev.twitch.tv/console](https://dev.twitch.tv/console) → **Register
+   Your Application**.
+2. **OAuth Redirect URLs**: in the dashboard, open **Platforms**
+   (`/platforms`) — it shows the exact redirect URI to paste, based on
+   `DASHBOARD_PUBLIC_URL`:
+   `<your dashboard origin>/api/platforms/twitch/connect/callback`
+3. **Category**: "Chat Bot" or "Application Integration" both work.
+4. Save, then copy the **Client ID** and generate a **Client Secret**.
+5. Back in the dashboard's Platforms page, paste both into the Twitch form
+   and **Save Twitch app**.
+6. Click **Authorize** under "Streamer" and log in as your main channel.
+7. Optionally click **Authorize** under "Bot account" and log in as a
+   separate bot account, so chat messages/mod actions don't come from your
+   main login. One app authorizes both roles.
+
+The connector requests these scopes automatically (no need to configure
+them in the Twitch console): `chat:read`, `chat:edit`,
+`channel:manage:broadcast`, `channel:manage:predictions`,
+`channel:manage:polls`, `channel:manage:redemptions`,
+`channel:read:redemptions`, `clips:edit`, `moderator:manage:banned_users`,
+`moderator:manage:chat_messages`, `moderator:manage:shoutouts`,
+`user:read:email`. That's what enables EventSub, chat, moderation actions,
+predictions/polls, and channel point redemptions.
+
+## 5. Connect YouTube
+
+YouTube's Data API v3 has a shared daily quota **per OAuth client** — this
+is why tools that ship one shared client have unreliable YouTube support.
+Each install (and optionally each bot account) uses its own Google Cloud
+project.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a
+   project (or reuse one).
+2. **APIs & Services → Library**: enable **YouTube Data API v3**.
+3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**,
+   application type **Web application**.
+4. **Authorized redirect URIs**: the dashboard's Platforms page shows the
+   exact value:
+   `<your dashboard origin>/api/platforms/youtube/connect/callback`
+5. If the OAuth consent screen is in "Testing" mode, add the Google account
+   you'll authorize as a test user (or publish the app).
+6. Copy the **Client ID** and **Client secret**.
+7. In the dashboard's Platforms page, paste them into the **Streamer OAuth
+   client** form and save, then click **Authorize** under "Streamer".
+8. Optional bot account: unlike Twitch, YouTube's streamer and bot rows are
+   fully independent — the bot can use the *same* Google Cloud project or a
+   completely separate one (recommended, since it gets its own quota). Fill
+   in the **Bot OAuth client** form and authorize separately.
+
+Scopes requested: `https://www.googleapis.com/auth/youtube`,
+`https://www.googleapis.com/auth/youtube.force-ssl`, `openid`, `email` —
+covers Live Chat read/moderate, membership/superchat events, and identity.
+
+## 6. Connect TikTok
+
+TikTok LIVE has no public API, so there's no OAuth step — the `tiktok`
+connector uses [`tiktok-live-connector`](https://www.npmjs.com/package/tiktok-live-connector)
+against the public LIVE room for a given username.
+
+1. In the dashboard's Platforms page, under **TikTok**, enter the streamer's
+   **TikTok username**.
+2. **Session ID** is optional — only needed for age-restricted or private
+   rooms. If you need it: log into TikTok in a browser, open dev tools →
+   Application/Storage → Cookies, and copy the `sessionid` (or `ttwid`)
+   cookie value. It's stored encrypted, same as every other credential.
+3. Save. The connector picks up the room automatically whenever that
+   username goes live — no separate "authorize" step.
+
+## 7. Integrations
+
+Integrations live on the dashboard's **Integrations** page (`/integrations`)
+— add one by name (autocompletes against the built-in list), then fill in
+its config. Each toggles independently.
+
+| Integration | Config fields | Notes |
+|---|---|---|
+| `discord` | `webhooks[]`, `botToken`, `commandPrefix` | Webhook URLs for outbound posts; bot token only needed for a two-way bot |
+| `obs` | `url`, `password` | OBS WebSocket (`obs-websocket`, built into OBS 28+) — Tools → WebSocket Server Settings |
+| `vtubestudio` | `url`, `authToken` | VTube Studio's API plugin — enable it in VTS settings, first connection prompts for the token in-app |
+| `osc` | `listenPort`, `listenAddress`, `targets[]` | Defaults to loopback-only (127.0.0.1) on purpose — unauthenticated UDP; widen `listenAddress` **and** the compose/helm port binding together if you need LAN access |
+| `midi` | `inputPortName` | Reads a local MIDI input device — only meaningful running on real hardware, not in a container without device passthrough |
+| `kofi` | `verificationToken` | Ko-fi → Settings → API, webhook URL is `<integrations origin>/integrations/kofi/webhook` |
+| `patreon` | `webhookSecret` | Patreon's creator webhook settings, same URL pattern: `/integrations/patreon/webhook` |
+| `streamelements` | `secret` | SE's webhook signing secret: `/integrations/streamelements/webhook` |
+| `throne` | `secret` | `/integrations/throne/webhook` |
+| `pulsoid` | `accessToken` | Heart-rate overlay data, token from your Pulsoid account |
+
+Plus two generic connectors for anything not in the list above, each with
+its own form on the Integrations page:
+
+- **Generic WebSocket client** — name + `wss://` URL, for any service that
+  pushes JSON events over a websocket.
+- **Generic HTTP poll** — name, URL, and a JSONPath expression to extract
+  the events to watch for from a polled endpoint.
+
+## 8. AI personas (optional)
+
+The `ai` service is entirely optional — it starts fine with no provider
+configured (persona CRUD still works), it just skips chat/commentary/
+moderation-assist until you point it at a model:
+
+```bash
+AI_PROVIDER=ollama        # or "openai" for anything OpenAI-compatible
+AI_BASE_URL=http://your-ollama-host:11434
+```
+
+`AI_PROVIDER=openai` covers Ollama's own `/v1` route, LM Studio, vLLM,
+llama.cpp server, text-generation-webui, OpenRouter, or OpenAI itself — set
+`AI_API_KEY` if the endpoint requires auth. This repo doesn't provision its
+own model server; point it at whatever you already run.
+
+## 9. Run it — Kubernetes / Helm
+
+Two charts, in `helm/`:
+
+- **`helm/streamtool`** — the main stack (core, connectors, TTS, AI,
+  overlays, dashboard, in-chart Postgres/Redis).
+- **`helm/streamtool-public-api`** — the one internet-facing service,
+  deployable standalone on a separate host/cluster from the rest.
+
+### Push images to your own registry
+
+The chart's default `image.registry` is `harbor.ctz.fyi/library` — the
+maintainer's private registry. **You must override this** with a registry
+you control:
+
+```bash
+# From the repo root, build + push each service (repeat per package,
+# or script it — image names default to streamtool-<service>)
+docker build -f packages/core/Dockerfile -t <your-registry>/streamtool-core:latest .
+docker push <your-registry>/streamtool-core:latest
+# ...repeat for twitch, youtube, tiktok, integrations, tts, ai, overlays,
+# public-api, dashboard
+```
+
+The CI pipeline (`.woodpecker.yml`) does this automatically against
+`registry.ctz.fyi` for the maintainer's own deployment — see
+[helm-charts' Woodpecker config-service](../../helm-charts/charts/woodpecker/templates/config-service.yaml)
+if you're standing up something similar for your own CI.
+
+### Deploy
+
+```bash
+helm install streamtool ./helm/streamtool \
+  --namespace streamtool --create-namespace \
+  --set image.registry=<your-registry> \
+  --set image.tag=latest \
+  --set auth.secretsKey=<openssl rand -base64 32> \
+  --set auth.serviceToken=<openssl rand -base64 32> \
+  --set auth.coreWsToken=<openssl rand -base64 32> \
+  --set auth.dashboardSessionSecret=<openssl rand -base64 32> \
+  --set ingress.host=streamtool.yourdomain.com
+```
+
+For anything beyond a quick test, put those secrets in a values file (or
+wire up `externalSecrets.enabled` against your own secret store — the chart
+supports OpenBao/External Secrets Operator out of the box) rather than
+passing them on the command line. Full option list: `helm/streamtool/README.md`.
+
+Two things worth knowing before you deploy:
+
+- **`core` cannot run more than one replica.** Its trigger dispatch (Redis
+  pub/sub, no consumer groups) and scheduler loops (no leader election) both
+  assume a single instance — `hpa.core.maxReplicas` is capped at 1.
+- **Postgres/Redis ship as in-chart StatefulSets by default** — fine for a
+  single install, but a single point of failure with no automated
+  failover/backup. For anything beyond that, set `postgres.internal.enabled`
+  / `redis.internal.enabled` to `false` and point
+  `postgres.externalDatabaseUrl` / `redis.externalUrl` at something you
+  manage (e.g. CloudNativePG).
+
+`helm install ./helm/streamtool-public-api` separately if you're running the
+viewer-facing API on its own host — see that chart's README for its values
+(`core.url`/`core.serviceToken` point it back at the main stack's `core`
+service).
+
+## 10. Database migrations
+
+```bash
+make db-generate   # generate a migration from schema changes (packages/db)
+make db-push       # push schema directly — dev convenience, skips migration files
+make db-migrate    # run committed migrations — what production/CI uses
+```
+
+No service runs migrations automatically on boot — run `make db-migrate`
+(or `npm run db:migrate`) once after Postgres is reachable, both for
+Compose and after a fresh Helm install. Migration metadata is committed
+under `packages/db/drizzle/meta/` so this works from a clean checkout
+without running `db:generate` first.
+
+## Troubleshooting
+
+- **A service refuses to start, complaining about a missing env var.**
+  `NODE_ENV=production` enforces `SECRETS_KEY`/`SERVICE_TOKEN`/
+  `CORE_WS_TOKEN` at boot (see `packages/shared/src/http-auth.ts`). Either
+  set them or switch to `NODE_ENV=development` for local work.
+- **OAuth redirect URI mismatch.** The URI shown on the dashboard's
+  Platforms page is derived from `DASHBOARD_PUBLIC_URL` — set that in `.env`
+  to your real dashboard origin before registering the Twitch/Google app, or
+  the redirect URI you register won't match what's sent.
+  `docker compose logs -f dashboard`
+- **YouTube quota errors.** Each Google Cloud project has its own daily
+  quota; if you're hitting limits, move the bot account to a separate
+  project (see [§5](#5-connect-youtube)).
+- **`docker compose build` fails on `midi` / node-gyp.** Only relevant if
+  you're building outside the provided Dockerfiles — `packages/integrations`
+  needs `python3 make g++ alsa-lib-dev` present to compile the `midi`
+  native addon; the Dockerfile already installs these.
+- **Health checks:** every service exposes `GET /health` — `docker compose
+  ps` shows health status, or curl `http://localhost:<port>/health`
+  directly (ports listed in `.env.example`).
