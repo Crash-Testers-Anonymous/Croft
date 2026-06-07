@@ -1,4 +1,5 @@
 {{- $ctx := merge (dict "service" "youtube" "port" .Values.services.youtube.port) . -}}
+{{- include "streamtool.guardSingleReplica" (dict "service" "youtube" "replicas" .Values.services.youtube.replicaCount) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
