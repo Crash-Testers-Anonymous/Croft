@@ -31,7 +31,7 @@ const WATCH_TIME_LOCK_KEY = 727_100_02;
  * skips that tick outright, and the lock releases automatically on
  * commit/rollback so a crashed process can't wedge it.
  */
-async function tryAdvisoryLock(tx: Database, key: number): Promise<boolean> {
+export async function tryAdvisoryLock(tx: Database, key: number): Promise<boolean> {
   const result = await tx.execute(sql`SELECT pg_try_advisory_xact_lock(${key}) AS locked`);
   const [row] = result.rows as Array<{ locked: boolean }>;
   return row?.locked === true;
