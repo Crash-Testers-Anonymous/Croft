@@ -10,11 +10,10 @@
     "lint": "eslint"
   },
   "dependencies": {
-    "@monaco-editor/react": "^4.7.0",
     "@streamtool/db": "*",
     "@streamtool/shared": "*",
     "bcryptjs": "^2.4.3",
-    "drizzle-orm": "^0.36.4",
+    "drizzle-orm": "^0.45.2",
     "iron-session": "^8.0.4",
     "next": "16.3.0",
     "openid-client": "^6.1.7",

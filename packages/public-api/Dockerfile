@@ -13,6 +13,10 @@ RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build --workspace @streamtool/shared \
  && npm run build --workspace @streamtool/public-api
+# Strip devDependencies (typescript, vitest, etc.) out of node_modules before
+# it gets copied into the runtime image below — build already happened, they
+# have no reason to ship.
+RUN npm prune --omit=dev
 
 FROM node:24-alpine AS runtime
 WORKDIR /repo

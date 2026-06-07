@@ -4,10 +4,11 @@
  * in google-auth.ts) — normalizes response shapes and classifies errors,
  * rather than hand-rolling the Data API surface over raw fetch.
  */
-import type { Common, youtube_v3 } from 'googleapis';
+import type { youtube_v3 } from '@googleapis/youtube';
+import type { GaxiosError } from 'gaxios';
 
 function apiErrorReasons(err: unknown): string[] {
-  const gaxiosErr = err as Partial<Common.GaxiosError>;
+  const gaxiosErr = err as Partial<GaxiosError>;
   const errors = gaxiosErr.response?.data?.error?.errors as Array<{ reason?: string }> | undefined;
   return errors?.map((e) => e.reason ?? '') ?? [];
 }
