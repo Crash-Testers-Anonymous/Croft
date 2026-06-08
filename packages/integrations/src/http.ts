@@ -4,10 +4,9 @@
  * this file stays generic over the integration list.
  */
 import { type Database, pingDb } from '@streamtool/db';
-import { createReadinessHandler, STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
+import { asyncHandler, createReadinessHandler, STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
-import { asyncHandler } from './async-handler.js';
 import { requireServiceToken } from './auth.js';
 import { encryptFields, upsertIntegrationRow } from './config.js';
 import { MODULES } from './integrations/index.js';

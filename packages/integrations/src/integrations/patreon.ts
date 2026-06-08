@@ -5,8 +5,8 @@
  * create/update, normalized to a `subscribe` StreamEvent.
  */
 import { createHash, createHmac } from 'node:crypto';
+import { asyncHandler } from '@streamtool/shared';
 import type { Request, Router } from 'express';
-import { asyncHandler } from '../async-handler.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 import { secretsMatch } from '../webhook-auth.js';
 import { isDuplicateDelivery } from '../webhook-dedupe.js';

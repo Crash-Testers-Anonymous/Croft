@@ -8,11 +8,10 @@
  * restart doesn't cause a spurious "changed" event with no prior baseline.
  */
 import { schema } from '@streamtool/db';
+import { assertPublicUrl, asyncHandler, WS_PROTOCOLS } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { Router } from 'express';
-import { asyncHandler } from '../async-handler.js';
 import { extractJsonPath } from '../jsonpath.js';
-import { assertPublicUrl } from '../net-guard.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 
 type DiffStrategy = 'any-change' | 'numeric-increase' | 'new-array-item';
@@ -84,7 +83,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
     if (inFlight.has(row.name)) return; // previous poll of this instance hasn't finished — don't stack requests on a hung endpoint
     inFlight.add(row.name);
     try {
-      await assertPublicUrl(row.url); // re-checked every poll, not just at create time — DNS can rebind between the two
+      await assertPublicUrl(row.url, WS_PROTOCOLS); // re-checked every poll, not just at create time — DNS can rebind between the two
       const response = await fetch(row.url, {
         method: row.method,
         headers: row.headers,
@@ -169,7 +168,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
             return;
           }
           try {
-            await assertPublicUrl(body.url);
+            await assertPublicUrl(body.url, WS_PROTOCOLS);
           } catch (err) {
             res.status(400).json({ error: (err as Error).message });
             return;
