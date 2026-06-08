@@ -1,10 +1,12 @@
 import { createServer } from 'node:http';
+import path from 'node:path';
 import { closeDb, createDb } from '@streamtool/db';
 import { registerGracefulShutdown } from '@streamtool/shared';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { createHttpApp } from './http.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
+import { loadPlugins } from './plugins/discovery.js';
 import { registerDispatchSteps } from './plugins/dispatch.js';
 import { createRedisClients, subscribeToActionsChanged, subscribeToEvents } from './redis.js';
 import * as repo from './repo.js';
@@ -15,6 +17,9 @@ const PORT = Number(process.env.PORT ?? 4000);
 const WS_AUTH_TOKEN = process.env.CORE_WS_TOKEN; // unset = no auth required outside production, see ws.ts
 const MAX_CONCURRENT_EVENTS = Number(process.env.CORE_MAX_CONCURRENT_EVENTS ?? 32);
 const EVENT_BACKLOG_WARN_THRESHOLD = 200;
+// Matches the `plugins/` volume mount in docker-compose.yml / helm/streamtool's plugins-pvc.yaml,
+// both of which mount onto /repo/plugins — the core container's WORKDIR (see its Dockerfile).
+const PLUGINS_DIR = process.env.PLUGINS_DIR ?? path.join(process.cwd(), 'plugins');
 
 async function main() {
   const db = createDb();
@@ -23,6 +28,9 @@ async function main() {
 
   registerDispatchSteps(publisher);
   registerBuiltinSteps({ db, publisher, wsBroadcast: broadcastRaw });
+  // Third-party/custom action-step plugins register on top of the built-ins above — see
+  // plugins/discovery.ts for exactly what "loading a plugin" means today.
+  await loadPlugins(db, PLUGINS_DIR);
 
   const app = createHttpApp(deps);
   const server = createServer(app);
