@@ -1,3 +1,4 @@
+import { ActionForm } from '@/components/ActionForm';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
 import { resetTipCup, saveTipCupConfig } from '@/lib/overlays-actions';
 import { TestFireOverlay } from './TestFireOverlay';
@@ -144,15 +145,15 @@ export default async function OverlaysPage() {
               <div className="meter">
                 <i style={{ width: `${pct}%` }} />
               </div>
-              <form action={resetTipCup} style={{ marginTop: 10 }}>
+              <ActionForm action={resetTipCup} style={{ marginTop: 10 }}>
                 <button type="submit" className="btn danger">
                   Manual reset
                 </button>
-              </form>
+              </ActionForm>
             </div>
           ) : null}
           {tipCupConfig ? (
-            <form action={saveTipCupConfig} className="form-card">
+            <ActionForm action={saveTipCupConfig} className="form-card">
               <div className="field-row">
                 <div className="field">
                   <label htmlFor="f1_Reset">Reset period</label>
@@ -211,7 +212,7 @@ export default async function OverlaysPage() {
               <button type="submit" className="btn primary">
                 Save
               </button>
-            </form>
+            </ActionForm>
           ) : null}
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { ActionForm } from '@/components/ActionForm';
 import { core } from '@/lib/core';
 import { adjustBalance } from '@/lib/loyalty-actions';
 
@@ -61,7 +62,7 @@ export default async function LoyaltyPage() {
           <div className="section-head">
             <h2>Adjust a balance</h2>
           </div>
-          <form action={adjustBalance} className="form-card">
+          <ActionForm action={adjustBalance} className="form-card">
             <div className="field-row">
               <div className="field">
                 <label htmlFor="f1_Platform">Platform</label>
@@ -100,7 +101,7 @@ export default async function LoyaltyPage() {
             <button type="submit" className="btn primary">
               Apply
             </button>
-          </form>
+          </ActionForm>
         </div>
 
         <div className="section">

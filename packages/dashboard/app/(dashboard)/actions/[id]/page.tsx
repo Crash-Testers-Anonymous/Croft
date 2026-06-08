@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { ActionForm } from '@/components/ActionForm';
 import { deleteAction, renameAction, saveSteps, saveTrigger } from '@/lib/actions-core';
 import { core } from '@/lib/core';
 import { TestFireButton } from './TestFireButton';
@@ -83,7 +84,7 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
               <div className="section-head">
                 <h2>Name</h2>
               </div>
-              <form
+              <ActionForm
                 action={renameAction.bind(null, id)}
                 className="form-card"
                 style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}
@@ -94,7 +95,7 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
                 <button type="submit" className="btn">
                   Save
                 </button>
-              </form>
+              </ActionForm>
             </div>
 
             <div className="section">
@@ -104,7 +105,7 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
                   event-based or scheduled/timer, with nested AND/OR conditions
                 </span>
               </div>
-              <form action={saveTrigger.bind(null, id)} className="form-card">
+              <ActionForm action={saveTrigger.bind(null, id)} className="form-card">
                 <div className="field">
                   <label htmlFor="triggerType">Trigger type</label>
                   <select
@@ -179,7 +180,7 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
                 <button type="submit" className="btn primary">
                   Save trigger
                 </button>
-              </form>
+              </ActionForm>
             </div>
 
             <div className="section">
@@ -189,7 +190,7 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
                   available types: {manifests.map((m) => m.name).join(', ') || 'none registered'}
                 </span>
               </div>
-              <form action={saveSteps.bind(null, id)} className="form-card">
+              <ActionForm action={saveSteps.bind(null, id)} className="form-card">
                 <div className="field">
                   <label htmlFor="steps">Steps (JSON array, run in order)</label>
                   <textarea
@@ -210,14 +211,14 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
                 <button type="submit" className="btn primary">
                   Save steps
                 </button>
-              </form>
+              </ActionForm>
             </div>
 
-            <form action={deleteAction.bind(null, id)}>
+            <ActionForm action={deleteAction.bind(null, id)}>
               <button type="submit" className="btn danger">
                 Delete this action
               </button>
-            </form>
+            </ActionForm>
           </>
         ) : null}
       </div>
