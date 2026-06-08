@@ -7,18 +7,60 @@ function isPublic(pathname: string) {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
+function buildCsp(nonce: string) {
+  const isDev = process.env.NODE_ENV !== 'production';
+  return [
+    "default-src 'self'",
+    // React/Next dev mode uses eval() for its debug stack-frame reconstruction — never in
+    // production builds, so only relax script-src for it outside production.
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ''}`,
+    // Next injects styles inline; style-src has no nonce mechanism for style attributes.
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    'upgrade-insecure-requests',
+  ].join('; ');
+}
+
+function applySecurityHeaders(headers: Headers, nonce: string) {
+  headers.set('Content-Security-Policy', buildCsp(nonce));
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+  );
+}
+
 export async function proxy(req: NextRequest) {
-  if (isPublic(req.nextUrl.pathname)) return NextResponse.next();
+  const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
+
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set('x-nonce', nonce);
+
+  if (isPublic(req.nextUrl.pathname)) {
+    const res = NextResponse.next({ request: { headers: requestHeaders } });
+    applySecurityHeaders(res.headers, nonce);
+    return res;
+  }
 
   const password = process.env.DASHBOARD_SESSION_SECRET;
   if (!password || password.length < 32) {
-    return NextResponse.json(
+    const res = NextResponse.json(
       { error: 'DASHBOARD_SESSION_SECRET is not configured' },
       { status: 500 },
     );
+    applySecurityHeaders(res.headers, nonce);
+    return res;
   }
 
-  const res = NextResponse.next();
+  const res = NextResponse.next({ request: { headers: requestHeaders } });
   const session = await getIronSession<{ userId?: number }>(req, res, {
     cookieName: 'streamtool_dashboard_session',
     password,
@@ -26,8 +68,12 @@ export async function proxy(req: NextRequest) {
   });
 
   if (!session.userId) {
-    return NextResponse.redirect(new URL('/login', req.url));
+    const redirectRes = NextResponse.redirect(new URL('/login', req.url));
+    applySecurityHeaders(redirectRes.headers, nonce);
+    return redirectRes;
   }
+
+  applySecurityHeaders(res.headers, nonce);
   return res;
 }
 

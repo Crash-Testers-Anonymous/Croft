@@ -90,10 +90,26 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const [theme, setTheme] = useState<'light' | 'dark' | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
     setTheme((document.documentElement.getAttribute('data-theme') as 'light' | 'dark') || null);
   }, []);
+
+  // Close the drawer whenever the route changes, and on Escape.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pathname drives re-firing this effect on navigation, even though it isn't read in the body.
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen]);
 
   function toggleTheme() {
     const current =
@@ -103,74 +119,84 @@ export function Sidebar({
     setTheme(next);
   }
 
-  return (
-    <aside className="rail">
-      <div className="brand">
-        <div className="brand-mark">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
-            <path d="M4 12L10 6V10H20V14H10V18L4 12Z" fill="#1c0d05" />
-          </svg>
-        </div>
-        <div className="brand-name">
-          streamtool <span>/ panel</span>
-        </div>
+  const brand = (
+    <div className="brand">
+      <div className="brand-mark">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+          <path d="M4 12L10 6V10H20V14H10V18L4 12Z" fill="#1c0d05" />
+        </svg>
       </div>
-
-      <div className="onair">
-        <div className="onair-left">
-          <span className={`dot ${onAir.live ? 'live' : ''}`} />
-          <div>
-            <div className="onair-title">{onAir.label}</div>
-            <div className="onair-sub">{onAir.sub}</div>
-          </div>
-        </div>
+      <div className="brand-name">
+        streamtool <span>/ panel</span>
       </div>
+    </div>
+  );
 
-      <nav className="groups">
-        {groups.map((group) => (
-          <div key={group.label}>
-            <div className="group-label label">{group.label}</div>
-            <div className="navlist">
-              {group.items.map((item) => {
-                const active = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`navitem ${active ? 'active' : ''} ${item.off ? 'off' : ''}`}
+  const nav = (
+    <nav className="groups">
+      {groups.map((group) => (
+        <div key={group.label}>
+          <div className="group-label label">{group.label}</div>
+          <div className="navlist">
+            {group.items.map((item) => {
+              const active = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`navitem ${active ? 'active' : ''} ${item.off ? 'off' : ''}`}
+                >
+                  <svg
+                    aria-hidden="true"
+                    className="navicon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
                   >
-                    <svg
-                      aria-hidden="true"
-                      className="navicon"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                    >
-                      {ICONS[item.icon]}
-                    </svg>
-                    <span className="t">{item.label}</span>
-                    {item.count ? <span className="count mono">{item.count}</span> : null}
-                  </Link>
-                );
-              })}
-            </div>
+                    {ICONS[item.icon]}
+                  </svg>
+                  <span className="t">{item.label}</span>
+                  {item.count ? <span className="count mono">{item.count}</span> : null}
+                </Link>
+              );
+            })}
           </div>
-        ))}
-      </nav>
-
-      <div className="rail-footer">
-        <div className="avatar">{username.slice(0, 2).toUpperCase()}</div>
-        <div>
-          <div className="who">{username}</div>
-          <div className="role">owner</div>
         </div>
+      ))}
+    </nav>
+  );
+
+  const footer = (
+    <div className="rail-footer">
+      <div className="avatar">{username.slice(0, 2).toUpperCase()}</div>
+      <div>
+        <div className="who">{username}</div>
+        <div className="role">owner</div>
+      </div>
+      <button
+        type="button"
+        className="theme-btn"
+        onClick={toggleTheme}
+        aria-label="Toggle theme"
+        title="Toggle light/dark"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.4 5.4 0 0 1 12 3Z" />
+        </svg>
+      </button>
+      <form action="/api/auth/logout" method="post">
         <button
-          type="button"
-          className="theme-btn"
-          onClick={toggleTheme}
-          aria-label="Toggle theme"
-          title="Toggle light/dark"
+          type="submit"
+          className="theme-btn logout-btn"
+          aria-label="Sign out"
+          title="Sign out"
         >
           <svg
             aria-hidden="true"
@@ -179,28 +205,99 @@ export function Sidebar({
             stroke="currentColor"
             strokeWidth="2"
           >
-            <path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36A5.4 5.4 0 0 1 12 3Z" />
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
           </svg>
         </button>
-        <form action="/api/auth/logout" method="post">
-          <button
-            type="submit"
-            className="theme-btn logout-btn"
-            aria-label="Sign out"
-            title="Sign out"
+      </form>
+    </div>
+  );
+
+  return (
+    <>
+      {/* desktop / tablet rail */}
+      <aside className="rail">
+        {brand}
+        <div className="onair">
+          <div className="onair-left">
+            <span className={`dot ${onAir.live ? 'live' : ''}`} />
+            <div>
+              <div className="onair-title">{onAir.label}</div>
+              <div className="onair-sub">{onAir.sub}</div>
+            </div>
+          </div>
+        </div>
+        {nav}
+        {footer}
+      </aside>
+
+      {/* mobile top bar + drawer, shown below the 860px breakpoint */}
+      <div className="mobile-topbar">
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          aria-label="Open navigation menu"
+          aria-expanded={drawerOpen}
+          aria-controls="mobile-nav-drawer"
+          onClick={() => setDrawerOpen(true)}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
-            </svg>
-          </button>
-        </form>
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <div className="brand-name">
+          streamtool <span>/ panel</span>
+        </div>
+        <span className={`dot ${onAir.live ? 'live' : ''}`} style={{ marginLeft: 'auto' }} />
       </div>
-    </aside>
+
+      {drawerOpen ? (
+        <>
+          <button
+            type="button"
+            className="mobile-drawer-backdrop"
+            aria-label="Close navigation menu"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside id="mobile-nav-drawer" className="rail mobile-drawer">
+            <div className="mobile-drawer-head">
+              {brand}
+              <button
+                type="button"
+                className="theme-btn"
+                aria-label="Close navigation menu"
+                onClick={() => setDrawerOpen(false)}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </div>
+            <div className="onair">
+              <div className="onair-left">
+                <span className={`dot ${onAir.live ? 'live' : ''}`} />
+                <div>
+                  <div className="onair-title">{onAir.label}</div>
+                  <div className="onair-sub">{onAir.sub}</div>
+                </div>
+              </div>
+            </div>
+            {nav}
+            {footer}
+          </aside>
+        </>
+      ) : null}
+    </>
   );
 }
