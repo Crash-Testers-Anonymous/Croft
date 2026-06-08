@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { type Database, pingDb } from '@streamtool/db';
 import {
+  asyncHandler,
   createReadinessHandler,
   type Platform,
   requireServiceToken,
@@ -33,14 +34,6 @@ const ALLOWED_SFX_EXTENSIONS = new Set(['.mp3', '.wav']);
 const CLOUD_ENGINE_NAMES = ['elevenlabs', 'azure', 'google'] as const;
 
 class UnsupportedFileTypeError extends Error {}
-
-function asyncHandler(
-  fn: (req: Request, res: Response) => Promise<unknown>,
-): (req: Request, res: Response, next: NextFunction) => void {
-  return (req, res, next) => {
-    fn(req, res).catch(next);
-  };
-}
 
 function sfxFilename(originalName: string): string {
   const ext = extname(originalName).toLowerCase();

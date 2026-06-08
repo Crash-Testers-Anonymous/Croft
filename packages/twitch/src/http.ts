@@ -6,6 +6,7 @@
  */
 import { type Database, pingDb, schema } from '@streamtool/db';
 import {
+  asyncHandler,
   createReadinessHandler,
   requireServiceToken,
   resolveServiceToken,
@@ -19,17 +20,6 @@ export interface HttpDeps {
   db: Database;
   broadcasterId: string;
   api: ApiClient | null;
-}
-
-// Express 4 doesn't forward rejected promises from async handlers to error
-// middleware — an unhandled rejection here would otherwise crash the whole
-// service on the first Twitch API 4xx or DB error. Wrap every async route.
-function asyncHandler(
-  fn: (req: Request, res: Response) => Promise<unknown>,
-): (req: Request, res: Response, next: NextFunction) => void {
-  return (req, res, next) => {
-    fn(req, res).catch(next);
-  };
 }
 
 export function createHttpApp(deps: HttpDeps): Express {

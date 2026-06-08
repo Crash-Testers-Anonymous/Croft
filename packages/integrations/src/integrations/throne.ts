@@ -4,8 +4,8 @@
  * shared-secret shape as the StreamElements receiver, since Throne has no
  * per-request signature scheme.
  */
+import { asyncHandler } from '@streamtool/shared';
 import type { Router } from 'express';
-import { asyncHandler } from '../async-handler.js';
 import { syntheticUserId } from '../identity.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 import { secretsMatch } from '../webhook-auth.js';

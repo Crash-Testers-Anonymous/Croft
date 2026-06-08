@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { actionSteps, actions, pingDb, plugins, scheduledTriggers, triggers } from '@streamtool/db';
 import {
+  asyncHandler,
   createReadinessHandler,
   requireServiceToken,
   resolveServiceToken,
@@ -14,17 +15,6 @@ import { listActionStepManifests } from './plugins/registry.js';
 import { publishActionsChanged, tryAcquireCooldown } from './redis.js';
 import * as repo from './repo.js';
 import { invalidateActionCache } from './repo.js';
-
-// Express 4 doesn't forward rejected promises from async handlers to error middleware — an
-// unhandled rejection here would otherwise crash the whole service on the first DB error (see
-// packages/twitch/src/http.ts, which this mirrors). Wrap every async route.
-function asyncHandler(
-  fn: (req: Request, res: Response) => Promise<unknown>,
-): (req: Request, res: Response, next: NextFunction) => void {
-  return (req, res, next) => {
-    fn(req, res).catch(next);
-  };
-}
 
 /** Any write that can change what loadEnabledEventActions returns must invalidate both this
  * process's cache and every other core replica's (see repo.ts / redis.ts). */

@@ -1,5 +1,7 @@
+export * from './async-handler.js';
 export * from './crypto.js';
 export * from './http-auth.js';
+export * from './net-guard.js';
 export * from './plugin.js';
 export * from './plugin-loader.js';
 export * from './readiness.js';
