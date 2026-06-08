@@ -21,28 +21,6 @@ export async function getPersona(db: Database, id: number): Promise<Persona | un
   return row;
 }
 
-export async function createPersona(db: Database, values: NewPersona): Promise<Persona> {
-  const [row] = await db.insert(personas).values(values).returning();
-  return row;
-}
-
-export async function updatePersona(
-  db: Database,
-  id: number,
-  values: Partial<NewPersona>,
-): Promise<Persona | undefined> {
-  const [row] = await db
-    .update(personas)
-    .set({ ...values, updatedAt: new Date() })
-    .where(eq(personas.id, id))
-    .returning();
-  return row;
-}
-
-export async function deletePersona(db: Database, id: number): Promise<void> {
-  await db.delete(personas).where(eq(personas.id, id));
-}
-
 export async function loadMemory(
   db: Database,
   personaId: number,
