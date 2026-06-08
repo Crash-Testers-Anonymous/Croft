@@ -1,3 +1,4 @@
+import { ActionForm } from '@/components/ActionForm';
 import { core } from '@/lib/core';
 import { deleteVariable, setVariable } from '@/lib/variables-actions';
 
@@ -45,7 +46,7 @@ export default async function VariablesPage() {
           <div className="section-head">
             <h2>Set a variable</h2>
           </div>
-          <form action={setVariable} className="form-card">
+          <ActionForm action={setVariable} className="form-card">
             <div className="field-row">
               <div className="field">
                 <label htmlFor="f1_Scope">Scope</label>
@@ -76,7 +77,7 @@ export default async function VariablesPage() {
             <button type="submit" className="btn primary">
               Save
             </button>
-          </form>
+          </ActionForm>
         </div>
 
         <div className="section">
@@ -105,7 +106,7 @@ export default async function VariablesPage() {
                     <td className="mono">{JSON.stringify(v.value)}</td>
                     <td className="mono">{new Date(v.updatedAt).toLocaleString()}</td>
                     <td>
-                      <form action={deleteVariable.bind(null, v.id)}>
+                      <ActionForm action={deleteVariable.bind(null, v.id)}>
                         <button
                           type="submit"
                           className="link-btn"
@@ -113,7 +114,7 @@ export default async function VariablesPage() {
                         >
                           Delete
                         </button>
-                      </form>
+                      </ActionForm>
                     </td>
                   </tr>
                 ))}

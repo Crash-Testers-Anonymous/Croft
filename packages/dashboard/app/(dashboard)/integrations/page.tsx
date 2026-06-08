@@ -1,4 +1,5 @@
 import { schema } from '@streamtool/db';
+import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
 import { toggleIntegration } from '@/lib/actions-shared';
 import { db } from '@/lib/db';
@@ -69,7 +70,7 @@ export default async function IntegrationsPage() {
             <h2>Add an integration</h2>
             <span className="meta">{SUGGESTED.join(' · ')}</span>
           </div>
-          <form
+          <ActionForm
             action={createIntegration}
             className="form-card"
             style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}
@@ -86,7 +87,7 @@ export default async function IntegrationsPage() {
             <button type="submit" className="btn primary">
               Add
             </button>
-          </form>
+          </ActionForm>
         </div>
 
         <div className="section">
@@ -128,7 +129,10 @@ export default async function IntegrationsPage() {
                     />
                   </div>
                 </summary>
-                <form action={saveIntegrationConfig.bind(null, i.id)} style={{ marginTop: 10 }}>
+                <ActionForm
+                  action={saveIntegrationConfig.bind(null, i.id)}
+                  style={{ marginTop: 10 }}
+                >
                   <div className="field">
                     <label htmlFor="f1_Config">Config (JSON)</label>
                     <textarea
@@ -144,12 +148,12 @@ export default async function IntegrationsPage() {
                       Save config
                     </button>
                   </div>
-                </form>
-                <form action={deleteIntegration.bind(null, i.id)} style={{ marginTop: 8 }}>
+                </ActionForm>
+                <ActionForm action={deleteIntegration.bind(null, i.id)} style={{ marginTop: 8 }}>
                   <button type="submit" className="link-btn" style={{ color: 'var(--danger)' }}>
                     Remove
                   </button>
-                </form>
+                </ActionForm>
               </details>
             ))}
             {integrations.length === 0 && !error ? (
@@ -187,7 +191,7 @@ export default async function IntegrationsPage() {
                       />
                     </td>
                     <td>
-                      <form action={deleteWsInstance.bind(null, w.id)}>
+                      <ActionForm action={deleteWsInstance.bind(null, w.id)}>
                         <button
                           type="submit"
                           className="link-btn"
@@ -195,7 +199,7 @@ export default async function IntegrationsPage() {
                         >
                           Remove
                         </button>
-                      </form>
+                      </ActionForm>
                     </td>
                   </tr>
                 ))}
@@ -209,7 +213,7 @@ export default async function IntegrationsPage() {
               </tbody>
             </table>
           </div>
-          <form
+          <ActionForm
             action={createWsInstance}
             className="form-card"
             style={{ display: 'flex', gap: 10, alignItems: 'flex-end', maxWidth: 640 }}
@@ -225,7 +229,7 @@ export default async function IntegrationsPage() {
             <button type="submit" className="btn primary">
               Add
             </button>
-          </form>
+          </ActionForm>
         </div>
 
         <div className="section">
@@ -261,7 +265,7 @@ export default async function IntegrationsPage() {
                       />
                     </td>
                     <td>
-                      <form action={deleteHttpPollInstance.bind(null, p.id)}>
+                      <ActionForm action={deleteHttpPollInstance.bind(null, p.id)}>
                         <button
                           type="submit"
                           className="link-btn"
@@ -269,7 +273,7 @@ export default async function IntegrationsPage() {
                         >
                           Remove
                         </button>
-                      </form>
+                      </ActionForm>
                     </td>
                   </tr>
                 ))}
@@ -283,7 +287,7 @@ export default async function IntegrationsPage() {
               </tbody>
             </table>
           </div>
-          <form
+          <ActionForm
             action={createHttpPollInstance}
             className="form-card"
             style={{
@@ -313,7 +317,7 @@ export default async function IntegrationsPage() {
             <button type="submit" className="btn primary">
               Add
             </button>
-          </form>
+          </ActionForm>
         </div>
       </div>
     </>

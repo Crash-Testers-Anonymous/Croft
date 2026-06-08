@@ -1,9 +1,14 @@
 import { schema } from '@streamtool/db';
 import { desc, eq, isNull } from 'drizzle-orm';
+import { unstable_cache } from 'next/cache';
 import type { NavGroup } from '@/components/Sidebar';
 import { db } from '@/lib/db';
 
-export async function getOnAirStatus() {
+// The sidebar (nav counts + on-air status) is fetched from the dashboard layout on every
+// navigation. Wrap the DB-backed lookups in a short-lived cache so hopping between pages
+// doesn't re-issue the same handful of queries on every click — a few seconds of staleness
+// is an acceptable trade-off for a status readout that isn't safety-critical.
+const getOnAirStatusUncached = async () => {
   try {
     const [session] = await db()
       .select()
@@ -25,9 +30,15 @@ export async function getOnAirStatus() {
   } catch {
     return { live: false, label: 'UNKNOWN', sub: 'core/db unreachable' };
   }
-}
+};
 
-export async function getNavGroups(): Promise<NavGroup[]> {
+// Revalidated every 5s: frequent enough that the on-air timer/status still feels live,
+// short enough to cut the repeated query load from nav re-renders on every route change.
+export const getOnAirStatus = unstable_cache(getOnAirStatusUncached, ['nav-on-air-status'], {
+  revalidate: 5,
+});
+
+const getNavGroupsUncached = async (): Promise<NavGroup[]> => {
   let actionsCount = '';
   let platformsCount = '';
   let integrationsCount = '';
@@ -97,4 +108,10 @@ export async function getNavGroups(): Promise<NavGroup[]> {
       items: [{ href: '/settings', label: 'Settings', icon: 'settings' }],
     },
   ];
-}
+};
+
+// Revalidated every 15s — nav counts change only when an action/platform/integration is
+// added or toggled elsewhere, so a brief staleness window is unnoticeable in practice.
+export const getNavGroups = unstable_cache(getNavGroupsUncached, ['nav-groups'], {
+  revalidate: 15,
+});

@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { ActionForm } from '@/components/ActionForm';
 import { keycloakEnabled } from '@/lib/auth/keycloak';
 import { createFirstAdmin, hasAnyUser } from '@/lib/auth/local';
 import { loginProviderAvailable } from '@/lib/auth/platform-oauth-login';
@@ -73,7 +74,7 @@ export default async function LoginPage({
             <p className="page-intro" style={{ margin: '0 0 16px' }}>
               No account exists yet — create the first admin login for this install.
             </p>
-            <form action={setupAction}>
+            <ActionForm action={setupAction}>
               <div className="field">
                 <label htmlFor="username">Username</label>
                 <input id="username" name="username" required />
@@ -89,7 +90,7 @@ export default async function LoginPage({
               >
                 Create admin account
               </button>
-            </form>
+            </ActionForm>
           </>
         ) : (
           <>

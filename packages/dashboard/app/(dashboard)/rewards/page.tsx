@@ -1,5 +1,6 @@
 import { schema } from '@streamtool/db';
 import { desc } from 'drizzle-orm';
+import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
 import { toggleRewardItem } from '@/lib/actions-shared';
 import { core } from '@/lib/core';
@@ -58,7 +59,7 @@ export default async function RewardsPage() {
           <div className="section-head">
             <h2>New item</h2>
           </div>
-          <form action={createRewardItem} className="form-card">
+          <ActionForm action={createRewardItem} className="form-card">
             <div className="field-row">
               <div className="field">
                 <label htmlFor="f1_Name">Name</label>
@@ -100,7 +101,7 @@ export default async function RewardsPage() {
             <button type="submit" className="btn primary">
               Create
             </button>
-          </form>
+          </ActionForm>
         </div>
 
         <div className="section">
@@ -135,7 +136,7 @@ export default async function RewardsPage() {
                         : 'manual'}
                     </td>
                     <td>
-                      <form action={deleteRewardItem.bind(null, i.id)}>
+                      <ActionForm action={deleteRewardItem.bind(null, i.id)}>
                         <button
                           type="submit"
                           className="link-btn"
@@ -143,7 +144,7 @@ export default async function RewardsPage() {
                         >
                           Remove
                         </button>
-                      </form>
+                      </ActionForm>
                     </td>
                     <td>
                       <Toggle
@@ -194,12 +195,12 @@ export default async function RewardsPage() {
                       {r.status === 'pending' ? (
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                           <span className="pill warn">pending</span>
-                          <form action={markRedemption.bind(null, r.id, 'fulfilled')}>
+                          <ActionForm action={markRedemption.bind(null, r.id, 'fulfilled')}>
                             <button type="submit" className="link-btn">
                               Fulfill
                             </button>
-                          </form>
-                          <form action={markRedemption.bind(null, r.id, 'rejected')}>
+                          </ActionForm>
+                          <ActionForm action={markRedemption.bind(null, r.id, 'rejected')}>
                             <button
                               type="submit"
                               className="link-btn"
@@ -207,7 +208,7 @@ export default async function RewardsPage() {
                             >
                               Reject
                             </button>
-                          </form>
+                          </ActionForm>
                         </div>
                       ) : (
                         <span className={`pill ${r.status === 'fulfilled' ? 'live' : 'off'}`}>
