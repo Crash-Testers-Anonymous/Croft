@@ -45,15 +45,20 @@ export function createHttpApp(deps: RespondDeps, getEngine: () => ChatEngine | u
     res.json({ configured: true, ...status });
   });
 
-  // --- Persona CRUD ---
+  // --- Persona reads ---
+  //
+  // Record mutation (create/update/delete) intentionally does NOT live here. The Dashboard
+  // writes persona rows directly (packages/dashboard/lib/personas-actions.ts) and is the only
+  // thing that ever has — these POST/PATCH/DELETE routes used to exist too, unvalidated
+  // (straight `req.body` into `db.insert`/`db.update`, no required-field or JSON-shape checks)
+  // and uncalled by anything, which is exactly the two-write-paths-can-drift risk a review
+  // flagged. Removed rather than "fixed", since the Dashboard's path is the one with real
+  // validation and the one actually in use — see its personas-actions.ts. If AI ever needs to
+  // mutate a persona's own record (e.g. an autonomous mood/config update), that's new
+  // functionality, not a reason to resurrect an unused duplicate of the Dashboard's write path.
 
   app.get('/personas', async (_req, res) => {
     res.json(await repo.listPersonas(deps.db));
-  });
-
-  app.post('/personas', async (req, res) => {
-    const persona = await repo.createPersona(deps.db, req.body);
-    res.status(201).json(persona);
   });
 
   app.get('/personas/:id', async (req, res) => {
@@ -63,20 +68,6 @@ export function createHttpApp(deps: RespondDeps, getEngine: () => ChatEngine | u
       return;
     }
     res.json(persona);
-  });
-
-  app.post('/personas/:id', async (req, res) => {
-    const persona = await repo.updatePersona(deps.db, Number(req.params.id), req.body);
-    if (!persona) {
-      res.status(404).end();
-      return;
-    }
-    res.json(persona);
-  });
-
-  app.delete('/personas/:id', async (req, res) => {
-    await repo.deletePersona(deps.db, Number(req.params.id));
-    res.status(204).end();
   });
 
   // --- Test prompt ---
