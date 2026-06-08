@@ -1,4 +1,4 @@
-import { createReadinessHandler } from '@streamtool/shared';
+import { asyncHandler, createReadinessHandler } from '@streamtool/shared';
 import cookieParser from 'cookie-parser';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { config } from './config.js';
@@ -6,16 +6,6 @@ import { CoreApiError, coreApi } from './coreClient.js';
 import { requireViewer, resolveViewer } from './identity.js';
 import { rateLimit } from './rateLimit.js';
 import { logout, twitchCallback, twitchLogin } from './twitchOAuth.js';
-
-// Express 4 doesn't forward rejected promises from async handlers to error middleware — see
-// packages/core/src/http.ts, which this mirrors.
-function asyncHandler(
-  fn: (req: Request, res: Response) => Promise<unknown>,
-): (req: Request, res: Response, next: NextFunction) => void {
-  return (req, res, next) => {
-    fn(req, res).catch(next);
-  };
-}
 
 function cors(req: Request, res: Response, next: NextFunction): void {
   const origin = req.header('origin');
