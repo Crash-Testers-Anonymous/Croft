@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
 import { createAction, toggleAction } from '@/lib/actions-core';
 import { CoreApiError, core } from '@/lib/core';
@@ -58,7 +59,7 @@ export default async function ActionsPage() {
           <div className="section-head">
             <h2>New action</h2>
           </div>
-          <form
+          <ActionForm
             action={createAction}
             className="form-card"
             style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}
@@ -75,7 +76,7 @@ export default async function ActionsPage() {
             <button type="submit" className="btn primary">
               Create
             </button>
-          </form>
+          </ActionForm>
         </div>
 
         <div className="section">

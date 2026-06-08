@@ -1,5 +1,6 @@
 import { schema } from '@streamtool/db';
 import { eq } from 'drizzle-orm';
+import { ActionForm } from '@/components/ActionForm';
 import { keycloakEnabled } from '@/lib/auth/keycloak';
 import { db } from '@/lib/db';
 import { saveGeneralSettings } from '@/lib/settings-actions';
@@ -42,7 +43,7 @@ export default async function SettingsPage() {
           <div className="section-head">
             <h2>General</h2>
           </div>
-          <form action={saveGeneralSettings} className="form-card">
+          <ActionForm action={saveGeneralSettings} className="form-card">
             <div className="field">
               <label>
                 <input
@@ -78,7 +79,7 @@ export default async function SettingsPage() {
             <button type="submit" className="btn primary">
               Save
             </button>
-          </form>
+          </ActionForm>
         </div>
 
         <div className="section">

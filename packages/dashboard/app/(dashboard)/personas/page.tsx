@@ -1,4 +1,5 @@
 import { schema } from '@streamtool/db';
+import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
 import { togglePersona } from '@/lib/actions-shared';
 import { db } from '@/lib/db';
@@ -39,7 +40,7 @@ export default async function PersonasPage() {
           <div className="section-head">
             <h2>New persona</h2>
           </div>
-          <form action={createPersona} className="form-card">
+          <ActionForm action={createPersona} className="form-card">
             <div className="field-row">
               <div className="field">
                 <label htmlFor="f1_Name">Name</label>
@@ -103,7 +104,7 @@ export default async function PersonasPage() {
             <button type="submit" className="btn primary">
               Create
             </button>
-          </form>
+          </ActionForm>
         </div>
 
         <div className="section">
@@ -146,7 +147,7 @@ export default async function PersonasPage() {
                     />
                   </div>
                 </summary>
-                <form action={updatePersona.bind(null, p.id)} style={{ marginTop: 10 }}>
+                <ActionForm action={updatePersona.bind(null, p.id)} style={{ marginTop: 10 }}>
                   <div className="field">
                     <label htmlFor="f9_System">System prompt</label>
                     <textarea
@@ -209,12 +210,12 @@ export default async function PersonasPage() {
                   <button type="submit" className="btn">
                     Save
                   </button>
-                </form>
-                <form action={deletePersona.bind(null, p.id)} style={{ marginTop: 8 }}>
+                </ActionForm>
+                <ActionForm action={deletePersona.bind(null, p.id)} style={{ marginTop: 8 }}>
                   <button type="submit" className="link-btn" style={{ color: 'var(--danger)' }}>
                     Delete
                   </button>
-                </form>
+                </ActionForm>
               </details>
             ))}
             {personas.length === 0 && !error ? (

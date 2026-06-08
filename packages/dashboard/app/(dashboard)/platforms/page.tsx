@@ -1,4 +1,5 @@
 import { schema } from '@streamtool/db';
+import { ActionForm } from '@/components/ActionForm';
 import { db } from '@/lib/db';
 import { disconnectAccount, saveOAuthApp, saveTikTokAccount } from '@/lib/platforms/actions';
 
@@ -131,7 +132,7 @@ export default async function PlatformsPage({
                 value={`${origin}/api/platforms/twitch/connect/callback`}
               />
             </div>
-            <form action={saveOAuthApp.bind(null, 'twitch', 'streamer')}>
+            <ActionForm action={saveOAuthApp.bind(null, 'twitch', 'streamer')}>
               <div className="field-row">
                 <div className="field">
                   <label htmlFor="twitchClientId">Client ID</label>
@@ -157,7 +158,7 @@ export default async function PlatformsPage({
               <button type="submit" className="btn primary">
                 Save Twitch app
               </button>
-            </form>
+            </ActionForm>
           </div>
         </div>
 
@@ -223,7 +224,7 @@ export default async function PlatformsPage({
               <div className="label" style={{ marginBottom: 10 }}>
                 Streamer OAuth client
               </div>
-              <form action={saveOAuthApp.bind(null, 'youtube', 'streamer')}>
+              <ActionForm action={saveOAuthApp.bind(null, 'youtube', 'streamer')}>
                 <div className="field">
                   <label htmlFor="f3_Client">Client ID</label>
                   <input
@@ -240,13 +241,13 @@ export default async function PlatformsPage({
                 <button type="submit" className="btn primary">
                   Save
                 </button>
-              </form>
+              </ActionForm>
             </div>
             <div className="form-card" style={{ maxWidth: 'none' }}>
               <div className="label" style={{ marginBottom: 10 }}>
                 Bot OAuth client
               </div>
-              <form action={saveOAuthApp.bind(null, 'youtube', 'bot')}>
+              <ActionForm action={saveOAuthApp.bind(null, 'youtube', 'bot')}>
                 <div className="field">
                   <label htmlFor="f5_Bot">Bot channel name</label>
                   <input id="f5_Bot" name="botUsername" placeholder="streamtool_bot" />
@@ -267,7 +268,7 @@ export default async function PlatformsPage({
                 <button type="submit" className="btn primary">
                   Save
                 </button>
-              </form>
+              </ActionForm>
             </div>
           </div>
         </div>
@@ -287,7 +288,7 @@ export default async function PlatformsPage({
             />
           </div>
           <div className="form-card">
-            <form action={saveTikTokAccount}>
+            <ActionForm action={saveTikTokAccount}>
               <div className="field">
                 <label htmlFor="ttUsername">TikTok username</label>
                 <input
@@ -314,7 +315,7 @@ export default async function PlatformsPage({
               <button type="submit" className="btn primary">
                 Save
               </button>
-            </form>
+            </ActionForm>
           </div>
         </div>
       </div>
@@ -367,11 +368,11 @@ function AccountCard({
           )
         ) : null}
         {connected && onDisconnect ? (
-          <form action={onDisconnect}>
+          <ActionForm action={onDisconnect}>
             <button type="submit" className="link-btn" style={{ color: 'var(--danger)' }}>
               Disconnect
             </button>
-          </form>
+          </ActionForm>
         ) : null}
       </div>
     </div>

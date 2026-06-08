@@ -1,3 +1,4 @@
+import { ActionForm } from '@/components/ActionForm';
 import { ttsApi } from '@/lib/tts';
 import {
   addVoiceProfile,
@@ -111,11 +112,11 @@ export default async function TtsPage() {
                   ? `Now playing: ${summarizeQueueItem(queue.current.item, sfx)}`
                   : 'Nothing playing'}
               </span>
-              <form action={skipQueue}>
+              <ActionForm action={skipQueue}>
                 <button type="submit" className="btn">
                   Skip
                 </button>
-              </form>
+              </ActionForm>
             </div>
           </div>
           <div className="table-wrap">
@@ -133,7 +134,7 @@ export default async function TtsPage() {
                     <td className="mono">{i.type}</td>
                     <td>{summarizeQueueItem(i, sfx)}</td>
                     <td>
-                      <form action={removeQueueItem.bind(null, i.id)}>
+                      <ActionForm action={removeQueueItem.bind(null, i.id)}>
                         <button
                           type="submit"
                           className="link-btn"
@@ -141,7 +142,7 @@ export default async function TtsPage() {
                         >
                           Remove
                         </button>
-                      </form>
+                      </ActionForm>
                     </td>
                   </tr>
                 ))}
@@ -161,7 +162,7 @@ export default async function TtsPage() {
           <div className="section-head">
             <h2>SFX library</h2>
           </div>
-          <form
+          <ActionForm
             action={uploadSfx}
             className="form-card"
             style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}
@@ -177,17 +178,17 @@ export default async function TtsPage() {
             <button type="submit" className="btn primary">
               Upload
             </button>
-          </form>
+          </ActionForm>
           <div className="grid" style={{ marginTop: 12 }}>
             {sfx.map((s) => (
               <div className="card" key={s.id}>
                 <div className="card-top">
                   <div className="card-name">{s.name}</div>
-                  <form action={deleteSfx.bind(null, s.id)}>
+                  <ActionForm action={deleteSfx.bind(null, s.id)}>
                     <button type="submit" className="link-btn" style={{ color: 'var(--danger)' }}>
                       Delete
                     </button>
-                  </form>
+                  </ActionForm>
                 </div>
                 <div className="card-meta">
                   <span className="mono">
@@ -207,7 +208,7 @@ export default async function TtsPage() {
             <h2>Voice profiles</h2>
             <span className="meta">per-user voice overrides</span>
           </div>
-          <form
+          <ActionForm
             action={addVoiceProfile}
             className="form-card"
             style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}
@@ -244,7 +245,7 @@ export default async function TtsPage() {
             <button type="submit" className="btn primary">
               Add
             </button>
-          </form>
+          </ActionForm>
           <div className="table-wrap" style={{ marginTop: 12 }}>
             <table>
               <thead>
@@ -264,7 +265,7 @@ export default async function TtsPage() {
                     <td className="mono">{v.engine}</td>
                     <td className="mono">{v.voiceId}</td>
                     <td>
-                      <form action={deleteVoiceProfile.bind(null, v.id)}>
+                      <ActionForm action={deleteVoiceProfile.bind(null, v.id)}>
                         <button
                           type="submit"
                           className="link-btn"
@@ -272,7 +273,7 @@ export default async function TtsPage() {
                         >
                           Remove
                         </button>
-                      </form>
+                      </ActionForm>
                     </td>
                   </tr>
                 ))}
@@ -293,7 +294,7 @@ export default async function TtsPage() {
             <div className="section-head">
               <h2>Settings</h2>
             </div>
-            <form action={saveTtsSettings} className="form-card">
+            <ActionForm action={saveTtsSettings} className="form-card">
               <div className="field">
                 <label htmlFor="f8_Default">Default engine</label>
                 <select id="f8_Default" name="defaultEngine" defaultValue={settings.defaultEngine}>
@@ -369,11 +370,11 @@ export default async function TtsPage() {
               <button type="submit" className="btn primary">
                 Save settings
               </button>
-            </form>
+            </ActionForm>
 
             <div className="grid" style={{ marginTop: 16 }}>
               {(['elevenlabs', 'azure', 'google'] as const).map((engine) => (
-                <form
+                <ActionForm
                   action={saveEngineCredentials.bind(null, engine)}
                   className="form-card"
                   style={{ maxWidth: 'none' }}
@@ -394,7 +395,7 @@ export default async function TtsPage() {
                   <button type="submit" className="btn">
                     Save
                   </button>
-                </form>
+                </ActionForm>
               ))}
             </div>
           </div>
