@@ -69,7 +69,17 @@ make db-migrate     # run migrations (prod)
 
 ## Plugins
 
-Third-party/custom plugins (platform connectors, integrations, action steps,
-custom `code.execute` scripts) are discovered from the `plugins/` volume at
-startup and on file-watch. See `packages/shared/src/plugin.ts` for the
-manifest format.
+`core` discovers plugins from the `plugins/` volume (`./plugins` in
+docker-compose, the `plugins` PVC in Helm) once, at startup — there is no
+file-watch/hot-reload yet, so a plugin added or edited on disk needs a core
+restart to take effect. Of the four plugin types in
+`packages/shared/src/plugin.ts` (`platform`, `integration`, `action-step`,
+`feature`), only `action-step` is actually loaded into a running registry
+today: drop a directory with a `manifest.json` (type `action-step`) and a
+compiled entry file exporting `{ type, schema, execute }` and it registers
+into the same step registry the Actions builder already draws from. The other
+three types are recorded in the Dashboard's Plugins page (so you can see
+what's on disk) but are not activated — there's no connector/integration slot
+for core to load them into yet. See `packages/core/src/plugins/discovery.ts`
+for exactly what happens at startup, and `packages/shared/src/plugin.ts` for
+the manifest format.

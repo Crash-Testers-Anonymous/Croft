@@ -4,8 +4,8 @@
  * secret set in this integration's config sent back as the `x-se-secret`
  * header on every request.
  */
+import { asyncHandler } from '@streamtool/shared';
 import type { Router } from 'express';
-import { asyncHandler } from '../async-handler.js';
 import { syntheticUserId } from '../identity.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 import { secretsMatch } from '../webhook-auth.js';

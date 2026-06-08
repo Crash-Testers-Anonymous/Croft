@@ -9,13 +9,17 @@
  * integration.
  */
 import { schema } from '@streamtool/db';
-import { decryptSecret, encryptSecret } from '@streamtool/shared';
+import {
+  assertPublicUrl,
+  asyncHandler,
+  decryptSecret,
+  encryptSecret,
+  WS_PROTOCOLS,
+} from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { Router } from 'express';
 import { WebSocket } from 'ws';
-import { asyncHandler } from '../async-handler.js';
 import { extractJsonPath } from '../jsonpath.js';
-import { assertPublicUrl } from '../net-guard.js';
 import type {
   ActionStepResult,
   IntegrationDeps,
@@ -131,7 +135,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
 
   async function connectInstance(row: InstanceRow) {
     try {
-      await assertPublicUrl(row.url);
+      await assertPublicUrl(row.url, WS_PROTOCOLS);
     } catch (err) {
       console.error(
         `[integrations] websocket-client "${row.name}" refused:`,
@@ -269,7 +273,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
             return;
           }
           try {
-            await assertPublicUrl(body.url);
+            await assertPublicUrl(body.url, WS_PROTOCOLS);
           } catch (err) {
             res.status(400).json({ error: (err as Error).message });
             return;

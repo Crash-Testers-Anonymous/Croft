@@ -6,11 +6,10 @@
  */
 import type { Database } from '@streamtool/db';
 import type { ActionStepContext, Platform } from '@streamtool/shared';
-import { runSandboxedCode } from '@streamtool/shared';
+import { assertPublicUrl, runSandboxedCode } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { publishCommand } from '../redis.js';
 import * as repo from '../repo.js';
-import { assertPublicHttpUrl } from '../ssrf-guard.js';
 import { CONNECTOR_BY_PLATFORM } from './platform-targets.js';
 import { registerActionStep } from './registry.js';
 
@@ -175,7 +174,7 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
     async execute(_context, params) {
       try {
         const url = String(params.url ?? '');
-        await assertPublicHttpUrl(url);
+        await assertPublicUrl(url);
         const response = await fetch(url, {
           method: String(params.method ?? 'GET'),
           headers: { 'content-type': 'application/json' },

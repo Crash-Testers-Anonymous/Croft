@@ -6,8 +6,8 @@
  * rather than trusting the request unauthenticated.
  */
 import { createHash } from 'node:crypto';
+import { asyncHandler } from '@streamtool/shared';
 import type { Router } from 'express';
-import { asyncHandler } from '../async-handler.js';
 import { syntheticUserId } from '../identity.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 import { secretsMatch } from '../webhook-auth.js';

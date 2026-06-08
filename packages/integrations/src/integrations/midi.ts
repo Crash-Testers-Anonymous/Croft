@@ -7,9 +7,9 @@
  * connect time rather than persisting the index).
  */
 
+import { asyncHandler } from '@streamtool/shared';
 import type { Router } from 'express';
 import midi from 'midi';
-import { asyncHandler } from '../async-handler.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 
 interface MidiConfig {
