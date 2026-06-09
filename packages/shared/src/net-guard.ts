@@ -36,9 +36,15 @@ export async function assertPublicUrl(
     throw new Error(`unsupported protocol "${url.protocol}"`);
   }
 
+  // url.hostname retains the brackets for IPv6 literals (e.g. "[::1]"), but dns.lookup()
+  // expects the bare address without them — pass a bracket-stripped copy through so IPv6
+  // literals hit the same resolved-address range check as everything else, instead of
+  // falling through to the generic "could not resolve host" error below.
+  const lookupHost = url.hostname.replace(/^\[(.+)\]$/, '$1');
+
   let address: string;
   try {
-    address = (await lookup(url.hostname)).address;
+    address = (await lookup(lookupHost)).address;
   } catch {
     throw new Error(`could not resolve host "${url.hostname}"`);
   }
