@@ -5,12 +5,17 @@ import { registerGracefulShutdown } from '@streamtool/shared';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { createHttpApp } from './http.js';
+import { logInboundEvent } from './logging.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
 import { loadPlugins } from './plugins/discovery.js';
 import { registerDispatchSteps } from './plugins/dispatch.js';
 import { createRedisClients, subscribeToActionsChanged, subscribeToEvents } from './redis.js';
 import * as repo from './repo.js';
-import { startScheduledTriggerLoop, startWatchTimeLoop } from './scheduler.js';
+import {
+  startRetentionPruneLoop,
+  startScheduledTriggerLoop,
+  startWatchTimeLoop,
+} from './scheduler.js';
 import { broadcastEvent, broadcastRaw, createWsServer } from './ws.js';
 
 const PORT = Number(process.env.PORT ?? 4000);
@@ -49,6 +54,7 @@ async function main() {
 
   subscribeToEvents(subscriber, (event) => {
     broadcastEvent(event);
+    void logInboundEvent(event, db);
     void eventLimiter.run(async () => {
       try {
         const loadedActions = await repo.loadEnabledEventActions(db);
@@ -64,6 +70,7 @@ async function main() {
 
   const scheduledTriggerLoop = startScheduledTriggerLoop(deps);
   const watchTimeLoop = startWatchTimeLoop(deps);
+  const retentionPruneLoop = startRetentionPruneLoop(deps);
 
   server.listen(PORT, () => {
     console.log(`[core] listening on :${PORT} (HTTP + WS at /ws)`);
@@ -75,6 +82,7 @@ async function main() {
     onStop: [
       () => clearInterval(scheduledTriggerLoop),
       () => clearInterval(watchTimeLoop),
+      () => clearInterval(retentionPruneLoop),
       // Stop taking new inbound events before waiting for whatever's already running/queued to
       // finish — otherwise the subscriber could keep handing eventLimiter more work for the
       // whole length of the drain window below.
