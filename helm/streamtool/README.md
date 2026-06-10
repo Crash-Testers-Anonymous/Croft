@@ -26,6 +26,35 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
   / `redis.internal.enabled` at `false` and supply an externally-managed
   database (e.g. CloudNativePG) instead — see `postgres.externalDatabaseUrl`
   / `redis.externalUrl`.
+- **PodDisruptionBudgets will stall `kubectl drain` on nodes hosting these
+  single-replica pods.** Every `services.<name>.pdb.enabled` (default
+  `true`, including `postgres`/`redis`) ships a PDB. For everything except
+  `dashboard`, that PDB uses `minAvailable: 1` — and since `core`, `twitch`,
+  `youtube`, `tiktok`, `integrations`, `tts`, `ai`, and `overlays` (plus the
+  in-chart Postgres/Redis StatefulSets) are all single-replica **by design**,
+  not just by default (see the first bullet above), `minAvailable: 1` means
+  the Kubernetes eviction API will **refuse to evict the only pod of any of
+  these services** — running `kubectl drain` on a node hosting one of them
+  will hang rather than proceed. This is intentional: it converts what would
+  otherwise be a silent, unannounced outage (an operator draining a node for
+  routine maintenance accidentally killing the only copy of `core`'s
+  in-memory scheduler state, or the only Postgres instance) into a visible
+  stop sign that requires a deliberate decision. To actually drain a node
+  hosting one of these pods, an operator must either:
+  - `kubectl delete pdb <release>-<service>` (or `helm upgrade` with
+    `services.<service>.pdb.enabled=false`) to explicitly accept the
+    resulting downtime for that one service and let the drain proceed, or
+  - schedule a maintenance window, accept that the affected service(s) will
+    be briefly unavailable, and drain anyway using the same PDB-deletion
+    step above.
+  `dashboard` is the one exception: it's stateless, nothing hard-caps its
+  replica count, and its PDB uses `maxUnavailable: 1` instead, which
+  degrades correctly if it's ever scaled past one replica (unlike the
+  services above, which will keep blocking evictions even if manually scaled
+  up, since `guardSingleReplica` prevents that from happening via Helm in
+  the first place). Note that PDBs only govern *voluntary* disruption
+  (drains, evictions) — they do nothing for a node dying outright, an
+  OOM-kill, or a crash; those still just take the pod down immediately.
 
 ## Values
 
@@ -89,18 +118,21 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | redis.internal.image | string | `"redis:7-alpine"` |  |
 | redis.internal.storage.size | string | `"2Gi"` |  |
 | redis.internal.storage.storageClass | string | `""` |  |
+| services.ai.pdb.enabled | bool | `true` |  |
 | services.ai.port | int | `4006` |  |
 | services.ai.replicaCount | int | `1` |  |
 | services.ai.resources.limits.cpu | string | `"1000m"` |  |
 | services.ai.resources.limits.memory | string | `"1Gi"` |  |
 | services.ai.resources.requests.cpu | string | `"100m"` |  |
 | services.ai.resources.requests.memory | string | `"256Mi"` |  |
+| services.core.pdb.enabled | bool | `true` |  |
 | services.core.port | int | `4000` |  |
 | services.core.replicaCount | int | `1` |  |
 | services.core.resources.limits.cpu | string | `"1000m"` |  |
 | services.core.resources.limits.memory | string | `"512Mi"` |  |
 | services.core.resources.requests.cpu | string | `"100m"` |  |
 | services.core.resources.requests.memory | string | `"128Mi"` |  |
+| services.dashboard.pdb.enabled | bool | `true` |  |
 | services.dashboard.port | int | `3000` |  |
 | services.dashboard.replicaCount | int | `1` |  |
 | services.dashboard.resources.limits.cpu | string | `"1000m"` |  |
@@ -108,36 +140,42 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | services.dashboard.resources.requests.cpu | string | `"100m"` |  |
 | services.dashboard.resources.requests.memory | string | `"128Mi"` |  |
 | services.integrations.oscUdpPort | int | `9000` |  |
+| services.integrations.pdb.enabled | bool | `true` |  |
 | services.integrations.port | int | `4004` |  |
 | services.integrations.replicaCount | int | `1` |  |
 | services.integrations.resources.limits.cpu | string | `"500m"` |  |
 | services.integrations.resources.limits.memory | string | `"256Mi"` |  |
 | services.integrations.resources.requests.cpu | string | `"50m"` |  |
 | services.integrations.resources.requests.memory | string | `"96Mi"` |  |
+| services.overlays.pdb.enabled | bool | `true` |  |
 | services.overlays.port | int | `4007` |  |
 | services.overlays.replicaCount | int | `1` |  |
 | services.overlays.resources.limits.cpu | string | `"500m"` |  |
 | services.overlays.resources.limits.memory | string | `"256Mi"` |  |
 | services.overlays.resources.requests.cpu | string | `"50m"` |  |
 | services.overlays.resources.requests.memory | string | `"96Mi"` |  |
+| services.tiktok.pdb.enabled | bool | `true` |  |
 | services.tiktok.port | int | `4003` |  |
 | services.tiktok.replicaCount | int | `1` |  |
 | services.tiktok.resources.limits.cpu | string | `"500m"` |  |
 | services.tiktok.resources.limits.memory | string | `"256Mi"` |  |
 | services.tiktok.resources.requests.cpu | string | `"50m"` |  |
 | services.tiktok.resources.requests.memory | string | `"96Mi"` |  |
+| services.tts.pdb.enabled | bool | `true` |  |
 | services.tts.port | int | `4005` |  |
 | services.tts.replicaCount | int | `1` |  |
 | services.tts.resources.limits.cpu | string | `"1000m"` |  |
 | services.tts.resources.limits.memory | string | `"512Mi"` |  |
 | services.tts.resources.requests.cpu | string | `"100m"` |  |
 | services.tts.resources.requests.memory | string | `"128Mi"` |  |
+| services.twitch.pdb.enabled | bool | `true` |  |
 | services.twitch.port | int | `4001` |  |
 | services.twitch.replicaCount | int | `1` |  |
 | services.twitch.resources.limits.cpu | string | `"500m"` |  |
 | services.twitch.resources.limits.memory | string | `"256Mi"` |  |
 | services.twitch.resources.requests.cpu | string | `"50m"` |  |
 | services.twitch.resources.requests.memory | string | `"96Mi"` |  |
+| services.youtube.pdb.enabled | bool | `true` |  |
 | services.youtube.port | int | `4002` |  |
 | services.youtube.replicaCount | int | `1` |  |
 | services.youtube.resources.limits.cpu | string | `"500m"` |  |

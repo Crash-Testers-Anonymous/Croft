@@ -1,0 +1,28 @@
+{{- /*
+PodDisruptionBudget for public-api (O4 in ENGINEERING_REVIEW.md, applied here
+too since this chart has its own independent Deployment — see
+helm/streamtool/templates/pdb.yaml for the full reasoning this mirrors).
+public-api is stateless and can scale 1-5 via hpa above, so this uses
+maxUnavailable rather than minAvailable: it behaves identically to
+minAvailable: 1 while replicas=1 (blocks the one pod's eviction, same
+kubectl-drain-stalls-until-you-intervene stop sign as everything in the main
+chart), but degrades correctly once hpa has scaled this past 1 replica,
+instead of continuing to block every eviction the way the main chart's
+single-instance-by-design services deliberately do.
+*/}}
+{{- if .Values.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-public-api
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Chart.Name }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
