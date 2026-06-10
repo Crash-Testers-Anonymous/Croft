@@ -6,15 +6,26 @@ COPY package.json package-lock.json* ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/db/package.json packages/db/
 COPY packages/ai/package.json packages/ai/
-RUN npm ci --ignore-scripts
+# Scope npm ci to only the workspaces this image needs. A bare `npm ci` would
+# read the full package-lock.json (which reflects all 13 workspaces) and
+# hoist deps for workspaces we never copied in — including packages/integrations'
+# `midi` native addon, which then fails `npm prune --omit=dev` below since
+# this image has no python3/make/g++/alsa toolchain (nor should it — this
+# service doesn't use midi).
+RUN npm ci --ignore-scripts --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/ai
 COPY . .
 RUN npm run build --workspace @streamtool/shared \
  && npm run build --workspace @streamtool/db \
  && npm run build --workspace @streamtool/ai
 # Strip devDependencies (typescript, vitest, etc.) out of node_modules before
 # it gets copied into the runtime image below — build already happened, they
-# have no reason to ship.
-RUN npm prune --omit=dev
+# have no reason to ship. Must be scoped the same way as the npm ci above:
+# `COPY . .` brings in every workspace's package.json (including
+# packages/integrations'), so an unscoped `npm prune` recomputes the full
+# monorepo dependency tree from disk and re-adds `midi` right back in,
+# which then fails to rebuild its native addon (no python3/make/g++/alsa
+# toolchain in this image, nor should there be — this service doesn't use midi).
+RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/ai
 
 FROM node:24-alpine AS runtime
 WORKDIR /repo
