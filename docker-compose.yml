@@ -43,6 +43,15 @@ services:
   # other) or from the same host during local development, never directly from the network.
   # `dashboard` is the one exception: it's the only service meant to be reachable by a browser.
 
+  # Healthchecks below hit each service's /ready, not /health: compose only has one healthcheck
+  # concept (no separate liveness/readiness like k8s — see helm/streamtool/templates/_helpers.tpl's
+  # streamtool.probes), and it gates both container health status and depends_on's
+  # condition: service_healthy, which is a readiness concern (don't route/depend on a replica
+  # that's up but can't reach Postgres/Redis) — see packages/shared/src/readiness.ts. `dashboard`
+  # has no /ready (a Next.js frontend with no backing dependency check to report), so it has no
+  # healthcheck defined here at all — same as its Helm deployment falling back to /api/health for
+  # both liveness and readiness.
+
   core:
     build:
       context: .
@@ -62,7 +71,7 @@ services:
     volumes:
       - ./plugins:/repo/plugins
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -84,7 +93,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4001/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4001/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -106,7 +115,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4002/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4002/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -128,7 +137,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4003/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4003/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -155,7 +164,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4004/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4004/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -179,7 +188,7 @@ services:
     volumes:
       - sfx-data:/repo/packages/tts/sfx
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4005/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4005/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -208,7 +217,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4006/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4006/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -233,7 +242,7 @@ services:
     volumes:
       - ./packages/overlays/user:/repo/packages/overlays/user
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4007/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4007/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -271,7 +280,7 @@ services:
     depends_on:
       - core
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4008/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4008/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
