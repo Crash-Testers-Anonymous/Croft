@@ -112,6 +112,17 @@ persistence:
 # --- Per-service config ---
 # port/dockerfile are fixed by the app, not meant to be overridden; the
 # knobs that vary per install are replicaCount and resources.
+# PodDisruptionBudgets (pdb.enabled, per service — see templates/pdb.yaml):
+# every service below except dashboard is single-replica BY DESIGN (not just
+# by default — replicaCount and hpa.{core,tts}.maxReplicas are all
+# render-time-guarded at 1, see guardSingleReplica in _helpers.tpl), so its
+# PDB uses minAvailable: 1. That means `kubectl drain` on the node hosting
+# one of these pods will refuse to proceed until the PDB is deleted/disabled
+# or the pod is otherwise moved — this is intentional, see the comment block
+# at the top of templates/pdb.yaml and README.md's "Limitations" section
+# for the full reasoning. pdb.enabled defaults to true for every service;
+# set it false only if you want kubectl drain to silently evict that
+# service's pod instead of stalling on it.
 services:
   core:
     port: 4000
@@ -119,24 +130,32 @@ services:
     resources:
       requests: { cpu: 100m, memory: 128Mi }
       limits: { cpu: 1000m, memory: 512Mi }
+    pdb:
+      enabled: true
   twitch:
     port: 4001
     replicaCount: 1
     resources:
       requests: { cpu: 50m, memory: 96Mi }
       limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
   youtube:
     port: 4002
     replicaCount: 1
     resources:
       requests: { cpu: 50m, memory: 96Mi }
       limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
   tiktok:
     port: 4003
     replicaCount: 1
     resources:
       requests: { cpu: 50m, memory: 96Mi }
       limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
   integrations:
     port: 4004
     replicaCount: 1
@@ -147,30 +166,44 @@ services:
     # docker-compose.yml); only expose this as a ClusterIP-internal port,
     # never through the ingress.
     oscUdpPort: 9000
+    pdb:
+      enabled: true
   tts:
     port: 4005
     replicaCount: 1
     resources:
       requests: { cpu: 100m, memory: 128Mi }
       limits: { cpu: 1000m, memory: 512Mi }
+    pdb:
+      enabled: true
   ai:
     port: 4006
     replicaCount: 1
     resources:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { cpu: 1000m, memory: 1Gi }
+    pdb:
+      enabled: true
   overlays:
     port: 4007
     replicaCount: 1
     resources:
       requests: { cpu: 50m, memory: 96Mi }
       limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
   dashboard:
     port: 3000
     replicaCount: 1
     resources:
       requests: { cpu: 100m, memory: 128Mi }
       limits: { cpu: 1000m, memory: 512Mi }
+    # dashboard is stateless (no Redis pub/sub subscription, no in-process
+    # accumulator), so its PDB uses maxUnavailable: 1 rather than
+    # minAvailable: 1 — see templates/pdb.yaml for why that distinction
+    # matters if this is ever scaled past one replica.
+    pdb:
+      enabled: true
 
 # --- Horizontal Pod Autoscaling (CPU) ---
 hpa:
