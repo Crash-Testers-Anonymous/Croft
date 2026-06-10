@@ -135,4 +135,71 @@ describe('PlaybackQueue', () => {
     expect(queue.getState().pending).toEqual([]);
     expect(queue.remove('does-not-exist')).toBe(false);
   });
+
+  describe('waitForIdle (graceful-shutdown drain)', () => {
+    it('resolves immediately when the queue has nothing playing or resolving', async () => {
+      const { deps } = makeDeps();
+      const queue = new PlaybackQueue(deps);
+
+      await expect(queue.waitForIdle()).resolves.toBeUndefined();
+    });
+
+    it('waits for an in-flight resolveAudio() call to finish before resolving', async () => {
+      let releaseResolve: (() => void) | null = null;
+      const { deps } = makeDeps({
+        resolveAudio: () =>
+          new Promise<ResolvedAudio>((resolve) => {
+            releaseResolve = () => resolve(resolvedAudio({ durationMs: 5 }));
+          }),
+      });
+      const queue = new PlaybackQueue(deps);
+      queue.enqueue('tts', 'chat', { n: 1 });
+
+      await vi.waitFor(() => expect(releaseResolve).not.toBeNull());
+
+      let idleResolved = false;
+      const idle = queue.waitForIdle().then(() => {
+        idleResolved = true;
+      });
+
+      // Still resolving — waitForIdle must not have settled yet.
+      await new Promise((r) => setTimeout(r, 20));
+      expect(idleResolved).toBe(false);
+
+      (releaseResolve as unknown as () => void)();
+      await idle;
+      expect(idleResolved).toBe(true);
+    });
+
+    it('waits for the currently-playing item to finish before resolving', async () => {
+      const { deps } = makeDeps({
+        resolveAudio: async () => resolvedAudio({ durationMs: 50 }),
+      });
+      const queue = new PlaybackQueue(deps);
+      queue.enqueue('tts', 'chat', { n: 1 });
+
+      await vi.waitFor(() => expect(queue.getState().current).not.toBeNull());
+
+      await expect(queue.waitForIdle()).resolves.toBeUndefined();
+      expect(queue.getState().current).toBeNull();
+    });
+
+    it('does not wait on later auto-advanced items, only the one already in flight when called', async () => {
+      const { deps } = makeDeps({
+        resolveAudio: async () => resolvedAudio({ durationMs: 300 }),
+      });
+      const queue = new PlaybackQueue(deps);
+      queue.enqueue('tts', 'chat', { n: 1 }); // starts resolving/playing immediately
+      queue.enqueue('tts', 'chat', { n: 2 }); // stays pending behind it
+
+      await vi.waitFor(() => expect(queue.getState().current?.item.payload.n).toBe(1));
+
+      const idle = queue.waitForIdle();
+      // item 1's 300ms playback is well underway when this fires — waitForIdle must have
+      // returned as soon as item 1 finished, not waited for item 2 (which auto-starts right
+      // after) to also finish its own 300ms.
+      await idle;
+      expect(queue.getState().current?.item.payload.n).toBe(2);
+    });
+  });
 });

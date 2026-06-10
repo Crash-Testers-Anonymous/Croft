@@ -76,6 +76,25 @@ describe('assertPublicUrl', () => {
     );
   });
 
+  it('rejects a bracketed IPv6 loopback literal with the clear blocked-address message, not a DNS-lookup error', async () => {
+    mockedLookup.mockResolvedValue({ address: '::1', family: 6 });
+    await expect(assertPublicUrl('http://[::1]/')).rejects.toThrow(/refusing to connect to/);
+    expect(mockedLookup).toHaveBeenCalledWith('::1');
+  });
+
+  it('rejects a bracketed IPv4-mapped IPv6 loopback literal with the same clear message', async () => {
+    mockedLookup.mockResolvedValue({ address: '::ffff:127.0.0.1', family: 6 });
+    await expect(assertPublicUrl('http://[::ffff:127.0.0.1]/')).rejects.toThrow(
+      /refusing to connect to/,
+    );
+    expect(mockedLookup).toHaveBeenCalledWith('::ffff:7f00:1');
+  });
+
+  it('accepts a bracketed IPv6 public literal', async () => {
+    mockedLookup.mockResolvedValue({ address: '2001:4860:4860::8888', family: 6 });
+    await expect(assertPublicUrl('http://[2001:4860:4860::8888]/')).resolves.toBeUndefined();
+  });
+
   it('rejects when the hostname fails to resolve', async () => {
     mockedLookup.mockRejectedValue(new Error('getaddrinfo ENOTFOUND nonexistent.example'));
     await expect(assertPublicUrl('https://nonexistent.example/')).rejects.toThrow(

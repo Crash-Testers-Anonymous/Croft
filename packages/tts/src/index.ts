@@ -13,6 +13,16 @@ import { recordHistory } from './repo.js';
 const PORT = Number(process.env.PORT ?? 4005);
 /** Caps how often the full queue state is turned into a Redis publish — a raid enqueuing hundreds of chat TTS items per second shouldn't turn into hundreds of publishes per second. */
 const QUEUE_UPDATE_THROTTLE_MS = 250;
+/** On SIGTERM, how long to wait for the currently-playing/resolving queue item to finish before
+ * giving up and exiting anyway. Long enough to cover the vast majority of chat TTS/SFX items
+ * (most finish in a few seconds), short enough that a stuck synth call or a maxDurationMs-capped
+ * 2-minute item doesn't turn a rolling deploy into a hung pod — registerGracefulShutdown's own
+ * deadline below is padded past this so the drain wait isn't cut off by the outer deadline first. */
+const SHUTDOWN_QUEUE_DRAIN_TIMEOUT_MS = 20_000;
+/** Outer hard deadline for the whole shutdown sequence (server drain, queue drain, Redis/PG
+ * close) — padded a few seconds past SHUTDOWN_QUEUE_DRAIN_TIMEOUT_MS so the queue-drain wait
+ * itself is what times out, not this outer one cutting it off early. */
+const SHUTDOWN_DEADLINE_MS = SHUTDOWN_QUEUE_DRAIN_TIMEOUT_MS + 5_000;
 
 /** Leading-edge-immediate, trailing-edge-coalesced throttle: the first call in a burst publishes right away, later calls within the window collapse into one publish of the latest state. */
 function throttle<T>(fn: (arg: T) => void, intervalMs: number): (arg: T) => void {
@@ -84,13 +94,31 @@ async function main() {
   registerGracefulShutdown({
     serviceName: 'tts',
     server,
-    // Stops taking new commands/chat-TTS requests off Redis before the in-flight HTTP requests
-    // (queue reads, uploads) finish draining below — currently-playing/queued audio items are
-    // not force-drained, since letting the queue play out mid-shutdown isn't worth the extra
-    // complexity here, unlike core's action-execution backlog.
-    onStop: [() => subscriber.unsubscribe()],
+    // Stops taking new commands/chat-TTS requests off Redis immediately, then waits (up to
+    // SHUTDOWN_QUEUE_DRAIN_TIMEOUT_MS) for whatever's currently playing/being synthesized to
+    // finish before the process exits — otherwise a stream already mid-playback gets cut off
+    // mid-shutdown. Only the in-flight item is drained, not the rest of the pending backlog:
+    // that's queued audio, not an active stream, and letting it play out could take arbitrarily
+    // long on a busy raid.
+    onStop: [
+      () => subscriber.unsubscribe(),
+      () =>
+        Promise.race([
+          queue.waitForIdle(),
+          new Promise<void>((resolve) => {
+            const timer = setTimeout(() => {
+              console.warn(
+                `[tts] queue still draining after ${SHUTDOWN_QUEUE_DRAIN_TIMEOUT_MS}ms — giving up and shutting down anyway`,
+              );
+              resolve();
+            }, SHUTDOWN_QUEUE_DRAIN_TIMEOUT_MS);
+            timer.unref();
+          }),
+        ]),
+    ],
     redisClients: [publisher, subscriber],
     pgPool: { end: closeDb },
+    deadlineMs: SHUTDOWN_DEADLINE_MS,
   });
 }
 

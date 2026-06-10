@@ -15,6 +15,8 @@ const PRIORITY_RANK: Record<QueuePriority, number> = { alert: 0, event: 1, chat:
 const DEFAULT_RESOLVE_TIMEOUT_MS = 90_000;
 const DEFAULT_MAX_DURATION_MS = 120_000;
 const DEFAULT_MAX_PENDING = 200;
+/** How often waitForIdle() re-checks queue state while polling for shutdown draining. */
+const IDLE_POLL_INTERVAL_MS = 50;
 
 export interface QueueItem {
   id: string;
@@ -99,6 +101,37 @@ export class PlaybackQueue {
 
   getState(): QueueState {
     return { current: this.current, pending: [...this.pending], droppedCount: this.droppedCount };
+  }
+
+  /** Resolves once the item(s) that were in-flight *at call time* finish, or immediately if the
+   * queue is already idle. Used by graceful shutdown so a stream mid-synthesis/mid-playback isn't
+   * cut off when the process exits.
+   *
+   * Deliberately only tracks the specific item id(s) captured up front, not "queue is idle" in
+   * general: tryPlayNext() auto-advances to the next pending item the instant the current one
+   * finishes, so a naive "wait until nothing is current/resolving" check would end up draining
+   * the *entire* pending backlog (which could take arbitrarily long on a busy raid) instead of
+   * just letting the one item already in flight finish. Callers should still race this against
+   * their own timeout, since a stuck engine call could otherwise hang shutdown indefinitely. */
+  waitForIdle(): Promise<void> {
+    const targetIds = new Set<string>();
+    if (this.current) targetIds.add(this.current.item.id);
+    if (this.resolving) targetIds.add(this.resolving.id);
+    if (targetIds.size === 0) return Promise.resolve();
+
+    return new Promise((resolve) => {
+      const check = () => {
+        const stillInFlight =
+          (this.current !== null && targetIds.has(this.current.item.id)) ||
+          (this.resolving !== null && targetIds.has(this.resolving.id));
+        if (!stillInFlight) {
+          resolve();
+          return;
+        }
+        setTimeout(check, IDLE_POLL_INTERVAL_MS);
+      };
+      check();
+    });
   }
 
   /** Removes a pending item, or skips it if it's currently playing/resolving. Returns false if no match. */
