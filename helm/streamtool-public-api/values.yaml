@@ -97,3 +97,15 @@ hpa:
   minReplicas: 1
   maxReplicas: 5
   targetCPUUtilizationPercentage: 75
+
+# --- PodDisruptionBudget ---
+# This service is stateless (talks to core's REST API only, no local
+# accumulation/pub-sub subscription — see the chart-level comment at the top
+# of this file), so maxUnavailable is the right shape rather than
+# minAvailable: it degrades gracefully as hpa scales this 1-5, and at
+# replicaCount: 1 it still gives the same "kubectl drain won't silently
+# evict this on its own" stop sign as everything in the main streamtool
+# chart's PDBs (see helm/streamtool/templates/pdb.yaml for the full
+# reasoning this mirrors).
+pdb:
+  enabled: true

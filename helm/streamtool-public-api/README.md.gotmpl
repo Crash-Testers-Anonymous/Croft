@@ -1,0 +1,24 @@
+{{ template "chart.header" . }}
+{{ template "chart.badgesSection" . }}
+{{ template "chart.description" . }}
+
+## Operational notes
+
+- **PodDisruptionBudget and node drains.** This chart's Deployment ships with
+  a PDB (`pdb.enabled`, default `true`, `maxUnavailable: 1`). At
+  `replicaCount: 1` (the default, before `hpa` has scaled anything up), that
+  PDB means the eviction API will refuse to evict the single pod: running
+  `kubectl drain` on the node hosting it will **stall** rather than
+  proceeding, because evicting the only replica would drop available
+  replicas below what the budget allows. This is intentional — it's a
+  visible stop sign rather than a silent mid-drain outage — but it does mean
+  an operator draining a node needs to either wait for `hpa` to have scaled
+  this past 1 replica first, or explicitly `kubectl delete pdb
+  <release>-public-api` (or set `pdb.enabled: false` and upgrade) to
+  unblock the drain, accepting the resulting brief outage of this API.
+  Once `hpa` has scaled replicas above 1, `maxUnavailable: 1` degrades
+  normally and drains proceed one pod at a time without operator
+  intervention.
+
+{{ template "chart.requirementsSection" . }}
+{{ template "chart.valuesSection" . }}
