@@ -76,4 +76,35 @@ spec:
     - name: postgres
       port: 5432
       targetPort: 5432
+---
+{{- /*
+Same reasoning as the backend PDBs in templates/pdb.yaml applies here, even
+more so: this StatefulSet is `replicas: 1`, hardcoded, with no operator/
+replication story (see README.md "Limitations" — no automated failover/
+backup). minAvailable: 1 means `kubectl drain` refuses to evict the only
+Postgres pod rather than silently taking the whole stack's database down
+mid-drain. Given every backend service in this chart depends on Postgres
+being up, letting that eviction proceed silently is strictly worse than
+blocking it — an operator draining a node deserves the same visible stop
+sign here as they get for core/tts/etc., not a surprise outage. If you're
+running an actual HA Postgres setup instead of this chart's single-instance
+default (postgres.internal.enabled: false, pointing at e.g. CloudNativePG),
+this PDB is irrelevant since the StatefulSet itself won't be deployed.
+*/}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-postgres
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: {{ include "streamtool.name" . }}
+    app.kubernetes.io/component: postgres
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "streamtool.name" . }}
+      app.kubernetes.io/component: postgres
+      app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}

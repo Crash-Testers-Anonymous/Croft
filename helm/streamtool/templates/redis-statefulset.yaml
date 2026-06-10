@@ -66,4 +66,27 @@ spec:
     - name: redis
       port: 6379
       targetPort: 6379
+---
+{{- /*
+Same reasoning as postgres-statefulset.yaml: single-instance StatefulSet, no
+HA/replication story, minAvailable: 1 turns a silent-drain-induced outage
+into a visible stop sign instead. Also irrelevant if redis.internal.enabled
+is false and you're pointing at an externally-managed Redis.
+*/}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-redis
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: {{ include "streamtool.name" . }}
+    app.kubernetes.io/component: redis
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "streamtool.name" . }}
+      app.kubernetes.io/component: redis
+      app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
