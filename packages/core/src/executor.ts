@@ -12,6 +12,7 @@ import { actionStepRegistry } from './plugins/registry.js';
 import { publishEvent, tryAcquireCooldown } from './redis.js';
 import type { LoadedAction } from './repo.js';
 import * as repo from './repo.js';
+import { VariableReadCache } from './variable-cache.js';
 
 export interface ExecutorDeps {
   db: Database;
@@ -33,6 +34,11 @@ const MAX_ACTION_CHAIN_DEPTH = 5;
 function buildContext(deps: ExecutorDeps, event: StreamEvent): ActionStepContext {
   return {
     event,
+    // Deliberately NOT run through variable-cache.ts's VariableReadCache — this context backs an
+    // action's own step chain (variable.get / variable.set / etc.), where a `variable.set` step
+    // must be visible to a LATER `variable.get` step in the same chain. The cache only wraps the
+    // trigger-matching `getVariable` in handleInboundEvent below, where all reads happen before
+    // any action step (and therefore any write) has run.
     getVariable: (scope, key, userId) => repo.getVariable(deps.db, scope, key, userId),
     setVariable: (scope, key, value, userId) =>
       repo.setVariable(deps.db, scope, key, value, userId),
@@ -102,18 +108,28 @@ export async function runActionById(
   await runAction({ id: action.id, name: action.name, steps }, event, deps, chainDepth);
 }
 
-/** Evaluates every enabled event-trigger action against an inbound StreamEvent and runs the matches. */
+/** Evaluates every enabled event-trigger action against an inbound StreamEvent and runs the matches.
+ *
+ * `variableCache` (see variable-cache.ts) is scoped to exactly this one call: it's constructed
+ * fresh below and never escapes this function, so a variable read for THIS event's trigger
+ * evaluations is deduped across however many triggers reference the same (scope, key, userId),
+ * but a later, separate `handleInboundEvent` call for the NEXT event always starts with an empty
+ * cache and reads fresh from Postgres — see variable-cache.ts's top comment for why that scope
+ * (and not a cross-event TTL cache) is the safe choice here. */
 export async function handleInboundEvent(
   event: StreamEvent,
   loadedActions: LoadedAction[],
   deps: ExecutorDeps,
 ): Promise<void> {
+  const variableCache = new VariableReadCache((scope, key, userId) =>
+    repo.getVariable(deps.db, scope, key, userId),
+  );
   for (const action of loadedActions) {
     const { trigger } = action;
     const conditionTree = trigger.conditionTree as unknown as ConditionNode | undefined;
     const matched = await evaluateConditionTree(conditionTree, {
       event,
-      getVariable: (scope, key, userId) => repo.getVariable(deps.db, scope, key, userId),
+      getVariable: (scope, key, userId) => variableCache.get(scope, key, userId),
     });
     if (!matched) continue;
 
