@@ -7,7 +7,10 @@ import {
   actionSteps,
   actions,
   activeViewers,
+  chatMessages,
   type Database,
+  events,
+  integrations,
   loyaltyLedger,
   loyaltyPoints,
   plugins,
@@ -15,10 +18,11 @@ import {
   redemptionStoreItems,
   scheduledTriggers,
   songRequests,
+  streamSessions,
   triggers,
   variables,
 } from '@streamtool/db';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 
 export interface LoadedAction {
   id: number;
@@ -395,4 +399,153 @@ export async function accrueWatchTimePoints(db: Database, pointsPerTick: number)
 
 export async function listPlugins(db: Database) {
   return db.select().from(plugins);
+}
+
+// --- Chat/event logging settings (opt-in) ---
+//
+// Reuses the same `integrations` row (name = 'dashboard-settings') the Dashboard's Settings page
+// already reads/writes for chatLoggingEnabled (see packages/dashboard/lib/settings-actions.ts) —
+// there's no dedicated settings/config table in this schema, and `integrations` already exists
+// specifically to hold a JSON config blob per named subsystem, so this piggybacks on that rather
+// than inventing a new table. `variables` was the other candidate (see ENGINEERING_REVIEW's DB6
+// note) but that table is a streamer-facing key/value store consumed by variable.get/set action
+// steps — mixing operator-only settings into it would make both harder to reason about.
+const SETTINGS_ROW_NAME = 'dashboard-settings';
+
+// Unlike loadEnabledEventActions's cache (invalidated via a Redis broadcast on every write — see
+// redis.ts), the Dashboard writes this row directly against Postgres via its own drizzle client
+// (packages/dashboard/lib/settings-actions.ts), not through core's REST API — there is no write
+// path here for core to hook an invalidation into. A short TTL is the simplest correct fix: still
+// avoids a DB round trip on every single inbound event (the hottest path in the system), while
+// bounding how stale a toggle flip can be to one refresh interval instead of "until this core
+// process restarts."
+const LOGGING_SETTINGS_TTL_MS = 10_000;
+let cachedLoggingSettings: {
+  chatLoggingEnabled: boolean;
+  eventLoggingEnabled: boolean;
+  retentionDays: number | undefined;
+} | null = null;
+let cachedLoggingSettingsAt = 0;
+
+export async function getLoggingSettings(db: Database): Promise<{
+  chatLoggingEnabled: boolean;
+  eventLoggingEnabled: boolean;
+  retentionDays: number | undefined;
+}> {
+  if (cachedLoggingSettings && Date.now() - cachedLoggingSettingsAt < LOGGING_SETTINGS_TTL_MS) {
+    return cachedLoggingSettings;
+  }
+  const [row] = await db
+    .select()
+    .from(integrations)
+    .where(eq(integrations.name, SETTINGS_ROW_NAME))
+    .limit(1);
+  const config = row?.config ?? {};
+  const retentionDays =
+    typeof config.retentionDays === 'number' && config.retentionDays > 0
+      ? config.retentionDays
+      : undefined;
+  cachedLoggingSettings = {
+    chatLoggingEnabled: config.chatLoggingEnabled === true,
+    eventLoggingEnabled: config.eventLoggingEnabled === true,
+    retentionDays,
+  };
+  cachedLoggingSettingsAt = Date.now();
+  return cachedLoggingSettings;
+}
+
+// --- Chat log writer (opt-in — see getLoggingSettings) ---
+
+export async function insertChatMessage(
+  db: Database,
+  row: {
+    platform: string;
+    sessionId: number | null;
+    userId: string;
+    username: string;
+    displayName: string | null;
+    content: string;
+  },
+): Promise<void> {
+  await db.insert(chatMessages).values(row);
+}
+
+// --- Event log writer (opt-in — see getLoggingSettings) ---
+
+export async function insertEventLog(
+  db: Database,
+  row: {
+    platform: string;
+    type: string;
+    sourceUserId: string | null;
+    sourceUsername: string | null;
+    data: Record<string, unknown>;
+  },
+): Promise<void> {
+  await db.insert(events).values(row);
+}
+
+// --- Stream sessions (referenced by chatMessages.sessionId; drives the Analytics recap page) ---
+//
+// One open (endedAt IS NULL) session per platform at a time. stream.online opens a new one;
+// stream.offline closes whichever is currently open for that platform. A stray/duplicate
+// stream.online while one is already open for that platform is treated as a no-op rather than
+// opening a second concurrent session — connectors can and do re-fire this on reconnect (see
+// youtube's poller and twitch's EventSub resubscribe path).
+
+export async function getOpenSessionId(db: Database, platform: string): Promise<number | null> {
+  const [row] = await db
+    .select({ id: streamSessions.id })
+    .from(streamSessions)
+    .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)))
+    .orderBy(desc(streamSessions.startedAt))
+    .limit(1);
+  return row?.id ?? null;
+}
+
+/** Returns the (possibly newly created) open session id for this platform. */
+export async function startStreamSession(db: Database, platform: string): Promise<number> {
+  const existing = await getOpenSessionId(db, platform);
+  if (existing !== null) return existing;
+  const [row] = await db
+    .insert(streamSessions)
+    .values({ platform })
+    .returning({ id: streamSessions.id });
+  return row.id;
+}
+
+export async function endStreamSession(db: Database, platform: string): Promise<void> {
+  await db
+    .update(streamSessions)
+    .set({ endedAt: new Date() })
+    .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)));
+}
+
+export async function bumpSessionPeakViewers(
+  db: Database,
+  platform: string,
+  viewerCount: number,
+): Promise<void> {
+  await db
+    .update(streamSessions)
+    .set({ peakViewers: sql`GREATEST(${streamSessions.peakViewers}, ${viewerCount})` })
+    .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)));
+}
+
+// --- Retention pruning (chat_messages / events) ---
+//
+// Deletes rows older than retentionDays — see scheduler.ts's startRetentionPruneLoop for the
+// setInterval wiring. Returns counts for logging/testing.
+
+export async function pruneOldLogs(
+  db: Database,
+  retentionDays: number,
+): Promise<{ chatMessagesDeleted: number; eventsDeleted: number }> {
+  const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+  const deletedChat = await db.delete(chatMessages).where(lt(chatMessages.timestamp, cutoff));
+  const deletedEvents = await db.delete(events).where(lt(events.createdAt, cutoff));
+  return {
+    chatMessagesDeleted: deletedChat.rowCount ?? 0,
+    eventsDeleted: deletedEvents.rowCount ?? 0,
+  };
 }
