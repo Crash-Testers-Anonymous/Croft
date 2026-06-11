@@ -64,6 +64,10 @@ async function main() {
   });
 
   subscribeToCommands(subscriber, (command) => {
+    // subscribeToCommands is now the generic @streamtool/shared version (no target filtering) —
+    // every service's own commands.ts/index.ts is responsible for filtering to its own target,
+    // same as twitch/tts/integrations' commands.ts already did before this consolidation.
+    if (command.target !== 'ai') return;
     if (!engine) {
       console.warn(`[ai] dropping command "${command.type}" — no AI provider configured`);
       return;
