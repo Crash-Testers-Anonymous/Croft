@@ -13,12 +13,25 @@ import * as repo from './repo.js';
 const SCHEDULER_POLL_MS = 5000;
 const WATCHTIME_TICK_MS = 60_000;
 const DEFAULT_POINTS_PER_TICK = 1;
+// Once a day is plenty for a delete-by-age sweep — unlike the trigger/watch-time loops this
+// isn't reacting to anything time-sensitive, just keeping chat_messages/events from growing
+// unbounded. Overridable via env for anyone who wants tighter pruning without a full redeploy.
+const RETENTION_PRUNE_INTERVAL_MS = Number(
+  process.env.CORE_RETENTION_PRUNE_INTERVAL_MS ?? 24 * 60 * 60 * 1000,
+);
+// Matches the checkbox default on the Dashboard's Settings page (see
+// packages/dashboard/lib/settings-actions.ts) — 90 days balances "chat log / recap analytics
+// stay useful for a while" against "this table doesn't grow forever for an opt-in feature no one
+// is actively pruning." Overridden per-install via the same dashboard-settings config the
+// chat/event logging toggles live in, not hardcoded here beyond this fallback.
+export const DEFAULT_RETENTION_DAYS = 90;
 
 // Arbitrary bigint keys namespacing these two locks in Postgres's advisory-lock keyspace —
 // only meaningful as constants shared across every core process, not tied to any table/row.
 // Pick new ones if this file ever grows a third lock-guarded loop.
 const SCHEDULED_TRIGGER_LOCK_KEY = 727_100_01;
 const WATCH_TIME_LOCK_KEY = 727_100_02;
+const RETENTION_PRUNE_LOCK_KEY = 727_100_03;
 
 /**
  * Defense in depth alongside the Helm replica guard (see hpa.core in
@@ -106,4 +119,39 @@ export function startWatchTimeLoop(
       running = false;
     }
   }, WATCHTIME_TICK_MS);
+}
+
+/**
+ * Prunes chat_messages/events rows older than the configured retention window (see
+ * getLoggingSettings' retentionDays, falling back to DEFAULT_RETENTION_DAYS). Same
+ * setInterval + `running` re-entrancy guard + Postgres advisory-lock pattern as the two loops
+ * above — this file's own header comment ("plain setInterval polling loops — fine at this scale,
+ * no job queue needed") already covers the rationale, so this reuses it rather than introducing a
+ * different scheduling mechanism just for retention.
+ */
+export function startRetentionPruneLoop(deps: ExecutorDeps): NodeJS.Timeout {
+  let running = false;
+  return setInterval(async () => {
+    if (running) return;
+    running = true;
+    try {
+      await deps.db.transaction(async (tx) => {
+        const db = tx as unknown as Database;
+        if (!(await tryAdvisoryLock(db, RETENTION_PRUNE_LOCK_KEY))) return;
+
+        const settings = await repo.getLoggingSettings(db);
+        const retentionDays = settings.retentionDays ?? DEFAULT_RETENTION_DAYS;
+        const { chatMessagesDeleted, eventsDeleted } = await repo.pruneOldLogs(db, retentionDays);
+        if (chatMessagesDeleted > 0 || eventsDeleted > 0) {
+          console.log(
+            `[core:scheduler] retention prune: deleted ${chatMessagesDeleted} chat message(s), ${eventsDeleted} event(s) older than ${retentionDays}d`,
+          );
+        }
+      });
+    } catch (err) {
+      console.error('[core:scheduler] error running retention prune:', err);
+    } finally {
+      running = false;
+    }
+  }, RETENTION_PRUNE_INTERVAL_MS);
 }
