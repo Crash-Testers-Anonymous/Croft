@@ -6,6 +6,8 @@ import { db } from '@/lib/db';
 import { saveGeneralSettings } from '@/lib/settings-actions';
 import { RotateTokenButton } from './RotateTokenButton';
 
+const DEFAULT_RETENTION_DAYS = 90;
+
 export default async function SettingsPage() {
   let config: Record<string, unknown> = {};
   let error: string | null = null;
@@ -54,6 +56,31 @@ export default async function SettingsPage() {
                 />
                 Log chat messages (Chat Log page, per-session recap)
               </label>
+            </div>
+            <div className="field">
+              <label>
+                <input
+                  type="checkbox"
+                  name="eventLoggingEnabled"
+                  defaultChecked={Boolean(config.eventLoggingEnabled)}
+                  style={{ marginRight: 8 }}
+                />
+                Log platform events — subs, raids, donations, predictions, etc. (Analytics recap)
+              </label>
+            </div>
+            <div className="field">
+              <label htmlFor="f0_retentionDays">Log retention (days)</label>
+              <input
+                id="f0_retentionDays"
+                name="retentionDays"
+                type="number"
+                min={1}
+                defaultValue={String(config.retentionDays ?? DEFAULT_RETENTION_DAYS)}
+              />
+              <div className="hint">
+                Chat messages and events older than this are pruned automatically. Defaults to{' '}
+                {DEFAULT_RETENTION_DAYS} days if left blank or invalid.
+              </div>
             </div>
             <div className="field">
               <label htmlFor="f1_Ollama">Ollama URL</label>
