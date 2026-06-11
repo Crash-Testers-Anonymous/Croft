@@ -31,8 +31,17 @@ async function upsertConfig(patch: Record<string, unknown>) {
 }
 
 export async function saveGeneralSettings(formData: FormData) {
+  const retentionDaysRaw = String(formData.get('retentionDays') ?? '').trim();
+  const retentionDays = retentionDaysRaw ? Number(retentionDaysRaw) : undefined;
   await upsertConfig({
     chatLoggingEnabled: formData.get('chatLoggingEnabled') === 'on',
+    eventLoggingEnabled: formData.get('eventLoggingEnabled') === 'on',
+    // Only stored when it's a sane positive number — an empty/invalid field falls back to
+    // core's DEFAULT_RETENTION_DAYS (see packages/core/src/scheduler.ts) rather than persisting
+    // 0 or NaN and accidentally pruning everything on the next sweep.
+    ...(retentionDays !== undefined && Number.isFinite(retentionDays) && retentionDays > 0
+      ? { retentionDays }
+      : {}),
     ollamaUrl: String(formData.get('ollamaUrl') ?? ''),
     publicApiBaseUrl: String(formData.get('publicApiBaseUrl') ?? ''),
   });
