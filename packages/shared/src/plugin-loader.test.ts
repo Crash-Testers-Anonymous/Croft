@@ -1,8 +1,18 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { discoverPlugins, PluginRegistry } from './plugin-loader.js';
+import {
+  ChecksumMismatchError,
+  discoverPlugins,
+  PluginRegistry,
+  verifyEntryChecksum,
+} from './plugin-loader.js';
+
+function sha256(contents: string): string {
+  return createHash('sha256').update(contents).digest('hex');
+}
 
 describe('discoverPlugins', () => {
   let root: string;
@@ -52,6 +62,66 @@ describe('discoverPlugins', () => {
 
   it('returns an empty list for a missing directory instead of throwing', async () => {
     await expect(discoverPlugins(join(root, 'does-not-exist'))).resolves.toEqual([]);
+  });
+});
+
+describe('verifyEntryChecksum', () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'plugin-checksum-test-'));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  async function makePlugin(entryContents: string, checksum?: string) {
+    const dir = join(root, 'plugin');
+    await mkdir(dir, { recursive: true });
+    const entryPath = join(dir, 'index.js');
+    await writeFile(entryPath, entryContents);
+    const manifest = {
+      name: 'test-plugin',
+      type: 'action-step' as const,
+      version: '0.1.0',
+      entry: 'index.js',
+      ...(checksum !== undefined ? { checksum } : {}),
+    };
+    return { manifest, entryPath, dir };
+  }
+
+  it('resolves without error when the checksum matches the entry file contents', async () => {
+    const contents =
+      'module.exports = { type: "noop", schema: {}, execute: async () => ({ ok: true }) };';
+    const discovered = await makePlugin(contents, sha256(contents));
+
+    await expect(verifyEntryChecksum(discovered)).resolves.toBeUndefined();
+  });
+
+  it('throws ChecksumMismatchError when the manifest has no checksum field', async () => {
+    const discovered = await makePlugin('module.exports = {};');
+
+    await expect(verifyEntryChecksum(discovered)).rejects.toThrow(ChecksumMismatchError);
+    await expect(verifyEntryChecksum(discovered)).rejects.toThrow(/no "checksum" field/);
+  });
+
+  it('throws ChecksumMismatchError when the checksum does not match the entry contents', async () => {
+    const discovered = await makePlugin('module.exports = {};', 'deadbeef'.repeat(8));
+
+    await expect(verifyEntryChecksum(discovered)).rejects.toThrow(ChecksumMismatchError);
+    await expect(verifyEntryChecksum(discovered)).rejects.toThrow(/checksum mismatch/);
+  });
+
+  it('detects tampering: a checksum valid at write time is rejected after the file changes', async () => {
+    const original = 'module.exports = { safe: true };';
+    const discovered = await makePlugin(original, sha256(original));
+    await expect(verifyEntryChecksum(discovered)).resolves.toBeUndefined();
+
+    // Tamper with the entry after the checksum was computed, without updating the manifest.
+    await writeFile(discovered.entryPath, 'module.exports = { safe: false, malicious: true };');
+
+    await expect(verifyEntryChecksum(discovered)).rejects.toThrow(ChecksumMismatchError);
   });
 });
 
