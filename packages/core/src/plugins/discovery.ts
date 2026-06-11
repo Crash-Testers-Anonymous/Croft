@@ -21,9 +21,11 @@ import type { Database } from '@streamtool/db';
 import { plugins as pluginsTable } from '@streamtool/db';
 import {
   type ActionStep,
+  ChecksumMismatchError,
   type DiscoveredPlugin,
   discoverPlugins,
   importPluginEntry,
+  verifyEntryChecksum,
 } from '@streamtool/shared';
 import { registerActionStep } from './registry.js';
 
@@ -81,6 +83,20 @@ export async function loadPlugins(db: Database, pluginsDir: string): Promise<voi
 
     if (!enabled) {
       console.log(`[plugins] "${manifest.name}" is disabled — skipping load.`);
+      continue;
+    }
+
+    try {
+      // Manifest checksum must be verified before the entry file is ever imported/executed —
+      // see plugin-loader.ts's verifyEntryChecksum for the enforcement policy (checksum is
+      // required, not optional-if-present).
+      await verifyEntryChecksum(found);
+    } catch (err) {
+      if (err instanceof ChecksumMismatchError) {
+        console.error(`[plugins] REFUSING to load "${manifest.name}": ${err.message}`);
+      } else {
+        console.error(`[plugins] failed to verify checksum for "${manifest.name}":`, err);
+      }
       continue;
     }
 

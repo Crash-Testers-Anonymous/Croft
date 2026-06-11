@@ -8,6 +8,7 @@
  * future on-disk plugin uses, wired end-to-end now even though the volume
  * is empty until someone drops something in it.
  */
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -99,6 +100,39 @@ function validateManifest(manifest: PluginManifest, source: string): void {
   if (!validTypes.includes(manifest.type)) {
     throw new Error(
       `${source} has invalid type "${manifest.type}" — expected one of ${validTypes.join(', ')}`,
+    );
+  }
+}
+
+export class ChecksumMismatchError extends Error {}
+
+/**
+ * Verifies a discovered plugin's entry file against its manifest-declared `checksum` before
+ * that file is ever passed to importPluginEntry() and executed with full Node privilege.
+ *
+ * Policy: the checksum field is REQUIRED, not optional-if-present. There are zero real
+ * third-party plugins in production today (the plugins/ volume ships empty), so there is no
+ * backward-compatibility cost to refusing anything without one — and "load it anyway with a
+ * warning" is exactly the silent-trust behavior this check exists to remove. A missing or
+ * mismatched checksum throws ChecksumMismatchError; callers should catch it, log loudly, and
+ * skip that one plugin without aborting the rest of the load (see discovery.ts's loadPlugins).
+ */
+export async function verifyEntryChecksum(discovered: DiscoveredPlugin): Promise<void> {
+  const { manifest, entryPath } = discovered;
+  if (!manifest.checksum) {
+    throw new ChecksumMismatchError(
+      `plugin "${manifest.name}" has no "checksum" field in its manifest — refusing to load. ` +
+        `Compute one with: node -e "console.log(require('crypto').createHash('sha256').update(require('fs').readFileSync('${entryPath}')).digest('hex'))"`,
+    );
+  }
+
+  const contents = await readFile(entryPath);
+  const actual = createHash('sha256').update(contents).digest('hex');
+  if (actual !== manifest.checksum) {
+    throw new ChecksumMismatchError(
+      `plugin "${manifest.name}" checksum mismatch for ${entryPath}: ` +
+        `expected "${manifest.checksum}", got "${actual}" — the entry file may have been ` +
+        'tampered with or substituted since the checksum was set. Refusing to load.',
     );
   }
 }
