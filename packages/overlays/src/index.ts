@@ -37,6 +37,10 @@ const DIRECT_COMMAND_TARGET_OVERLAY: Record<string, string> = {
 };
 
 function handleCommand(command: OutboundCommand): void {
+  // subscribeToCommands is now the generic @streamtool/shared version (no target filtering,
+  // per docs/redis-streams-migration.md's Phase 0 consolidation) — filter to our own target here,
+  // same as twitch/tts/integrations' commands.ts already did before this consolidation.
+  if (command.target !== 'overlays') return;
   if (command.type === 'overlay.trigger') {
     handleOverlayTriggerCommand(command);
     return;

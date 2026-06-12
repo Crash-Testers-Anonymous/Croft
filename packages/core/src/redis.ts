@@ -1,52 +1,19 @@
-import {
+import type { Redis } from 'ioredis';
+
+// createRedisClients / publishEvent / subscribeToEvents / publishCommand / subscribeToCommands
+// moved to @streamtool/shared as part of docs/redis-streams-migration.md's Phase 0 (the wrapper
+// used to be duplicated independently across every service's own redis.ts). Re-exported here so
+// this file's other consumers (executor.ts, index.ts, plugins/builtin.ts, plugins/dispatch.ts,
+// http.ts) don't need an import-path change on top of everything else in this diff.
+export {
   COMMANDS_CHANNEL,
+  createRedisClients,
   type OutboundCommand,
-  STREAM_EVENTS_CHANNEL,
+  publishCommand,
+  publishEvent,
   type StreamEvent,
+  subscribeToEvents,
 } from '@streamtool/shared';
-import { Redis } from 'ioredis';
-
-export type { OutboundCommand };
-export { COMMANDS_CHANNEL };
-
-export function createRedisClients(url = process.env.REDIS_URL) {
-  if (!url) throw new Error('REDIS_URL is not set.');
-  const publisher = new Redis(url);
-  const subscriber = new Redis(url);
-  return { publisher, subscriber };
-}
-
-export async function publishCommand(publisher: Redis, command: OutboundCommand): Promise<void> {
-  await publisher.publish(COMMANDS_CHANNEL, JSON.stringify(command));
-}
-
-export async function publishEvent(
-  publisher: Redis,
-  event: Omit<StreamEvent, 'id' | 'timestamp'>,
-): Promise<void> {
-  const full: StreamEvent = {
-    ...event,
-    id: crypto.randomUUID(),
-    timestamp: new Date().toISOString(),
-  };
-  await publisher.publish(STREAM_EVENTS_CHANNEL, JSON.stringify(full));
-}
-
-export function subscribeToEvents(subscriber: Redis, onEvent: (event: StreamEvent) => void): void {
-  subscriber.subscribe(STREAM_EVENTS_CHANNEL, (err) => {
-    if (err) {
-      console.error(`[core] failed to subscribe to ${STREAM_EVENTS_CHANNEL}:`, err);
-    }
-  });
-  subscriber.on('message', (channel, message) => {
-    if (channel !== STREAM_EVENTS_CHANNEL) return;
-    try {
-      onEvent(JSON.parse(message) as StreamEvent);
-    } catch (err) {
-      console.error('[core] failed to parse StreamEvent from Redis:', err);
-    }
-  });
-}
 
 // --- Action cache invalidation (see repo.ts) ---
 //
