@@ -30,6 +30,13 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # appendonly/appendfsync: AOF durability, added alongside the Redis Streams dual-write
+    # (docs/redis-streams-migration.md Phase 1) — without it, a Redis crash between RDB
+    # snapshots can still lose recent XADDs (and PUBLISHes, though those were already
+    # best-effort). `everysec` is the standard durability/throughput tradeoff: fsyncs once a
+    # second instead of on every write, so worst case is up to ~1s of lost writes on a crash,
+    # not unbounded loss back to the last RDB snapshot.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
       - redis-data:/data
     healthcheck:
