@@ -2,9 +2,11 @@ import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import {
   COMMANDS_CHANNEL,
+  EVENTS_STREAM_MAXLEN,
   publishCommand,
   publishEvent,
   STREAM_EVENTS_CHANNEL,
+  STREAM_EVENTS_STREAM,
   subscribeToCommands,
   subscribeToEvents,
 } from './redis-bus.js';
@@ -17,6 +19,7 @@ function fakeRedis() {
   const emitter = new EventEmitter();
   return Object.assign(emitter, {
     publish: vi.fn().mockResolvedValue(1),
+    xadd: vi.fn().mockResolvedValue('1-0'),
     subscribe: vi.fn((_channel: string, cb?: (err: Error | null) => void) => cb?.(null)),
   });
 }
@@ -40,6 +43,41 @@ describe('publishEvent', () => {
     expect(parsed).toMatchObject(draft);
     expect(typeof parsed.id).toBe('string');
     expect(typeof parsed.timestamp).toBe('string');
+  });
+
+  it('also XADDs the same payload to the events stream, with approximate MAXLEN trimming', async () => {
+    const redis = fakeRedis();
+    const draft: Omit<StreamEvent, 'id' | 'timestamp'> = {
+      platform: 'twitch',
+      type: 'cheer',
+      source: { userId: '2', username: 'b', displayName: 'B' },
+      data: { bits: 100 },
+    };
+
+    await publishEvent(redis as never, draft);
+
+    expect(redis.xadd).toHaveBeenCalledTimes(1);
+    const [stream, ...rest] = redis.xadd.mock.calls[0];
+    expect(stream).toBe(STREAM_EVENTS_STREAM);
+    expect(rest).toEqual(['MAXLEN', '~', EVENTS_STREAM_MAXLEN, '*', 'data', expect.any(String)]);
+
+    const [, , , , , , dataField] = redis.xadd.mock.calls[0];
+    const parsed = JSON.parse(dataField as string);
+    expect(parsed).toMatchObject(draft);
+  });
+
+  it('sends the identical JSON payload to both PUBLISH and XADD', async () => {
+    const redis = fakeRedis();
+    await publishEvent(redis as never, {
+      platform: 'youtube',
+      type: 'superchat',
+      source: { userId: '3', username: 'c', displayName: 'C' },
+      data: { amount: 5 },
+    });
+
+    const publishedPayload = redis.publish.mock.calls[0][1];
+    const xaddPayload = redis.xadd.mock.calls[0][6];
+    expect(xaddPayload).toBe(publishedPayload);
   });
 });
 
