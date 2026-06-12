@@ -9,7 +9,7 @@ import {
   COMMANDS_CHANNEL,
   type OutboundCommand,
   type PlatformConnector,
-  STREAM_EVENTS_CHANNEL,
+  publishEvent,
   type StreamEvent,
 } from '@streamtool/shared';
 import { Redis } from 'ioredis';
@@ -51,13 +51,12 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
     this.publisher = new Redis(redisUrl);
     this.commandsSubscriber = new Redis(redisUrl);
 
+    // publishEvent now comes from @streamtool/shared (docs/redis-streams-migration.md Phase 0/1)
+    // — dual-writes PUBLISH streamtool:events and XADD streamtool:events:stream, replacing this
+    // connector's own inline id/timestamp-stamping closure that used to only PUBLISH.
     const publish = async (event: Omit<StreamEvent, 'id' | 'timestamp'>): Promise<void> => {
-      const full: StreamEvent = {
-        ...event,
-        id: crypto.randomUUID(),
-        timestamp: new Date().toISOString(),
-      };
-      await this.publisher?.publish(STREAM_EVENTS_CHANNEL, JSON.stringify(full));
+      if (!this.publisher) return;
+      await publishEvent(this.publisher, event);
     };
 
     const banManager = new BanManager(db);

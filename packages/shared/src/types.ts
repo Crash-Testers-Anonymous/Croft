@@ -121,6 +121,12 @@ export type UserLevel =
 /** Redis pub/sub channel every StreamEvent is published to. Downstream services subscribe here. */
 export const STREAM_EVENTS_CHANNEL = 'streamtool:events';
 
+/** Redis Stream every StreamEvent is also XADDed to (dual-write alongside STREAM_EVENTS_CHANNEL's
+ * PUBLISH — see docs/redis-streams-migration.md Phase 1). Nothing reads this yet; it exists so the
+ * stream-side tooling (XLEN/XRANGE/consumer lag) can be built and validated against real traffic
+ * before core's consumption moves over to it in Phase 2. */
+export const STREAM_EVENTS_STREAM = 'streamtool:events:stream';
+
 /** Redis pub/sub channel core dispatches outbound commands on. Connector/integration/tts/ai services subscribe and filter by `target`. */
 export const COMMANDS_CHANNEL = 'streamtool:commands';
 

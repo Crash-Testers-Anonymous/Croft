@@ -5,6 +5,7 @@ export * from './net-guard.js';
 export * from './plugin.js';
 export * from './plugin-loader.js';
 export * from './readiness.js';
+export * from './redis-bus.js';
 export * from './sandbox.js';
 export * from './shutdown.js';
 export * from './types.js';
