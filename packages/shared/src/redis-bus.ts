@@ -20,11 +20,20 @@ import {
   COMMANDS_CHANNEL,
   type OutboundCommand,
   STREAM_EVENTS_CHANNEL,
+  STREAM_EVENTS_STREAM,
   type StreamEvent,
 } from './types.js';
 
 export type { OutboundCommand, StreamEvent };
-export { COMMANDS_CHANNEL, STREAM_EVENTS_CHANNEL };
+export { COMMANDS_CHANNEL, STREAM_EVENTS_CHANNEL, STREAM_EVENTS_STREAM };
+
+/** Caps the events stream's length (approximate trimming via `~`, which lets Redis trim lazily
+ * in whole macro-nodes instead of an exact-length trim on every XADD). Sized for "how much
+ * history do we want survive-able across worst-case core downtime," not steady-state volume —
+ * 50,000 entries comfortably covers a multi-hour outage/deploy window even during a raid-driven
+ * event burst, while staying small enough that XRANGE/XLEN-based tooling and a future consumer
+ * group backlog stay cheap to reason about. See docs/redis-streams-migration.md Phase 1. */
+export const EVENTS_STREAM_MAXLEN = 50_000;
 
 /** Separate connections for pub vs sub — ioredis puts a subscriber connection into a mode
  * where it can only run (P)SUBSCRIBE/(P)UNSUBSCRIBE commands. */
@@ -39,6 +48,18 @@ export async function publishCommand(publisher: Redis, command: OutboundCommand)
   await publisher.publish(COMMANDS_CHANNEL, JSON.stringify(command));
 }
 
+/**
+ * Publishes a StreamEvent both ways during the Redis Streams migration's Phase 1 (dual-write,
+ * no consumer behavior change yet — see docs/redis-streams-migration.md):
+ *   - `PUBLISH streamtool:events` — the live path every current subscriber (core, overlays, ai)
+ *     still reads from via `subscribeToEvents` below. Unchanged from before this migration.
+ *   - `XADD streamtool:events:stream` — nothing reads this yet. It exists purely to prove every
+ *     publisher round-trips cleanly through XADD (payload size, encoding) and to give the stream-
+ *     side tooling (XLEN/XRANGE/consumer lag) real traffic to validate against before core's
+ *     consumption moves over to it in Phase 2.
+ * The two writes are independent — if XADD ever failed, core (still on SUBSCRIBE) would be
+ * unaffected either way, so this does not wrap them in any all-or-nothing transaction.
+ */
 export async function publishEvent(
   publisher: Redis,
   event: Omit<StreamEvent, 'id' | 'timestamp'>,
@@ -48,7 +69,17 @@ export async function publishEvent(
     id: crypto.randomUUID(),
     timestamp: new Date().toISOString(),
   };
-  await publisher.publish(STREAM_EVENTS_CHANNEL, JSON.stringify(full));
+  const payload = JSON.stringify(full);
+  await publisher.publish(STREAM_EVENTS_CHANNEL, payload);
+  await publisher.xadd(
+    STREAM_EVENTS_STREAM,
+    'MAXLEN',
+    '~',
+    EVENTS_STREAM_MAXLEN,
+    '*',
+    'data',
+    payload,
+  );
 }
 
 export function subscribeToEvents(subscriber: Redis, onEvent: (event: StreamEvent) => void): void {
