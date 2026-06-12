@@ -1,3 +1,7 @@
+### Version 0.1.6
+
+- Merge pull request 'feat: wire up chat/event log writers, stream sessions, and retention pruning (DB6)' (#31) from feat/event-chat-logging into main
+
 ### Version 0.1.5
 
 - fix: add real health/readiness probes, internal request timeouts, graceful shutdown
