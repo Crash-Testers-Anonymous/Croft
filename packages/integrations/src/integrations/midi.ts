@@ -7,9 +7,9 @@
  * connect time rather than persisting the index).
  */
 
+import midi from '@julusian/midi';
 import { asyncHandler } from '@streamtool/shared';
 import type { Router } from 'express';
-import midi from 'midi';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 
 interface MidiConfig {
