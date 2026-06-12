@@ -17,6 +17,15 @@ export interface PluginManifest {
   configSchema?: Record<string, unknown>;
   /** Optional path to namespaced Drizzle migrations this plugin owns. */
   migrations?: string;
+  /**
+   * SHA-256 hex digest of the `entry` file's contents, verified before that file is ever
+   * imported (see plugin-loader.ts's `verifyEntryChecksum`). Required for any plugin type that
+   * gets code-loaded from disk (currently just "action-step" — see
+   * packages/core/src/plugins/discovery.ts's LOADABLE_TYPES). This is a tamper/substitution
+   * check, not a trust decision: it only proves the file an operator already chose to trust
+   * hasn't silently changed since they computed this value. See docs/PLUGINS.md.
+   */
+  checksum?: string;
 }
 
 export interface PlatformConnector<TConfig = unknown> {
