@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { actionSteps, actions, pingDb, plugins, scheduledTriggers, triggers } from '@streamtool/db';
 import {
   asyncHandler,
+  createLogger,
   createReadinessHandler,
   requireServiceToken,
   resolveServiceToken,
@@ -15,6 +16,8 @@ import { listActionStepManifests } from './plugins/registry.js';
 import { publishActionsChanged, tryAcquireCooldown } from './redis.js';
 import * as repo from './repo.js';
 import { invalidateActionCache } from './repo.js';
+
+const log = createLogger('core');
 
 /** Any write that can change what loadEnabledEventActions returns must invalidate both this
  * process's cache and every other core replica's (see repo.ts / redis.ts). */
@@ -406,7 +409,7 @@ export function createHttpApp(deps: ExecutorDeps): Express {
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled
   // rejection from any route above would terminate the process (see packages/twitch/src/http.ts).
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('[core] http request failed:', err instanceof Error ? err.message : err);
+    log.error('http request failed', { error: err });
     if (!res.headersSent) {
       res.status(500).json({ error: 'internal error' });
     }

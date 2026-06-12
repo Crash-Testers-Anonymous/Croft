@@ -13,10 +13,12 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { constantTimeEqual, type StreamEvent } from '@streamtool/shared';
+import { constantTimeEqual, createLogger, type StreamEvent } from '@streamtool/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { ExecutorDeps } from './executor.js';
 import { runActionById } from './executor.js';
+
+const log = createLogger('core');
 
 interface ClientState {
   authenticated: boolean;
@@ -45,8 +47,8 @@ export function createWsServer(
           'generate one with `openssl rand -base64 32` and set CORE_WS_TOKEN in .env.',
       );
     }
-    console.warn(
-      '[core] CORE_WS_TOKEN is not set — WS server is UNAUTHENTICATED. Only acceptable for local development.',
+    log.warn(
+      'CORE_WS_TOKEN is not set — WS server is UNAUTHENTICATED. Only acceptable for local development.',
     );
   }
 
@@ -72,12 +74,12 @@ export function createWsServer(
     // An unhandled 'error' event on a ws socket is not caught anywhere else and would otherwise
     // crash the process — every socket needs its own listener even if all it does is log.
     socket.on('error', (err) => {
-      console.error('[core] ws client error:', err.message);
+      log.error('ws client error', { error: err });
     });
 
     socket.on('message', (raw) => {
       void handleMessage(socket, state, raw, deps, authToken).catch((err) => {
-        console.error('[core] ws message handling failed:', err);
+        log.error('ws message handling failed', { error: err });
       });
     });
 
@@ -85,7 +87,7 @@ export function createWsServer(
   });
 
   wss.on('error', (err) => {
-    console.error('[core] ws server error:', err.message);
+    log.error('ws server error', { error: err });
   });
 
   // Dead-connection detection — a half-open TCP connection (client's machine slept, network

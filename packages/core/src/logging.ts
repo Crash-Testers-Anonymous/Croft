@@ -12,9 +12,11 @@
  * take down action-trigger processing, which runs in the same event loop.
  */
 import type { Database } from '@streamtool/db';
-import type { StreamEvent } from '@streamtool/shared';
+import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { isLoggableEvent } from './event-log.js';
 import * as repo from './repo.js';
+
+const log = createLogger('core').child({ module: 'logging' });
 
 // In-memory cache of each platform's currently-open stream_sessions id, so the hot chat-message
 // path (one write per chat message when logging is enabled) doesn't do an extra SELECT per
@@ -96,7 +98,7 @@ export async function logInboundEvent(event: StreamEvent, db: Database): Promise
       });
     }
   } catch (err) {
-    console.error('[core:logging] failed to log inbound event:', err);
+    log.error('failed to log inbound event', { eventId: event.id, error: err });
   }
 }
 
