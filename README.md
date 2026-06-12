@@ -83,3 +83,8 @@ what's on disk) but are not activated — there's no connector/integration slot
 for core to load them into yet. See `packages/core/src/plugins/discovery.ts`
 for exactly what happens at startup, and `packages/shared/src/plugin.ts` for
 the manifest format.
+
+Any `action-step` plugin manifest must declare a `checksum` field (SHA-256 of
+its entry file) or it is refused at load time — see
+[`docs/PLUGINS.md`](docs/PLUGINS.md) for why, how to compute one, and what
+this check does and doesn't protect against.
