@@ -91,16 +91,16 @@ describe('logInboundEvent — chat message writer (opt-in)', () => {
     expect(insertEventSpy).not.toHaveBeenCalled();
   });
 
-  it('does not throw, and logs to console.error, if the DB write fails', async () => {
+  it('does not throw, and logs an error, if the DB write fails', async () => {
     mockSettings({ chatLoggingEnabled: true });
     vi.spyOn(repo, 'getOpenSessionId').mockResolvedValue(null);
     vi.spyOn(repo, 'insertChatMessage').mockRejectedValue(new Error('db unavailable'));
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
     await expect(
       logInboundEvent(makeEvent({ type: 'chat.message' }), fakeDb),
     ).resolves.toBeUndefined();
-    expect(consoleSpy).toHaveBeenCalled();
+    expect(stderrSpy).toHaveBeenCalled();
   });
 });
 

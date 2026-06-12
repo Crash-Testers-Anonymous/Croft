@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { closeDb, createDb } from '@streamtool/db';
-import { registerGracefulShutdown } from '@streamtool/shared';
+import { createLogger, registerGracefulShutdown } from '@streamtool/shared';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { createHttpApp } from './http.js';
@@ -17,6 +17,8 @@ import {
   startWatchTimeLoop,
 } from './scheduler.js';
 import { broadcastEvent, broadcastRaw, createWsServer } from './ws.js';
+
+const log = createLogger('core');
 
 const PORT = Number(process.env.PORT ?? 4000);
 const WS_AUTH_TOKEN = process.env.CORE_WS_TOKEN; // unset = no auth required outside production, see ws.ts
@@ -60,11 +62,11 @@ async function main() {
         const loadedActions = await repo.loadEnabledEventActions(db);
         await handleInboundEvent(event, loadedActions, deps);
       } catch (err) {
-        console.error('[core] error handling inbound event:', err);
+        log.error('error handling inbound event', { eventId: event.id, error: err });
       }
     });
     if (eventLimiter.pending > 0 && eventLimiter.pending % EVENT_BACKLOG_WARN_THRESHOLD === 0) {
-      console.warn(`[core] event handling backlog: ${eventLimiter.pending} events queued`);
+      log.warn('event handling backlog', { pending: eventLimiter.pending });
     }
   });
 
@@ -73,7 +75,7 @@ async function main() {
   const retentionPruneLoop = startRetentionPruneLoop(deps);
 
   server.listen(PORT, () => {
-    console.log(`[core] listening on :${PORT} (HTTP + WS at /ws)`);
+    log.info(`listening on :${PORT} (HTTP + WS at /ws)`, { port: PORT });
   });
 
   registerGracefulShutdown({
@@ -95,6 +97,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[core] fatal error during startup:', err);
+  log.error('fatal error during startup', { error: err });
   process.exit(1);
 });

@@ -1,3 +1,4 @@
+import { createLogger } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 
 // createRedisClients / publishEvent / subscribeToEvents / publishCommand / subscribeToCommands
@@ -15,6 +16,8 @@ export {
   subscribeToEvents,
 } from '@streamtool/shared';
 
+const log = createLogger('core');
+
 // --- Action cache invalidation (see repo.ts) ---
 //
 // The HTTP write paths invalidate their own process's in-memory cache
@@ -30,7 +33,7 @@ export async function publishActionsChanged(publisher: Redis): Promise<void> {
 
 export function subscribeToActionsChanged(subscriber: Redis, onChange: () => void): void {
   subscriber.subscribe(ACTIONS_CHANGED_CHANNEL, (err) => {
-    if (err) console.error(`[core] failed to subscribe to ${ACTIONS_CHANGED_CHANNEL}:`, err);
+    if (err) log.error(`failed to subscribe to ${ACTIONS_CHANGED_CHANNEL}`, { error: err });
   });
   subscriber.on('message', (channel) => {
     if (channel === ACTIONS_CHANGED_CHANNEL) onChange();

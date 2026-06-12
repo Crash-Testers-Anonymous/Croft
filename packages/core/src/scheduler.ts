@@ -5,10 +5,12 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@streamtool/db';
-import type { StreamEvent } from '@streamtool/shared';
+import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { sql } from 'drizzle-orm';
 import { type ExecutorDeps, runActionById } from './executor.js';
 import * as repo from './repo.js';
+
+const log = createLogger('core').child({ module: 'scheduler' });
 
 const SCHEDULER_POLL_MS = 5000;
 const WATCHTIME_TICK_MS = 60_000;
@@ -81,7 +83,7 @@ export function startScheduledTriggerLoop(deps: ExecutorDeps): NodeJS.Timeout {
         }
       });
     } catch (err) {
-      console.error('[core:scheduler] error running scheduled triggers:', err);
+      log.error('error running scheduled triggers', { error: err });
     } finally {
       running = false;
     }
@@ -114,7 +116,7 @@ export function startWatchTimeLoop(
         await repo.accrueWatchTimePoints(db, pointsPerTick);
       });
     } catch (err) {
-      console.error('[core:scheduler] error running watch-time accrual:', err);
+      log.error('error running watch-time accrual', { error: err });
     } finally {
       running = false;
     }
@@ -143,13 +145,15 @@ export function startRetentionPruneLoop(deps: ExecutorDeps): NodeJS.Timeout {
         const retentionDays = settings.retentionDays ?? DEFAULT_RETENTION_DAYS;
         const { chatMessagesDeleted, eventsDeleted } = await repo.pruneOldLogs(db, retentionDays);
         if (chatMessagesDeleted > 0 || eventsDeleted > 0) {
-          console.log(
-            `[core:scheduler] retention prune: deleted ${chatMessagesDeleted} chat message(s), ${eventsDeleted} event(s) older than ${retentionDays}d`,
-          );
+          log.info('retention prune completed', {
+            chatMessagesDeleted,
+            eventsDeleted,
+            retentionDays,
+          });
         }
       });
     } catch (err) {
-      console.error('[core:scheduler] error running retention prune:', err);
+      log.error('error running retention prune', { error: err });
     } finally {
       running = false;
     }
