@@ -10,6 +10,7 @@ import { extname } from 'node:path';
 import { type Database, pingDb } from '@streamtool/db';
 import {
   asyncHandler,
+  createLogger,
   createReadinessHandler,
   type Platform,
   requireServiceToken,
@@ -59,6 +60,8 @@ const upload = multer({
     cb(null, true);
   },
 });
+
+const log = createLogger('tts');
 
 export function createHttpApp(deps: HttpDeps): Express {
   const app = express();
@@ -238,7 +241,7 @@ export function createHttpApp(deps: HttpDeps): Express {
     if (err instanceof MulterError && err.code === 'LIMIT_FILE_SIZE') {
       return res.status(413).json({ error: 'file exceeds the 20MB SFX upload limit' });
     }
-    console.error('[tts] http request failed:', err instanceof Error ? err.message : err);
+    log.error('http request failed', { error: err });
     if (!res.headersSent) {
       res.status(500).json({ error: 'internal error' });
     }
