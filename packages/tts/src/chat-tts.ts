@@ -6,11 +6,18 @@
  * not an action-step dispatch.
  */
 import type { Database } from '@streamtool/db';
-import { STREAM_EVENTS_CHANNEL, type StreamEvent, type UserLevel } from '@streamtool/shared';
+import {
+  createLogger,
+  STREAM_EVENTS_CHANNEL,
+  type StreamEvent,
+  type UserLevel,
+} from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import type { PlaybackQueue } from './queue.js';
 import * as repo from './repo.js';
 import { getCachedTtsSettings } from './settings-cache.js';
+
+const log = createLogger('tts');
 
 const USER_LEVEL_RANK: Record<UserLevel, number> = {
   everyone: 0,
@@ -27,7 +34,7 @@ export function subscribeToChatMessages(
   queue: PlaybackQueue,
 ): void {
   subscriber.subscribe(STREAM_EVENTS_CHANNEL, (err) => {
-    if (err) console.error('[tts] failed to subscribe to events channel:', err);
+    if (err) log.error('failed to subscribe to events channel', { error: err });
   });
   subscriber.on('message', (channel, message) => {
     if (channel !== STREAM_EVENTS_CHANNEL) return;
@@ -41,7 +48,7 @@ export function subscribeToChatMessages(
     }
     if (event.type !== 'chat.message') return;
     void handleChatMessage(event, db, queue).catch((err) =>
-      console.error('[tts] chat TTS handling failed:', err),
+      log.error('chat TTS handling failed', { eventId: event.id, error: err }),
     );
   });
 }

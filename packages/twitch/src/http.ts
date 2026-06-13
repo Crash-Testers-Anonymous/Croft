@@ -7,6 +7,7 @@
 import { type Database, pingDb, schema } from '@streamtool/db';
 import {
   asyncHandler,
+  createLogger,
   createReadinessHandler,
   requireServiceToken,
   resolveServiceToken,
@@ -15,6 +16,8 @@ import type { ApiClient } from '@twurple/api';
 import { eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import * as api from './api.js';
+
+const log = createLogger('twitch');
 
 export interface HttpDeps {
   db: Database;
@@ -153,7 +156,7 @@ export function createHttpApp(deps: HttpDeps): Express {
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this,
   // an unhandled rejection from any route above would terminate the process.
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('[twitch] http request failed:', err instanceof Error ? err.message : err);
+    log.error('http request failed', { error: err });
     if (!res.headersSent) {
       res.status(500).json({ error: 'internal error' });
     }

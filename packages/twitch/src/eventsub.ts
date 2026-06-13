@@ -5,12 +5,14 @@
  * reconnect semantics correctly. Registers every Phase 3 subscription type
  * and normalizes each typed event to a StreamEvent.
  */
-import type { StreamEvent } from '@streamtool/shared';
+import { createLogger, type StreamEvent } from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import { EventSubWsListener } from '@twurple/eventsub-ws';
 import type { Redis } from 'ioredis';
 import * as normalize from './normalize.js';
 import { publishEvent } from './redis.js';
+
+const log = createLogger('twitch');
 
 type Draft = Omit<StreamEvent, 'id' | 'timestamp'>;
 
@@ -37,7 +39,7 @@ export class EventSubClient {
 
   private publish(draft: Draft): void {
     void publishEvent(this.publisher, draft).catch((err) =>
-      console.error('[twitch] failed to publish EventSub event:', err),
+      log.error('failed to publish EventSub event', { error: err }),
     );
   }
 

@@ -10,9 +10,11 @@
  * cached-failure backoff, and per-user/per-intent token resolution correctly.
  */
 import { type Database, schema } from '@streamtool/db';
-import { decryptSecret, encryptSecret } from '@streamtool/shared';
+import { createLogger, decryptSecret, encryptSecret } from '@streamtool/shared';
 import { type AccessToken, RefreshingAuthProvider } from '@twurple/auth';
 import { and, eq } from 'drizzle-orm';
+
+const log = createLogger('twitch');
 
 export type AccountRole = 'streamer' | 'bot';
 
@@ -119,9 +121,7 @@ export async function buildAuth(db: Database): Promise<TwitchAuth | null> {
       db,
       userId === streamerRow.externalUserId ? 'streamer' : 'bot',
       token,
-    ).catch((err) =>
-      console.error(`[twitch] failed to persist refreshed token for ${userId}:`, err),
-    );
+    ).catch((err) => log.error('failed to persist refreshed token', { userId, error: err }));
   });
 
   authProvider.addUser(streamerRow.externalUserId, toAccessToken(streamerRow), ['streamer']);

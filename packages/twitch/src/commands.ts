@@ -4,11 +4,13 @@
  * COMMANDS_CHANNEL/OutboundCommand now come from @streamtool/shared —
  * canonicalized there by PR #3, which has merged to main.
  */
-import { COMMANDS_CHANNEL, type OutboundCommand } from '@streamtool/shared';
+import { COMMANDS_CHANNEL, createLogger, type OutboundCommand } from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import type { Redis } from 'ioredis';
 import * as api from './api.js';
 import type { TwitchChatClient } from './chat.js';
+
+const log = createLogger('twitch');
 
 export interface CommandDeps {
   broadcasterId: string;
@@ -20,7 +22,7 @@ export interface CommandDeps {
 
 export function subscribeToCommands(subscriber: Redis, deps: CommandDeps): void {
   subscriber.subscribe(COMMANDS_CHANNEL, (err) => {
-    if (err) console.error('[twitch] failed to subscribe to commands channel:', err);
+    if (err) log.error('failed to subscribe to commands channel', { error: err });
   });
   subscriber.on('message', (channel, message) => {
     if (channel !== COMMANDS_CHANNEL) return;
@@ -37,7 +39,7 @@ export function subscribeToCommands(subscriber: Redis, deps: CommandDeps): void 
     }
     if (command.target !== 'twitch') return;
     void handleCommand(command, deps).catch((err) =>
-      console.error(`[twitch] command ${command.type} failed:`, err),
+      log.error('command failed', { commandType: command.type, error: err }),
     );
   });
 }
