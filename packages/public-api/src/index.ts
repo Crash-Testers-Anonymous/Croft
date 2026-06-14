@@ -1,11 +1,18 @@
-import { registerGracefulShutdown } from '@streamtool/shared';
+import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/shared';
 import { config } from './config.js';
 import { createHttpApp } from './http.js';
+
+const log = createLogger('public-api');
+
+await initOtel('public-api');
 
 const app = createHttpApp();
 
 const server = app.listen(config.port, () => {
-  console.log(`[public-api] listening on :${config.port} (core: ${config.coreUrl})`);
+  log.info(`listening on :${config.port} (core: ${config.coreUrl})`, {
+    port: config.port,
+    coreUrl: config.coreUrl,
+  });
 });
 
 // No Postgres/Redis here to close (see config.ts) — this is just "stop accepting new viewer

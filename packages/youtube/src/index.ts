@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { closeDb, createDb, pingDb } from '@streamtool/db';
 import {
   createReadinessHandler,
+  initOtel,
   registerGracefulShutdown,
   STREAM_EVENTS_CHANNEL,
 } from '@streamtool/shared';
@@ -13,6 +14,7 @@ import { YOUTUBE_SETUP_DOCS } from './setup-docs.js';
 const REDIS_URL = process.env.REDIS_URL;
 
 async function main() {
+  await initOtel('youtube');
   if (!REDIS_URL) throw new Error('REDIS_URL is not set.');
 
   const db = createDb();

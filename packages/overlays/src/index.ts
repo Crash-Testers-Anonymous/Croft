@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { type OutboundCommand, registerGracefulShutdown } from '@streamtool/shared';
+import { initOtel, type OutboundCommand, registerGracefulShutdown } from '@streamtool/shared';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
 import { createHttpApp } from './http.js';
@@ -50,6 +50,7 @@ function handleCommand(command: OutboundCommand): void {
 }
 
 async function main() {
+  await initOtel('overlays');
   const db = createDb();
   const { eventsSubscriber, commandsSubscriber } = createRedisClients();
 

@@ -4,7 +4,12 @@
  */
 import type { Database } from '@streamtool/db';
 import { actions as actionsTable } from '@streamtool/db';
-import { type ActionStepContext, createLogger, type StreamEvent } from '@streamtool/shared';
+import {
+  type ActionStepContext,
+  createLogger,
+  recordActionStepFailure,
+  type StreamEvent,
+} from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { type ConditionNode, evaluateConditionTree } from './conditions.js';
@@ -76,6 +81,7 @@ export async function runAction(
     ranSteps++;
     if (!result.ok) {
       context.log(`step "${step.stepType}" failed on action ${action.id}: ${result.error}`);
+      recordActionStepFailure(step.stepType);
       return { ok: false, ranSteps };
     }
     // `conditional` steps short-circuit the rest of the chain when they don't match.

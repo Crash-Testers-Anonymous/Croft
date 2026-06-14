@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { createLogger, registerGracefulShutdown } from '@streamtool/shared';
+import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/shared';
 import { ApiClient } from '@twurple/api';
 import { buildAuth } from './auth.js';
 import { TwitchConnector } from './connector.js';
@@ -11,6 +11,7 @@ const REDIS_URL = process.env.REDIS_URL;
 const log = createLogger('twitch');
 
 async function main() {
+  await initOtel('twitch');
   const db = createDb();
   const connector = new TwitchConnector();
 
