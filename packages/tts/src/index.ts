@@ -1,6 +1,12 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { registerGracefulShutdown } from '@streamtool/shared';
+import {
+  createLogger,
+  initOtel,
+  recordTtsPlaybackFailure,
+  registerGracefulShutdown,
+  setTtsQueueDepth,
+} from '@streamtool/shared';
 import { ensureAudioDirs, sweepOrphanedCacheFiles } from './audio.js';
 import { subscribeToChatMessages } from './chat-tts.js';
 import { subscribeToCommands } from './commands.js';
@@ -10,6 +16,7 @@ import { PlaybackQueue, type QueueState } from './queue.js';
 import { createRedisClients, publishQueueUpdate, toQueueSummary } from './redis.js';
 import { recordHistory } from './repo.js';
 
+const log = createLogger('tts');
 const PORT = Number(process.env.PORT ?? 4005);
 /** Caps how often the full queue state is turned into a Redis publish — a raid enqueuing hundreds of chat TTS items per second shouldn't turn into hundreds of publishes per second. */
 const QUEUE_UPDATE_THROTTLE_MS = 250;
@@ -52,6 +59,7 @@ function throttle<T>(fn: (arg: T) => void, intervalMs: number): (arg: T) => void
 }
 
 async function main() {
+  await initOtel('tts');
   await ensureAudioDirs();
   await sweepOrphanedCacheFiles();
 
@@ -60,7 +68,7 @@ async function main() {
 
   const throttledPublish = throttle((summary: ReturnType<typeof toQueueSummary>) => {
     void publishQueueUpdate(publisher, summary).catch((err) =>
-      console.error('[tts] failed to publish queue update:', err),
+      log.error('failed to publish queue update', { error: err }),
     );
   }, QUEUE_UPDATE_THROTTLE_MS);
 
@@ -68,17 +76,27 @@ async function main() {
     resolveAudio: createAudioResolver(db, publisher),
     onHistory: (item) => {
       void recordHistory(db, item.type, item.payload).catch((err) =>
-        console.error('[tts] failed to record queue history:', err),
+        log.error('failed to record queue history', { itemId: item.id, error: err }),
       );
     },
     onUpdate: (state: QueueState) => {
+      setTtsQueueDepth(state.pending.length);
       throttledPublish(toQueueSummary(state));
     },
     onError: (item, err) => {
-      console.error(`[tts] failed to resolve audio for ${item.type} item ${item.id}:`, err);
+      recordTtsPlaybackFailure(item.type);
+      log.error('failed to resolve audio for queue item', {
+        itemType: item.type,
+        itemId: item.id,
+        error: err,
+      });
     },
     onDropped: (item) => {
-      console.warn(`[tts] queue full — dropped ${item.type} item ${item.id} (${item.priority})`);
+      log.warn('queue full — dropped item', {
+        itemType: item.type,
+        itemId: item.id,
+        priority: item.priority,
+      });
     },
   });
 
@@ -88,7 +106,7 @@ async function main() {
   const app = createHttpApp({ db, queue, redisPublisher: publisher });
   const server = createServer(app);
   server.listen(PORT, () => {
-    console.log(`[tts] listening on :${PORT}`);
+    log.info(`listening on :${PORT}`, { port: PORT });
   });
 
   registerGracefulShutdown({
@@ -107,9 +125,9 @@ async function main() {
           queue.waitForIdle(),
           new Promise<void>((resolve) => {
             const timer = setTimeout(() => {
-              console.warn(
-                `[tts] queue still draining after ${SHUTDOWN_QUEUE_DRAIN_TIMEOUT_MS}ms — giving up and shutting down anyway`,
-              );
+              log.warn('queue still draining — giving up and shutting down anyway', {
+                drainTimeoutMs: SHUTDOWN_QUEUE_DRAIN_TIMEOUT_MS,
+              });
               resolve();
             }, SHUTDOWN_QUEUE_DRAIN_TIMEOUT_MS);
             timer.unref();
@@ -123,6 +141,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[tts] fatal error during startup:', err);
+  log.error('fatal error during startup', { error: err });
   process.exit(1);
 });

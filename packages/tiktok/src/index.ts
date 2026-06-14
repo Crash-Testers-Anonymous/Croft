@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { closeDb, createDb, pingDb } from '@streamtool/db';
 import {
   createReadinessHandler,
+  initOtel,
   type ReadinessCheck,
   registerGracefulShutdown,
   STREAM_EVENTS_CHANNEL,
@@ -15,6 +16,7 @@ const REDIS_URL = process.env.REDIS_URL;
 const CONFIG_POLL_MS = Number(process.env.TIKTOK_CONFIG_POLL_MS ?? 30_000);
 
 async function main() {
+  await initOtel('tiktok');
   const db = createDb();
   const connector = new TikTokConnector();
 

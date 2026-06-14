@@ -21,6 +21,7 @@
  *      rolling deploy into a hung pod k8s has to SIGKILL anyway).
  */
 import type { Server } from 'node:http';
+import { createLogger } from './logger.js';
 
 export interface RedisLike {
   quit: () => Promise<unknown>;
@@ -56,19 +57,18 @@ function closeServer(server: Server): Promise<void> {
  * once per process, after the HTTP server is listening. */
 export function registerGracefulShutdown(opts: ShutdownOptions): void {
   const { serviceName, server, onStop = [], redisClients = [], pgPool, deadlineMs = 10_000 } = opts;
+  const log = createLogger(serviceName);
   let shuttingDown = false;
 
   async function shutdown(signal: string): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(
-      `[${serviceName}] received ${signal}, shutting down gracefully (deadline ${deadlineMs}ms)...`,
-    );
+    log.info('received signal, shutting down gracefully', { signal, deadlineMs });
 
     // Belt-and-braces against any step below hanging forever — server.close()'s drain, a stuck
     // Redis QUIT, or an onStop hook that never resolves.
     const forceExitTimer = setTimeout(() => {
-      console.error(`[${serviceName}] graceful shutdown deadline exceeded — forcing exit`);
+      log.error('graceful shutdown deadline exceeded — forcing exit', { deadlineMs });
       process.exit(1);
     }, deadlineMs);
     forceExitTimer.unref();
@@ -82,7 +82,7 @@ export function registerGracefulShutdown(opts: ShutdownOptions): void {
         onStop.map((stop) =>
           Promise.resolve()
             .then(stop)
-            .catch((err) => console.error(`[${serviceName}] error in shutdown hook:`, err)),
+            .catch((err) => log.error('error in shutdown hook', { error: err })),
         ),
       );
 
@@ -90,24 +90,20 @@ export function registerGracefulShutdown(opts: ShutdownOptions): void {
 
       await Promise.all(
         redisClients.map((r) =>
-          r
-            .quit()
-            .catch((err) => console.error(`[${serviceName}] error closing redis client:`, err)),
+          r.quit().catch((err) => log.error('error closing redis client', { error: err })),
         ),
       );
 
       if (pgPool) {
-        await pgPool
-          .end()
-          .catch((err) => console.error(`[${serviceName}] error closing postgres pool:`, err));
+        await pgPool.end().catch((err) => log.error('error closing postgres pool', { error: err }));
       }
 
       clearTimeout(forceExitTimer);
-      console.log(`[${serviceName}] shutdown complete`);
+      log.info('shutdown complete');
       process.exit(0);
     } catch (err) {
       clearTimeout(forceExitTimer);
-      console.error(`[${serviceName}] error during shutdown:`, err);
+      log.error('error during shutdown', { error: err });
       process.exit(1);
     }
   }

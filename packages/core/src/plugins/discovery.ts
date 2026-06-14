@@ -22,12 +22,15 @@ import { plugins as pluginsTable } from '@streamtool/db';
 import {
   type ActionStep,
   ChecksumMismatchError,
+  createLogger,
   type DiscoveredPlugin,
   discoverPlugins,
   importPluginEntry,
   verifyEntryChecksum,
 } from '@streamtool/shared';
 import { registerActionStep } from './registry.js';
+
+const log = createLogger('core').child({ module: 'plugins' });
 
 const LOADABLE_TYPES = new Set(['action-step']);
 
@@ -61,7 +64,7 @@ export async function loadPlugins(db: Database, pluginsDir: string): Promise<voi
   const discovered = await discoverPlugins(pluginsDir);
   if (discovered.length === 0) return;
 
-  console.log(`[plugins] found ${discovered.length} plugin(s) under ${pluginsDir}`);
+  log.info('discovered plugins', { count: discovered.length, pluginsDir });
 
   for (const found of discovered) {
     const { manifest, entryPath, dir } = found;
@@ -69,20 +72,24 @@ export async function loadPlugins(db: Database, pluginsDir: string): Promise<voi
     try {
       enabled = await recordPlugin(db, found);
     } catch (err) {
-      console.error(`[plugins] failed to record "${manifest.name}" in the plugins table:`, err);
+      log.error('failed to record plugin in the plugins table', {
+        pluginName: manifest.name,
+        error: err,
+      });
       continue;
     }
 
     if (!LOADABLE_TYPES.has(manifest.type)) {
-      console.warn(
-        `[plugins] "${manifest.name}" (${dir}) is type "${manifest.type}" — core does not load ` +
-          'that type at runtime yet (only "action-step" is wired up). Listed in the Dashboard, inactive.',
-      );
+      log.warn('plugin type not loadable by core at runtime — listed in Dashboard, inactive', {
+        pluginName: manifest.name,
+        pluginDir: dir,
+        pluginType: manifest.type,
+      });
       continue;
     }
 
     if (!enabled) {
-      console.log(`[plugins] "${manifest.name}" is disabled — skipping load.`);
+      log.info('plugin is disabled — skipping load', { pluginName: manifest.name });
       continue;
     }
 
@@ -93,9 +100,12 @@ export async function loadPlugins(db: Database, pluginsDir: string): Promise<voi
       await verifyEntryChecksum(found);
     } catch (err) {
       if (err instanceof ChecksumMismatchError) {
-        console.error(`[plugins] REFUSING to load "${manifest.name}": ${err.message}`);
+        log.error(`REFUSING to load "${manifest.name}"`, { pluginName: manifest.name, error: err });
       } else {
-        console.error(`[plugins] failed to verify checksum for "${manifest.name}":`, err);
+        log.error(`failed to verify checksum for "${manifest.name}"`, {
+          pluginName: manifest.name,
+          error: err,
+        });
       }
       continue;
     }
@@ -103,16 +113,16 @@ export async function loadPlugins(db: Database, pluginsDir: string): Promise<voi
     try {
       const entry = await importPluginEntry<unknown>(entryPath);
       if (!isActionStep(entry)) {
-        console.warn(
-          `[plugins] "${manifest.name}" entry at ${entryPath} does not export a valid ActionStep ` +
-            '(expected a default export shaped { type, schema, execute }) — skipping.',
+        log.warn(
+          'plugin entry does not export a valid ActionStep (expected a default export shaped { type, schema, execute }) — skipping',
+          { pluginName: manifest.name, entryPath },
         );
         continue;
       }
       registerActionStep(manifest, entry);
-      console.log(`[plugins] loaded action-step plugin "${manifest.name}" -> "${entry.type}"`);
+      log.info('loaded action-step plugin', { pluginName: manifest.name, stepType: entry.type });
     } catch (err) {
-      console.error(`[plugins] failed to load "${manifest.name}" from ${entryPath}:`, err);
+      log.error('failed to load plugin', { pluginName: manifest.name, entryPath, error: err });
     }
   }
 }

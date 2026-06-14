@@ -1,4 +1,4 @@
-import { asyncHandler, createReadinessHandler } from '@streamtool/shared';
+import { asyncHandler, createLogger, createReadinessHandler } from '@streamtool/shared';
 import cookieParser from 'cookie-parser';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { config } from './config.js';
@@ -6,6 +6,8 @@ import { CoreApiError, coreApi } from './coreClient.js';
 import { requireViewer, resolveViewer } from './identity.js';
 import { rateLimit } from './rateLimit.js';
 import { logout, twitchCallback, twitchLogin } from './twitchOAuth.js';
+
+const log = createLogger('public-api');
 
 function cors(req: Request, res: Response, next: NextFunction): void {
   const origin = req.header('origin');
@@ -158,11 +160,11 @@ export function createHttpApp(): Express {
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof CoreApiError) {
-      console.error(`[public-api] core request failed: ${err.status}`, err.body);
+      log.error('core request failed', { status: err.status, body: err.body });
       res.status(502).json({ error: 'Upstream (core) request failed.' });
       return;
     }
-    console.error('[public-api] http request failed:', err instanceof Error ? err.message : err);
+    log.error('http request failed', { error: err });
     if (!res.headersSent) {
       res.status(500).json({ error: 'internal error' });
     }

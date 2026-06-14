@@ -8,11 +8,13 @@
  * `isLiveConnected()` for the health endpoint.
  */
 import type { Database } from '@streamtool/db';
-import type { PlatformConnector } from '@streamtool/shared';
+import { createLogger, type PlatformConnector, setConnectorState } from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { ConnectionManager } from './connection-manager.js';
 import { LiveConnectorAdapter } from './live-connector-adapter.js';
 import { loadTikTokAccount } from './repo.js';
+
+const log = createLogger('tiktok');
 
 export interface TikTokConnectorConfig {
   db: Database;
@@ -31,16 +33,23 @@ export class TikTokConnector implements PlatformConnector<TikTokConnectorConfig>
   private connected = false;
 
   async connect(config: TikTokConnectorConfig): Promise<void> {
-    this.db = config.db;
-    this.publisher = new Redis(config.redisUrl);
+    setConnectorState('tiktok', 'connecting');
+    try {
+      this.db = config.db;
+      this.publisher = new Redis(config.redisUrl);
 
-    await this.syncConfig();
-    this.pollTimer = setInterval(() => {
-      this.syncConfig().catch((err) => console.error('[tiktok] config sync failed:', err));
-    }, config.configPollMs ?? DEFAULT_CONFIG_POLL_MS);
-    this.pollTimer.unref();
+      await this.syncConfig();
+      this.pollTimer = setInterval(() => {
+        this.syncConfig().catch((err) => log.error('config sync failed', { error: err }));
+      }, config.configPollMs ?? DEFAULT_CONFIG_POLL_MS);
+      this.pollTimer.unref();
 
-    this.connected = true;
+      this.connected = true;
+      setConnectorState('tiktok', 'connected');
+    } catch (err) {
+      setConnectorState('tiktok', 'error');
+      throw err;
+    }
   }
 
   async disconnect(): Promise<void> {
@@ -51,6 +60,7 @@ export class TikTokConnector implements PlatformConnector<TikTokConnectorConfig>
     await this.publisher?.quit();
     this.publisher = null;
     this.connected = false;
+    setConnectorState('tiktok', 'disconnected');
   }
 
   isConnected(): boolean {
@@ -68,7 +78,7 @@ export class TikTokConnector implements PlatformConnector<TikTokConnectorConfig>
 
     if (!account) {
       if (this.manager) {
-        console.log('[tiktok] platform account removed — disconnecting');
+        log.info('platform account removed — disconnecting');
         await this.manager.stop();
         this.manager = null;
       }
@@ -76,7 +86,7 @@ export class TikTokConnector implements PlatformConnector<TikTokConnectorConfig>
     }
 
     if (!this.manager) {
-      console.log(`[tiktok] connecting to @${account.username}`);
+      log.info('connecting to platform account', { username: account.username });
       this.manager = new ConnectionManager(
         new LiveConnectorAdapter(),
         this.publisher,

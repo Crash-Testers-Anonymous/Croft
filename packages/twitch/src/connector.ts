@@ -6,6 +6,7 @@
  */
 import type { Database } from '@streamtool/db';
 import type { PlatformConnector } from '@streamtool/shared';
+import { setConnectorState } from '@streamtool/shared';
 import { ApiClient } from '@twurple/api';
 import { Redis } from 'ioredis';
 import { buildAuth } from './auth.js';
@@ -26,6 +27,17 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
   private connected = false;
 
   async connect(config: TwitchConnectorConfig): Promise<void> {
+    setConnectorState('twitch', 'connecting');
+    try {
+      await this.doConnect(config);
+      setConnectorState('twitch', 'connected');
+    } catch (err) {
+      setConnectorState('twitch', 'error');
+      throw err;
+    }
+  }
+
+  private async doConnect(config: TwitchConnectorConfig): Promise<void> {
     const { db, redisUrl } = config;
 
     const auth = await buildAuth(db);
@@ -82,6 +94,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
     await this.subscriber?.quit();
     await this.publisher?.quit();
     this.connected = false;
+    setConnectorState('twitch', 'disconnected');
   }
 
   isConnected(): boolean {

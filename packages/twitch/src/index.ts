@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { registerGracefulShutdown } from '@streamtool/shared';
+import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/shared';
 import { ApiClient } from '@twurple/api';
 import { buildAuth } from './auth.js';
 import { TwitchConnector } from './connector.js';
@@ -8,8 +8,10 @@ import { createHttpApp } from './http.js';
 
 const PORT = Number(process.env.PORT ?? 4001);
 const REDIS_URL = process.env.REDIS_URL;
+const log = createLogger('twitch');
 
 async function main() {
+  await initOtel('twitch');
   const db = createDb();
   const connector = new TwitchConnector();
 
@@ -19,13 +21,13 @@ async function main() {
   if (auth && REDIS_URL) {
     try {
       await connector.connect({ db, redisUrl: REDIS_URL });
-      console.log('[twitch] connected: EventSub + chat + command dispatch live');
+      log.info('connected: EventSub + chat + command dispatch live');
     } catch (err) {
-      console.error('[twitch] failed to connect:', err);
+      log.error('failed to connect', { error: err });
     }
   } else {
-    console.warn(
-      '[twitch] no streamer account connected yet — connect one via the Dashboard. HTTP API still serving.',
+    log.warn(
+      'no streamer account connected yet — connect one via the Dashboard. HTTP API still serving.',
     );
   }
 
@@ -36,7 +38,7 @@ async function main() {
   });
   const server = createServer(app);
   server.listen(PORT, () => {
-    console.log(`[twitch] listening on :${PORT}`);
+    log.info(`listening on :${PORT}`, { port: PORT });
   });
 
   registerGracefulShutdown({
@@ -48,6 +50,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[twitch] fatal error during startup:', err);
+  log.error('fatal error during startup', { error: err });
   process.exit(1);
 });

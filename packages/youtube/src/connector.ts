@@ -7,10 +7,12 @@
 import type { Database } from '@streamtool/db';
 import {
   COMMANDS_CHANNEL,
+  createLogger,
   type OutboundCommand,
   type PlatformConnector,
   publishEvent,
   type StreamEvent,
+  setConnectorState,
 } from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { BanManager } from './ban-manager.js';
@@ -18,6 +20,8 @@ import { createCommandHandler } from './commands.js';
 import { type GoogleAccountAuth, loadGoogleAccounts } from './google-auth.js';
 import { YoutubeChatPoller } from './poller.js';
 import { ChatSendLimiter } from './rate-limiter.js';
+
+const log = createLogger('youtube');
 
 export interface YoutubeConnectorConfig {
   db: Database;
@@ -33,6 +37,22 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
   private connected = false;
 
   async connect(config: YoutubeConnectorConfig): Promise<void> {
+    setConnectorState('youtube', 'connecting');
+    try {
+      await this.doConnect(config);
+      if (this.connected) {
+        setConnectorState('youtube', 'connected');
+      } else {
+        // No streamer account configured yet — not an error, but not "connected" either.
+        setConnectorState('youtube', 'disconnected');
+      }
+    } catch (err) {
+      setConnectorState('youtube', 'error');
+      throw err;
+    }
+  }
+
+  private async doConnect(config: YoutubeConnectorConfig): Promise<void> {
     const { db, redisUrl } = config;
 
     this.accounts = await loadGoogleAccounts(db);
@@ -40,10 +60,8 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
     const botAuth = this.accounts.find((a) => a.role === 'bot') ?? null;
 
     if (!streamerAuth) {
-      console.warn(
-        '[youtube] no streamer platform_accounts row with a BYO OAuth client configured — ' +
-          'connect YouTube from the Dashboard (see GET /setup). This connector stays ' +
-          'disconnected until one is added.',
+      log.warn(
+        'no streamer platform_accounts row with a BYO OAuth client configured — connect YouTube from the Dashboard (see GET /setup). This connector stays disconnected until one is added.',
       );
       return;
     }
@@ -76,7 +94,7 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
     });
 
     this.commandsSubscriber.subscribe(COMMANDS_CHANNEL, (err) => {
-      if (err) console.error(`[youtube] failed to subscribe to ${COMMANDS_CHANNEL}:`, err);
+      if (err) log.error(`failed to subscribe to ${COMMANDS_CHANNEL}`, { error: err });
     });
     this.commandsSubscriber.on('message', (channel, message) => {
       if (channel !== COMMANDS_CHANNEL) return;
@@ -84,14 +102,11 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
       try {
         command = JSON.parse(message) as OutboundCommand;
       } catch (err) {
-        console.error('[youtube] failed to parse command from Redis:', err);
+        log.error('failed to parse command from Redis', { error: err });
         return;
       }
       handleCommand(command).catch((err) => {
-        console.error(
-          `[youtube] error handling command "${command.type}":`,
-          err instanceof Error ? err.message : err,
-        );
+        log.error('error handling command', { commandType: command.type, error: err });
       });
     });
 
@@ -110,6 +125,7 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
     await this.commandsSubscriber?.quit();
     await this.publisher?.quit();
     this.connected = false;
+    setConnectorState('youtube', 'disconnected');
   }
 
   isConnected(): boolean {

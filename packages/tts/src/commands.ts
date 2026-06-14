@@ -2,14 +2,16 @@
  * Consumes OutboundCommands core dispatches with target: 'tts' — tts.speak,
  * sfx.play, media.play (see packages/core/src/plugins/dispatch.ts).
  */
-import { COMMANDS_CHANNEL, type OutboundCommand } from '@streamtool/shared';
+import { COMMANDS_CHANNEL, createLogger, type OutboundCommand } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { isValidYoutubeUrl } from './media.js';
 import type { PlaybackQueue, QueuePriority } from './queue.js';
 
+const log = createLogger('tts');
+
 export function subscribeToCommands(subscriber: Redis, queue: PlaybackQueue): void {
   subscriber.subscribe(COMMANDS_CHANNEL, (err) => {
-    if (err) console.error('[tts] failed to subscribe to commands channel:', err);
+    if (err) log.error('failed to subscribe to commands channel', { error: err });
   });
   subscriber.on('message', (channel, message) => {
     if (channel !== COMMANDS_CHANNEL) return;
@@ -38,7 +40,7 @@ function handleCommand(command: OutboundCommand, queue: PlaybackQueue): void {
     case 'tts.speak': {
       const text = String(payload.text ?? '').trim();
       if (!text) {
-        console.warn('[tts] tts.speak dropped — empty text');
+        log.warn('tts.speak dropped — empty text');
         return;
       }
       queue.enqueue('tts', priority, payload);
@@ -46,7 +48,7 @@ function handleCommand(command: OutboundCommand, queue: PlaybackQueue): void {
     }
     case 'sfx.play': {
       if (!payload.sfxId) {
-        console.warn('[tts] sfx.play dropped — missing payload.sfxId');
+        log.warn('sfx.play dropped — missing payload.sfxId');
         return;
       }
       queue.enqueue('sfx', priority, payload);
@@ -55,14 +57,14 @@ function handleCommand(command: OutboundCommand, queue: PlaybackQueue): void {
     case 'media.play': {
       const url = String(payload.url ?? '');
       if (!isValidYoutubeUrl(url)) {
-        console.warn(`[tts] media.play dropped — not a YouTube URL: ${url}`);
+        log.warn('media.play dropped — not a YouTube URL', { url });
         return;
       }
       queue.enqueue('media', priority, payload);
       return;
     }
     default:
-      console.warn(`[tts] unhandled command type "${type}"`);
+      log.warn('unhandled command type', { commandType: type });
   }
 }
 

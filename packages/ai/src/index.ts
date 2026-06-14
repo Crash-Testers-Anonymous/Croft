@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { registerGracefulShutdown } from '@streamtool/shared';
+import { initOtel, registerGracefulShutdown } from '@streamtool/shared';
 import { handleAiCommand } from './commands.js';
 import { loadEngineConfigFromEnv, resolveChatEngine } from './engines/index.js';
 import { handleStreamEvent } from './events.js';
@@ -15,6 +15,7 @@ const PORT = Number(process.env.PORT ?? 4006);
 const SESSION_ID = randomUUID();
 
 async function main() {
+  await initOtel('ai');
   const db = createDb();
   const { publisher, subscriber } = createRedisClients();
 
