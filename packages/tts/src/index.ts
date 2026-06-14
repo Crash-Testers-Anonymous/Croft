@@ -1,6 +1,12 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { createLogger, registerGracefulShutdown } from '@streamtool/shared';
+import {
+  createLogger,
+  initOtel,
+  recordTtsPlaybackFailure,
+  registerGracefulShutdown,
+  setTtsQueueDepth,
+} from '@streamtool/shared';
 import { ensureAudioDirs, sweepOrphanedCacheFiles } from './audio.js';
 import { subscribeToChatMessages } from './chat-tts.js';
 import { subscribeToCommands } from './commands.js';
@@ -53,6 +59,7 @@ function throttle<T>(fn: (arg: T) => void, intervalMs: number): (arg: T) => void
 }
 
 async function main() {
+  await initOtel('tts');
   await ensureAudioDirs();
   await sweepOrphanedCacheFiles();
 
@@ -73,9 +80,11 @@ async function main() {
       );
     },
     onUpdate: (state: QueueState) => {
+      setTtsQueueDepth(state.pending.length);
       throttledPublish(toQueueSummary(state));
     },
     onError: (item, err) => {
+      recordTtsPlaybackFailure(item.type);
       log.error('failed to resolve audio for queue item', {
         itemType: item.type,
         itemId: item.id,

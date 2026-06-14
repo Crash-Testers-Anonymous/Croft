@@ -1,7 +1,13 @@
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { closeDb, createDb } from '@streamtool/db';
-import { createLogger, registerGracefulShutdown } from '@streamtool/shared';
+import {
+  createLogger,
+  initOtel,
+  recordEventProcessing,
+  registerGracefulShutdown,
+  setEventBacklogSize,
+} from '@streamtool/shared';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { createHttpApp } from './http.js';
@@ -29,6 +35,12 @@ const EVENT_BACKLOG_WARN_THRESHOLD = 200;
 const PLUGINS_DIR = process.env.PLUGINS_DIR ?? path.join(process.cwd(), 'plugins');
 
 async function main() {
+  // Best-effort fallback if OTEL_ENABLED=true without the --import preload wired up (see
+  // @streamtool/shared's otel-preload.ts/otel.ts) — still gets the SDK/resource/custom-metrics
+  // pipeline running, but full http/pg/ioredis auto-instrumentation needs the preload. No-op
+  // (and no dynamic import at all) when OTEL_ENABLED is unset.
+  await initOtel('core');
+
   const db = createDb();
   const { publisher, subscriber } = createRedisClients();
   const deps: ExecutorDeps = { db, publisher };
@@ -59,12 +71,17 @@ async function main() {
     void logInboundEvent(event, db);
     void eventLimiter.run(async () => {
       try {
-        const loadedActions = await repo.loadEnabledEventActions(db);
-        await handleInboundEvent(event, loadedActions, deps);
+        await recordEventProcessing(event.platform, event.type, async () => {
+          const loadedActions = await repo.loadEnabledEventActions(db);
+          await handleInboundEvent(event, loadedActions, deps);
+        });
       } catch (err) {
         log.error('error handling inbound event', { eventId: event.id, error: err });
+      } finally {
+        setEventBacklogSize(eventLimiter.pending);
       }
     });
+    setEventBacklogSize(eventLimiter.pending);
     if (eventLimiter.pending > 0 && eventLimiter.pending % EVENT_BACKLOG_WARN_THRESHOLD === 0) {
       log.warn('event handling backlog', { pending: eventLimiter.pending });
     }

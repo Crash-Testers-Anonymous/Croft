@@ -38,19 +38,40 @@
  * `NoopHistogramMetric.record()` are empty function bodies). `initOtel()`
  * is the only thing that ever registers a real provider, and it only runs
  * when OTEL_ENABLED=true.
+ *
+ * IMPORTANT ESM CAVEAT — read before assuming "call initOtel() at the top
+ * of index.ts" is sufficient for full auto-instrumentation coverage: this
+ * codebase is full ESM (`"type": "module"`, NodeNext). Node's ESM loader
+ * resolves and evaluates an ENTIRE static import graph before any
+ * application code in the entry module runs — so by the time `main()`
+ * calls `initOtel()`, express/pg/ioredis have typically already been
+ * loaded via that file's own (and its dependencies') static imports, which
+ * is too late for OTel's require/import-hooking auto-instrumentation to
+ * patch them. Verified empirically, not assumed (see otel-preload.ts's own
+ * header comment for the timing test). The reliable fix, and Node/OTel's
+ * own documented answer to this, is preloading via `--import` (NODE_OPTIONS)
+ * — see otel-preload.ts and docs/observability.md. Each service's
+ * `initOtel()` call in its own index.ts is kept as a best-effort fallback
+ * (still gets the SDK/resource/custom-metrics pipeline running even
+ * without the preload flag), but full http/express/pg/ioredis span
+ * coverage requires the preload.
  */
 
 let started = false;
 
 /**
- * Call once, as early as possible in each service's entrypoint (before other
- * imports pull in express/pg/ioredis, so http/pg/ioredis auto-instrumentation
- * can patch those modules before application code requires them). No-op if
+ * Call once, as early as possible in each service's entrypoint. No-op if
  * OTEL_ENABLED is unset/false/anything other than "true" — including no
  * dynamic import of the SDK in that case, so there's no meaningful cost to
  * leaving this call in every service's index.ts.
+ *
+ * `serviceName` is optional — if omitted, NodeSDK falls back to reading the
+ * standard `OTEL_SERVICE_NAME` env var itself (see this file's header
+ * comment). otel-preload.ts (used via `--import`) omits it for exactly this
+ * reason, since a single generic preload script has no way to know which
+ * service it's running in other than that env var.
  */
-export async function initOtel(serviceName: string): Promise<void> {
+export async function initOtel(serviceName?: string): Promise<void> {
   if (started) return;
   if (process.env.OTEL_ENABLED !== 'true') return;
   started = true;
