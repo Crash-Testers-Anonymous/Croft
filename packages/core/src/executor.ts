@@ -4,7 +4,12 @@
  */
 import type { Database } from '@streamtool/db';
 import { actions as actionsTable } from '@streamtool/db';
-import type { ActionStepContext, StreamEvent } from '@streamtool/shared';
+import {
+  type ActionStepContext,
+  createLogger,
+  recordActionStepFailure,
+  type StreamEvent,
+} from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { type ConditionNode, evaluateConditionTree } from './conditions.js';
@@ -13,6 +18,8 @@ import { publishEvent, tryAcquireCooldown } from './redis.js';
 import type { LoadedAction } from './repo.js';
 import * as repo from './repo.js';
 import { VariableReadCache } from './variable-cache.js';
+
+const log = createLogger('core').child({ module: 'action' });
 
 export interface ExecutorDeps {
   db: Database;
@@ -31,7 +38,11 @@ type RunnableAction = Pick<LoadedAction, 'id' | 'name' | 'steps'>;
  * otherwise recurse forever. */
 const MAX_ACTION_CHAIN_DEPTH = 5;
 
-function buildContext(deps: ExecutorDeps, event: StreamEvent): ActionStepContext {
+function buildContext(
+  deps: ExecutorDeps,
+  event: StreamEvent,
+  actionId?: number,
+): ActionStepContext {
   return {
     event,
     // Deliberately NOT run through variable-cache.ts's VariableReadCache — this context backs an
@@ -43,7 +54,11 @@ function buildContext(deps: ExecutorDeps, event: StreamEvent): ActionStepContext
     setVariable: (scope, key, value, userId) =>
       repo.setVariable(deps.db, scope, key, value, userId),
     emit: (partial) => publishEvent(deps.publisher, partial),
-    log: (message) => console.log(`[core:action] ${message}`),
+    // `ActionStepContext.log` is a plugin-facing contract (built-in and third-party action steps
+    // both call `context.log(message)`) — kept as a plain string-in callback so no plugin author
+    // needs to know about the structured logger, but routed through it internally so action-step
+    // log lines get the same JSON schema (and eventId/actionId correlation) as everything else.
+    log: (message) => log.info(message, { eventId: event.id, actionId }),
   };
 }
 
@@ -54,7 +69,7 @@ export async function runAction(
   deps: ExecutorDeps,
   chainDepth = 0,
 ): Promise<{ ok: boolean; ranSteps: number }> {
-  const context = buildContext(deps, event);
+  const context = buildContext(deps, event, action.id);
   let ranSteps = 0;
   for (const step of action.steps) {
     const impl = actionStepRegistry.get(step.stepType);
@@ -66,6 +81,7 @@ export async function runAction(
     ranSteps++;
     if (!result.ok) {
       context.log(`step "${step.stepType}" failed on action ${action.id}: ${result.error}`);
+      recordActionStepFailure(step.stepType);
       return { ok: false, ranSteps };
     }
     // `conditional` steps short-circuit the rest of the chain when they don't match.

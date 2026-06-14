@@ -1,7 +1,13 @@
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { closeDb, createDb } from '@streamtool/db';
-import { registerGracefulShutdown } from '@streamtool/shared';
+import {
+  createLogger,
+  initOtel,
+  recordEventProcessing,
+  registerGracefulShutdown,
+  setEventBacklogSize,
+} from '@streamtool/shared';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { createHttpApp } from './http.js';
@@ -18,6 +24,8 @@ import {
 } from './scheduler.js';
 import { broadcastEvent, broadcastRaw, createWsServer } from './ws.js';
 
+const log = createLogger('core');
+
 const PORT = Number(process.env.PORT ?? 4000);
 const WS_AUTH_TOKEN = process.env.CORE_WS_TOKEN; // unset = no auth required outside production, see ws.ts
 const MAX_CONCURRENT_EVENTS = Number(process.env.CORE_MAX_CONCURRENT_EVENTS ?? 32);
@@ -27,6 +35,12 @@ const EVENT_BACKLOG_WARN_THRESHOLD = 200;
 const PLUGINS_DIR = process.env.PLUGINS_DIR ?? path.join(process.cwd(), 'plugins');
 
 async function main() {
+  // Best-effort fallback if OTEL_ENABLED=true without the --import preload wired up (see
+  // @streamtool/shared's otel-preload.ts/otel.ts) — still gets the SDK/resource/custom-metrics
+  // pipeline running, but full http/pg/ioredis auto-instrumentation needs the preload. No-op
+  // (and no dynamic import at all) when OTEL_ENABLED is unset.
+  await initOtel('core');
+
   const db = createDb();
   const { publisher, subscriber } = createRedisClients();
   const deps: ExecutorDeps = { db, publisher };
@@ -57,14 +71,19 @@ async function main() {
     void logInboundEvent(event, db);
     void eventLimiter.run(async () => {
       try {
-        const loadedActions = await repo.loadEnabledEventActions(db);
-        await handleInboundEvent(event, loadedActions, deps);
+        await recordEventProcessing(event.platform, event.type, async () => {
+          const loadedActions = await repo.loadEnabledEventActions(db);
+          await handleInboundEvent(event, loadedActions, deps);
+        });
       } catch (err) {
-        console.error('[core] error handling inbound event:', err);
+        log.error('error handling inbound event', { eventId: event.id, error: err });
+      } finally {
+        setEventBacklogSize(eventLimiter.pending);
       }
     });
+    setEventBacklogSize(eventLimiter.pending);
     if (eventLimiter.pending > 0 && eventLimiter.pending % EVENT_BACKLOG_WARN_THRESHOLD === 0) {
-      console.warn(`[core] event handling backlog: ${eventLimiter.pending} events queued`);
+      log.warn('event handling backlog', { pending: eventLimiter.pending });
     }
   });
 
@@ -73,7 +92,7 @@ async function main() {
   const retentionPruneLoop = startRetentionPruneLoop(deps);
 
   server.listen(PORT, () => {
-    console.log(`[core] listening on :${PORT} (HTTP + WS at /ws)`);
+    log.info(`listening on :${PORT} (HTTP + WS at /ws)`, { port: PORT });
   });
 
   registerGracefulShutdown({
@@ -95,6 +114,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[core] fatal error during startup:', err);
+  log.error('fatal error during startup', { error: err });
   process.exit(1);
 });

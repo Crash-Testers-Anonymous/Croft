@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { registerGracefulShutdown } from '@streamtool/shared';
+import { initOtel, registerGracefulShutdown } from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { subscribeToCommands } from './commands.js';
 import { createHttpApp } from './http.js';
@@ -15,6 +15,7 @@ const REDIS_URL = process.env.REDIS_URL;
 const SERVICE_TOKEN = process.env.SERVICE_TOKEN;
 
 async function main() {
+  await initOtel('integrations');
   if (!REDIS_URL) {
     // A silent localhost fallback here would mask a config error as an
     // infinite, silent reconnect loop in a container where localhost is
