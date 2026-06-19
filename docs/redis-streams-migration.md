@@ -270,13 +270,13 @@ losing one message is self-healing).
   wire into monitoring — nonzero-and-growing pending count with old
   `idle` times is exactly the "core fell behind or died mid-batch" signal
   that today's `EVENT_BACKLOG_WARN_THRESHOLD` log line only approximates.
-- There's also a `events` table already defined in
-  `packages/db/src/schema.ts` (`platform`/`type`/`sourceUserId`/`data`/
-  `createdAt`) that reads like it was meant to be a durable event log, but
-  nothing in the codebase currently inserts into it — it's schema-only. Out
-  of scope here, but worth flagging separately: if the intent was ever for
-  Postgres to be the audit trail, that's an orthogonal gap from the Streams
-  work in this document (Streams solves *delivery* durability for `core`'s
-  processing pipeline; a populated `events` table would solve
-  *after-the-fact* audit/replay, which Streams' bounded `MAXLEN` trimming
-  explicitly does not provide long-term).
+- There's also a `events` table defined in `packages/db/src/schema.ts`
+  (`platform`/`type`/`sourceUserId`/`data`/`createdAt`) that reads like it
+  was meant to be a durable event log. It's no longer schema-only: a
+  separate PR (DB6, already merged) wired up `packages/core/src/repo.ts`'s
+  `db.insert(events).values(row)`, so `core` now writes every inbound event
+  there too. Still worth flagging as an orthogonal concern from the Streams
+  work in this document — Streams solves *delivery* durability for `core`'s
+  processing pipeline; the populated `events` table solves *after-the-fact*
+  audit/replay, which Streams' bounded `MAXLEN` trimming explicitly does not
+  provide long-term.
