@@ -4,13 +4,20 @@
  * this file stays generic over the integration list.
  */
 import { type Database, pingDb } from '@streamtool/db';
-import { asyncHandler, createReadinessHandler, STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
+import {
+  asyncHandler,
+  createLogger,
+  createReadinessHandler,
+  STREAM_EVENTS_CHANNEL,
+} from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
 import { requireServiceToken } from './auth.js';
 import { encryptFields, upsertIntegrationRow } from './config.js';
 import { MODULES } from './integrations/index.js';
 import type { LoadedIntegration } from './registry.js';
+
+const log = createLogger('integrations');
 
 export function createHttpApp(
   integrations: LoadedIntegration[],
@@ -107,7 +114,7 @@ export function createHttpApp(
   // this, an unhandled rejection from any route (including inside an
   // integration's own registerRoutes) would terminate the whole process.
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('[integrations] http request failed:', err instanceof Error ? err.message : err);
+    log.error('http request failed', { error: err instanceof Error ? err.message : err });
     if (!res.headersSent) {
       res.status(500).json({ error: 'internal error' });
     }

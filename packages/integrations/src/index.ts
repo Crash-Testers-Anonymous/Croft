@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { initOtel, registerGracefulShutdown } from '@streamtool/shared';
+import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { subscribeToCommands } from './commands.js';
 import { createHttpApp } from './http.js';
 import { loadIntegrations } from './registry.js';
 
+const log = createLogger('integrations');
 const PORT = Number(process.env.PORT ?? 4004);
 const REDIS_URL = process.env.REDIS_URL;
 // Same SERVICE_TOKEN every other service's HTTP API requires — see packages/shared/src/http-auth.ts.
@@ -23,9 +24,7 @@ async function main() {
     throw new Error('REDIS_URL is not set.');
   }
   if (!SERVICE_TOKEN) {
-    console.warn(
-      '[integrations] SERVICE_TOKEN not set — every non-webhook route will return 503 until it is.',
-    );
+    log.warn('SERVICE_TOKEN not set — every non-webhook route will return 503 until it is.');
   }
 
   const db = createDb();
@@ -38,8 +37,10 @@ async function main() {
   const app = createHttpApp(integrations, db, SERVICE_TOKEN, publisher);
   const server = createServer(app);
   server.listen(PORT, () => {
-    console.log(
-      `[integrations] listening on :${PORT} (${integrations.filter((i) => i.enabled).length}/${integrations.length} integrations enabled)`,
+    const enabledCount = integrations.filter((i) => i.enabled).length;
+    log.info(
+      `listening on :${PORT} (${enabledCount}/${integrations.length} integrations enabled)`,
+      { port: PORT, enabledCount, totalCount: integrations.length },
     );
   });
 
@@ -55,6 +56,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[integrations] fatal error during startup:', err);
+  log.error('fatal error during startup', { error: err });
   process.exit(1);
 });

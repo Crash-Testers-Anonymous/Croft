@@ -4,6 +4,7 @@
  * republished as StreamEvents; outbound obs.command dispatches call OBS's
  * request API directly.
  */
+import { createLogger } from '@streamtool/shared';
 import OBSWebSocket from 'obs-websocket-js';
 import type {
   ActionStepResult,
@@ -11,6 +12,8 @@ import type {
   IntegrationModule,
   RunningIntegration,
 } from '../types.js';
+
+const log = createLogger('integrations');
 
 interface ObsConfig {
   url?: string;
@@ -76,7 +79,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
         // initial connect attempt, only for a drop after connecting — retry
         // here too, or "OBS wasn't running yet at container start" becomes
         // permanent instead of self-healing once OBS opens.
-        console.error('[integrations] obs connect failed:', err.message);
+        log.error('obs connect failed', { error: err.message });
         if (running) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
       },
     );
