@@ -7,10 +7,12 @@
  * the flag. That keeps ai from needing per-platform moderation permissions
  * and lets the streamer decide what "flagged" should do.
  */
-import type { StreamEvent } from '@streamtool/shared';
+import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { publishEvent } from './redis.js';
 import type { Persona } from './repo.js';
 import { generateOnly, type RespondDeps } from './respond.js';
+
+const log = createLogger('ai');
 
 interface ModerationVerdict {
   flagged: boolean;
@@ -51,7 +53,7 @@ export async function runModerationAssist(
   try {
     raw = await generateOnly(deps, persona, prompt);
   } catch (err) {
-    console.error(`[ai] moderation-assist call failed for persona ${persona.id}:`, err);
+    log.error('moderation-assist call failed', { personaId: persona.id, error: err });
     return;
   }
 

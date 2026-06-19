@@ -1,5 +1,5 @@
 /** Routes inbound StreamEvents to persona triggers: chat response, moderation-assist, mood, commentary. */
-import type { StreamEvent } from '@streamtool/shared';
+import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { generateCommentary } from './commentary.js';
 import { isOnCooldown, markFired } from './cooldown.js';
 import { runModerationAssist } from './moderation.js';
@@ -9,6 +9,8 @@ import * as repo from './repo.js';
 import { dispatchReply, type RespondDeps, respondWithMemory } from './respond.js';
 import { isModerationAssistEnabled, matchChatTrigger, matchesEventCommentary } from './triggers.js';
 import type { MoodModifiers } from './types.js';
+
+const log = createLogger('ai');
 
 export async function handleStreamEvent(
   deps: RespondDeps,
@@ -56,6 +58,6 @@ async function handleChatEvent(
     const reply = await respondWithMemory(deps, persona, match.text, event.source, sessionId);
     await dispatchReply(deps.publisher, persona, reply, event.platform);
   } catch (err) {
-    console.error(`[ai] chat trigger failed for persona ${persona.id}:`, err);
+    log.error('chat trigger failed', { personaId: persona.id, error: err });
   }
 }
