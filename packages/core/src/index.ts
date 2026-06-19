@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { closeDb, createDb } from '@streamtool/db';
 import {
@@ -6,6 +7,7 @@ import {
   initOtel,
   recordEventProcessing,
   registerGracefulShutdown,
+  type StreamEvent,
   setEventBacklogSize,
 } from '@streamtool/shared';
 import { ConcurrencyLimiter } from './concurrency.js';
@@ -15,7 +17,12 @@ import { logInboundEvent } from './logging.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
 import { loadPlugins } from './plugins/discovery.js';
 import { registerDispatchSteps } from './plugins/dispatch.js';
-import { createRedisClients, subscribeToActionsChanged, subscribeToEvents } from './redis.js';
+import {
+  consumeEventsGroup,
+  createRedisClient,
+  createRedisClients,
+  subscribeToActionsChanged,
+} from './redis.js';
 import * as repo from './repo.js';
 import {
   startRetentionPruneLoop,
@@ -34,6 +41,27 @@ const EVENT_BACKLOG_WARN_THRESHOLD = 200;
 // both of which mount onto /repo/plugins — the core container's WORKDIR (see its Dockerfile).
 const PLUGINS_DIR = process.env.PLUGINS_DIR ?? path.join(process.cwd(), 'plugins');
 
+// --- Redis Streams consumer-group tunables (docs/redis-streams-migration.md Phase 2) ---
+//
+// Same validate-and-fall-back-on-garbage-input convention as packages/db/src/client.ts's
+// intEnv (DB_POOL_MAX etc.) — a blank/non-numeric env var falls back to the default instead of
+// producing NaN and silently breaking the consumer loop (e.g. `BLOCK NaN` from a bad
+// CORE_EVENTS_BLOCK_MS would be a confusing way to find out).
+function intEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const EVENTS_CONSUMER_GROUP = process.env.CORE_EVENTS_CONSUMER_GROUP ?? 'core-consumers';
+// Unique per pod (or per local process): hostname is the pod name under k8s (stable for that
+// pod's lifetime, changes on every reschedule) — appending pid disambiguates two processes on the
+// same host in a non-k8s dev setup (docker compose with a shared network namespace, or two
+// `npm run dev` instances). Logged at startup below since it's the identifier operators need to
+// read XPENDING/XCLAIM output against.
+const EVENTS_CONSUMER_NAME = `${os.hostname()}-${process.pid}`;
+
 async function main() {
   // Best-effort fallback if OTEL_ENABLED=true without the --import preload wired up (see
   // @streamtool/shared's otel-preload.ts/otel.ts) — still gets the SDK/resource/custom-metrics
@@ -43,6 +71,12 @@ async function main() {
 
   const db = createDb();
   const { publisher, subscriber } = createRedisClients();
+  // Dedicated connection for the events consumer-group loop — XREADGROUP's BLOCK occupies
+  // whichever connection it's issued on for up to CORE_EVENTS_BLOCK_MS at a time, so it can't
+  // share `subscriber` (already in pub/sub mode for subscribeToActionsChanged, which ioredis
+  // restricts to (P)SUBSCRIBE/(P)UNSUBSCRIBE only) or `publisher` (used for XADD/PUBLISH on the
+  // hot path elsewhere in this file and in executor.ts's dispatch steps).
+  const eventsConsumerRedis = createRedisClient();
   const deps: ExecutorDeps = { db, publisher };
 
   registerDispatchSteps(publisher);
@@ -64,18 +98,30 @@ async function main() {
   // Bounds how many events are processed concurrently — Redis keeps delivering messages
   // regardless of how fast the previous one finished, so an unbounded handler here means a raid
   // or gift-sub bomb opens unboundedly many concurrent DB connections at once. See concurrency.ts.
+  //
+  // Still doing exactly this job under consumeEventsGroup below: prefetch (COUNT) is decoupled
+  // from processing concurrency there specifically so this limiter — not the stream read's batch
+  // size — is what bounds concurrent DB-touching work. See consumeEventsGroup's doc comment in
+  // @streamtool/shared's redis-bus.ts for the full reasoning.
   const eventLimiter = new ConcurrencyLimiter(MAX_CONCURRENT_EVENTS);
 
-  subscribeToEvents(subscriber, (event) => {
+  async function onInboundEvent(event: StreamEvent): Promise<void> {
     broadcastEvent(event);
-    void logInboundEvent(event, db);
-    void eventLimiter.run(async () => {
+    void logInboundEvent(event, db); // best-effort dashboard log write, not part of the delivery
+    // guarantee below — same fire-and-forget treatment it got under the old PUBLISH/SUBSCRIBE path.
+    const handled = eventLimiter.run(async () => {
       try {
         await recordEventProcessing(event.platform, event.type, async () => {
           const loadedActions = await repo.loadEnabledEventActions(db);
           await handleInboundEvent(event, loadedActions, deps);
         });
       } catch (err) {
+        // Caught and logged here, same as the old subscribeToEvents handler — a "handled
+        // failure" per docs/redis-streams-migration.md Phase 2 ("XACK after handleInboundEvent
+        // resolves (success or handled failure)"), so this still resolves (and gets XACK'd by
+        // consumeEventsGroup) rather than triggering a redelivery. Redelivery/dead-lettering is
+        // reserved for exceptions that escape this whole function — see the outer `await handled`
+        // below and consumeEventsGroup's own doc comment.
         log.error('error handling inbound event', { eventId: event.id, error: err });
       } finally {
         setEventBacklogSize(eventLimiter.pending);
@@ -85,6 +131,38 @@ async function main() {
     if (eventLimiter.pending > 0 && eventLimiter.pending % EVENT_BACKLOG_WARN_THRESHOLD === 0) {
       log.warn('event handling backlog', { pending: eventLimiter.pending });
     }
+    // Awaited — unlike the old pub/sub handler's fire-and-forget `void eventLimiter.run(...)` —
+    // so consumeEventsGroup only XACKs this stream entry once the event has actually finished
+    // processing (or its error was caught and logged above), instead of acking the instant it was
+    // handed off to the limiter's queue.
+    await handled;
+  }
+
+  const eventsGroup = consumeEventsGroup({
+    redis: eventsConsumerRedis,
+    groupName: EVENTS_CONSUMER_GROUP,
+    consumerName: EVENTS_CONSUMER_NAME,
+    onEvent: onInboundEvent,
+    logger: log,
+    blockMs: intEnv('CORE_EVENTS_BLOCK_MS', 5000),
+    count: intEnv('CORE_EVENTS_READ_COUNT', 32),
+    claimIdleMs: intEnv('CORE_EVENTS_CLAIM_IDLE_MS', 30_000),
+    claimIntervalMs: intEnv('CORE_EVENTS_CLAIM_INTERVAL_MS', 30_000),
+    claimBatchSize: intEnv('CORE_EVENTS_CLAIM_BATCH', 50),
+    maxDeliveries: intEnv('CORE_EVENTS_MAX_DELIVERIES', 5),
+  });
+  log.info('consuming streamtool:events:stream via consumer group', {
+    group: EVENTS_CONSUMER_GROUP,
+    consumer: EVENTS_CONSUMER_NAME,
+  });
+  // The loop runs for the life of the process (see registerGracefulShutdown's onStop below for
+  // how it's stopped) — a rejection here means it hit something it couldn't recover from (e.g.
+  // XGROUP CREATE failing for a reason other than BUSYGROUP), which is fatal for core: every
+  // triggered action, loyalty award, and scheduled trigger in the product runs off this loop, so
+  // limping along without it would fail silently rather than loudly.
+  eventsGroup.done.catch((err) => {
+    log.error('events consumer group loop failed unrecoverably', { error: err });
+    process.exit(1);
   });
 
   const scheduledTriggerLoop = startScheduledTriggerLoop(deps);
@@ -104,11 +182,25 @@ async function main() {
       () => clearInterval(retentionPruneLoop),
       // Stop taking new inbound events before waiting for whatever's already running/queued to
       // finish — otherwise the subscriber could keep handing eventLimiter more work for the
-      // whole length of the drain window below.
+      // whole length of the drain window below. subscriber.unsubscribe() still matters here too:
+      // it's still live for subscribeToActionsChanged's cache-invalidation pub/sub, unrelated to
+      // the events consumer group.
       () => subscriber.unsubscribe(),
-      () => eventLimiter.waitIdle(),
+      // eventsGroup.stop() requests the read loop stop pulling new entries after its current
+      // XREADGROUP call returns; eventsGroup.done resolves once that's happened AND every entry
+      // already dispatched (from the last batch/reclaim pass) has been acked or dead-lettered —
+      // see consumeEventsGroup's own doc comment. eventLimiter.waitIdle() below is kept as a
+      // belt-and-braces second check: by the time eventsGroup.done resolves the limiter should
+      // already be idle (onInboundEvent awaits eventLimiter.run before resolving, which is what
+      // eventsGroup.done itself waits on), but there's no harm confirming it explicitly rather
+      // than assuming that invariant holds forever as this code evolves.
+      async () => {
+        eventsGroup.stop();
+        await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected
+        await eventLimiter.waitIdle();
+      },
     ],
-    redisClients: [publisher, subscriber],
+    redisClients: [publisher, subscriber, eventsConsumerRedis],
     pgPool: { end: closeDb },
   });
 }
