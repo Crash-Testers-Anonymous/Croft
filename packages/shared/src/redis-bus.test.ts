@@ -2,6 +2,8 @@ import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import {
   COMMANDS_CHANNEL,
+  consumeEventsGroup,
+  EVENTS_DLQ_STREAM,
   EVENTS_STREAM_MAXLEN,
   publishCommand,
   publishEvent,
@@ -21,8 +23,31 @@ function fakeRedis() {
     publish: vi.fn().mockResolvedValue(1),
     xadd: vi.fn().mockResolvedValue('1-0'),
     subscribe: vi.fn((_channel: string, cb?: (err: Error | null) => void) => cb?.(null)),
+    xgroup: vi.fn().mockResolvedValue('OK'),
+    xreadgroup: vi.fn().mockResolvedValue(null),
+    xack: vi.fn().mockResolvedValue(1),
+    xpending: vi.fn().mockResolvedValue([]),
+    xclaim: vi.fn().mockResolvedValue([]),
+    xrange: vi.fn().mockResolvedValue([]),
   });
 }
+
+function fakeLogger() {
+  return { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+}
+
+function streamEntryFields(event: StreamEvent): string[] {
+  return ['data', JSON.stringify(event)];
+}
+
+const sampleEvent: StreamEvent = {
+  id: 'evt-1',
+  timestamp: 'now',
+  platform: 'twitch',
+  type: 'follow',
+  source: { userId: '1', username: 'a', displayName: 'A' },
+  data: {},
+};
 
 describe('publishEvent', () => {
   it('publishes to STREAM_EVENTS_CHANNEL with a stamped id/timestamp', async () => {
@@ -143,5 +168,162 @@ describe('publishCommand / subscribeToCommands', () => {
     redis.emit('message', COMMANDS_CHANNEL, JSON.stringify(command));
 
     expect(onCommand).toHaveBeenCalledWith(command);
+  });
+});
+
+describe('consumeEventsGroup', () => {
+  it('creates the consumer group (tolerating BUSYGROUP) and acks an entry once onEvent resolves', async () => {
+    const redis = fakeRedis();
+    redis.xgroup.mockRejectedValueOnce(new Error('BUSYGROUP Consumer Group name already exists'));
+    const onEvent = vi.fn().mockResolvedValue(undefined);
+    // Mutable box, not a reassigned `let` — read inside the xreadgroup mock closure below, which
+    // is only ever INVOKED after consumeEventsGroup() has returned and set box.handle (the
+    // closure runs on the loop's second iteration, scheduled on the microtask queue after this
+    // test function's synchronous body finishes).
+    const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+    redis.xreadgroup
+      .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]])
+      // Second call: stop the loop instead of blocking for real.
+      .mockImplementation(async () => {
+        box.handle?.stop();
+        return null;
+      });
+
+    box.handle = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'core-consumers',
+      consumerName: 'c1',
+      onEvent,
+      logger: fakeLogger(),
+    });
+    await box.handle.done;
+
+    expect(redis.xgroup).toHaveBeenCalledWith(
+      'CREATE',
+      STREAM_EVENTS_STREAM,
+      'core-consumers',
+      '$',
+      'MKSTREAM',
+    );
+    expect(onEvent).toHaveBeenCalledWith(sampleEvent);
+    expect(redis.xack).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'core-consumers', '1-0');
+  });
+
+  it('rejects a non-BUSYGROUP XGROUP CREATE error', async () => {
+    const redis = fakeRedis();
+    redis.xgroup.mockRejectedValueOnce(new Error('WRONGTYPE something else entirely'));
+    const handle = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'g',
+      consumerName: 'c1',
+      onEvent: vi.fn(),
+      logger: fakeLogger(),
+    });
+
+    await expect(handle.done).rejects.toThrow('WRONGTYPE');
+  });
+
+  it('does not XACK when onEvent rejects and the entry is still under the delivery-count threshold', async () => {
+    const redis = fakeRedis();
+    const onEvent = vi.fn().mockRejectedValue(new Error('downstream boom'));
+    // deliveryCountFor's single-entry XPENDING lookup — 2 is under the default maxDeliveries (5).
+    redis.xpending.mockResolvedValueOnce([['1-0', 'c1', 100, 2]]);
+    const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+    redis.xreadgroup
+      .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]])
+      .mockImplementation(async () => {
+        box.handle?.stop();
+        return null;
+      });
+
+    box.handle = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'g',
+      consumerName: 'c1',
+      onEvent,
+      logger: fakeLogger(),
+    });
+    await box.handle.done;
+
+    expect(onEvent).toHaveBeenCalledWith(sampleEvent);
+    expect(redis.xack).not.toHaveBeenCalled();
+    expect(redis.xadd).not.toHaveBeenCalled(); // not dead-lettered yet
+  });
+
+  it('dead-letters an entry immediately once its delivery count reaches maxDeliveries', async () => {
+    const redis = fakeRedis();
+    const onEvent = vi.fn().mockRejectedValue(new Error('poison event'));
+    // Delivery count already at the default threshold (5) — dead-letter on this very failure
+    // rather than waiting for a later periodic reclaim pass.
+    redis.xpending.mockResolvedValueOnce([['1-0', 'c1', 100, 5]]);
+    redis.xrange.mockResolvedValueOnce([['1-0', streamEntryFields(sampleEvent)]]);
+    const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+    redis.xreadgroup
+      .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]])
+      .mockImplementation(async () => {
+        box.handle?.stop();
+        return null;
+      });
+
+    box.handle = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'g',
+      consumerName: 'c1',
+      onEvent,
+      logger: fakeLogger(),
+    });
+    await box.handle.done;
+
+    expect(redis.xadd).toHaveBeenCalledTimes(1);
+    const [stream, , ...fields] = redis.xadd.mock.calls[0];
+    expect(stream).toBe(EVENTS_DLQ_STREAM);
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        'originalId',
+        '1-0',
+        'deliveryCount',
+        '5',
+        'lastError',
+        'poison event',
+      ]),
+    );
+    // Dead-lettering ACKs the original entry so it stops blocking the consumer group.
+    expect(redis.xack).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'g', '1-0');
+  });
+
+  it('reclaimStale (periodic pass): dead-letters entries over threshold and XCLAIMs the rest', async () => {
+    const redis = fakeRedis();
+    const onEvent = vi.fn().mockResolvedValue(undefined);
+    // First XPENDING call is the periodic reclaim pass's own — one entry over threshold (dead),
+    // one under (reclaimable).
+    redis.xpending.mockResolvedValueOnce([
+      ['dead-1', 'other-consumer', 60_000, 6],
+      ['ok-1', 'other-consumer', 60_000, 1],
+    ]);
+    redis.xrange.mockResolvedValueOnce([['dead-1', streamEntryFields(sampleEvent)]]);
+    redis.xclaim.mockResolvedValueOnce([['ok-1', streamEntryFields(sampleEvent)]]);
+
+    const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+    let readCalls = 0;
+    redis.xreadgroup.mockImplementation(async () => {
+      readCalls++;
+      if (readCalls > 1) box.handle?.stop();
+      return null; // no freshly-delivered entries — every entry here comes via reclaim
+    });
+
+    box.handle = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'g',
+      consumerName: 'c1',
+      onEvent,
+      logger: fakeLogger(),
+      claimIntervalMs: 0, // run the reclaim pass on every loop iteration for this test
+    });
+    await box.handle.done;
+
+    expect(redis.xack).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'g', 'dead-1'); // dead-lettered
+    expect(redis.xclaim).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'g', 'c1', 30_000, 'ok-1');
+    expect(onEvent).toHaveBeenCalledWith(sampleEvent); // the reclaimed entry got processed
+    expect(redis.xack).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'g', 'ok-1'); // and acked on success
   });
 });
