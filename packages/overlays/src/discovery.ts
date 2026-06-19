@@ -2,9 +2,12 @@ import { watch } from 'node:fs';
 import { mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Database, overlays as overlaysTable } from '@streamtool/db';
+import { createLogger } from '@streamtool/shared';
 import { and, eq, notInArray, sql } from 'drizzle-orm';
 import { USER_OVERLAYS_DIR } from './config.js';
 import { isSafeOverlayName, type OverlayDef } from './registry.js';
+
+const log = createLogger('overlays');
 
 /** name -> dir/entry, kept in memory and refreshed on scan/watch events. This module owns every
  * write to the `overlays` table's type='user' rows — nothing else should touch them. */
@@ -97,15 +100,21 @@ async function syncOverlaysTable(db: Database): Promise<void> {
 /** Scans the mounted user/ volume on startup, then watches it for streamer-added/removed overlays. */
 export async function startUserOverlayDiscovery(db: Database): Promise<void> {
   await scan(db);
-  console.log(`[overlays] discovered ${userOverlays.size} user overlay(s) in ${USER_OVERLAYS_DIR}`);
+  log.info(`discovered ${userOverlays.size} user overlay(s) in ${USER_OVERLAYS_DIR}`, {
+    count: userOverlays.size,
+    dir: USER_OVERLAYS_DIR,
+  });
 
   let rescanTimer: NodeJS.Timeout | undefined;
   const rescan = (reason: string) => {
     scan(db)
       .then(() =>
-        console.log(`[overlays] user overlay rescan (${reason}): ${userOverlays.size} found`),
+        log.info(`user overlay rescan (${reason}): ${userOverlays.size} found`, {
+          reason,
+          count: userOverlays.size,
+        }),
       )
-      .catch((err) => console.error('[overlays] user overlay rescan failed:', err));
+      .catch((err) => log.error('user overlay rescan failed', { error: err }));
   };
   const scheduleRescan = () => {
     clearTimeout(rescanTimer);
@@ -117,7 +126,7 @@ export async function startUserOverlayDiscovery(db: Database): Promise<void> {
   watcher.on('error', (err) => {
     // e.g. ENOSPC from hitting the host's inotify watch limit — fs.watch dies silently
     // otherwise, so fall back to a slow periodic poll instead of losing discovery entirely
-    console.error('[overlays] user overlay file watcher failed, falling back to polling:', err);
+    log.error('user overlay file watcher failed, falling back to polling', { error: err });
     setInterval(() => rescan('poll fallback'), 30_000);
   });
 }

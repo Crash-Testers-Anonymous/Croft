@@ -1,7 +1,9 @@
 /** Event commentary: personas configured for it react to subs/raids/donations/etc with generated hype text. */
-import type { StreamEvent } from '@streamtool/shared';
+import { createLogger, type StreamEvent } from '@streamtool/shared';
 import type { Persona } from './repo.js';
 import { dispatchReply, generateOnly, type RespondDeps } from './respond.js';
+
+const log = createLogger('ai');
 
 function describeEvent(event: StreamEvent): string {
   const who = event.source.displayName || event.source.username;
@@ -44,7 +46,7 @@ export async function generateCommentary(
   try {
     text = await generateOnly(deps, persona, prompt);
   } catch (err) {
-    console.error(`[ai] event commentary failed for persona ${persona.id}:`, err);
+    log.error('event commentary failed', { personaId: persona.id, error: err });
     return;
   }
   await dispatchReply(deps.publisher, persona, text, event.platform);
