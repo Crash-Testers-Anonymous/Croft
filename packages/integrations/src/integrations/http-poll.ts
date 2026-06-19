@@ -8,11 +8,13 @@
  * restart doesn't cause a spurious "changed" event with no prior baseline.
  */
 import { schema } from '@streamtool/db';
-import { assertPublicUrl, asyncHandler, WS_PROTOCOLS } from '@streamtool/shared';
+import { assertPublicUrl, asyncHandler, createLogger, WS_PROTOCOLS } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { Router } from 'express';
 import { extractJsonPath } from '../jsonpath.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
+
+const log = createLogger('integrations');
 
 type DiffStrategy = 'any-change' | 'numeric-increase' | 'new-array-item';
 
@@ -110,7 +112,10 @@ function create(deps: IntegrationDeps): RunningIntegration {
           .where(eq(schema.httpPollInstances.id, row.id));
       }
     } catch (err) {
-      console.error(`[integrations] http-poll "${row.name}" failed:`, (err as Error).message);
+      log.error(`http-poll "${row.name}" failed`, {
+        instanceName: row.name,
+        error: (err as Error).message,
+      });
     } finally {
       inFlight.delete(row.name);
     }

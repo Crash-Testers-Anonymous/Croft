@@ -4,9 +4,11 @@
  * whichever loaded integration declared that type in its commandTypes —
  * generic over the integration list, same shape as packages/twitch/src/commands.ts.
  */
-import { COMMANDS_CHANNEL, type OutboundCommand } from '@streamtool/shared';
+import { COMMANDS_CHANNEL, createLogger, type OutboundCommand } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import type { LoadedIntegration } from './registry.js';
+
+const log = createLogger('integrations');
 
 export function subscribeToCommands(subscriber: Redis, integrations: LoadedIntegration[]): void {
   const byCommandType = new Map<string, LoadedIntegration>();
@@ -17,7 +19,7 @@ export function subscribeToCommands(subscriber: Redis, integrations: LoadedInteg
   }
 
   subscriber.subscribe(COMMANDS_CHANNEL, (err) => {
-    if (err) console.error('[integrations] failed to subscribe to commands channel:', err);
+    if (err) log.error('failed to subscribe to commands channel', { error: err });
   });
   subscriber.on('message', (channel, message) => {
     if (channel !== COMMANDS_CHANNEL) return;
@@ -33,21 +35,28 @@ export function subscribeToCommands(subscriber: Redis, integrations: LoadedInteg
 
     const owner = byCommandType.get(command.type);
     if (!owner?.instance.handleCommand) {
-      console.warn(`[integrations] no handler registered for command type "${command.type}"`);
+      log.warn(`no handler registered for command type "${command.type}"`, {
+        commandType: command.type,
+      });
       return;
     }
     owner.instance
       .handleCommand(command.type, command.payload)
       .then((result) => {
         if (!result.ok) {
-          console.error(
-            `[integrations] ${owner.name} command ${command.type} failed:`,
-            result.error,
-          );
+          log.error(`${owner.name} command ${command.type} failed`, {
+            integration: owner.name,
+            commandType: command.type,
+            error: result.error,
+          });
         }
       })
       .catch((err) =>
-        console.error(`[integrations] ${owner.name} command ${command.type} threw:`, err),
+        log.error(`${owner.name} command ${command.type} threw`, {
+          integration: owner.name,
+          commandType: command.type,
+          error: err,
+        }),
       );
   });
 }
