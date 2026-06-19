@@ -81,6 +81,40 @@ export async function loadEnabledEventActions(db: Database): Promise<LoadedActio
   return cachedActions;
 }
 
+export interface LoadedActionWithTrigger {
+  id: number;
+  name: string;
+  enabled: boolean;
+  description: string | null;
+  trigger: typeof triggers.$inferSelect;
+}
+
+/**
+ * All event-triggered actions with their trigger — enabled AND disabled, unlike
+ * loadEnabledEventActions (which intentionally excludes disabled actions since it feeds the hot
+ * event-matching path). Used by commands.ts's listCommands: a disabled command should still show
+ * up on the Commands page/public listing, just marked disabled, rather than vanishing. Not
+ * cached — read only from the Dashboard's Commands page and public-api's short-TTL-cached
+ * /commands proxy, nowhere near the per-event hot path loadEnabledEventActions guards.
+ */
+export async function loadAllEventActionsWithTriggers(
+  db: Database,
+): Promise<LoadedActionWithTrigger[]> {
+  const rows = await db
+    .select()
+    .from(actions)
+    .innerJoin(triggers, eq(triggers.actionId, actions.id))
+    .where(eq(triggers.triggerType, 'event'));
+
+  return rows.map((row) => ({
+    id: row.actions.id,
+    name: row.actions.name,
+    enabled: row.actions.enabled,
+    description: row.actions.description,
+    trigger: row.triggers,
+  }));
+}
+
 /** Timer triggers due to run right now (interval elapsed or cron — interval only for MVP). */
 export async function loadDueScheduledTriggers(db: Database) {
   const now = Date.now();
