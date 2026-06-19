@@ -3,7 +3,10 @@
  * is undocumented but empirically ~1 message per 2-3s per account. Same
  * pattern as the Twitch connector's outbound rate limiting.
  */
+import { createLogger } from '@streamtool/shared';
 import { CHAT_SEND_BUCKET_CAPACITY, CHAT_SEND_MIN_INTERVAL_MS } from './config.js';
+
+const log = createLogger('youtube');
 
 export class ChatSendLimiter {
   private tokens: number;
@@ -40,10 +43,7 @@ export class ChatSendLimiter {
           // Message only — see poller.ts for why the raw Gaxios error object
           // (which embeds the outbound request's Authorization header) must
           // never be logged.
-          console.error(
-            '[youtube] chat.send job failed:',
-            err instanceof Error ? err.message : err,
-          );
+          log.error('chat.send job failed', { error: err instanceof Error ? err.message : err });
         }
       }
       this.draining = false;
