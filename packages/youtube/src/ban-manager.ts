@@ -6,9 +6,12 @@
  * papered over — see setup-docs.ts.
  */
 import type { Database } from '@streamtool/db';
+import { createLogger } from '@streamtool/shared';
 import type { GoogleAccountAuth } from './google-auth.js';
 import * as repo from './repo.js';
 import { deleteLiveChatBan, insertLiveChatBan } from './youtube-api.js';
+
+const log = createLogger('youtube');
 
 /** liveChatBans' own `temporary` type caps banDurationSeconds at 24h; our scheduled removal covers longer requests. */
 const MAX_API_BAN_DURATION_SEC = 86_400;
@@ -92,7 +95,7 @@ export class BanManager {
     }
     const timer = setTimeout(() => {
       this.lift(auth, rowId, banId).catch((err) =>
-        console.error(`[youtube] failed to lift timed ban ${banId}:`, err),
+        log.error('failed to lift timed ban', { banId, error: err }),
       );
     }, delayMs);
     timer.unref();
@@ -104,9 +107,10 @@ export class BanManager {
       await deleteLiveChatBan(auth.youtube, banId);
     } catch (err) {
       // Already-expired/removed bans 404 here — that's the desired end state, not a failure.
-      console.warn(
-        `[youtube] deleteLiveChatBan(${banId}) during scheduled removal: ${(err as Error).message}`,
-      );
+      log.warn('deleteLiveChatBan during scheduled removal', {
+        banId,
+        error: (err as Error).message,
+      });
     }
     await repo.markTimedBanLifted(this.db, rowId);
     this.timers.delete(rowId);

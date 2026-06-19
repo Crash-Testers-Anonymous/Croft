@@ -3,7 +3,7 @@
  * service owns every direct YouTube API call, inbound and outbound — core
  * never talks to YouTube directly.
  */
-import type { OutboundCommand } from '@streamtool/shared';
+import { createLogger, type OutboundCommand } from '@streamtool/shared';
 import type { BanManager } from './ban-manager.js';
 import type { GoogleAccountAuth } from './google-auth.js';
 import type { YoutubeChatPoller } from './poller.js';
@@ -14,6 +14,8 @@ import {
   insertLiveChatMessage,
   updateStreamInfo,
 } from './youtube-api.js';
+
+const log = createLogger('youtube');
 
 export interface CommandHandlerDeps {
   poller: YoutubeChatPoller;
@@ -37,7 +39,7 @@ export function createCommandHandler(
         const liveChatId = deps.poller.currentLiveChatId;
         const message = String(command.payload.message ?? '');
         if (!liveChatId || !message) {
-          console.warn('[youtube] chat.send dropped — no active live chat or empty message');
+          log.warn('chat.send dropped — no active live chat or empty message');
           return;
         }
         deps.sendLimiter.enqueue(() =>
@@ -50,7 +52,7 @@ export function createCommandHandler(
         const liveChatId = deps.poller.currentLiveChatId;
         const userId = String(command.payload.userId ?? '');
         if (!liveChatId || !userId) {
-          console.warn('[youtube] mod.ban dropped — missing liveChatId or userId');
+          log.warn('mod.ban dropped — missing liveChatId or userId');
           return;
         }
         await insertLiveChatBan(deps.streamerAuth.youtube, liveChatId, userId, {
@@ -62,8 +64,8 @@ export function createCommandHandler(
       case 'mod.unban': {
         const banId = String(command.payload.banId ?? '');
         if (!banId) {
-          console.warn(
-            '[youtube] mod.unban requires payload.banId — YouTube has no lookup-ban-by-user endpoint, ' +
+          log.warn(
+            'mod.unban requires payload.banId — YouTube has no lookup-ban-by-user endpoint, ' +
               'so unbanning permanent bans issued outside a mod.timeout is not currently supported.',
           );
           return;
@@ -78,7 +80,7 @@ export function createCommandHandler(
         const username = String(command.payload.username ?? userId);
         const durationSec = Number(command.payload.durationSec ?? 300);
         if (!liveChatId || !userId) {
-          console.warn('[youtube] mod.timeout dropped — missing liveChatId or userId');
+          log.warn('mod.timeout dropped — missing liveChatId or userId');
           return;
         }
         await deps.banManager.timeoutUser(
@@ -94,7 +96,7 @@ export function createCommandHandler(
       case 'mod.delete_message': {
         const messageId = String(command.payload.messageId ?? '');
         if (!messageId) {
-          console.warn('[youtube] mod.delete_message dropped — missing messageId');
+          log.warn('mod.delete_message dropped — missing messageId');
           return;
         }
         await deleteLiveChatMessage(deps.streamerAuth.youtube, messageId);
@@ -104,7 +106,7 @@ export function createCommandHandler(
       case 'stream.update_info': {
         const broadcastId = deps.poller.currentBroadcastId;
         if (!broadcastId) {
-          console.warn('[youtube] stream.update_info dropped — no active broadcast detected');
+          log.warn('stream.update_info dropped — no active broadcast detected');
           return;
         }
         await updateStreamInfo(deps.streamerAuth.youtube, broadcastId, {
@@ -116,7 +118,7 @@ export function createCommandHandler(
       }
 
       default:
-        console.warn(`[youtube] unhandled command type "${command.type}"`);
+        log.warn(`unhandled command type "${command.type}"`, { commandType: command.type });
     }
   };
 }

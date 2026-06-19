@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb, pingDb } from '@streamtool/db';
 import {
+  createLogger,
   createReadinessHandler,
   initOtel,
   registerGracefulShutdown,
@@ -11,6 +12,7 @@ import { PORT } from './config.js';
 import { YoutubeConnector } from './connector.js';
 import { YOUTUBE_SETUP_DOCS } from './setup-docs.js';
 
+const log = createLogger('youtube');
 const REDIS_URL = process.env.REDIS_URL;
 
 async function main() {
@@ -28,10 +30,10 @@ async function main() {
   try {
     await connector.connect({ db, redisUrl: REDIS_URL });
     if (connector.isConnected()) {
-      console.log('[youtube] connected: Live Chat polling + command dispatch live');
+      log.info('connected: Live Chat polling + command dispatch live');
     }
   } catch (err) {
-    console.error('[youtube] failed to connect:', err);
+    log.error('failed to connect', { error: err });
   }
 
   // Dependency-aware: fails (503) if Postgres or Redis is unreachable. No express here (this
@@ -82,7 +84,7 @@ async function main() {
   });
 
   server.listen(PORT, () => {
-    console.log(`[youtube] listening on :${PORT}`);
+    log.info(`listening on :${PORT}`, { port: PORT });
   });
 
   registerGracefulShutdown({
@@ -95,6 +97,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[youtube] fatal error during startup:', err);
+  log.error('fatal error during startup', { error: err });
   process.exit(1);
 });

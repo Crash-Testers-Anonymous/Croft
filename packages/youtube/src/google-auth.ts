@@ -25,8 +25,10 @@
 
 import { auth, youtube, type youtube_v3 } from '@googleapis/youtube';
 import type { Database } from '@streamtool/db';
-import { decryptSecret, encryptSecret } from '@streamtool/shared';
+import { createLogger, decryptSecret, encryptSecret } from '@streamtool/shared';
 import * as repo from './repo.js';
+
+const log = createLogger('youtube');
 
 type OAuth2Client = InstanceType<typeof auth.OAuth2>;
 
@@ -58,7 +60,7 @@ export class GoogleAccountAuth {
           refreshToken: tokens.refresh_token ? encryptSecret(tokens.refresh_token) : undefined,
         })
         .catch((err) => {
-          console.error(`[youtube] failed to persist refreshed tokens for ${this.label}:`, err);
+          log.error('failed to persist refreshed tokens', { account: this.label, error: err });
         });
     });
     this.youtube = youtube({ version: 'v3', auth: this.oauth2 });
@@ -83,9 +85,10 @@ export async function loadGoogleAccounts(db: Database): Promise<GoogleAccountAut
   const accounts: GoogleAccountAuth[] = [];
   for (const row of rows) {
     if (!row.oauthClientId || !row.oauthClientSecret || !row.refreshToken) {
-      console.warn(
-        `[youtube] skipping platform_accounts#${row.id} (role=${row.role}) — missing BYO OAuth ` +
+      log.warn(
+        `skipping platform_accounts#${row.id} (role=${row.role}) — missing BYO OAuth ` +
           'client id/secret or refresh token. Connect this account from the Dashboard.',
+        { accountId: row.id, role: row.role },
       );
       continue;
     }
