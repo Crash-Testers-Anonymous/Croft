@@ -211,11 +211,14 @@ hpa:
     enabled: true
     minReplicas: 1
     # core dispatches triggers/actions off a Redis PUBLISH/PSUBSCRIBE fan-out
-    # with no consumer groups, and its setInterval scheduler loops have no
-    # leader election or re-entrancy guard (see REVIEW-main.md H4). Running
-    # more than one core pod means every triggered action, loyalty award,
-    # and scheduled trigger fires once per pod. DO NOT raise this above 1
-    # until core moves to Redis Streams with consumer groups — the template
+    # with no consumer groups (see REVIEW-main.md H4). The scheduler loops
+    # themselves DO have a re-entrancy guard and a Postgres advisory lock
+    # (packages/core/src/scheduler.ts) protecting scheduled-trigger dispatch
+    # and watch-time accrual specifically — but that doesn't help the event
+    # fan-out itself: running more than one core pod still means every
+    # triggered action and loyalty award fires once per pod. DO NOT raise
+    # this above 1 until core moves its event consumption to Redis Streams
+    # with consumer groups (docs/redis-streams-migration.md) — the template
     # (core-hpa.yaml) hard-fails the render if you do.
     maxReplicas: 1
     targetCPUUtilizationPercentage: 75
