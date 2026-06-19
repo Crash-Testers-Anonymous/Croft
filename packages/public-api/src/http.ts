@@ -102,6 +102,18 @@ export function createHttpApp(): Express {
     }),
   );
 
+  // Unauthenticated, like /leaderboard, /store, and /songqueue above — public-api's whole
+  // purpose is being the one internet-facing, unauthenticated-read service, so a streamer can
+  // build their own website and fetch this to show their command list. Descriptions are plain
+  // text only (no markdown/rich-text editor exists for them — see packages/db/src/schema.ts),
+  // so there's nothing to escape/sanitize here beyond what core already stores.
+  app.get(
+    '/commands',
+    asyncHandler(async (_req, res) => {
+      res.json(await coreApi.getCommands());
+    }),
+  );
+
   // --- Viewer-personalized endpoints ---
 
   app.get(
