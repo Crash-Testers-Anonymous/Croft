@@ -1,0 +1,175 @@
+/**
+ * Derives the streamer-facing chat command list from the existing actions/triggers data — there
+ * is no dedicated "command" entity (see the feature's design notes). A chat command is just an
+ * `actions` row with an event trigger whose `conditionTree` contains a
+ * `{ kind: 'eventType', values: [...'chat.command'...] }` clause combined with a
+ * `{ kind: 'keyword' | 'regex', field: 'command', ... }` clause targeting the command name that
+ * packages/twitch/src/chat.ts parses into `event.data.command`.
+ *
+ * This is the single source of truth consumed by:
+ *  - core's own `GET /commands` (http.ts) — the Dashboard's Commands page
+ *  - the built-in `chat.help` action step (plugins/builtin.ts) — in-chat listing
+ *  - public-api's `GET /commands` (via core's internal API) — a streamer's own website
+ */
+import type { Database } from '@streamtool/db';
+import type { UserLevel } from '@streamtool/shared';
+import type { ConditionClause, ConditionNode } from './conditions.js';
+import * as repo from './repo.js';
+
+export interface CommandInfo {
+  actionId: number;
+  actionName: string;
+  description: string | null;
+  enabled: boolean;
+  /** Clean literal command name (e.g. "discord" for `!discord`), derived from a single
+   * `keyword` clause targeting the `command` field. Null when the command can't be cleanly
+   * derived — see `isRegex` / `isComplex`. */
+  command: string | null;
+  /** True when the (sole) command-matching clause found is a `regex` clause rather than a
+   * `keyword` clause — the raw pattern is not a literal command name (may contain wildcards),
+   * so `command` is left null and the pattern is surfaced via `rawPatterns` instead. */
+  isRegex: boolean;
+  /** True when the tree contains more than one distinct command-matching clause (e.g. an OR of
+   * several different command names/patterns under one action) — too ambiguous to name a single
+   * command, so `command` is left null rather than guessing. */
+  isComplex: boolean;
+  /** Raw keyword/regex patterns found for this action's command clause(s) — populated whenever
+   * `isRegex` or `isComplex` is true (or always, for transparency even in the clean case). */
+  rawPatterns: string[];
+  cooldownMs: number;
+  cooldownScope: string;
+  /** The `userLevel` clause's `min`, if the tree has one anywhere — the permission floor to use
+   * this command (e.g. "moderator only"). Null if the tree has no userLevel gate. */
+  userLevel: UserLevel | null;
+}
+
+interface FoundCommandClause {
+  kind: 'keyword' | 'regex';
+  pattern: string;
+}
+
+interface WalkResult {
+  hasChatCommandEventType: boolean;
+  commandClauses: FoundCommandClause[];
+  userLevel: UserLevel | null;
+}
+
+/** Recursively walks an AND/OR condition tree, collecting everything needed to describe one
+ * action's chat-command shape. Tolerant of malformed/untyped trees (they arrive as raw JSONB) —
+ * anything unexpected is just ignored rather than thrown. */
+function walkTree(node: unknown, result: WalkResult): void {
+  if (!node || typeof node !== 'object') return;
+  const n = node as { kind?: string; children?: unknown[]; clause?: ConditionClause };
+
+  if (n.kind === 'and' || n.kind === 'or') {
+    for (const child of n.children ?? []) walkTree(child, result);
+    return;
+  }
+
+  if (n.kind === 'clause' && n.clause) {
+    const clause = n.clause;
+    if (clause.kind === 'eventType' && Array.isArray(clause.values)) {
+      if ((clause.values as string[]).includes('chat.command')) {
+        result.hasChatCommandEventType = true;
+      }
+    } else if (clause.kind === 'keyword' && clause.field === 'command') {
+      result.commandClauses.push({ kind: 'keyword', pattern: clause.pattern });
+    } else if (clause.kind === 'regex' && clause.field === 'command') {
+      result.commandClauses.push({ kind: 'regex', pattern: clause.pattern });
+    } else if (clause.kind === 'userLevel' && result.userLevel === null) {
+      result.userLevel = clause.min;
+    }
+  }
+}
+
+/** Dedupes found command clauses by kind+pattern — the same clause can be reachable via multiple
+ * branches of a tree (rare, but not worth double-counting as "ambiguous"). */
+function dedupeClauses(clauses: FoundCommandClause[]): FoundCommandClause[] {
+  const seen = new Set<string>();
+  const out: FoundCommandClause[] = [];
+  for (const c of clauses) {
+    const key = `${c.kind}:${c.pattern}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(c);
+  }
+  return out;
+}
+
+/** Derives one CommandInfo from a loaded action + its event trigger's conditionTree, or null if
+ * this action doesn't represent a chat command at all (no `chat.command` eventType clause found
+ * anywhere in the tree). */
+export function deriveCommandInfo(
+  action: {
+    id: number;
+    name: string;
+    enabled: boolean;
+    description: string | null;
+  },
+  trigger: {
+    conditionTree: unknown;
+    cooldownMs: number;
+    cooldownScope: string;
+  },
+): CommandInfo | null {
+  const result: WalkResult = {
+    hasChatCommandEventType: false,
+    commandClauses: [],
+    userLevel: null,
+  };
+  walkTree(trigger.conditionTree as ConditionNode | undefined, result);
+
+  if (!result.hasChatCommandEventType) return null;
+
+  const clauses = dedupeClauses(result.commandClauses);
+
+  let command: string | null = null;
+  let isRegex = false;
+  let isComplex = false;
+
+  if (clauses.length === 1) {
+    const [only] = clauses;
+    if (only.kind === 'keyword') {
+      command = only.pattern;
+    } else {
+      isRegex = true; // a regex pattern isn't a literal command name — don't fabricate one
+    }
+  } else if (clauses.length > 1) {
+    // Multiple distinct command clauses (e.g. an OR of different command names/patterns) —
+    // genuinely ambiguous which single command name this represents. List the action, but don't
+    // guess.
+    isComplex = true;
+  }
+  // clauses.length === 0: a chat.command trigger with no command-matching clause at all (fires
+  // on every command). Still a real action worth surfacing, just with no derivable name.
+
+  return {
+    actionId: action.id,
+    actionName: action.name,
+    description: action.description,
+    enabled: action.enabled,
+    command,
+    isRegex,
+    isComplex,
+    rawPatterns: clauses.map((c) => c.pattern),
+    cooldownMs: trigger.cooldownMs,
+    cooldownScope: trigger.cooldownScope,
+    userLevel: result.userLevel,
+  };
+}
+
+/** All chat commands derivable from every event-triggered action (enabled or disabled) — the
+ * single source of truth for the Dashboard's Commands page, the built-in chat.help step, and
+ * public-api's public /commands endpoint. */
+export async function listCommands(db: Database): Promise<CommandInfo[]> {
+  const rows = await repo.loadAllEventActionsWithTriggers(db);
+  const commands: CommandInfo[] = [];
+  for (const row of rows) {
+    const info = deriveCommandInfo(
+      { id: row.id, name: row.name, enabled: row.enabled, description: row.description },
+      row.trigger,
+    );
+    if (info) commands.push(info);
+  }
+  return commands;
+}

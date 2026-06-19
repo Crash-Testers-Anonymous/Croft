@@ -39,6 +39,11 @@ export const actions = pgTable('actions', {
   id: serial('id').primaryKey(),
   name: varchar('name', { length: 255 }).notNull(),
   enabled: boolean('enabled').default(true).notNull(),
+  /** Streamer-authored plain-text note on what this action/command does. Per-action (not
+   * per-trigger) since an action can have multiple triggers but the description describes the
+   * action's purpose as a whole — e.g. the Commands page shows this next to the derived command
+   * name. No markdown/rich text — see packages/core/src/commands.ts. */
+  description: text('description'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
