@@ -84,6 +84,7 @@ export const coreApi = {
   getHistory: (platform: string, userId: string, limit: number) =>
     request('GET', `/loyalty/${platform}/${encodeURIComponent(userId)}/history?limit=${limit}`),
   getStore: () => cachedGet('/store'),
+  getCommands: () => cachedGet('/commands'),
   redeem: (itemId: number, platform: string, userId: string, username: string) =>
     requestOrBusinessError('POST', `/store/${itemId}/redeem`, { platform, userId, username }),
   getSongQueue: () => cachedGet('/songqueue'),
