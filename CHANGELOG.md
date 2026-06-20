@@ -1,3 +1,7 @@
+### Version 0.1.11
+
+- fix: repair OAuth login redirect URIs, plugins page, TikTok status; auto-migrate DB on boot
+
 ### Version 0.1.10
 
 - fix: repair local-dev auth/session bugs, chat command output, and add reconnect-without-restart
