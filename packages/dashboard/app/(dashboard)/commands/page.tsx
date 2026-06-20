@@ -1,6 +1,13 @@
 import Link from 'next/link';
 import { ActionForm } from '@/components/ActionForm';
-import { updateActionDescription } from '@/lib/actions-core';
+import { Toggle } from '@/components/Toggle';
+import {
+  createSimpleReplyCommand,
+  linkCommandToAction,
+  saveChatCommandTrigger,
+  toggleAction,
+  updateActionDescription,
+} from '@/lib/actions-core';
 import { CoreApiError, core } from '@/lib/core';
 
 interface CommandInfo {
@@ -15,7 +22,17 @@ interface CommandInfo {
   cooldownMs: number;
   cooldownScope: string;
   userLevel: string | null;
+  platforms: string[] | null;
 }
+
+interface ActionRow {
+  id: number;
+  name: string;
+  enabled: boolean;
+  description: string | null;
+}
+
+const PLATFORMS = ['twitch', 'youtube', 'tiktok'] as const;
 
 function commandLabel(cmd: CommandInfo): string {
   if (cmd.command) return `!${cmd.command}`;
@@ -24,27 +41,30 @@ function commandLabel(cmd: CommandInfo): string {
   return '(no command filter — fires on any command)';
 }
 
-function formatCooldown(ms: number, scope: string): string {
-  if (!ms) return '—';
-  const seconds = Math.round(ms / 1000);
-  return `${seconds}s (${scope})`;
-}
-
-// This page is a list/view + description-editing surface over what already exists via the
-// normal Actions flow — not a new action-creation flow. A streamer sets up a chat.help action
-// (trigger = chat.command "help", step = chat.help) themselves via the Actions page; this page
-// doesn't create that for them.
+// This page manages the "one action, one chat.command trigger" shape directly — everything
+// under Simple commands below round-trips through saveChatCommandTrigger, the same function the
+// Action detail page's own Quick Setup form uses, so an edit made here and one made there never
+// disagree about what shape the trigger ends up in. Regex/complex/unnamed triggers (Advanced
+// commands below) still need the full condition-tree editor on the Action page — this page
+// intentionally doesn't try to build inline controls for those.
 export default async function CommandsPage() {
   let commands: CommandInfo[] = [];
+  let actions: ActionRow[] = [];
   let error: string | null = null;
   try {
-    commands = await core.get<CommandInfo[]>('/commands');
+    [commands, actions] = await Promise.all([
+      core.get<CommandInfo[]>('/commands'),
+      core.get<ActionRow[]>('/actions'),
+    ]);
   } catch (err) {
     error =
       err instanceof CoreApiError
         ? `Core returned ${err.status}: ${err.message}`
         : 'Could not reach the core service.';
   }
+
+  const simple = commands.filter((c) => c.command !== null);
+  const advanced = commands.filter((c) => c.command === null);
 
   return (
     <>
@@ -56,9 +76,10 @@ export default async function CommandsPage() {
       </div>
       <div className="page">
         <p className="page-intro">
-          Derived from your actions — any action whose trigger fires on <code>chat.command</code>{' '}
-          shows up here. Add or edit the trigger/steps from the <Link href="/actions">Actions</Link>{' '}
-          page; descriptions can be edited inline below.
+          A command is either a plain chat reply or wired to an action&apos;s full step chain —
+          create, enable/disable, retarget the platform, and set cooldowns right here. For anything
+          more than a single command match (multiple patterns, OR conditions), edit the condition
+          tree on the action itself instead.
         </p>
 
         {error ? (
@@ -80,23 +101,139 @@ export default async function CommandsPage() {
 
         <div className="section">
           <div className="section-head">
-            <h2>All commands</h2>
-            <span className="meta">{commands.length} total</span>
+            <h2>New command</h2>
+          </div>
+          <div className="grid">
+            <div className="form-card" style={{ maxWidth: 'none' }}>
+              <div className="label" style={{ marginBottom: 10 }}>
+                Plain chat reply
+              </div>
+              <ActionForm action={createSimpleReplyCommand}>
+                <CommandFields />
+                <div className="field">
+                  <label htmlFor="reply">Reply</label>
+                  <input
+                    id="reply"
+                    name="reply"
+                    required
+                    placeholder="Twitter: @streamer | Discord: discord.gg/example"
+                  />
+                </div>
+                <button type="submit" className="btn primary">
+                  Create command
+                </button>
+              </ActionForm>
+            </div>
+
+            <div className="form-card" style={{ maxWidth: 'none' }}>
+              <div className="label" style={{ marginBottom: 10 }}>
+                Link to an existing action
+              </div>
+              {actions.length === 0 ? (
+                <p className="hint">
+                  No actions exist yet — create one on the <Link href="/actions">Actions</Link> page
+                  first, or use "Plain chat reply" instead.
+                </p>
+              ) : (
+                <ActionForm action={linkCommandToAction}>
+                  <div className="field">
+                    <label htmlFor="actionId">Action</label>
+                    <select id="actionId" name="actionId" required defaultValue="">
+                      <option value="" disabled>
+                        Choose an action…
+                      </option>
+                      {actions.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="hint">
+                      Overwrites that action&apos;s trigger — its steps run unchanged.
+                    </div>
+                  </div>
+                  <CommandFields />
+                  <button type="submit" className="btn primary">
+                    Link command
+                  </button>
+                </ActionForm>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>Simple commands</h2>
+            <span className="meta">{simple.length} total</span>
+          </div>
+          <div className="grid">
+            {simple.map((cmd) => (
+              <div className={`card ${cmd.enabled ? '' : 'off'}`} key={cmd.actionId}>
+                <div className="card-top">
+                  <div className="card-id">
+                    <div>
+                      <div className="card-name mono">!{cmd.command}</div>
+                      <div className="card-kind">
+                        <Link href={`/actions/${cmd.actionId}`}>{cmd.actionName}</Link>
+                      </div>
+                    </div>
+                  </div>
+                  <Toggle
+                    id={cmd.actionId}
+                    defaultOn={cmd.enabled}
+                    action={toggleAction}
+                    label={`Toggle !${cmd.command}`}
+                  />
+                </div>
+                <ActionForm action={saveChatCommandTrigger.bind(null, cmd.actionId)}>
+                  <CommandFields cmd={cmd} />
+                  <button type="submit" className="btn" style={{ marginTop: 4 }}>
+                    Save
+                  </button>
+                </ActionForm>
+                <ActionForm
+                  action={updateActionDescription.bind(null, cmd.actionId)}
+                  style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 10 }}
+                >
+                  <input
+                    name="description"
+                    defaultValue={cmd.description ?? ''}
+                    placeholder="What does this do? (shown here only)"
+                    style={{ flex: 1 }}
+                  />
+                  <button type="submit" className="btn" style={{ padding: '4px 10px' }}>
+                    Save
+                  </button>
+                </ActionForm>
+              </div>
+            ))}
+            {simple.length === 0 && !error ? (
+              <div className="empty-note">No simple commands yet — create one above.</div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>Advanced commands</h2>
+            <span className="meta">
+              regex/multi-pattern triggers — edit the condition tree on the action itself
+            </span>
           </div>
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>command</th>
+                  <th>trigger</th>
                   <th>action</th>
-                  <th>description</th>
                   <th>cooldown</th>
                   <th>permission</th>
                   <th>status</th>
                 </tr>
               </thead>
               <tbody>
-                {commands.map((cmd) => (
+                {advanced.map((cmd) => (
                   <tr key={cmd.actionId}>
                     <td className="mono">{commandLabel(cmd)}</td>
                     <td>
@@ -104,32 +241,19 @@ export default async function CommandsPage() {
                         {cmd.actionName}
                       </Link>
                     </td>
-                    <td>
-                      <ActionForm
-                        action={updateActionDescription.bind(null, cmd.actionId)}
-                        style={{ display: 'flex', gap: 6, alignItems: 'center' }}
-                      >
-                        <input
-                          name="description"
-                          defaultValue={cmd.description ?? ''}
-                          placeholder="What does this do?"
-                          style={{ minWidth: 220 }}
-                        />
-                        <button type="submit" className="btn" style={{ padding: '4px 10px' }}>
-                          Save
-                        </button>
-                      </ActionForm>
+                    <td className="mono">
+                      {cmd.cooldownMs
+                        ? `${Math.round(cmd.cooldownMs / 1000)}s (${cmd.cooldownScope})`
+                        : '—'}
                     </td>
-                    <td className="mono">{formatCooldown(cmd.cooldownMs, cmd.cooldownScope)}</td>
                     <td>{cmd.userLevel ?? 'everyone'}</td>
                     <td>{cmd.enabled ? 'enabled' : 'disabled'}</td>
                   </tr>
                 ))}
-                {commands.length === 0 && !error ? (
+                {advanced.length === 0 && !error ? (
                   <tr>
-                    <td colSpan={6} className="empty-note">
-                      No chat commands yet — add a chat.command trigger to an action on the{' '}
-                      <Link href="/actions">Actions</Link> page.
+                    <td colSpan={5} className="empty-note">
+                      None — every chat.command trigger you have resolves to a single command name.
                     </td>
                   </tr>
                 ) : null}
@@ -137,6 +261,89 @@ export default async function CommandsPage() {
             </table>
           </div>
         </div>
+      </div>
+    </>
+  );
+}
+
+/** Shared field set for both "new command" forms and each simple command's inline edit form.
+ * `cmd` prefills current values for the edit case; omitted for the create case. */
+function CommandFields({ cmd }: { cmd?: CommandInfo }) {
+  return (
+    <>
+      <div className="field-row">
+        <div className="field" style={{ flex: 1 }}>
+          <label htmlFor={cmd ? `command_${cmd.actionId}` : 'command'}>Command name</label>
+          <input
+            id={cmd ? `command_${cmd.actionId}` : 'command'}
+            name="command"
+            placeholder="discord"
+            defaultValue={cmd?.command ?? ''}
+            required
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={cmd ? `minLevel_${cmd.actionId}` : 'minLevel'}>Permission</label>
+          <select
+            id={cmd ? `minLevel_${cmd.actionId}` : 'minLevel'}
+            name="minLevel"
+            defaultValue={cmd?.userLevel ?? 'everyone'}
+          >
+            <option value="everyone">everyone</option>
+            <option value="follower">follower</option>
+            <option value="subscriber">subscriber</option>
+            <option value="vip">vip</option>
+            <option value="moderator">moderator</option>
+            <option value="broadcaster">broadcaster</option>
+          </select>
+        </div>
+      </div>
+      <div className="field-row">
+        <div className="field">
+          <label htmlFor={cmd ? `cooldownMs_${cmd.actionId}` : 'cooldownMs'}>Cooldown (ms)</label>
+          <input
+            id={cmd ? `cooldownMs_${cmd.actionId}` : 'cooldownMs'}
+            name="cooldownMs"
+            type="number"
+            min={0}
+            defaultValue={cmd?.cooldownMs ?? 0}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={cmd ? `cooldownScope_${cmd.actionId}` : 'cooldownScope'}>
+            Cooldown scope
+          </label>
+          <select
+            id={cmd ? `cooldownScope_${cmd.actionId}` : 'cooldownScope'}
+            name="cooldownScope"
+            defaultValue={cmd?.cooldownScope ?? 'global'}
+          >
+            <option value="global">global</option>
+            <option value="per-user">per-user</option>
+          </select>
+        </div>
+      </div>
+      <div className="field">
+        <span className="label" style={{ display: 'block', marginBottom: 6 }}>
+          Platforms
+        </span>
+        <div style={{ display: 'flex', gap: 14 }}>
+          {PLATFORMS.map((p) => (
+            <label
+              key={p}
+              style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5 }}
+            >
+              <input
+                type="checkbox"
+                name="platforms"
+                value={p}
+                defaultChecked={cmd ? (cmd.platforms?.includes(p) ?? true) : true}
+              />
+              {p}
+            </label>
+          ))}
+        </div>
+        <div className="hint">All checked (or none) means no restriction — fires everywhere.</div>
       </div>
     </>
   );

@@ -4,6 +4,12 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { core } from '@/lib/core';
 
+/** Every platform a chat command's `platform` condition clause can target — kept here (not
+ * imported from @streamtool/shared's Platform type) since this file only needs the literal list
+ * for the "all checked = no restriction" comparison in saveChatCommandTrigger below, not the
+ * type itself. */
+const ALL_PLATFORMS = ['twitch', 'youtube', 'tiktok'];
+
 export async function createAction(formData: FormData) {
   const name = String(formData.get('name') ?? '').trim();
   if (!name) return;
@@ -89,6 +95,10 @@ export async function saveChatCommandTrigger(id: number, formData: FormData) {
   const minLevel = String(formData.get('minLevel') ?? 'everyone');
   const cooldownMs = Number(formData.get('cooldownMs') ?? 0);
   const cooldownScope = String(formData.get('cooldownScope') ?? 'global');
+  // Multiple checkboxes share the name "platforms" — formData.getAll collects every checked
+  // value. Empty/all-checked both mean "no restriction" (omit the clause entirely) so an
+  // existing command that never set this keeps firing everywhere rather than silently narrowing.
+  const platforms = formData.getAll('platforms').map(String);
 
   const children: unknown[] = [
     { kind: 'clause', clause: { kind: 'eventType', values: ['chat.command'] } },
@@ -96,6 +106,9 @@ export async function saveChatCommandTrigger(id: number, formData: FormData) {
   ];
   if (minLevel !== 'everyone') {
     children.push({ kind: 'clause', clause: { kind: 'userLevel', min: minLevel } });
+  }
+  if (platforms.length > 0 && platforms.length < ALL_PLATFORMS.length) {
+    children.push({ kind: 'clause', clause: { kind: 'platform', values: platforms } });
   }
 
   await core.put(`/actions/${id}/trigger`, {
@@ -106,6 +119,46 @@ export async function saveChatCommandTrigger(id: number, formData: FormData) {
   });
   revalidatePath(`/actions/${id}`);
   revalidatePath('/commands');
+}
+
+/**
+ * The Commands page's "link to an existing action" creation path — ActionForm's action prop is
+ * `(formData) => Promise<unknown>`, so it can't bind a per-submission actionId the way
+ * `saveChatCommandTrigger.bind(null, id)` does for a FIXED id known at render time; the target
+ * action here is chosen live via a <select>, so it has to travel inside formData instead.
+ */
+export async function linkCommandToAction(formData: FormData) {
+  const actionId = Number(formData.get('actionId'));
+  if (!actionId) throw new Error('Pick an action to link this command to.');
+  await saveChatCommandTrigger(actionId, formData);
+}
+
+/**
+ * The Commands page's "plain chat response" creation path — a command that needs no action
+ * authoring at all. Creates a brand-new action (name derived from the command), gives it a
+ * chat.command trigger via saveChatCommandTrigger above, and a single chat.send step with the
+ * given reply text. The Commands page's other creation path, "link to an existing action",
+ * needs none of this — it just calls saveChatCommandTrigger directly against an action the
+ * streamer already built on the Actions page.
+ */
+export async function createSimpleReplyCommand(formData: FormData) {
+  const command = String(formData.get('command') ?? '')
+    .trim()
+    .replace(/^!/, '');
+  if (!command) throw new Error('Command name is required.');
+  const reply = String(formData.get('reply') ?? '').trim();
+  if (!reply) throw new Error('Reply text is required.');
+
+  const created = await core.post<{ id: number }>('/actions', {
+    name: `!${command}`,
+    enabled: true,
+  });
+  await saveChatCommandTrigger(created.id, formData);
+  await core.put(`/actions/${created.id}/steps`, {
+    steps: [{ stepType: 'chat.send', params: { message: reply } }],
+  });
+  revalidatePath('/commands');
+  revalidatePath('/actions');
 }
 
 export async function saveSteps(id: number, formData: FormData) {
