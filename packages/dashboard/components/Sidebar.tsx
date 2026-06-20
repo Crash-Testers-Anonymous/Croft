@@ -20,6 +20,12 @@ export interface NavGroup {
 const ICONS = {
   overview: <path d="M3 3h7v9H3V3zm11 0h7v5h-7V3zm0 9h7v9h-7v-9zM3 16h7v5H3v-5z" />,
   actions: <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" />,
+  commands: (
+    <>
+      <path d="M4 4h16v12H8l-4 4V4Z" />
+      <path d="M8 9h8M8 12.5h5" />
+    </>
+  ),
   variables: <path d="M7 4 3 12l4 8M17 4l4 8-4 8M14 4l-4 16" />,
   platforms: (
     <>
