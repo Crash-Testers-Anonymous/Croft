@@ -26,6 +26,15 @@ export async function renameAction(id: number, formData: FormData) {
   revalidatePath(`/actions/${id}`);
 }
 
+/** Plain text only — no markdown/rich-text editor for this field, see packages/db/src/schema.ts. */
+export async function updateActionDescription(id: number, formData: FormData) {
+  const description = String(formData.get('description') ?? '').trim();
+  await core.post(`/actions/${id}`, { description: description || null });
+  revalidatePath('/actions');
+  revalidatePath(`/actions/${id}`);
+  revalidatePath('/commands');
+}
+
 export async function deleteAction(id: number) {
   await core.del(`/actions/${id}`);
   revalidatePath('/actions');
