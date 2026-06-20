@@ -82,5 +82,14 @@ export interface TikTokAdapter {
   connect(username: string, options?: TikTokConnectOptions): Promise<void>;
   disconnect(): Promise<void>;
   isConnected(): boolean;
+  /**
+   * Authoritative "is this room actually live right now" check, independent of the WebSocket
+   * connection's own state — `isConnected()` reflects whether the socket is open, not whether
+   * the broadcast is still running. tiktok-live-connector's WebCast protocol doesn't reliably
+   * emit a 'disconnected'/'streamEnd' event for every way a stream can end (app killed, network
+   * drop mid-stream, etc.), so a socket can sit open and "connected" indefinitely after the
+   * streamer actually went offline. Returns false if there's no active connection to check.
+   */
+  checkIsLive(): Promise<boolean>;
   on<K extends keyof TikTokAdapterEventMap>(event: K, handler: TikTokAdapterEventMap[K]): void;
 }

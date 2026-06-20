@@ -12,6 +12,10 @@ const log = createLogger('tiktok');
 export interface ConnectionManagerOptions {
   /** Min ms between published like/viewer-count updates. TikTok can fire these many times a second. */
   throttleMs?: number;
+  /** How often, while connected, to double-check the room is actually still live via
+   * adapter.checkIsLive() rather than trusting the WebSocket's own connection state. See
+   * scheduleLivenessCheck's doc comment for why this exists at all. */
+  livenessCheckMs?: number;
 }
 
 /**
@@ -25,8 +29,10 @@ export class ConnectionManager {
   private readonly likeThrottle: Throttle<{ user: TikTokUser; likeCount: number }>;
   private readonly viewerThrottle: Throttle<number>;
   private reconnectTimer: NodeJS.Timeout | null = null;
+  private livenessTimer: NodeJS.Timeout | null = null;
   private stopped = false;
   private wasConnected = false;
+  private readonly livenessCheckMs: number;
 
   constructor(
     private readonly adapter: TikTokAdapter,
@@ -36,6 +42,7 @@ export class ConnectionManager {
     options: ConnectionManagerOptions = {},
   ) {
     const throttleMs = options.throttleMs ?? 2_000;
+    this.livenessCheckMs = options.livenessCheckMs ?? 60_000;
 
     this.likeThrottle = new Throttle(
       throttleMs,
@@ -50,9 +57,14 @@ export class ConnectionManager {
       this.wasConnected = true;
       this.backoff.reset();
       this.publish(normalize.normalizeStreamOnline());
+      this.scheduleLivenessCheck();
     });
 
     adapter.on('disconnected', () => {
+      if (this.livenessTimer) {
+        clearTimeout(this.livenessTimer);
+        this.livenessTimer = null;
+      }
       for (const event of this.giftBuffer.flush()) this.publish(normalize.normalizeGift(event));
       if (this.wasConnected) {
         this.wasConnected = false;
@@ -108,6 +120,8 @@ export class ConnectionManager {
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    if (this.livenessTimer) clearTimeout(this.livenessTimer);
+    this.livenessTimer = null;
     this.likeThrottle.clear();
     this.viewerThrottle.clear();
     await this.adapter.disconnect();
@@ -146,6 +160,49 @@ export class ConnectionManager {
       log.error('failed to connect', { username: this.username, error: err });
       this.scheduleReconnect();
     }
+  }
+
+  /**
+   * The WebSocket connection state (`adapter.isConnected()`) isn't a reliable signal that the
+   * room is still actually live — TikTok's WebCast protocol doesn't emit a clean
+   * 'disconnected'/'streamEnd' event for every way a stream can end (app killed, network drop
+   * mid-broadcast), so the socket can sit open indefinitely after the streamer actually went
+   * offline. Observed in production: /health kept reporting connected: true for hours after the
+   * streamer's account had gone offline, with zero log lines in between — no error, no
+   * reconnect attempt, nothing, because nothing ever told the connector the room had ended.
+   * This periodically asks the TikTok API directly (fetchIsLive, independent of the socket)
+   * and, if it disagrees with our belief that we're connected, forces a real disconnect —
+   * which flows through the normal 'disconnected' handler above (flips wasConnected, publishes
+   * stream.offline, schedules a reconnect attempt that'll naturally pick back up once the
+   * streamer goes live again).
+   */
+  private scheduleLivenessCheck(): void {
+    if (this.livenessTimer) return;
+    this.livenessTimer = setTimeout(async () => {
+      this.livenessTimer = null;
+      if (this.stopped || !this.wasConnected) return;
+      let stillLive: boolean;
+      try {
+        stillLive = await this.adapter.checkIsLive();
+      } catch (err) {
+        log.error('liveness check failed, will retry next interval', {
+          username: this.username,
+          error: err,
+        });
+        this.scheduleLivenessCheck();
+        return;
+      }
+      if (!stillLive) {
+        log.info(`liveness check: @${this.username} is no longer live, disconnecting`, {
+          username: this.username,
+        });
+        await this.adapter.disconnect();
+        return; // the 'disconnected' handler above does the rest (including NOT rescheduling
+        // this timer — it only gets rearmed by the next 'connected' event).
+      }
+      this.scheduleLivenessCheck();
+    }, this.livenessCheckMs);
+    this.livenessTimer.unref();
   }
 
   private scheduleReconnect(): void {
