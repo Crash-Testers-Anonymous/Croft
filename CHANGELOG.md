@@ -1,3 +1,7 @@
+### Version 0.1.8
+
+- feat: derived chat command list, in-chat !help, dashboard Commands page, public API
+
 ### Version 0.1.7
 
 - docs(helm): correct stale scheduler re-entrancy claim in hpa.core comment
