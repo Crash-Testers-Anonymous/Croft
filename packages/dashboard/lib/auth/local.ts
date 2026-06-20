@@ -3,6 +3,16 @@ import bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
 
+// bcryptjs is a pure-JS implementation (no native binding), so its cost factor is pure
+// single-threaded CPU work with no way to offload it — a real production cost (12) genuinely
+// starved Woodpecker's CI worker pool: local.test.ts never mocks bcrypt, so every run hashed a
+// real password at full cost, and on a CPU-limited CI container that was slow enough to blow
+// past vitest's 5s default test timeout and (via scheduler contention on the same throttled
+// core) drag unrelated, otherwise-instant test files over that same timeout too. Overridable
+// only so vitest.config.ts's `test.env` can lower it — dev/docker-compose/production all still
+// get the real default.
+const BCRYPT_COST = Number(process.env.BCRYPT_COST) || 12;
+
 export async function verifyLocalLogin(username: string, password: string) {
   const [user] = await db().select().from(schema.users).where(eq(schema.users.username, username));
   if (!user?.passwordHash) return null;
@@ -16,7 +26,7 @@ export async function createFirstAdmin(username: string, password: string) {
   if (existing.length > 0) {
     throw new Error('An account already exists — ask an existing admin to invite you.');
   }
-  const passwordHash = await bcrypt.hash(password, 12);
+  const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
   const [user] = await db().insert(schema.users).values({ username, passwordHash }).returning();
   return user;
 }
