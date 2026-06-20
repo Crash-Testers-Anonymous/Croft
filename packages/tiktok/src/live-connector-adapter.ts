@@ -33,6 +33,11 @@ export class LiveConnectorAdapter implements TikTokAdapter {
     return this.connection?.isConnected ?? false;
   }
 
+  async checkIsLive(): Promise<boolean> {
+    if (!this.connection) return false;
+    return this.connection.fetchIsLive();
+  }
+
   on<K extends keyof TikTokAdapterEventMap>(event: K, handler: TikTokAdapterEventMap[K]): void {
     this.emitter.on(event, handler as (...args: unknown[]) => void);
   }
