@@ -74,6 +74,10 @@ export class GoogleAccountAuth {
     return this.account.role;
   }
 
+  get externalUserId(): string | null {
+    return this.account.externalUserId;
+  }
+
   get label(): string {
     return this.account.username ?? `youtube:${this.account.role}`;
   }

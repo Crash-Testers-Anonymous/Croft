@@ -69,6 +69,45 @@ export async function saveTrigger(id: number, formData: FormData) {
   revalidatePath(`/actions/${id}`);
 }
 
+/**
+ * Quick-setup path for the single most common trigger shape: "run this action when someone
+ * types !command". Building the raw condition tree by hand (the general saveTrigger form below,
+ * kept for anything this doesn't cover) requires knowing the exact internal shape
+ * packages/core/src/conditions.ts's evaluator expects — `{kind:'and'|'or', children:[...]}` /
+ * `{kind:'clause', clause:{...}}` — and packages/core/src/commands.ts's derivation logic that
+ * powers the /commands page and the in-chat chat.help step specifically requires a
+ * `{kind:'keyword', field:'command', pattern:...}` clause (not just any string match) to
+ * recognize this as a command at all. There was no dedicated place to do this correctly without
+ * already knowing that shape — this is that place.
+ */
+export async function saveChatCommandTrigger(id: number, formData: FormData) {
+  const command = String(formData.get('command') ?? '')
+    .trim()
+    .replace(/^!/, ''); // the leading "!" is chat-platform convention, not part of the stored command name — see packages/twitch/src/chat.ts's parsing
+  if (!command) throw new Error('Command name is required.');
+
+  const minLevel = String(formData.get('minLevel') ?? 'everyone');
+  const cooldownMs = Number(formData.get('cooldownMs') ?? 0);
+  const cooldownScope = String(formData.get('cooldownScope') ?? 'global');
+
+  const children: unknown[] = [
+    { kind: 'clause', clause: { kind: 'eventType', values: ['chat.command'] } },
+    { kind: 'clause', clause: { kind: 'keyword', field: 'command', pattern: command } },
+  ];
+  if (minLevel !== 'everyone') {
+    children.push({ kind: 'clause', clause: { kind: 'userLevel', min: minLevel } });
+  }
+
+  await core.put(`/actions/${id}/trigger`, {
+    triggerType: 'event',
+    conditionTree: { kind: 'and', children },
+    cooldownMs,
+    cooldownScope,
+  });
+  revalidatePath(`/actions/${id}`);
+  revalidatePath('/commands');
+}
+
 export async function saveSteps(id: number, formData: FormData) {
   const stepsRaw = String(formData.get('steps') ?? '[]');
   let steps: Array<{ stepType: string; params: Record<string, unknown> }>;

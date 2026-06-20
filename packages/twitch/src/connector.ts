@@ -3,54 +3,114 @@
  * conforms to the same contract YouTube/TikTok (and any future platform)
  * will. Twitch stays its own deployable service; this class is the
  * connect/disconnect/isConnected surface an orchestrator could drive.
+ *
+ * Polls platform_accounts for the streamer/bot account rather than only
+ * reading them once at process boot (the original design): a streamer who
+ * connects — or reconnects — their account via the Dashboard while this
+ * service is already running used to get no chat/EventSub session at all
+ * until someone thought to restart the container, with only a single
+ * startup-time warning log as a clue. TikTok's connector already polls
+ * platform_accounts this same way (see packages/tiktok/src/connector.ts);
+ * this mirrors that pattern instead of adding a second, different mechanism.
  */
 import type { Database } from '@streamtool/db';
 import type { PlatformConnector } from '@streamtool/shared';
-import { setConnectorState } from '@streamtool/shared';
+import { createLogger, setConnectorState } from '@streamtool/shared';
 import { ApiClient } from '@twurple/api';
 import { Redis } from 'ioredis';
-import { buildAuth } from './auth.js';
+import { buildAuth, type TwitchAuth } from './auth.js';
 import { TwitchChatClient } from './chat.js';
 import { type CommandDeps, subscribeToCommands } from './commands.js';
 import { EventSubClient } from './eventsub.js';
 
+const log = createLogger('twitch');
+
+const DEFAULT_CONFIG_POLL_MS = 30_000;
+
 export interface TwitchConnectorConfig {
   db: Database;
   redisUrl: string;
+  /** How often to poll platform_accounts for a new/changed streamer or bot account. */
+  configPollMs?: number;
+  /** Notified with the live auth (or null when disconnected) every time syncAuth resolves — lets
+   * a caller (index.ts's HTTP app) keep its own ApiClient/broadcasterId in sync without polling
+   * Postgres a second time itself. */
+  onAuthChange?: (auth: TwitchAuth | null) => void;
 }
 
 export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig> {
+  private db: Database | null = null;
+  private redisUrl: string | null = null;
+  private onAuthChange: ((auth: TwitchAuth | null) => void) | null = null;
   private publisher: Redis | null = null;
   private subscriber: Redis | null = null;
   private eventSub: EventSubClient | null = null;
   private chat: TwitchChatClient | null = null;
+  private pollTimer: NodeJS.Timeout | null = null;
   private connected = false;
+  /** `${streamerUserId}:${botUserId ?? ''}` for the currently-connected session — used to tell
+   * "nothing changed, skip the reconnect" apart from "a different account is now configured." */
+  private currentAccountKey: string | null = null;
 
   async connect(config: TwitchConnectorConfig): Promise<void> {
+    this.db = config.db;
+    this.redisUrl = config.redisUrl;
+    this.onAuthChange = config.onAuthChange ?? null;
+
+    await this.syncAuth();
+
+    this.pollTimer = setInterval(() => {
+      this.syncAuth().catch((err) => log.error('account sync failed', { error: err }));
+    }, config.configPollMs ?? DEFAULT_CONFIG_POLL_MS);
+    this.pollTimer.unref();
+  }
+
+  private async syncAuth(): Promise<void> {
+    if (!this.db || !this.redisUrl) return;
+    const auth = await buildAuth(this.db);
+    this.onAuthChange?.(auth);
+
+    if (!auth) {
+      if (this.connected) {
+        log.warn('streamer account disconnected — tearing down chat/EventSub');
+        await this.teardown();
+      } else {
+        log.warn(
+          'no streamer account connected yet — connect one via the Dashboard. HTTP API still serving.',
+        );
+      }
+      this.currentAccountKey = null;
+      setConnectorState('twitch', 'disconnected');
+      return;
+    }
+
+    const key = `${auth.streamerUserId}:${auth.botUserId ?? ''}`;
+    if (this.connected && key === this.currentAccountKey) return; // unchanged — most polls land here
+
     setConnectorState('twitch', 'connecting');
+    if (this.connected) {
+      log.info('streamer/bot account changed — reconnecting');
+      await this.teardown();
+    }
     try {
-      await this.doConnect(config);
+      await this.doConnect(auth);
+      this.currentAccountKey = key;
+      this.connected = true;
       setConnectorState('twitch', 'connected');
+      log.info('connected: EventSub + chat + command dispatch live');
     } catch (err) {
       setConnectorState('twitch', 'error');
-      throw err;
+      log.error('failed to connect', { error: err });
     }
   }
 
-  private async doConnect(config: TwitchConnectorConfig): Promise<void> {
-    const { db, redisUrl } = config;
-
-    const auth = await buildAuth(db);
-    if (!auth) {
-      throw new Error(
-        '[twitch] no streamer account configured — connect one via the Dashboard first',
-      );
-    }
+  private async doConnect(auth: TwitchAuth): Promise<void> {
     if (!auth.streamerUsername) {
       throw new Error(
         '[twitch] streamer account has no username on record — reconnect it via the Dashboard',
       );
     }
+    const redisUrl = this.redisUrl!;
     const apiClient = new ApiClient({ authProvider: auth.authProvider });
     const moderatorId = auth.botUserId ?? auth.streamerUserId;
 
@@ -84,16 +144,24 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
       chat: this.chat,
     };
     subscribeToCommands(this.subscriber, commandDeps);
-
-    this.connected = true;
   }
 
-  async disconnect(): Promise<void> {
+  private async teardown(): Promise<void> {
     this.eventSub?.disconnect();
     this.chat?.disconnect();
     await this.subscriber?.quit();
     await this.publisher?.quit();
+    this.eventSub = null;
+    this.chat = null;
+    this.subscriber = null;
+    this.publisher = null;
     this.connected = false;
+  }
+
+  async disconnect(): Promise<void> {
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
+    await this.teardown();
     setConnectorState('twitch', 'disconnected');
   }
 

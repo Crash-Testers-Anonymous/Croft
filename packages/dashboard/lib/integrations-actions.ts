@@ -1,9 +1,11 @@
 'use server';
 
 import { schema } from '@streamtool/db';
+import { encryptSecret } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { db } from '@/lib/db';
+import { schemaFor } from '@/lib/integrations-schema';
 
 const PATH = '/integrations';
 
@@ -26,6 +28,97 @@ export async function saveIntegrationConfig(id: number, formData: FormData) {
     .update(schema.integrations)
     .set({ config, updatedAt: new Date() })
     .where(eq(schema.integrations.id, id));
+  revalidatePath(PATH);
+}
+
+/**
+ * Create-or-update for one of the known integration-type cards on the Integrations page — a
+ * single form covers both "add" (no row exists yet for this name) and "edit" (one already does),
+ * since the enable checkbox and config fields live in the same card/form now.
+ *
+ * Secret fields (schema's `secret: true`/`secretArrayField`) are encrypted here via
+ * @streamtool/shared's encryptSecret before the row is written — this used to be the actual bug:
+ * the old raw-JSON-textarea flow (saveIntegrationConfig above, still used by any legacy/unknown
+ * integration name) writes config straight through with NO encryption at all, even though
+ * packages/integrations/src/registry.ts's read path unconditionally tries to *decrypt* every
+ * module's declared secretFields — meaning any integration configured through the old dashboard
+ * flow had its secret stored in plaintext AND was almost certainly failing to load at all
+ * (decryptSecret throws on a plaintext value, registry.ts degrades that integration to disabled
+ * rather than crash — silent, not obviously connected to "my Discord webhook secret is plaintext
+ * in the database"). Fixed here; the fields this schema doesn't cover keep going through the
+ * unencrypted textarea path, which only applies to a manually-inserted/legacy row with a name
+ * outside INTEGRATION_TYPES — worth revisiting if that ever becomes a real path again.
+ *
+ * A blank secret field means "leave the existing encrypted value alone", not "clear it" — the
+ * same convention already used for other things in this app that would otherwise be very easy to
+ * wipe by accident (e.g. re-saving a card just to toggle it enabled/disabled). A non-blank value
+ * always means "encrypt and store this as the new value".
+ */
+export async function saveIntegrationCard(name: string, formData: FormData) {
+  const typeSchema = schemaFor(name);
+  if (!typeSchema) throw new Error(`Unknown integration type "${name}"`);
+
+  const [existing] = await db()
+    .select()
+    .from(schema.integrations)
+    .where(eq(schema.integrations.name, name))
+    .limit(1);
+  const existingConfig = (existing?.config ?? {}) as Record<string, unknown>;
+
+  const enabled = formData.get('enabled') === 'on';
+  const config: Record<string, unknown> = { ...existingConfig };
+
+  for (const field of typeSchema.fields) {
+    const raw = formData.get(field.key);
+    const value = typeof raw === 'string' ? raw.trim() : '';
+
+    if (field.type === 'json') {
+      if (!value) {
+        // Blank JSON field: leave whatever array was already saved untouched (same
+        // don't-accidentally-wipe-it-on-an-unrelated-save principle as secret fields), rather
+        // than replacing it with an empty array.
+        continue;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        throw new Error(`${field.label} must be valid JSON.`);
+      }
+      if (!Array.isArray(parsed)) throw new Error(`${field.label} must be a JSON array.`);
+      config[field.key] = field.secretArrayField
+        ? parsed.map((item) =>
+            item && typeof item === 'object' && typeof item[field.secretArrayField!] === 'string'
+              ? { ...item, [field.secretArrayField!]: encryptSecret(item[field.secretArrayField!]) }
+              : item,
+          )
+        : parsed;
+      continue;
+    }
+
+    if (field.secret) {
+      if (value) config[field.key] = encryptSecret(value);
+      // else: leave config[field.key] as whatever was already there (spread from
+      // existingConfig above) — blank means "unchanged", not "clear".
+      continue;
+    }
+
+    if (field.type === 'number') {
+      if (value) config[field.key] = Number(value);
+      continue;
+    }
+
+    if (value) config[field.key] = value;
+    else delete config[field.key];
+  }
+
+  await db()
+    .insert(schema.integrations)
+    .values({ name, enabled, config })
+    .onConflictDoUpdate({
+      target: schema.integrations.name,
+      set: { enabled, config, updatedAt: new Date() },
+    });
   revalidatePath(PATH);
 }
 

@@ -1,6 +1,7 @@
 import { schema } from '@streamtool/db';
 import { ActionForm } from '@/components/ActionForm';
 import { db } from '@/lib/db';
+import { resolveOriginFromRequestHeaders } from '@/lib/origin';
 import { disconnectAccount, saveOAuthApp, saveTikTokAccount } from '@/lib/platforms/actions';
 
 async function getAccounts() {
@@ -29,7 +30,7 @@ export default async function PlatformsPage({
   const youtubeBot = accounts?.get('youtube:bot');
   const tiktok = accounts?.get('tiktok:streamer');
 
-  const origin = process.env.DASHBOARD_PUBLIC_URL ?? 'https://<your-dashboard-host>';
+  const origin = await resolveOriginFromRequestHeaders();
 
   return (
     <>

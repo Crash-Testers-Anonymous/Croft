@@ -25,4 +25,11 @@ COPY --from=build --chown=streamtool:nodejs /repo/packages/dashboard/.next/stati
 COPY --from=build --chown=streamtool:nodejs /repo/packages/dashboard/public ./packages/dashboard/public
 
 USER streamtool
-CMD ["node", "packages/dashboard/server.js"]
+# Pre-generate the session-restart nonce (packages/dashboard/lib/session-secret.ts) BEFORE node
+# starts, not lazily on first read from inside the app: proxy.ts (middleware) is bundled
+# separately from Route Handlers/Server Components even within one Next.js process, so two
+# independent "create the file if it doesn't exist yet" races at request time can each briefly
+# observe a just-created-but-not-yet-written file. Writing it here, synchronously, before either
+# bundle ever runs, means both always find one complete, already-final file on their first read —
+# no race window at all, rather than a race handled cleverly.
+CMD ["sh", "-c", "head -c16 /dev/urandom | od -An -tx1 | tr -d ' \\n' > /tmp/streamtool-dashboard-session-nonce && exec node packages/dashboard/server.js"]

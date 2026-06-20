@@ -27,14 +27,7 @@ async function main() {
   // an account has been connected yet.
   const readinessRedis = new Redis(REDIS_URL);
 
-  try {
-    await connector.connect({ db, redisUrl: REDIS_URL });
-    if (connector.isConnected()) {
-      log.info('connected: Live Chat polling + command dispatch live');
-    }
-  } catch (err) {
-    log.error('failed to connect', { error: err });
-  }
+  await connector.connect({ db, redisUrl: REDIS_URL });
 
   // Dependency-aware: fails (503) if Postgres or Redis is unreachable. No express here (this
   // service uses a bare http.createServer), so createReadinessHandler's res is adapted to the

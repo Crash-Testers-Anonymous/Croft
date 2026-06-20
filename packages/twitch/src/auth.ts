@@ -10,7 +10,7 @@
  * cached-failure backoff, and per-user/per-intent token resolution correctly.
  */
 import { type Database, schema } from '@streamtool/db';
-import { createLogger, decryptSecret, encryptSecret } from '@streamtool/shared';
+import { createLogger, decryptSecret, encryptSecret, TWITCH_SCOPES } from '@streamtool/shared';
 import { type AccessToken, RefreshingAuthProvider } from '@twurple/auth';
 import { and, eq } from 'drizzle-orm';
 
@@ -63,12 +63,19 @@ async function loadRow(db: Database, role: AccountRole): Promise<AccountRow | nu
  * token strings), so both are set to 0 — RefreshingAuthProvider treats that as
  * already-expired and proactively refreshes on first use, which both gets us
  * a real expiry to track going forward and confirms the stored token is live.
+ *
+ * scope must NOT be left empty: RefreshingAuthProvider.getAccessTokenForIntent
+ * checks this array locally (compareScopes in @twurple/auth) before ever
+ * calling Twitch, and throws "does not have any of the requested scopes" for
+ * an empty array regardless of what the real token actually has. connect.ts
+ * always requests exactly TWITCH_SCOPES on connect, so that's what any
+ * stored token genuinely has — this just tells twurple that up front.
  */
 function toAccessToken(row: AccountRow): AccessToken {
   return {
     accessToken: row.accessToken,
     refreshToken: row.refreshToken,
-    scope: [],
+    scope: TWITCH_SCOPES,
     expiresIn: 0,
     obtainmentTimestamp: 0,
   };

@@ -2,9 +2,8 @@ import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
 import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/shared';
 import { ApiClient } from '@twurple/api';
-import { buildAuth } from './auth.js';
 import { TwitchConnector } from './connector.js';
-import { createHttpApp } from './http.js';
+import { createHttpApp, type HttpDeps } from './http.js';
 
 const PORT = Number(process.env.PORT ?? 4001);
 const REDIS_URL = process.env.REDIS_URL;
@@ -15,27 +14,27 @@ async function main() {
   const db = createDb();
   const connector = new TwitchConnector();
 
-  const auth = await buildAuth(db);
-  const apiClient = auth ? new ApiClient({ authProvider: auth.authProvider }) : null;
+  // Mutated in place by onAuthChange below as the connector's own periodic Postgres poll picks
+  // up a newly-connected/changed/removed streamer account — createHttpApp's route handlers read
+  // deps.api/deps.broadcasterId fresh on every request (never destructured into local consts), so
+  // updating this same object is all that's needed to keep the rewards HTTP API in sync without a
+  // second poll loop here.
+  const deps: HttpDeps = { db, broadcasterId: '', api: null };
 
-  if (auth && REDIS_URL) {
-    try {
-      await connector.connect({ db, redisUrl: REDIS_URL });
-      log.info('connected: EventSub + chat + command dispatch live');
-    } catch (err) {
-      log.error('failed to connect', { error: err });
-    }
+  if (REDIS_URL) {
+    await connector.connect({
+      db,
+      redisUrl: REDIS_URL,
+      onAuthChange: (auth) => {
+        deps.api = auth ? new ApiClient({ authProvider: auth.authProvider }) : null;
+        deps.broadcasterId = auth?.streamerUserId ?? '';
+      },
+    });
   } else {
-    log.warn(
-      'no streamer account connected yet — connect one via the Dashboard. HTTP API still serving.',
-    );
+    log.warn('REDIS_URL not set — service will not publish events.');
   }
 
-  const app = createHttpApp({
-    db,
-    broadcasterId: auth?.streamerUserId ?? '',
-    api: apiClient,
-  });
+  const app = createHttpApp(deps);
   const server = createServer(app);
   server.listen(PORT, () => {
     log.info(`listening on :${PORT}`, { port: PORT });

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
+import { resolveOrigin } from '@/lib/origin';
 import { getSession } from '@/lib/session';
 
 export async function POST(req: Request) {
   const session = await getSession();
   session.destroy();
-  return NextResponse.redirect(`${new URL(req.url).origin}/login`, 303);
+  return NextResponse.redirect(`${resolveOrigin(req)}/login`, 303);
 }

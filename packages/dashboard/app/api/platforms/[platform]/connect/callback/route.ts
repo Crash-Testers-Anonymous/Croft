@@ -4,6 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { resolveOrigin } from '@/lib/origin';
 import {
   type AccountRole,
   type ConnectPlatform,
@@ -13,7 +14,7 @@ import {
 export async function GET(req: Request, { params }: { params: Promise<{ platform: string }> }) {
   const { platform } = await params;
   const url = new URL(req.url);
-  const origin = url.origin;
+  const origin = resolveOrigin(req);
   const jar = await cookies();
   const expectedState = jar.get('platform_connect_state')?.value;
   const role = (jar.get('platform_connect_role')?.value ?? 'streamer') as AccountRole;

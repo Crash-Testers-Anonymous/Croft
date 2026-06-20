@@ -106,6 +106,14 @@ async function main() {
   const eventLimiter = new ConcurrencyLimiter(MAX_CONCURRENT_EVENTS);
 
   async function onInboundEvent(event: StreamEvent): Promise<void> {
+    if (event.type === 'chat.command') {
+      log.info('received chat.command event', {
+        eventId: event.id,
+        platform: event.platform,
+        command: (event.data as { command?: unknown } | undefined)?.command,
+        username: event.source.username,
+      });
+    }
     broadcastEvent(event);
     void logInboundEvent(event, db); // best-effort dashboard log write, not part of the delivery
     // guarantee below — same fire-and-forget treatment it got under the old PUBLISH/SUBSCRIBE path.

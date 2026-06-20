@@ -1,5 +1,6 @@
 import { getIronSession } from 'iron-session';
 import { type NextRequest, NextResponse } from 'next/server';
+import { resolveSessionPassword } from '@/lib/session-secret';
 
 const PUBLIC_PATHS = ['/login', '/api/auth', '/api/health'];
 
@@ -50,8 +51,10 @@ export async function proxy(req: NextRequest) {
     return res;
   }
 
-  const password = process.env.DASHBOARD_SESSION_SECRET;
-  if (!password || password.length < 32) {
+  let password: string;
+  try {
+    password = resolveSessionPassword();
+  } catch {
     const res = NextResponse.json(
       { error: 'DASHBOARD_SESSION_SECRET is not configured' },
       { status: 500 },
