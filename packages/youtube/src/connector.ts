@@ -3,6 +3,17 @@
  * conforms to the same contract Twitch/TikTok (and any future platform)
  * do. YouTube stays its own deployable service; this class is the
  * connect/disconnect/isConnected surface an orchestrator could drive.
+ *
+ * Polls platform_accounts for the streamer/bot account rather than only
+ * reading them once at process boot (the original design): a streamer who
+ * connects — or reconnects — their account via the Dashboard while this
+ * service is already running used to get no chat polling/command dispatch
+ * at all until someone thought to restart the container, with only a single
+ * startup-time warning log as a clue. TikTok's connector already polls
+ * platform_accounts this same way (see packages/tiktok/src/connector.ts) —
+ * this mirrors that pattern instead of adding a second, different one. See
+ * packages/twitch/src/connector.ts's syncAuth for the same fix applied
+ * there, which shared the identical one-shot-at-boot bug.
  */
 import type { Database } from '@streamtool/db';
 import {
@@ -23,48 +34,92 @@ import { ChatSendLimiter } from './rate-limiter.js';
 
 const log = createLogger('youtube');
 
+const DEFAULT_CONFIG_POLL_MS = 30_000;
+
 export interface YoutubeConnectorConfig {
   db: Database;
   redisUrl: string;
+  /** How often to poll platform_accounts for a new/changed streamer or bot account. */
+  configPollMs?: number;
 }
 
 export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfig> {
+  private db: Database | null = null;
+  private redisUrl: string | null = null;
   private publisher: Redis | null = null;
   private commandsSubscriber: Redis | null = null;
   private poller: YoutubeChatPoller | null = null;
   private banManager: BanManager | null = null;
   private accounts: GoogleAccountAuth[] = [];
+  private pollTimer: NodeJS.Timeout | null = null;
   private connected = false;
+  /** `${streamerUserId}:${botUserId ?? ''}` for the currently-connected session — used to tell
+   * "nothing changed, skip the reconnect" apart from "a different account is now configured." */
+  private currentAccountKey: string | null = null;
 
   async connect(config: YoutubeConnectorConfig): Promise<void> {
-    setConnectorState('youtube', 'connecting');
-    try {
-      await this.doConnect(config);
+    this.db = config.db;
+    this.redisUrl = config.redisUrl;
+
+    await this.syncAccounts();
+
+    this.pollTimer = setInterval(() => {
+      this.syncAccounts().catch((err) => log.error('account sync failed', { error: err }));
+    }, config.configPollMs ?? DEFAULT_CONFIG_POLL_MS);
+    this.pollTimer.unref();
+  }
+
+  private async syncAccounts(): Promise<void> {
+    if (!this.db || !this.redisUrl) return;
+    const accounts = await loadGoogleAccounts(this.db);
+    const streamerAuth = accounts.find((a) => a.role === 'streamer') ?? null;
+    const botAuth = accounts.find((a) => a.role === 'bot') ?? null;
+
+    if (!streamerAuth) {
       if (this.connected) {
-        setConnectorState('youtube', 'connected');
+        log.info('streamer account removed — disconnecting');
+        await this.teardown();
       } else {
-        // No streamer account configured yet — not an error, but not "connected" either.
-        setConnectorState('youtube', 'disconnected');
+        log.warn(
+          'no streamer platform_accounts row with a BYO OAuth client configured — connect YouTube from the Dashboard (see GET /setup). This connector stays disconnected until one is added.',
+        );
       }
+      this.accounts = accounts;
+      this.currentAccountKey = null;
+      setConnectorState('youtube', 'disconnected');
+      return;
+    }
+
+    const key = `${streamerAuth.externalUserId}:${botAuth?.externalUserId ?? ''}`;
+    if (this.connected && key === this.currentAccountKey) {
+      this.accounts = accounts; // token refreshes still land here — keep the row list current
+      return;
+    }
+
+    setConnectorState('youtube', 'connecting');
+    if (this.connected) {
+      log.info('streamer/bot account changed — reconnecting');
+      await this.teardown();
+    }
+    try {
+      await this.doConnect(streamerAuth, botAuth);
+      this.accounts = accounts;
+      this.currentAccountKey = key;
+      this.connected = true;
+      setConnectorState('youtube', 'connected');
+      log.info('connected: Live Chat polling + command dispatch live');
     } catch (err) {
       setConnectorState('youtube', 'error');
-      throw err;
+      log.error('failed to connect', { error: err });
     }
   }
 
-  private async doConnect(config: YoutubeConnectorConfig): Promise<void> {
-    const { db, redisUrl } = config;
-
-    this.accounts = await loadGoogleAccounts(db);
-    const streamerAuth = this.accounts.find((a) => a.role === 'streamer') ?? null;
-    const botAuth = this.accounts.find((a) => a.role === 'bot') ?? null;
-
-    if (!streamerAuth) {
-      log.warn(
-        'no streamer platform_accounts row with a BYO OAuth client configured — connect YouTube from the Dashboard (see GET /setup). This connector stays disconnected until one is added.',
-      );
-      return;
-    }
+  private async doConnect(
+    streamerAuth: GoogleAccountAuth,
+    botAuth: GoogleAccountAuth | null,
+  ): Promise<void> {
+    const redisUrl = this.redisUrl!;
+    const db = this.db!;
 
     this.publisher = new Redis(redisUrl);
     this.commandsSubscriber = new Redis(redisUrl);
@@ -109,13 +164,12 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
         log.error('error handling command', { commandType: command.type, error: err });
       });
     });
-
-    this.connected = true;
   }
 
-  async disconnect(): Promise<void> {
+  private async teardown(): Promise<void> {
     this.poller?.stop();
-    // Without this, a disconnect() → connect() cycle (no process restart)
+    this.poller = null;
+    // Without this, a teardown → doConnect cycle (no process restart)
     // constructs a fresh BanManager whose recoverPending() reloads the same
     // still-pending youtube_timed_bans rows and re-schedules them alongside
     // this instance's still-running timers — every pending ban ends up
@@ -124,7 +178,15 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
     this.banManager = null;
     await this.commandsSubscriber?.quit();
     await this.publisher?.quit();
+    this.commandsSubscriber = null;
+    this.publisher = null;
     this.connected = false;
+  }
+
+  async disconnect(): Promise<void> {
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
+    await this.teardown();
     setConnectorState('youtube', 'disconnected');
   }
 

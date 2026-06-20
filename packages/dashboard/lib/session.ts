@@ -1,5 +1,6 @@
 import { getIronSession, type IronSession, type SessionOptions } from 'iron-session';
 import { cookies } from 'next/headers';
+import { resolveSessionPassword } from './session-secret';
 
 export interface SessionData {
   userId?: number;
@@ -7,13 +8,9 @@ export interface SessionData {
 }
 
 function sessionOptions(): SessionOptions {
-  const password = process.env.DASHBOARD_SESSION_SECRET;
-  if (!password || password.length < 32) {
-    throw new Error('DASHBOARD_SESSION_SECRET must be set to a string of at least 32 characters');
-  }
   return {
     cookieName: 'streamtool_dashboard_session',
-    password,
+    password: resolveSessionPassword(),
     cookieOptions: {
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',

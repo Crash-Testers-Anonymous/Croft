@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { resolveOrigin } from '@/lib/origin';
 import {
   type AccountRole,
   buildConnectAuthorizeUrl,
@@ -11,7 +12,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
   const { platform } = await params;
   const url = new URL(req.url);
   const role = (url.searchParams.get('role') ?? 'streamer') as AccountRole;
-  const origin = url.origin;
+  const origin = resolveOrigin(req);
   const redirectUri = `${origin}/api/platforms/${platform}/connect/callback`;
   const state = randomUUID();
 

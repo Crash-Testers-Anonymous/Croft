@@ -51,7 +51,7 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
   switch (type) {
     case 'chat.send': {
       if (!chat) throw new Error('chat not connected');
-      await chat.say(String(payload.text ?? ''));
+      await chat.say(String(payload.message ?? ''));
       return;
     }
     case 'mod.timeout': {

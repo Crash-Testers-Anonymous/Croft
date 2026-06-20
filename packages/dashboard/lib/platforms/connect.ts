@@ -13,27 +13,14 @@
  */
 
 import { schema } from '@streamtool/db';
-import { decryptSecret } from '@streamtool/shared';
+import { decryptSecret, TWITCH_SCOPES as TWITCH_SCOPES_LIST } from '@streamtool/shared';
 import { and, eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
 
 export type ConnectPlatform = 'twitch' | 'youtube';
 export type AccountRole = 'streamer' | 'bot';
 
-const TWITCH_SCOPES = [
-  'chat:read',
-  'chat:edit',
-  'channel:manage:broadcast',
-  'channel:manage:predictions',
-  'channel:manage:polls',
-  'channel:manage:redemptions',
-  'channel:read:redemptions',
-  'clips:edit',
-  'moderator:manage:banned_users',
-  'moderator:manage:chat_messages',
-  'moderator:manage:shoutouts',
-  'user:read:email',
-].join(' ');
+const TWITCH_SCOPES = TWITCH_SCOPES_LIST.join(' ');
 
 const YOUTUBE_SCOPES = [
   'https://www.googleapis.com/auth/youtube',

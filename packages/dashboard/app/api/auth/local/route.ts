@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import { verifyLocalLogin } from '@/lib/auth/local';
+import { resolveOrigin } from '@/lib/origin';
 import { checkLoginRateLimit } from '@/lib/rate-limit';
 import { getSession } from '@/lib/session';
 
 export async function POST(req: Request) {
-  const origin = new URL(req.url).origin;
+  const origin = resolveOrigin(req);
 
   // Parsed before the rate-limit check because the limiter buckets per-username as well as
   // per-IP — reading the form is cheap, the bcrypt compare below is the expensive part being

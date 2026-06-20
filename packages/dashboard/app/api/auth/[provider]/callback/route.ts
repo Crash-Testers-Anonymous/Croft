@@ -6,12 +6,13 @@ import {
   findOrLinkUserByIdentity,
   type LoginProvider,
 } from '@/lib/auth/platform-oauth-login';
+import { resolveOrigin } from '@/lib/origin';
 import { getSession } from '@/lib/session';
 
 export async function GET(req: Request, { params }: { params: Promise<{ provider: string }> }) {
   const { provider } = await params;
   const url = new URL(req.url);
-  const origin = url.origin;
+  const origin = resolveOrigin(req);
   const jar = await cookies();
   const expectedState = jar.get('oauth_state')?.value;
   const state = url.searchParams.get('state');

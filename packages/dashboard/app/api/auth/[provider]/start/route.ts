@@ -3,9 +3,10 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { buildKeycloakAuthorizeUrl, keycloakEnabled } from '@/lib/auth/keycloak';
 import { buildLoginAuthorizeUrl, type LoginProvider } from '@/lib/auth/platform-oauth-login';
+import { resolveOrigin } from '@/lib/origin';
 
 function redirectUriFor(req: Request, provider: string) {
-  return `${new URL(req.url).origin}/api/auth/${provider}/callback`;
+  return `${resolveOrigin(req)}/api/auth/${provider}/callback`;
 }
 
 export async function GET(req: Request, { params }: { params: Promise<{ provider: string }> }) {
@@ -31,7 +32,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ provider
   } catch (err) {
     const message = err instanceof Error ? err.message : 'OAuth start failed';
     return NextResponse.redirect(
-      `${new URL(req.url).origin}/login?error=${encodeURIComponent(message)}`,
+      `${resolveOrigin(req)}/login?error=${encodeURIComponent(message)}`,
     );
   }
 }

@@ -3,6 +3,7 @@ import { ActionForm } from '@/components/ActionForm';
 import {
   deleteAction,
   renameAction,
+  saveChatCommandTrigger,
   saveSteps,
   saveTrigger,
   updateActionDescription,
@@ -130,9 +131,64 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
 
             <div className="section">
               <div className="section-head">
+                <h2>Quick setup: chat command</h2>
+                <span className="meta">the common case — replies to !command in chat</span>
+              </div>
+              <ActionForm action={saveChatCommandTrigger.bind(null, id)} className="form-card">
+                <div className="field-row">
+                  <div className="field" style={{ flex: 1 }}>
+                    <label htmlFor="command">Command name</label>
+                    <input id="command" name="command" placeholder="discord" required />
+                    <div className="hint">Without the leading !, e.g. &quot;discord&quot;.</div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="minLevel">Minimum permission</label>
+                    <select id="minLevel" name="minLevel" defaultValue="everyone">
+                      <option value="everyone">everyone</option>
+                      <option value="follower">follower</option>
+                      <option value="subscriber">subscriber</option>
+                      <option value="vip">vip</option>
+                      <option value="moderator">moderator</option>
+                      <option value="broadcaster">broadcaster</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="qCooldownMs">Cooldown (ms)</label>
+                    <input
+                      id="qCooldownMs"
+                      name="cooldownMs"
+                      type="number"
+                      min={0}
+                      defaultValue={0}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="qCooldownScope">Cooldown scope</label>
+                    <select id="qCooldownScope" name="cooldownScope" defaultValue="global">
+                      <option value="global">global</option>
+                      <option value="per-user">per-user</option>
+                    </select>
+                  </div>
+                </div>
+                <button type="submit" className="btn primary">
+                  Set as chat command
+                </button>
+                <div className="hint" style={{ marginTop: 8 }}>
+                  Overwrites this action&apos;s trigger below — for anything more than a plain
+                  command match (multiple event types, OR conditions), edit the condition tree
+                  directly in the Trigger section instead.
+                </div>
+              </ActionForm>
+            </div>
+
+            <div className="section">
+              <div className="section-head">
                 <h2>Trigger</h2>
                 <span className="meta">
-                  event-based or scheduled/timer, with nested AND/OR conditions
+                  event-based or scheduled/timer, with nested AND/OR conditions — advanced/manual
+                  editing, see Quick setup above for a plain chat command
                 </span>
               </div>
               <ActionForm action={saveTrigger.bind(null, id)} className="form-card">
@@ -154,7 +210,7 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
                     name="conditionTree"
                     rows={5}
                     className="mono"
-                    placeholder='{"op":"AND","clauses":[{"eventType":"hypetrain.begin"},{"platform":"twitch"}]}'
+                    placeholder='{"kind":"and","children":[{"kind":"clause","clause":{"kind":"eventType","values":["chat.command"]}},{"kind":"clause","clause":{"kind":"keyword","field":"command","pattern":"discord"}}]}'
                     defaultValue={
                       trigger?.conditionTree ? JSON.stringify(trigger.conditionTree, null, 2) : ''
                     }

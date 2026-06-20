@@ -5,12 +5,13 @@
  * built-in outbound rate limiting (see connector.ts's isAlwaysMod/botLevel
  * wiring — ratelimiter.ts is gone, Twurple owns this now).
  */
-import type { StreamEvent } from '@streamtool/shared';
+import { createLogger, type StreamEvent } from '@streamtool/shared';
 import type { AuthProvider } from '@twurple/auth';
 import { ChatClient, type TwitchBotLevel } from '@twurple/chat';
 import type { Redis } from 'ioredis';
 import { publishEvent } from './redis.js';
 
+const log = createLogger('twitch');
 const COMMAND_PREFIX = '!';
 
 type Draft = Omit<StreamEvent, 'id' | 'timestamp'>;
@@ -41,6 +42,16 @@ export class TwitchChatClient {
       botLevel: options.botLevel ?? 'none',
     });
 
+    this.client.onConnect(() => log.info('chat: IRC connection established'));
+    this.client.onDisconnect((manually, reason) =>
+      log.warn('chat: IRC disconnected', { manually, reason: reason?.message }),
+    );
+    this.client.onJoinFailure((channel, reason) =>
+      log.error('chat: failed to join channel', { channel, reason }),
+    );
+    this.client.onAuthenticationFailure((text, retryCount) =>
+      log.error('chat: authentication failure', { text, retryCount }),
+    );
     this.client.onMessage((_channel, user, text, msg) => void this.handleMessage(user, text, msg));
     this.client.onTimeout(
       (_channel, user, durationSeconds, msg) =>
@@ -118,6 +129,10 @@ export class TwitchChatClient {
     };
     const isCommand = text.startsWith(COMMAND_PREFIX);
     const [commandName, ...args] = isCommand ? text.slice(COMMAND_PREFIX.length).split(' ') : [];
+
+    if (isCommand) {
+      log.info('chat: command received', { command: commandName, username: user });
+    }
 
     await this.publish({
       platform: 'twitch',
