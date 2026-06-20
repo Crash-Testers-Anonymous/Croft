@@ -42,28 +42,27 @@ when:
   branch: [main]
 
 steps:
-  # Plain steps, not `template: node-build`/etc, on purpose — a `when:` set
-  # on a templated step is currently silently dropped by the ci-templates
-  # expander (see ~/Documents/code/helm-charts/charts/woodpecker/templates/
-  # config-service.yaml's expand_steps — `depends_on` gets an explicit
-  # passthrough, `when` never did), which would re-run these on every tag
-  # push for no reason. Revisit once that's fixed upstream.
+  # Templated, not inlined — expand_steps() on ci-templates.i.ctz.fyi used to silently drop an
+  # explicit `when:` override on any templated step (fixed upstream in helm-charts commit
+  # a07933c + a config-service pod restart; verify at https://ci-templates.i.ctz.fyi/ that
+  # `biome-lint` is listed if this ever needs re-diagnosing). `image` is overridden on all three
+  # below — the templates default to node:22-alpine, but this repo requires Node 24+ (see
+  # docs/SETUP.md's prerequisites; package.json engines). `build`/`test` also override `commands`
+  # since their default command lists don't match what this repo actually needs.
   #
-  # First gate, deliberately not build-then-lint: biome doesn't need a full
-  # `npm run build` (tsc compile) to lint, just node_modules — so this gets
-  # its own `npm ci` and runs before `build` rather than depending on it,
-  # failing fast on a bad lint before spending time on a real compile.
-  - name: lint
+  # First gate, deliberately not build-then-lint: biome doesn't need a full `npm run build` (tsc
+  # compile) to lint, just node_modules — so this gets its own `npm ci` and runs before `build`
+  # rather than depending on it, failing fast on a bad lint before spending time on a real compile.
+  - template: biome-lint
+    name: lint
     image: node:24-alpine
     depends_on: []
     when:
       - event: [push, manual]
         branch: main
-    commands:
-      - npm ci
-      - npx biome ci .
 
-  - name: build
+  - template: node-build
+    name: build
     image: node:24-alpine
     depends_on: [lint]
     when:
@@ -77,12 +76,14 @@ steps:
   # Real gate, not advisory — previously the test suite (`npx vitest run`, 179 tests as of this
   # writing) only ran on whoever's local machine happened to remember to run it; a red suite could
   # (and did) reach `docker-build-push` and get released. Depends on `build` — needs node_modules
-  # from that step's `npm ci`, shared via Woodpecker's per-pipeline checkout. Deliberately NOT the
-  # Playwright/e2e half of the original ask (see docs/ci-e2e-testing.md) — that needs its own
-  # design pass (an external ci-templates.i.ctz.fyi template for standing up a throwaway stack, or
-  # an in-repo docker-compose-in-CI step) before it's safe to wire in; this step only covers the
-  # unit/integration suite that already existed.
-  - name: test
+  # from that step's `npm ci`, shared via Woodpecker's per-pipeline checkout — so `commands`
+  # overrides node-test's default (which would otherwise redundantly re-run `npm ci`). Deliberately
+  # NOT the Playwright/e2e half of the original ask (see docs/ci-e2e-testing.md) — that needs its
+  # own design pass (an external ci-templates.i.ctz.fyi template for standing up a throwaway
+  # stack, or an in-repo docker-compose-in-CI step) before it's safe to wire in; this step only
+  # covers the unit/integration suite that already existed.
+  - template: node-test
+    name: test
     image: node:24-alpine
     depends_on: [build]
     when:
