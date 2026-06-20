@@ -8,9 +8,11 @@
  */
 
 import midi from '@julusian/midi';
-import { asyncHandler } from '@streamtool/shared';
+import { asyncHandler, createLogger } from '@streamtool/shared';
 import type { Router } from 'express';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
+
+const log = createLogger('integrations');
 
 interface MidiConfig {
   inputPortName?: string;
@@ -43,7 +45,9 @@ function create(deps: IntegrationDeps): RunningIntegration {
         (i) => candidate.getPortName(i) === config.inputPortName,
       );
       if (portIndex === undefined) {
-        console.error(`[integrations] midi: no port named "${config.inputPortName}" found`);
+        log.error(`midi: no port named "${config.inputPortName}" found`, {
+          portName: config.inputPortName,
+        });
         candidate.closePort();
         return;
       }

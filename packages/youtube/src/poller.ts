@@ -4,7 +4,7 @@
  * when the liveChatId invalidates (stream ended / new broadcast started),
  * and emits stream.online/offline transitions.
  */
-import type { StreamEvent } from '@streamtool/shared';
+import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { POLL_INTERVAL_MS_DEFAULT, POLL_INTERVAL_MS_MAX } from './config.js';
 import { mapLiveChatMessageToEvent, streamOfflineEvent, streamOnlineEvent } from './events.js';
 import type { GoogleAccountAuth } from './google-auth.js';
@@ -15,6 +15,8 @@ import {
   isQuotaError,
   listLiveChatMessages,
 } from './youtube-api.js';
+
+const log = createLogger('youtube');
 
 type PublishFn = (event: Omit<StreamEvent, 'id' | 'timestamp'>) => Promise<void>;
 
@@ -81,14 +83,14 @@ export class YoutubeChatPoller {
       } catch (err) {
         if (isQuotaError(err)) {
           this.adaptive.onQuotaWarning();
-          console.warn(`[youtube] quota/rate warning, backing off: ${(err as Error).message}`);
+          log.warn('quota/rate warning, backing off', { error: (err as Error).message });
         } else if (isChatEndedError(err)) {
           await this.handleStreamOffline();
         } else {
           // Log only the message, never the raw error object — a Gaxios
           // error's `.config` carries the outbound request's headers,
           // including the OAuth2Client's `Authorization: Bearer <token>`.
-          console.error('[youtube] poll error:', err instanceof Error ? err.message : err);
+          log.error('poll error', { error: err instanceof Error ? err.message : err });
         }
         await sleep(this.adaptive.nextInterval());
       }

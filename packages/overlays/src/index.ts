@@ -1,6 +1,11 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { initOtel, type OutboundCommand, registerGracefulShutdown } from '@streamtool/shared';
+import {
+  createLogger,
+  initOtel,
+  type OutboundCommand,
+  registerGracefulShutdown,
+} from '@streamtool/shared';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
 import { createHttpApp } from './http.js';
@@ -15,6 +20,8 @@ import {
   markSessionStart,
 } from './tip-cup.js';
 import { broadcastStreamEvent, createOverlayWsServer, pushToOverlay } from './ws-server.js';
+
+const log = createLogger('overlays');
 
 function handleOverlayTriggerCommand(command: OutboundCommand): void {
   const overlay = typeof command.payload.overlay === 'string' ? command.payload.overlay : undefined;
@@ -80,19 +87,19 @@ async function main() {
           unitLabel: config.unitLabel,
         });
       })
-      .catch((err) => console.error('[overlays] tip-cup update failed:', err));
+      .catch((err) => log.error('tip-cup update failed', { error: err }));
   });
 
   subscribeToCommands(commandsSubscriber, (command) => {
     try {
       handleCommand(command);
     } catch (err) {
-      console.error('[overlays] command handling failed:', err);
+      log.error('command handling failed', { error: err });
     }
   });
 
   server.listen(PORT, () => {
-    console.log(`[overlays] listening on :${PORT} (HTTP + overlay WS at /overlays/<name>/ws)`);
+    log.info(`listening on :${PORT} (HTTP + overlay WS at /overlays/<name>/ws)`, { port: PORT });
   });
 
   registerGracefulShutdown({
@@ -105,6 +112,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[overlays] fatal error during startup:', err);
+  log.error('fatal error during startup', { error: err });
   process.exit(1);
 });

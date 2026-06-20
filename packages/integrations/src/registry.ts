@@ -11,11 +11,14 @@
  * throw used to happen outside any try/catch here.
  */
 import type { Database } from '@streamtool/db';
+import { createLogger } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { decryptFields, getIntegrationRow } from './config.js';
 import { MODULES } from './integrations/index.js';
 import { publishEvent } from './redis.js';
 import type { RunningIntegration } from './types.js';
+
+const log = createLogger('integrations');
 
 export interface LoadedIntegration {
   name: string;
@@ -50,7 +53,10 @@ export async function loadIntegrations(
       config = decryptFields(row?.config ?? {}, mod.secretFields ?? []);
     } catch (err) {
       configOk = false;
-      console.error(`[integrations] ${mod.name} has an unreadable config row, disabling it:`, err);
+      log.error(`${mod.name} has an unreadable config row, disabling it`, {
+        integration: mod.name,
+        error: err,
+      });
     }
 
     let instance: RunningIntegration;
@@ -62,7 +68,10 @@ export async function loadIntegrations(
         publish: (event) => publishEvent(publisher, event),
       });
     } catch (err) {
-      console.error(`[integrations] ${mod.name} failed to construct, disabling it:`, err);
+      log.error(`${mod.name} failed to construct, disabling it`, {
+        integration: mod.name,
+        error: err,
+      });
       instance = stubInstance(mod.name);
       loaded.push({
         name: mod.name,
@@ -76,9 +85,9 @@ export async function loadIntegrations(
     if (enabled && configOk) {
       try {
         await instance.enable(config);
-        console.log(`[integrations] ${mod.name} enabled`);
+        log.info(`${mod.name} enabled`, { integration: mod.name });
       } catch (err) {
-        console.error(`[integrations] ${mod.name} failed to enable:`, err);
+        log.error(`${mod.name} failed to enable`, { integration: mod.name, error: err });
         enabled = false;
       }
     }

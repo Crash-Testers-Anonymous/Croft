@@ -12,6 +12,7 @@ import { schema } from '@streamtool/db';
 import {
   assertPublicUrl,
   asyncHandler,
+  createLogger,
   decryptSecret,
   encryptSecret,
   WS_PROTOCOLS,
@@ -26,6 +27,8 @@ import type {
   IntegrationModule,
   RunningIntegration,
 } from '../types.js';
+
+const log = createLogger('integrations');
 
 interface MappingRule {
   /** Only apply this rule if the value at `when.path` equals `when.equals`. Omit for a catch-all rule. */
@@ -137,10 +140,10 @@ function create(deps: IntegrationDeps): RunningIntegration {
     try {
       await assertPublicUrl(row.url, WS_PROTOCOLS);
     } catch (err) {
-      console.error(
-        `[integrations] websocket-client "${row.name}" refused:`,
-        (err as Error).message,
-      );
+      log.error(`websocket-client "${row.name}" refused`, {
+        instanceName: row.name,
+        error: (err as Error).message,
+      });
       return;
     }
     const headers: Record<string, string> = {};
@@ -200,7 +203,10 @@ function create(deps: IntegrationDeps): RunningIntegration {
       entry.timer = setTimeout(() => void connectInstance(row), delay);
     });
     socket.on('error', (err: Error) => {
-      console.error(`[integrations] websocket-client "${row.name}" error:`, err.message);
+      log.error(`websocket-client "${row.name}" error`, {
+        instanceName: row.name,
+        error: err.message,
+      });
     });
   }
 
