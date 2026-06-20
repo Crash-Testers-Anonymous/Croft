@@ -6,37 +6,66 @@
 #
 # Templates: https://ci-templates.i.ctz.fyi/
 #
-# PARALLEL BY DESIGN, same pattern as onsit's pipeline: once any step sets
-# `depends_on`, Woodpecker switches from "run steps in file order" to a DAG.
+# SEQUENTIAL BY DESIGN, not "everything parallel" — deliberately staged so a
+# cheap/fast check kills the run before anything expensive starts:
 #
-# The first-wave docker-build-push steps depend on `build` (not on nothing)
-# for correctness, not speed: Woodpecker shares /woodpecker/src across every
-# step in a pipeline, and `build` runs a full-monorepo `npm ci` (which
-# deletes and recreates node_modules) + `npm run build` in that same shared
-# checkout. Running a docker step's buildx context transfer concurrently
-# with that raced against npm mid-write and intermittently copied
-# partially-extracted node_modules/@types/* directories (present but empty)
-# into every image's build context, breaking `tsc --build` inside the
+#   lint (fail fast) -> build -> unit tests + security scans (parallel with
+#   each other) -> build & push containers -> tag the release
+#
+# Once any step sets `depends_on`, Woodpecker switches from "run steps in
+# file order" to a DAG — every step below sets it explicitly so the actual
+# execution order matches the list above, not file order.
+#
+# The docker-build-push wave depends on the test+security phase (not just on
+# `build`) specifically so a red test suite or a security finding stops the
+# expensive container build+push from ever starting, not just the final
+# git-tag-bump release step at the very end.
+#
+# `build`'s own dependents (docker-build-push et al) don't need `build`'s
+# compiled output — each Dockerfile does its own isolated `npm ci` inside
+# the container — but they DO need to wait for `build`'s `npm ci` (which
+# deletes and recreates node_modules) to finish before their buildx context
+# transfer reads the shared checkout, or they can race it: a docker step's
+# context transfer running concurrently with `build`'s npm ci intermittently
+# copied partially-extracted node_modules/@types/* directories (present but
+# empty) into the image build context, breaking `tsc --build` inside the
 # container with "Cannot find type definition file" for whatever workspace's
 # deps npm happened to be extracting at that instant — non-deterministic,
 # hit every docker-build-push step, and impossible to repro outside CI
 # because it required a concurrently-running `build` step racing the same
-# checkout. The docker steps don't need `build`'s output (each Dockerfile
-# does its own isolated npm ci inside the container), so this only costs
-# waiting for `build` to finish before the wall-clock-heavy image builds
-# start — not a real rebuild dependency.
+# checkout. Waiting on the whole test+security phase (which itself waits on
+# `build`) already covers this transitively — no separate `build` dependency
+# needed on the docker steps.
 
 when:
   event: [push, tag, manual]
   branch: [main]
 
 steps:
-  # Plain steps, not `template: node-build`/`eslint`, on purpose — a `when:`
-  # set on a templated step gets dropped by the expander (verified on onsit),
-  # which would re-run these on every tag push for no reason.
-  - name: build
+  # Plain steps, not `template: node-build`/etc, on purpose — a `when:` set
+  # on a templated step is currently silently dropped by the ci-templates
+  # expander (see ~/Documents/code/helm-charts/charts/woodpecker/templates/
+  # config-service.yaml's expand_steps — `depends_on` gets an explicit
+  # passthrough, `when` never did), which would re-run these on every tag
+  # push for no reason. Revisit once that's fixed upstream.
+  #
+  # First gate, deliberately not build-then-lint: biome doesn't need a full
+  # `npm run build` (tsc compile) to lint, just node_modules — so this gets
+  # its own `npm ci` and runs before `build` rather than depending on it,
+  # failing fast on a bad lint before spending time on a real compile.
+  - name: lint
     image: node:24-alpine
     depends_on: []
+    when:
+      - event: [push, manual]
+        branch: main
+    commands:
+      - npm ci
+      - npx biome ci .
+
+  - name: build
+    image: node:24-alpine
+    depends_on: [lint]
     when:
       - event: [push, manual]
         branch: main
@@ -45,25 +74,14 @@ steps:
       - npm run db:generate
       - npm run build
 
-  # No `npm ci` here — Woodpecker shares /woodpecker/src across steps in a
-  # pipeline, so the install from `build` is already present.
-  - name: lint
-    image: node:24-alpine
-    depends_on: [build]
-    when:
-      - event: [push, manual]
-        branch: main
-    commands:
-      - npx biome ci .
-
   # Real gate, not advisory — previously the test suite (`npx vitest run`, 179 tests as of this
   # writing) only ran on whoever's local machine happened to remember to run it; a red suite could
-  # (and did) reach `docker-build-push` and get released. Depends on `build` for the same reason
-  # `lint` does — node_modules from that step's `npm ci`, shared via Woodpecker's per-pipeline
-  # checkout. Deliberately NOT the Playwright/e2e half of the original ask (see docs/
-  # ci-e2e-testing.md) — that needs its own design pass (an external ci-templates.i.ctz.fyi
-  # template for standing up a throwaway stack, or an in-repo docker-compose-in-CI step) before
-  # it's safe to wire in; this step only covers the unit/integration suite that already existed.
+  # (and did) reach `docker-build-push` and get released. Depends on `build` — needs node_modules
+  # from that step's `npm ci`, shared via Woodpecker's per-pipeline checkout. Deliberately NOT the
+  # Playwright/e2e half of the original ask (see docs/ci-e2e-testing.md) — that needs its own
+  # design pass (an external ci-templates.i.ctz.fyi template for standing up a throwaway stack, or
+  # an in-repo docker-compose-in-CI step) before it's safe to wire in; this step only covers the
+  # unit/integration suite that already existed.
   - name: test
     image: node:24-alpine
     depends_on: [build]
@@ -73,11 +91,14 @@ steps:
     commands:
       - npx vitest run
 
-  # Advisory, not a gate (--exit-code 0) until the backlog's triaged. No
-  # dependency on `build` — Trivy reads package-lock.json + source directly.
+  # Advisory, not a gate (--exit-code 0) until the backlog's triaged. Depends on `build` (not
+  # independent, unlike before) so it runs as part of the same "tests + security" phase as `test`/
+  # `sonarqube-scan` rather than racing ahead of `lint` — costs a little wall-clock (Trivy reads
+  # package-lock.json + source directly, it never actually needed `build`'s output) in exchange
+  # for a pipeline that reads top-to-bottom in the order steps actually run.
   - name: trivy-scan
     image: aquasec/trivy
-    depends_on: []
+    depends_on: [build]
     when:
       - event: [push, manual]
         branch: main
@@ -107,13 +128,15 @@ steps:
     commands:
       - sonar-scanner -Dsonar.projectKey=streamertools
 
+  # --- Build & push containers — gated on the whole test+security phase above, not just `build` ---
+
   - template: docker-build-push
     name: docker-core
     image: streamtool-core
     dockerfile: packages/core/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [build]
+    depends_on: [test, trivy-scan, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-twitch
@@ -121,7 +144,7 @@ steps:
     dockerfile: packages/twitch/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [build]
+    depends_on: [test, trivy-scan, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-youtube
@@ -129,7 +152,7 @@ steps:
     dockerfile: packages/youtube/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [build]
+    depends_on: [test, trivy-scan, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-tiktok
@@ -137,7 +160,7 @@ steps:
     dockerfile: packages/tiktok/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [build]
+    depends_on: [test, trivy-scan, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-integrations
@@ -145,7 +168,7 @@ steps:
     dockerfile: packages/integrations/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [build]
+    depends_on: [test, trivy-scan, sonarqube-scan]
 
   # Second wave — this cluster's Woodpecker runs the Kubernetes step
   # executor (every step is its own pod), and firing all 10 docker builds
