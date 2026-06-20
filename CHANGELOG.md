@@ -1,3 +1,7 @@
+### Version 0.1.10
+
+- fix: repair local-dev auth/session bugs, chat command output, and add reconnect-without-restart
+
 ### Version 0.1.9
 
 - fix(db): make db-migrate/db-push actually work, not just on the author's machine
