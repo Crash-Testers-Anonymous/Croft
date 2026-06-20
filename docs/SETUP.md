@@ -312,10 +312,16 @@ make db-migrate    # run committed migrations — what production/CI uses
 ```
 
 No service runs migrations automatically on boot — run `make db-migrate`
-(or `npm run db:migrate`) once after Postgres is reachable, both for
-Compose and after a fresh Helm install. Migration metadata is committed
-under `packages/db/drizzle/meta/` so this works from a clean checkout
-without running `db:generate` first.
+once after Postgres is up, both for Compose and after a fresh Helm
+install. Migration metadata is committed under `packages/db/drizzle/meta/`
+so this works from a clean checkout without running `db:generate` first.
+
+`make db-migrate`/`make db-push` run inside a throwaway `core` container on
+the Compose network rather than on your host — Postgres has no port
+published to the host at all (see `docker-compose.yml`), so a bare
+`npm run db:migrate` on your host will always fail with
+`DATABASE_URL is not set` (or, if you set it manually, `postgres` won't
+resolve as a hostname outside the Compose network either way).
 
 ## Troubleshooting
 
