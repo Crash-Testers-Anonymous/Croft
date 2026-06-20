@@ -56,6 +56,23 @@ steps:
     commands:
       - npx biome ci .
 
+  # Real gate, not advisory — previously the test suite (`npx vitest run`, 179 tests as of this
+  # writing) only ran on whoever's local machine happened to remember to run it; a red suite could
+  # (and did) reach `docker-build-push` and get released. Depends on `build` for the same reason
+  # `lint` does — node_modules from that step's `npm ci`, shared via Woodpecker's per-pipeline
+  # checkout. Deliberately NOT the Playwright/e2e half of the original ask (see docs/
+  # ci-e2e-testing.md) — that needs its own design pass (an external git.example.com
+  # template for standing up a throwaway stack, or an in-repo docker-compose-in-CI step) before
+  # it's safe to wire in; this step only covers the unit/integration suite that already existed.
+  - name: test
+    image: node:24-alpine
+    depends_on: [build]
+    when:
+      - event: [push, manual]
+        branch: main
+    commands:
+      - npx vitest run
+
   # Advisory, not a gate (--exit-code 0) until the backlog's triaged. No
   # dependency on `build` — Trivy reads package-lock.json + source directly.
   - name: trivy-scan
@@ -185,6 +202,7 @@ steps:
       [
         build,
         lint,
+        test,
         trivy-scan,
         sonarqube-scan,
         docker-core,
