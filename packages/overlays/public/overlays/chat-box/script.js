@@ -1,7 +1,8 @@
 (() => {
   var MAX_VISIBLE = 40;
-  var FADE_AFTER_MS = 25000;
+  var DEFAULT_FADE_AFTER_MS = 25000;
   var container = document.getElementById('messages');
+  var params = new URLSearchParams(window.location.search);
 
   // ?platforms=twitch,youtube filters which platform(s) this particular Browser Source shows —
   // absent/empty means "all" (the historical default). Lets one overlay cover every case (an
@@ -9,13 +10,24 @@
   // separate overlay definitions per platform: add multiple Browser Sources in OBS, each
   // pointed at /overlays/chat-box with a different ?platforms= value.
   var platformFilter = (() => {
-    var raw = new URLSearchParams(window.location.search).get('platforms');
+    var raw = params.get('platforms');
     if (!raw) return null;
     var list = raw
       .split(',')
       .map((p) => p.trim().toLowerCase())
       .filter(Boolean);
     return list.length > 0 ? list : null;
+  })();
+
+  // ?fade=<seconds> overrides how long a message stays before it fades out — same "one
+  // configurable overlay, multiple Browser Sources" idea as ?platforms= above. 0 (or any
+  // non-positive/non-numeric value) disables fading entirely: messages then stay until pushed
+  // out by MAX_VISIBLE instead of timing out on their own.
+  var FADE_AFTER_MS = (() => {
+    var raw = params.get('fade');
+    if (raw === null) return DEFAULT_FADE_AFTER_MS;
+    var seconds = Number(raw);
+    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
   })();
 
   function isSafeImageUrl(url) {
@@ -106,12 +118,14 @@
       container.removeChild(container.firstChild);
     }
 
-    setTimeout(() => {
-      el.classList.add('fading');
+    if (FADE_AFTER_MS > 0) {
       setTimeout(() => {
-        if (el.parentNode) el.parentNode.removeChild(el);
-      }, 1000);
-    }, FADE_AFTER_MS);
+        el.classList.add('fading');
+        setTimeout(() => {
+          if (el.parentNode) el.parentNode.removeChild(el);
+        }, 1000);
+      }, FADE_AFTER_MS);
+    }
   }
 
   streamtool.on('chat.message', addMessage);

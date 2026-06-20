@@ -183,7 +183,10 @@ export default async function OverlaysPage() {
             </div>
             <p className="hint" style={{ marginTop: 10 }}>
               Any combination works too — append <code>?platforms=twitch,youtube</code> for a custom
-              mix, comma-separated, to the base chat-box URL above.
+              mix, comma-separated, to the base chat-box URL above. Add <code>&amp;fade=10</code>{' '}
+              (seconds — combine with <code>?</code> if it&apos;s the only param, e.g.{' '}
+              <code>?fade=10</code>) to change how long a message stays before fading out, or{' '}
+              <code>fade=0</code> to disable fading entirely. Default is 25s.
             </p>
           </div>
         ) : null}

@@ -228,17 +228,24 @@ export default async function PlatformsPage({
                 <path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
               </svg>
               <div>
-                <b>Bring your own app.</b> Create an OAuth client in{' '}
+                <b>Bring your own app.</b> First{' '}
+                <a
+                  href="https://console.cloud.google.com/apis/library/youtube.googleapis.com"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  enable the YouTube Data API v3
+                </a>{' '}
+                on your Google Cloud project, then{' '}
                 <a
                   href="https://console.cloud.google.com/apis/credentials"
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Google Cloud Console
+                  create an OAuth client ID
                 </a>{' '}
-                with the YouTube Data API v3 enabled, add both redirect URIs below, then paste its
-                credentials. Streamer and bot each get their own form since YouTube allows separate
-                projects.
+                (type: Web application), add both redirect URIs below, then paste its credentials.
+                Streamer and bot each get their own form since YouTube allows separate projects.
               </div>
             </div>
             <div className="field">
