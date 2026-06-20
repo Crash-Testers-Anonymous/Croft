@@ -3,6 +3,7 @@ import { ActionForm } from '@/components/ActionForm';
 import { db } from '@/lib/db';
 import { resolveOriginFromRequestHeaders } from '@/lib/origin';
 import { disconnectAccount, saveOAuthApp, saveTikTokAccount } from '@/lib/platforms/actions';
+import { fetchTikTokLiveStatus } from '@/lib/tiktok-status';
 
 async function getAccounts() {
   const rows = await db().select().from(schema.platformAccounts);
@@ -29,6 +30,7 @@ export default async function PlatformsPage({
   const youtubeStreamer = accounts?.get('youtube:streamer');
   const youtubeBot = accounts?.get('youtube:bot');
   const tiktok = accounts?.get('tiktok:streamer');
+  const tiktokLive = tiktok?.username ? await fetchTikTokLiveStatus() : null;
 
   const origin = await resolveOriginFromRequestHeaders();
 
@@ -119,19 +121,40 @@ export default async function PlatformsPage({
               </svg>
               <div>
                 <b>Bring your own app.</b> Register one at{' '}
-                <span className="mono">dev.twitch.tv/console</span>, add this redirect URI, then
-                paste the client ID/secret. One app authorizes both the streamer and bot accounts
-                above.
+                <a
+                  href="https://dev.twitch.tv/console/apps/create"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  dev.twitch.tv/console
+                </a>
+                , add both redirect URIs below, then paste the client ID/secret. One app authorizes
+                both the streamer and bot accounts above.
               </div>
             </div>
             <div className="field">
-              <label htmlFor="f1_Redirect">Redirect URI</label>
+              <label htmlFor="f1_Redirect">Redirect URI (connect accounts)</label>
               <input
                 id="f1_Redirect"
                 className="mono"
                 readOnly
                 value={`${origin}/api/platforms/twitch/connect/callback`}
               />
+            </div>
+            <div className="field">
+              <label htmlFor="f1b_Redirect">
+                Redirect URI (Login page&apos;s &quot;Twitch&quot; button)
+              </label>
+              <input
+                id="f1b_Redirect"
+                className="mono"
+                readOnly
+                value={`${origin}/api/auth/twitch/callback`}
+              />
+              <div className="hint">
+                A separate registered URI — Twitch rejects an OAuth request whose redirect_uri
+                wasn&apos;t explicitly registered, even if the app itself is the same one.
+              </div>
             </div>
             <ActionForm action={saveOAuthApp.bind(null, 'twitch', 'streamer')}>
               <div className="field-row">
@@ -205,19 +228,42 @@ export default async function PlatformsPage({
                 <path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
               </svg>
               <div>
-                <b>Bring your own app.</b> Create an OAuth client in Google Cloud Console with the
-                YouTube Data API v3 enabled, add this redirect URI, then paste its credentials.
-                Streamer and bot each get their own form since YouTube allows separate projects.
+                <b>Bring your own app.</b> Create an OAuth client in{' '}
+                <a
+                  href="https://console.cloud.google.com/apis/credentials"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Google Cloud Console
+                </a>{' '}
+                with the YouTube Data API v3 enabled, add both redirect URIs below, then paste its
+                credentials. Streamer and bot each get their own form since YouTube allows separate
+                projects.
               </div>
             </div>
             <div className="field">
-              <label htmlFor="f2_Redirect">Redirect URI</label>
+              <label htmlFor="f2_Redirect">Redirect URI (connect accounts)</label>
               <input
                 id="f2_Redirect"
                 className="mono"
                 readOnly
                 value={`${origin}/api/platforms/youtube/connect/callback`}
               />
+            </div>
+            <div className="field">
+              <label htmlFor="f2b_Redirect">
+                Redirect URI (Login page&apos;s &quot;YouTube&quot; button)
+              </label>
+              <input
+                id="f2b_Redirect"
+                className="mono"
+                readOnly
+                value={`${origin}/api/auth/youtube/callback`}
+              />
+              <div className="hint">
+                A separate registered URI on the SAME OAuth client — Google rejects a redirect_uri
+                that wasn&apos;t explicitly registered.
+              </div>
             </div>
           </div>
           <div className="grid">
@@ -277,14 +323,19 @@ export default async function PlatformsPage({
         {/* ---------- TikTok ---------- */}
         <div className="section">
           <div className="section-head">
-            <h2>TikTok</h2>
-            <span className="meta">no OAuth — TikTok LIVE has no public API</span>
+            <h2>
+              TikTok{' '}
+              <span className="meta" style={{ fontWeight: 400 }}>
+                — no OAuth, TikTok LIVE has no public API
+              </span>
+            </h2>
           </div>
           <div className="grid" style={{ marginBottom: 16 }}>
             <AccountCard
               title="Streamer"
               connected={Boolean(tiktok?.username)}
               username={tiktok?.username}
+              live={tiktokLive?.live}
               hint="Reads the public LIVE room for this username"
             />
           </div>
@@ -332,6 +383,7 @@ function AccountCard({
   onDisconnect,
   disabledReason,
   hint,
+  live,
 }: {
   title: string;
   connected: boolean;
@@ -340,6 +392,11 @@ function AccountCard({
   onDisconnect?: () => Promise<void>;
   disabledReason?: string;
   hint?: string;
+  /** Distinct from `connected` ("account/username configured") — whether the platform is
+   * actually live right now. Omit entirely for platforms with no such signal (Twitch/YouTube
+   * show OAuth connection state instead). `undefined` while unknown (e.g. the tiktok service
+   * couldn't be reached) renders neither the live nor the offline pill. */
+  live?: boolean;
 }) {
   return (
     <div className={`card ${connected ? '' : 'off'}`}>
@@ -350,10 +407,18 @@ function AccountCard({
             <div className="card-kind">{username ? `@${username}` : 'not connected'}</div>
           </div>
         </div>
-        <span className={`pill ${connected ? 'live' : 'off'}`}>
-          {connected ? <span className="dot live" /> : null}
-          {connected ? 'connected' : 'not connected'}
-        </span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
+          <span className={`pill ${connected ? 'live' : 'off'}`}>
+            {connected ? <span className="dot live" /> : null}
+            {connected ? 'connected' : 'not connected'}
+          </span>
+          {connected && live !== undefined ? (
+            <span className={`pill ${live ? 'live' : 'off'}`}>
+              {live ? <span className="dot live" /> : null}
+              {live ? 'LIVE now' : 'offline'}
+            </span>
+          ) : null}
+        </div>
       </div>
       {hint ? <div className="card-desc">{hint}</div> : null}
       <div className="card-actions">

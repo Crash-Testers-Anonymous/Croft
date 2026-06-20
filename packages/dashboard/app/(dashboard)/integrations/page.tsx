@@ -84,6 +84,17 @@ export default async function IntegrationsPage() {
                         {t.hint}
                       </p>
                     ) : null}
+                    {t.helpUrl ? (
+                      <a
+                        href={t.helpUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="hint"
+                        style={{ display: 'block', margin: '4px 0 10px', color: 'var(--accent)' }}
+                      >
+                        {t.helpLabel ?? 'Where to get this'} →
+                      </a>
+                    ) : null}
                     {t.fields.map((f) => {
                       const fieldId = `${t.name}_${f.key}`;
                       const currentValue = config[f.key];

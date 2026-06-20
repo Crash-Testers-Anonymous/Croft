@@ -2,6 +2,9 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { closeDb, createDb } from '@streamtool/db';
+// Separate subpath import, not the main barrel — see run-migrations.ts's own doc comment for why
+// (Turbopack chokes bundling it into the dashboard's build if it's in the shared barrel export).
+import { runMigrations } from '@streamtool/db/run-migrations';
 import {
   createLogger,
   initOtel,
@@ -70,6 +73,12 @@ async function main() {
   await initOtel('core');
 
   const db = createDb();
+  // Applies any pending Drizzle migrations before anything else touches the schema — a brand-new
+  // Postgres volume otherwise needs someone to manually run `make db-migrate` first, and every
+  // other service in the stack (twitch, youtube, ...) just crash-loops with "relation ... does
+  // not exist" until that happens. Safe for a multi-replica core (or a concurrent `make
+  // db-migrate` run) via a Postgres advisory lock — see runMigrations' own doc comment.
+  await runMigrations(db);
   const { publisher, subscriber } = createRedisClients();
   // Dedicated connection for the events consumer-group loop — XREADGROUP's BLOCK occupies
   // whichever connection it's issued on for up to CORE_EVENTS_BLOCK_MS at a time, so it can't

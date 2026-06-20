@@ -61,10 +61,13 @@ make up
 
 ## Database
 
+`core` applies pending migrations itself on startup — no manual step needed
+after `make up` on a fresh database.
+
 ```bash
 make db-generate   # generate a migration from schema changes
 make db-push       # push schema directly (dev convenience)
-make db-migrate     # run migrations (prod)
+make db-migrate    # run migrations manually, if you ever need to
 ```
 
 ## Plugins
