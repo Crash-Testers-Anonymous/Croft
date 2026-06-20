@@ -7,10 +7,12 @@
  * error) comes back as an `ollama.response` command targeted at "core" with
  * that same requestId, for whichever future action-engine phase reads it.
  */
-import type { OutboundCommand, StreamEventSource } from '@streamtool/shared';
+import { createLogger, type OutboundCommand, type StreamEventSource } from '@streamtool/shared';
 import { publishCommand } from './redis.js';
 import { getPersona } from './repo.js';
 import { generateOnly, type RespondDeps, respondWithMemory } from './respond.js';
+
+const log = createLogger('ai');
 
 interface OllamaPromptPayload {
   personaId: number;
@@ -52,7 +54,7 @@ export async function handleAiCommand(deps: RespondDeps, command: OutboundComman
       payload: { requestId, personaId, text },
     });
   } catch (err) {
-    console.error('[ai] ollama.prompt failed:', err);
+    log.error('ollama.prompt failed', { personaId, error: err });
     await publishCommand(deps.publisher, {
       target: 'core',
       type: 'ollama.response',

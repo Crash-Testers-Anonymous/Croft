@@ -1,3 +1,4 @@
+import { createLogger } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import type { TikTokAdapter, TikTokUser } from './adapter.js';
 import { ExponentialBackoff } from './backoff.js';
@@ -5,6 +6,8 @@ import { GiftComboBuffer } from './gift-combo-buffer.js';
 import * as normalize from './normalize.js';
 import { publishEvent } from './redis.js';
 import { Throttle } from './throttle.js';
+
+const log = createLogger('tiktok');
 
 export interface ConnectionManagerOptions {
   /** Min ms between published like/viewer-count updates. TikTok can fire these many times a second. */
@@ -59,7 +62,7 @@ export class ConnectionManager {
     });
 
     adapter.on('error', (err) => {
-      console.error(`[tiktok] connection error for @${this.username}:`, err.message);
+      log.error('connection error', { username: this.username, error: err });
     });
 
     adapter.on('chat', (event) => this.publish(normalize.normalizeChat(event)));
@@ -140,7 +143,7 @@ export class ConnectionManager {
     try {
       await this.adapter.connect(this.username, { sessionId: this.sessionId });
     } catch (err) {
-      console.error(`[tiktok] failed to connect to @${this.username}:`, (err as Error).message);
+      log.error('failed to connect', { username: this.username, error: err });
       this.scheduleReconnect();
     }
   }
@@ -148,7 +151,10 @@ export class ConnectionManager {
   private scheduleReconnect(): void {
     if (this.stopped || this.reconnectTimer) return;
     const delay = this.backoff.next();
-    console.log(`[tiktok] reconnecting to @${this.username} in ${delay}ms`);
+    log.info(`reconnecting to @${this.username} in ${delay}ms`, {
+      username: this.username,
+      delayMs: delay,
+    });
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (!this.stopped) void this.attemptConnect();
@@ -158,7 +164,7 @@ export class ConnectionManager {
 
   private publish(event: normalize.UnsentStreamEvent): void {
     void publishEvent(this.publisher, event).catch((err) => {
-      console.error('[tiktok] failed to publish event:', err);
+      log.error('failed to publish event', { error: err });
     });
   }
 }

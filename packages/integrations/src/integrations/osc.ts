@@ -3,6 +3,7 @@
  * messages (→ osc.message events); outbound osc.send messages go to any of
  * several configured named targets (host, port, label).
  */
+import { createLogger } from '@streamtool/shared';
 import osc from 'osc';
 import type {
   ActionStepResult,
@@ -10,6 +11,8 @@ import type {
   IntegrationModule,
   RunningIntegration,
 } from '../types.js';
+
+const log = createLogger('integrations');
 
 interface OscTarget {
   label: string;
@@ -45,9 +48,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
           data: { address: message.address, args: message.args },
         });
       });
-      candidate.on('error', (err: Error) =>
-        console.error('[integrations] osc port error:', err.message),
-      );
+      candidate.on('error', (err: Error) => log.error('osc port error', { error: err.message }));
 
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {

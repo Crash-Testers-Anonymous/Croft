@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb, pingDb } from '@streamtool/db';
 import {
+  createLogger,
   createReadinessHandler,
   initOtel,
   type ReadinessCheck,
@@ -10,6 +11,7 @@ import {
 import { Redis } from 'ioredis';
 import { TikTokConnector } from './connector.js';
 
+const log = createLogger('tiktok');
 const PORT = Number(process.env.PORT ?? 4003);
 const REDIS_URL = process.env.REDIS_URL;
 /** How often to poll Postgres for a changed/newly-configured @username. */
@@ -28,12 +30,12 @@ async function main() {
   if (REDIS_URL) {
     try {
       await connector.connect({ db, redisUrl: REDIS_URL, configPollMs: CONFIG_POLL_MS });
-      console.log('[tiktok] connected: watching platform_accounts for a configured @username');
+      log.info('connected: watching platform_accounts for a configured @username');
     } catch (err) {
-      console.error('[tiktok] failed to connect:', err);
+      log.error('failed to connect', { error: err });
     }
   } else {
-    console.warn('[tiktok] REDIS_URL not set — service will not publish events.');
+    log.warn('REDIS_URL not set — service will not publish events.');
   }
 
   const readinessChecks: ReadinessCheck[] = [{ name: 'postgres', check: () => pingDb() }];
@@ -77,7 +79,7 @@ async function main() {
   });
 
   server.listen(PORT, () => {
-    console.log(`[tiktok] listening on :${PORT}`);
+    log.info(`listening on :${PORT}`, { port: PORT });
   });
 
   registerGracefulShutdown({
@@ -90,6 +92,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[tiktok] fatal error during startup:', err);
+  log.error('fatal error during startup', { error: err });
   process.exit(1);
 });

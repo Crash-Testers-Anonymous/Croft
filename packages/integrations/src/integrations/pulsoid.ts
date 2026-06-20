@@ -6,7 +6,10 @@
  * throttle to at most one emitted event per 5s per the spec, always using
  * the most recent reading rather than an average.
  */
+import { createLogger } from '@streamtool/shared';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
+
+const log = createLogger('integrations');
 
 interface PulsoidConfig {
   accessToken?: string;
@@ -45,7 +48,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
         if (running) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
       });
       socket.on('error', (err: Error) => {
-        console.error('[integrations] pulsoid socket error:', err.message);
+        log.error('pulsoid socket error', { error: err.message });
       });
     });
   }

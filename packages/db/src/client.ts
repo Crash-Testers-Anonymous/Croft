@@ -1,6 +1,9 @@
+import { createLogger } from '@streamtool/shared';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.js';
+
+const log = createLogger('db');
 
 let pool: Pool | undefined;
 let poolConnectionString: string | undefined;
@@ -54,7 +57,7 @@ export function createDb(connectionString = process.env.DATABASE_URL) {
     // the pool by default, which crashes the whole process rather than just losing one connection
     // — pg replaces the bad connection internally, we only need to observe and log it.
     pool.on('error', (err) => {
-      console.error('[db] pool error on idle client:', err.message);
+      log.error('pool error on idle client', { error: err.message });
     });
   }
   return drizzle(pool, { schema });

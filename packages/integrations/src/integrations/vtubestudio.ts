@@ -8,6 +8,7 @@
  * https://github.com/DenchiSoft/VTubeStudio
  */
 import { randomUUID } from 'node:crypto';
+import { createLogger } from '@streamtool/shared';
 import { WebSocket } from 'ws';
 import { encryptFields, upsertIntegrationRow } from '../config.js';
 import type {
@@ -16,6 +17,8 @@ import type {
   IntegrationModule,
   RunningIntegration,
 } from '../types.js';
+
+const log = createLogger('integrations');
 
 interface VtsConfig {
   url?: string;
@@ -186,7 +189,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
         .then(() => {
           connected = true;
         })
-        .catch((err) => console.error('[integrations] vtubestudio auth failed:', err.message));
+        .catch((err) => log.error('vtubestudio auth failed', { error: err.message }));
     });
     socket.on('pong', () => {
       awaitingPong = false;
@@ -215,7 +218,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
       if (running) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
     });
     socket.on('error', (err: Error) => {
-      console.error('[integrations] vtubestudio socket error:', err.message);
+      log.error('vtubestudio socket error', { error: err.message });
     });
   }
 

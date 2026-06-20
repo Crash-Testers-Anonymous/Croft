@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { initOtel, registerGracefulShutdown } from '@streamtool/shared';
+import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/shared';
 import { handleAiCommand } from './commands.js';
 import { loadEngineConfigFromEnv, resolveChatEngine } from './engines/index.js';
 import { handleStreamEvent } from './events.js';
@@ -9,6 +9,7 @@ import { createHttpApp } from './http.js';
 import { createRedisClients, subscribeToCommands, subscribeToEvents } from './redis.js';
 import type { RespondDeps } from './respond.js';
 
+const log = createLogger('ai');
 const PORT = Number(process.env.PORT ?? 4006);
 // Proxy for "new stream" until this reads packages/db's stream_sessions table —
 // resets persona 'session' memory on every restart, which is close enough for now.
@@ -23,21 +24,23 @@ async function main() {
   const engine = resolveChatEngine(engineConfig);
 
   if (!engine) {
-    console.warn(
-      '[ai] no AI provider configured (set AI_PROVIDER/AI_BASE_URL, or OLLAMA_URL for the ' +
+    log.warn(
+      'no AI provider configured (set AI_PROVIDER/AI_BASE_URL, or OLLAMA_URL for the ' +
         'default Ollama provider) — persona chat/commentary/moderation features are disabled ' +
         'until one is set. The REST API and health check still work.',
     );
   } else {
     const status = await engine.checkHealth();
     if (!status.ok) {
-      console.warn(
-        `[ai] configured AI provider (${engineConfig.provider} @ ${engineConfig.baseUrl}) is ` +
+      log.warn(
+        `configured AI provider (${engineConfig.provider} @ ${engineConfig.baseUrl}) is ` +
           `unreachable: ${status.error}. Will keep retrying on each request rather than blocking startup.`,
+        { provider: engineConfig.provider, baseUrl: engineConfig.baseUrl, error: status.error },
       );
     } else {
-      console.log(
-        `[ai] connected to ${engineConfig.provider} @ ${engineConfig.baseUrl} — models: ${status.models.join(', ') || '(none pulled yet)'}`,
+      log.info(
+        `connected to ${engineConfig.provider} @ ${engineConfig.baseUrl} — models: ${status.models.join(', ') || '(none pulled yet)'}`,
+        { provider: engineConfig.provider, baseUrl: engineConfig.baseUrl, models: status.models },
       );
     }
   }
@@ -60,7 +63,7 @@ async function main() {
   subscribeToEvents(subscriber, (event) => {
     if (!engine) return;
     handleStreamEvent(deps, event, SESSION_ID).catch((err) => {
-      console.error('[ai] error handling inbound event:', err);
+      log.error('error handling inbound event', { error: err });
     });
   });
 
@@ -70,16 +73,18 @@ async function main() {
     // same as twitch/tts/integrations' commands.ts already did before this consolidation.
     if (command.target !== 'ai') return;
     if (!engine) {
-      console.warn(`[ai] dropping command "${command.type}" — no AI provider configured`);
+      log.warn(`dropping command "${command.type}" — no AI provider configured`, {
+        commandType: command.type,
+      });
       return;
     }
     handleAiCommand(deps, command).catch((err) => {
-      console.error('[ai] error handling command:', err);
+      log.error('error handling command', { error: err });
     });
   });
 
   server.listen(PORT, () => {
-    console.log(`[ai] listening on :${PORT}`);
+    log.info(`listening on :${PORT}`, { port: PORT });
   });
 
   registerGracefulShutdown({
@@ -92,6 +97,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[ai] fatal error during startup:', err);
+  log.error('fatal error during startup', { error: err });
   process.exit(1);
 });
