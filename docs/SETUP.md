@@ -92,13 +92,12 @@ make up
 
 Both bring up `postgres`, `redis`, and all ten app services
 (`core`, `twitch`, `youtube`, `tiktok`, `integrations`, `tts`, `ai`,
-`overlays`, `public-api`, `dashboard`). Migrations are **not** run
-automatically on container boot — run them once after Postgres is up
-(see [§10](#10-database-migrations)):
+`overlays`, `public-api`, `dashboard`). `core` applies any pending schema
+migrations itself on startup (see [§10](#10-database-migrations)) — a fresh
+Postgres volume just works, no separate step needed:
 
 ```bash
 make up
-make db-migrate
 ```
 
 Dashboard is at `http://localhost:3000`. Everything else binds to
@@ -130,9 +129,15 @@ limits.
 1. Go to [dev.twitch.tv/console](https://dev.twitch.tv/console) → **Register
    Your Application**.
 2. **OAuth Redirect URLs**: in the dashboard, open **Platforms**
-   (`/platforms`) — it shows the exact redirect URI to paste, based on
-   `DASHBOARD_PUBLIC_URL`:
-   `<your dashboard origin>/api/platforms/twitch/connect/callback`
+   (`/platforms`) — it shows both exact redirect URIs to paste, based on
+   `DASHBOARD_PUBLIC_URL`. Add **both**, not just the first:
+   - `<your dashboard origin>/api/platforms/twitch/connect/callback` — connecting
+     the streamer/bot account (chat, EventSub, mod actions).
+   - `<your dashboard origin>/api/auth/twitch/callback` — the Login page's
+     "Twitch" sign-in button. Twitch rejects a redirect_uri that wasn't
+     explicitly registered, even on the same app — skipping this one is why
+     "Log in with Twitch" fails while the Platforms page's own Authorize
+     button (which uses the first URI) works fine.
 3. **Category**: "Chat Bot" or "Application Integration" both work.
 4. Save, then copy the **Client ID** and generate a **Client Secret**.
 5. Back in the dashboard's Platforms page, paste both into the Twitch form
@@ -163,9 +168,13 @@ project.
 2. **APIs & Services → Library**: enable **YouTube Data API v3**.
 3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**,
    application type **Web application**.
-4. **Authorized redirect URIs**: the dashboard's Platforms page shows the
-   exact value:
-   `<your dashboard origin>/api/platforms/youtube/connect/callback`
+4. **Authorized redirect URIs**: the dashboard's Platforms page shows both
+   exact values — add **both** to the same OAuth client:
+   - `<your dashboard origin>/api/platforms/youtube/connect/callback` —
+     connecting the streamer/bot account.
+   - `<your dashboard origin>/api/auth/youtube/callback` — the Login page's
+     "YouTube" sign-in button. Same reasoning as Twitch's second URI above:
+     Google rejects an unregistered redirect_uri.
 5. If the OAuth consent screen is in "Testing" mode, add the Google account
    you'll authorize as a test user (or publish the app).
 6. Copy the **Client ID** and **Client secret**.
@@ -308,13 +317,27 @@ service).
 ```bash
 make db-generate   # generate a migration from schema changes (packages/db)
 make db-push       # push schema directly — dev convenience, skips migration files
-make db-migrate    # run committed migrations — what production/CI uses
+make db-migrate    # run committed migrations manually, if you ever need to
 ```
 
-No service runs migrations automatically on boot — run `make db-migrate`
-once after Postgres is up, both for Compose and after a fresh Helm
-install. Migration metadata is committed under `packages/db/drizzle/meta/`
-so this works from a clean checkout without running `db:generate` first.
+`core` runs `runMigrations()` (`packages/db/src/run-migrations.ts`) itself at
+the top of its own startup, before it touches anything else in the schema —
+both for Compose and a fresh Helm install, so a brand-new Postgres volume
+just works with no manual step. This is safe even with multiple `core`
+replicas (or a `make db-migrate` run happening to land at the same moment):
+every caller serializes on a Postgres advisory lock first, so exactly one of
+them actually runs the migration and the rest just wait, then no-op (Drizzle's
+own `migrate()` is idempotent — it tracks what's already applied). Every
+other service (`twitch`, `youtube`, ...) still crash-loops on
+`relation "..." does not exist` until `core` finishes, same as before — that
+loop just now resolves itself instead of waiting on a human to run
+`make db-migrate`.
+
+You generally won't need `make db-migrate` by hand anymore — it's still
+there for one-off cases (checking a migration applies cleanly without
+starting the whole stack, CI). Migration metadata is committed under
+`packages/db/drizzle/meta/` so this works from a clean checkout without
+running `db:generate` first.
 
 `make db-migrate`/`make db-push` run inside a throwaway `core` container on
 the Compose network rather than on your host — Postgres has no port
@@ -329,11 +352,16 @@ resolve as a hostname outside the Compose network either way).
   `NODE_ENV=production` enforces `SECRETS_KEY`/`SERVICE_TOKEN`/
   `CORE_WS_TOKEN` at boot (see `packages/shared/src/http-auth.ts`). Either
   set them or switch to `NODE_ENV=development` for local work.
-- **OAuth redirect URI mismatch.** The URI shown on the dashboard's
-  Platforms page is derived from `DASHBOARD_PUBLIC_URL` — set that in `.env`
+- **OAuth redirect URI mismatch.** The URIs shown on the dashboard's
+  Platforms page are derived from `DASHBOARD_PUBLIC_URL` — set that in `.env`
   to your real dashboard origin before registering the Twitch/Google app, or
   the redirect URI you register won't match what's sent.
   `docker compose logs -f dashboard`
+- **"Log in with Twitch/YouTube" fails but Platforms page's Authorize button
+  works.** You only registered the connect-callback redirect URI. Register
+  the *second* one shown on the Platforms page too
+  (`/api/auth/twitch/callback` / `/api/auth/youtube/callback`) — see §4/§5
+  above.
 - **YouTube quota errors.** Each Google Cloud project has its own daily
   quota; if you're hitting limits, move the bot account to a separate
   project (see [§5](#5-connect-youtube)).

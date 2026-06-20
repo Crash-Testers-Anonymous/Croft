@@ -24,9 +24,3 @@ export async function toggleRewardItem(id: number, on: boolean) {
     .where(eq(schema.redemptionStoreItems.id, id));
   revalidatePath('/rewards');
 }
-
-export async function togglePlugin(id: number, on: boolean) {
-  await db().update(schema.plugins).set({ enabled: on }).where(eq(schema.plugins.id, id));
-  revalidatePath('/plugins');
-  revalidatePath('/');
-}

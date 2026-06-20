@@ -1,10 +1,6 @@
-import { createLogger } from '@streamtool/shared';
-import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { createDb } from './client.js';
-
-const log = createLogger('db');
+import { runMigrations } from './run-migrations.js'; // same-package relative import is fine here
 
 const db = createDb();
-await migrate(db, { migrationsFolder: './drizzle' });
-log.info('migrations applied');
+await runMigrations(db);
 process.exit(0);

@@ -1,14 +1,5 @@
-import { Toggle } from '@/components/Toggle';
-import { togglePlugin } from '@/lib/actions-shared';
 import { core } from '@/lib/core';
 
-interface PluginRow {
-  id: number;
-  name: string;
-  type: 'platform' | 'integration' | 'action-step' | 'feature';
-  enabled: boolean;
-  config: Record<string, unknown>;
-}
 interface StepManifest {
   name: string;
   type: string;
@@ -17,23 +8,13 @@ interface StepManifest {
 }
 
 export default async function PluginsPage() {
-  let plugins: PluginRow[] = [];
   let actionSteps: StepManifest[] = [];
   let error: string | null = null;
   try {
-    [plugins, actionSteps] = await Promise.all([
-      core.get<PluginRow[]>('/plugins'),
-      core.get<StepManifest[]>('/action-steps'),
-    ]);
+    actionSteps = await core.get<StepManifest[]>('/action-steps');
   } catch (err) {
     error = err instanceof Error ? err.message : 'Could not reach the core service.';
   }
-
-  const byType = plugins.reduce<Record<string, PluginRow[]>>((acc, p) => {
-    if (!acc[p.type]) acc[p.type] = [];
-    acc[p.type].push(p);
-    return acc;
-  }, {});
 
   return (
     <>
@@ -45,8 +26,10 @@ export default async function PluginsPage() {
       </div>
       <div className="page">
         <p className="page-intro">
-          Every platform connector, integration, action step, and feature registers itself here —
-          enable or disable any of them without touching code.
+          What&apos;s registered in core&apos;s action-step builder right now. Platform connections
+          live on the Platforms page; third-party integrations (with real enable/disable) live on
+          the Integrations page — this page is read-only status, not a second control surface for
+          either.
         </p>
 
         {error ? (
@@ -56,35 +39,6 @@ export default async function PluginsPage() {
             </div>
           </div>
         ) : null}
-
-        {(['platform', 'integration', 'action-step', 'feature'] as const).map((type) => (
-          <div className="section" key={type}>
-            <div className="section-head">
-              <h2>{type}</h2>
-              <span className="meta">{byType[type]?.length ?? 0} registered</span>
-            </div>
-            <div className="grid">
-              {byType[type]?.map((p) => (
-                <div className={`card ${p.enabled ? '' : 'off'}`} key={p.id}>
-                  <div className="card-top">
-                    <div className="card-id">
-                      <div className="card-name">{p.name}</div>
-                    </div>
-                    <Toggle
-                      id={p.id}
-                      defaultOn={p.enabled}
-                      action={togglePlugin}
-                      label={`Toggle ${p.name}`}
-                    />
-                  </div>
-                </div>
-              )) ?? null}
-              {!byType[type]?.length ? (
-                <div className="empty-note">Nothing registered yet.</div>
-              ) : null}
-            </div>
-          </div>
-        ))}
 
         <div className="section">
           <div className="section-head">
@@ -97,15 +51,15 @@ export default async function PluginsPage() {
             <table>
               <thead>
                 <tr>
-                  <th>type</th>
+                  <th>name</th>
                   <th>version</th>
                   <th>has config schema</th>
                 </tr>
               </thead>
               <tbody>
                 {actionSteps.map((s) => (
-                  <tr key={s.type}>
-                    <td className="mono">{s.type}</td>
+                  <tr key={s.name}>
+                    <td className="mono">{s.name}</td>
                     <td className="mono">{s.version}</td>
                     <td>{s.configSchema ? 'yes' : '—'}</td>
                   </tr>

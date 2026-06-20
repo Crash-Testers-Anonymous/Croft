@@ -157,7 +157,7 @@ export default async function SettingsPage() {
                   </td>
                 </tr>
                 <tr>
-                  <td>Keycloak OIDC</td>
+                  <td>Single sign-on (OIDC)</td>
                   <td>
                     <span className={`pill ${keycloakEnabled() ? 'live' : 'off'}`}>
                       {keycloakEnabled() ? <span className="dot live" /> : null}
