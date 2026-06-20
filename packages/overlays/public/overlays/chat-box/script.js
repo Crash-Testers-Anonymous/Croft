@@ -3,6 +3,21 @@
   var FADE_AFTER_MS = 25000;
   var container = document.getElementById('messages');
 
+  // ?platforms=twitch,youtube filters which platform(s) this particular Browser Source shows —
+  // absent/empty means "all" (the historical default). Lets one overlay cover every case (an
+  // all-chat view, one Browser Source per platform, or any custom combo) instead of needing
+  // separate overlay definitions per platform: add multiple Browser Sources in OBS, each
+  // pointed at /overlays/chat-box with a different ?platforms= value.
+  var platformFilter = (() => {
+    var raw = new URLSearchParams(window.location.search).get('platforms');
+    if (!raw) return null;
+    var list = raw
+      .split(',')
+      .map((p) => p.trim().toLowerCase())
+      .filter(Boolean);
+    return list.length > 0 ? list : null;
+  })();
+
   function isSafeImageUrl(url) {
     try {
       const parsed = new URL(url, window.location.href);
@@ -61,6 +76,8 @@
   }
 
   function addMessage(event) {
+    if (platformFilter && platformFilter.indexOf(event.platform) === -1) return;
+
     var name = event.source?.displayName || 'unknown';
     var el = document.createElement('div');
     el.className = 'message';

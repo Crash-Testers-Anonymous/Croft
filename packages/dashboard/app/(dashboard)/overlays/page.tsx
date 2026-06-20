@@ -139,6 +139,55 @@ export default async function OverlaysPage() {
           </div>
         </div>
 
+        {overlays.some((o) => o.name === 'chat-box') ? (
+          <div className="section">
+            <div className="section-head">
+              <h2>Chat overlay — per-platform Browser Sources</h2>
+              <span className="meta">
+                add each of these as its own Browser Source in OBS to split chat by platform
+              </span>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>shows</th>
+                    <th>browser source url</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    { label: 'All platforms (default)', platforms: null },
+                    { label: 'Twitch only', platforms: 'twitch' },
+                    { label: 'YouTube only', platforms: 'youtube' },
+                    { label: 'TikTok only', platforms: 'tiktok' },
+                  ].map((variant) => {
+                    const url = `${overlayPublicUrl('/overlays/chat-box')}${
+                      variant.platforms ? `?platforms=${variant.platforms}` : ''
+                    }`;
+                    return (
+                      <tr key={variant.label}>
+                        <td>{variant.label}</td>
+                        <td className="mono">{url}</td>
+                        <td>
+                          <a className="link-btn" href={url} target="_blank" rel="noreferrer">
+                            Preview
+                          </a>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="hint" style={{ marginTop: 10 }}>
+              Any combination works too — append <code>?platforms=twitch,youtube</code> for a custom
+              mix, comma-separated, to the base chat-box URL above.
+            </p>
+          </div>
+        ) : null}
+
         <div className="section">
           <div className="section-head">
             <h2>New custom overlay</h2>
