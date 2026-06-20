@@ -192,14 +192,17 @@ Needs some design care, not just "run migrate.js in core's entrypoint":
 
 ---
 
-## Status as of 2026-08-05 morning
+## Status as of 2026-08-05 morning — all 11 items addressed
 
 **Done, verified (tests + real builds + real browser checks against the live stack),
 committed, pushed:** #1, #2, #3 (UI half), #4, #5, #6, #7, #8, #9, #11.
 
-**Still open:**
-- **#10** (CI: real tests + Playwright) — explicitly called "a mess to change
-  right now" by you last night. Deliberately not started solo — needs a design
-  conversation first (it reaches into an external ci-templates service, plus
-  real decisions about how to bring up a throwaway stack inside CI for
-  Playwright to run against).
+**#10 split in two:** the "run the real test suite" half is done — `.woodpecker.yml`'s
+new `test` step runs `npx vitest run` and now actually gates the release tag
+(`git-tag-bump`'s `depends_on`), where before a red suite could still ship. The
+Playwright/e2e half is intentionally NOT implemented — see
+`docs/ci-e2e-testing.md` for the full scoping (three open design questions,
+the first of which — whether Woodpecker's runner even allows docker-in-docker
+on this cluster — reaches into the external ci-templates.i.ctz.fyi service
+and isn't something this repo can answer alone). That doc is the "design
+conversation" starting point once you're ready for it.
