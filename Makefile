@@ -26,11 +26,16 @@ typecheck:
 db-generate:
 	npm run db:generate
 
+# db-push and db-migrate need a live connection to postgres, which is only reachable on the
+# compose network (postgres has no port published to the host — see docker-compose.yml) — so
+# these run inside a throwaway `core` container instead of on the host. `--workdir` matters:
+# migrate.ts/drizzle-kit resolve their './drizzle' migrations folder relative to cwd, and core's
+# image WORKDIR is /repo, not /repo/packages/db.
 db-push:
-	npm run db:push
+	docker compose run --rm --workdir /repo/packages/db core npx drizzle-kit push
 
 db-migrate:
-	npm run db:migrate
+	docker compose run --rm --workdir /repo/packages/db core node dist/migrate.js
 
 logs:
 	docker compose logs -f
