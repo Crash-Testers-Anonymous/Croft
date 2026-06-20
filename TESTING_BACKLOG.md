@@ -197,12 +197,30 @@ Needs some design care, not just "run migrate.js in core's entrypoint":
 **Done, verified (tests + real builds + real browser checks against the live stack),
 committed, pushed:** #1, #2, #3 (UI half), #4, #5, #6, #7, #8, #9, #11.
 
-**#10 split in two:** the "run the real test suite" half is done — `.woodpecker.yml`'s
-new `test` step runs `npx vitest run` and now actually gates the release tag
-(`git-tag-bump`'s `depends_on`), where before a red suite could still ship. The
-Playwright/e2e half is intentionally NOT implemented — see
-`docs/ci-e2e-testing.md` for the full scoping (three open design questions,
-the first of which — whether Woodpecker's runner even allows docker-in-docker
-on this cluster — reaches into the external git.example.com service
-and isn't something this repo can answer alone). That doc is the "design
-conversation" starting point once you're ready for it.
+**#10, fully resolved (revisited later the same morning):**
+- Real test-suite gate — `.woodpecker.yml`'s `test` step runs `npx vitest run` and now
+  actually gates the release tag (`git-tag-bump`'s `depends_on`), where before a red
+  suite could still ship.
+- Pipeline reordered to fail fast: `lint -> build -> test + trivy-scan + sonarqube-scan
+  (parallel) -> docker-build-push (all 9 images) -> git-tag-bump/docker-tag-release`.
+  Previously every docker image build only waited on `build`, not on tests/security
+  passing — a red test suite or a security finding didn't stop the expensive container
+  builds, only the final release tag.
+- `lint`/`build`/`test` now use the shared `biome-lint`/`node-build`/`node-test`
+  ci-templates instead of being hand-inlined. This required a real fix in
+  `~/Documents/code/helm-charts` (commit `a07933c`): the config-service's `expand_steps`
+  silently dropped an explicit `when:` override on any templated step (only `depends_on`
+  had a passthrough) — added the same passthrough for `when`, plus registered a new
+  `biome-lint` template. Pushed to helm-charts main (ArgoCD auto-synced the ConfigMap),
+  then `kubectl rollout restart deployment/woodpecker-config-service -n woodpecker`
+  against the `production` context to actually activate it — the ConfigMap alone doesn't
+  take effect until the pod restarts, confirmed via the file's own top-of-file comment.
+  Verified live by POSTing streamtool's actual `.woodpecker.yml` to the config-service's
+  `/ciconfig` endpoint from inside the cluster and inspecting the real expansion, not just
+  trusting the diff — caught and fixed one real bug this way (the templates default to
+  `node:22-alpine`, which doesn't match this repo's Node 24+ requirement — pinned
+  `image: node:24-alpine` explicitly on all three steps).
+- Playwright/e2e is still NOT implemented — see `docs/ci-e2e-testing.md` for the full
+  scoping (three open design questions, the first of which — whether Woodpecker's runner
+  allows docker-in-docker on this cluster — is a cluster-policy question, not a repo-code
+  one). That doc is the starting point whenever you're ready for that conversation.
