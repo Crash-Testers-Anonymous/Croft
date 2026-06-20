@@ -1,6 +1,12 @@
 import { notFound } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
-import { deleteAction, renameAction, saveSteps, saveTrigger } from '@/lib/actions-core';
+import {
+  deleteAction,
+  renameAction,
+  saveSteps,
+  saveTrigger,
+  updateActionDescription,
+} from '@/lib/actions-core';
 import { core } from '@/lib/core';
 import { TestFireButton } from './TestFireButton';
 
@@ -8,6 +14,7 @@ interface ActionRow {
   id: number;
   name: string;
   enabled: boolean;
+  description: string | null;
 }
 interface TriggerRow {
   triggerType: 'event' | 'timer';
@@ -91,6 +98,29 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
               >
                 <div className="field" style={{ flex: 1, marginBottom: 0 }}>
                   <input name="name" defaultValue={action.name} required />
+                </div>
+                <button type="submit" className="btn">
+                  Save
+                </button>
+              </ActionForm>
+            </div>
+
+            <div className="section">
+              <div className="section-head">
+                <h2>Description</h2>
+                <span className="meta">shown on the Commands page — plain text only</span>
+              </div>
+              <ActionForm
+                action={updateActionDescription.bind(null, id)}
+                className="form-card"
+                style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}
+              >
+                <div className="field" style={{ flex: 1, marginBottom: 0 }}>
+                  <input
+                    name="description"
+                    defaultValue={action.description ?? ''}
+                    placeholder="What does this command/action do?"
+                  />
                 </div>
                 <button type="submit" className="btn">
                   Save

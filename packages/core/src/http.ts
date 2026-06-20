@@ -10,6 +10,7 @@ import {
 } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { listCommands } from './commands.js';
 import { findDangerousRegexPatterns } from './conditions.js';
 import { type ExecutorDeps, runActionById } from './executor.js';
 import { listActionStepManifests } from './plugins/registry.js';
@@ -77,7 +78,12 @@ export function createHttpApp(deps: ExecutorDeps): Express {
       const id = Number(req.params.id);
       const [row] = await deps.db
         .update(actions)
-        .set({ name: req.body.name, enabled: req.body.enabled, updatedAt: new Date() })
+        .set({
+          name: req.body.name,
+          enabled: req.body.enabled,
+          description: req.body.description,
+          updatedAt: new Date(),
+        })
         .where(eq(actions.id, id))
         .returning();
       await invalidateActions(deps);
@@ -206,6 +212,15 @@ export function createHttpApp(deps: ExecutorDeps): Express {
       }
       await invalidateActions(deps);
       res.json(row);
+    }),
+  );
+
+  // --- Chat commands (derived from actions/triggers, see commands.ts) ---
+
+  app.get(
+    '/commands',
+    asyncHandler(async (_req, res) => {
+      res.json(await listCommands(deps.db));
     }),
   );
 

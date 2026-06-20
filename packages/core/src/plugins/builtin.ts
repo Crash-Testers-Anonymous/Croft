@@ -8,6 +8,7 @@ import type { Database } from '@streamtool/db';
 import type { ActionStepContext, Platform } from '@streamtool/shared';
 import { assertPublicUrl, runSandboxedCode } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
+import { type CommandInfo, listCommands } from '../commands.js';
 import { publishCommand } from '../redis.js';
 import * as repo from '../repo.js';
 import { CONNECTOR_BY_PLATFORM } from './platform-targets.js';
@@ -18,6 +19,66 @@ import { registerActionStep } from './registry.js';
 // still finite) event-handling pool forever.
 const MAX_DELAY_MS = 5 * 60_000;
 const HTTP_REQUEST_TIMEOUT_MS = 10_000;
+
+// Twitch's chat message cap is ~500 chars; other connectors are at least as generous. Leaving
+// headroom below that (rather than targeting it exactly) keeps chat.help's output comfortably
+// under the limit even after whatever prefix/formatting a connector adds on top.
+const CHAT_MESSAGE_MAX_LEN = 450;
+
+/** Shared by chat.send and chat.help — both just need to get a rendered message out to one or
+ * all connected chat platforms. Resolves 'all' the same way chat.send always has. */
+async function sendChatMessage(
+  publisher: Redis,
+  targetPlatform: Platform | 'all' | undefined,
+  contextPlatform: Platform,
+  message: string,
+): Promise<void> {
+  const resolved = targetPlatform ?? contextPlatform;
+  const platforms =
+    resolved === 'all' ? (['twitch', 'youtube', 'tiktok'] as const) : ([resolved] as const);
+  for (const platform of platforms) {
+    const target = CONNECTOR_BY_PLATFORM[platform];
+    if (!target) continue;
+    await publishCommand(publisher, { target, type: 'chat.send', payload: { message } });
+  }
+}
+
+/**
+ * Renders the derived command list into one chat-appropriate message. Only commands with a
+ * clean literal name are listed by name — a chatter can't type a regex pattern, and a
+ * "complex"/ambiguous action has no single name to show — so those are silently omitted from
+ * the rendered list rather than shown as a broken-looking entry (they're still visible on the
+ * Dashboard's Commands page, which shows the raw pattern). Disabled commands are also omitted:
+ * this is what fires in chat right now, not a full inventory.
+ *
+ * Truncates rather than silently overflowing the platform's message-length limit: once adding
+ * the next command (plus room for a trailing "+N more") would cross CHAT_MESSAGE_MAX_LEN, it
+ * stops and appends how many were left out, so the streamer sees the list was cut instead of the
+ * platform (or connector) doing something unexpected with an oversized message.
+ */
+export function formatCommandsMessage(commands: CommandInfo[]): string {
+  const names = commands
+    .filter((c) => c.enabled && c.command)
+    .map((c) => `!${c.command}`)
+    .sort((a, b) => a.localeCompare(b));
+
+  if (names.length === 0) return 'No commands are configured yet.';
+
+  const prefix = 'Commands: ';
+  const shown: string[] = [];
+  let len = prefix.length;
+  for (let i = 0; i < names.length; i++) {
+    const sep = shown.length > 0 ? ', ' : '';
+    const remainingAfterThis = names.length - i - 1;
+    const reserve = remainingAfterThis > 0 ? ` +${remainingAfterThis} more`.length : 0;
+    if (len + sep.length + names[i].length + reserve > CHAT_MESSAGE_MAX_LEN) break;
+    shown.push(names[i]);
+    len += sep.length + names[i].length;
+  }
+
+  const omitted = names.length - shown.length;
+  return prefix + shown.join(', ') + (omitted > 0 ? ` +${omitted} more` : '');
+}
 
 export interface BuiltinStepDeps {
   db: Database;
@@ -36,18 +97,29 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
     },
     async execute(context: ActionStepContext, params) {
       const message = String(params.message ?? '');
-      const targetPlatform =
-        (params.platform as Platform | 'all' | undefined) ?? context.event.platform;
-      const platforms =
-        targetPlatform === 'all'
-          ? (['twitch', 'youtube', 'tiktok'] as const)
-          : ([targetPlatform] as const);
-      for (const platform of platforms) {
-        const target = CONNECTOR_BY_PLATFORM[platform];
-        if (!target) continue;
-        await publishCommand(publisher, { target, type: 'chat.send', payload: { message } });
-      }
+      const targetPlatform = params.platform as Platform | 'all' | undefined;
+      await sendChatMessage(publisher, targetPlatform, context.event.platform, message);
       return { ok: true };
+    },
+  });
+
+  // Built-in listing companion to chat.send: a streamer wires this up themselves (trigger =
+  // chat.command "help" or similar, step = chat.help) the same way as any other action — this
+  // just registers the step type, it doesn't create the action for them. Reuses the same
+  // command-derivation function (commands.ts) the Dashboard's /commands page and public-api's
+  // public endpoint consume, in-process rather than round-tripping through core's own HTTP API.
+  registerActionStep(manifest('chat.help'), {
+    type: 'chat.help',
+    schema: {
+      type: 'object',
+      properties: { platform: { type: 'string' } },
+    },
+    async execute(context: ActionStepContext, params) {
+      const commands = await listCommands(db);
+      const message = formatCommandsMessage(commands);
+      const targetPlatform = params.platform as Platform | 'all' | undefined;
+      await sendChatMessage(publisher, targetPlatform, context.event.platform, message);
+      return { ok: true, output: { message } };
     },
   });
 
