@@ -1,3 +1,7 @@
+### Version 0.1.9
+
+- fix(db): make db-migrate/db-push actually work, not just on the author's machine
+
 ### Version 0.1.8
 
 - feat: derived chat command list, in-chat !help, dashboard Commands page, public API
