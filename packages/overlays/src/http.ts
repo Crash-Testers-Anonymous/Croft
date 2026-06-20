@@ -1,12 +1,24 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
 import { type Database, pingDb } from '@streamtool/db';
-import { createReadinessHandler, STREAM_EVENTS_CHANNEL } from '@streamtool/shared';
+import {
+  asyncHandler,
+  createLogger,
+  createReadinessHandler,
+  STREAM_EVENTS_CHANNEL,
+} from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
-import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR } from './config.js';
+import multer, { MulterError } from 'multer';
+import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } from './config.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
-import { BUILTIN_EVENT_TYPES, BUILTIN_OVERLAY_NAMES, isSafeOverlayName } from './registry.js';
+import {
+  BUILTIN_EVENT_TYPES,
+  BUILTIN_OVERLAY_NAMES,
+  isBuiltinOverlayName,
+  isSafeOverlayName,
+} from './registry.js';
 import {
   currentPeriodKey,
   getTipCupConfig,
@@ -15,6 +27,8 @@ import {
   updateTipCupConfig,
 } from './tip-cup.js';
 import { pushToOverlay } from './ws-server.js';
+
+const log = createLogger('overlays');
 
 async function injectStreamtool(html: string, overlayName: string): Promise<string> {
   if (html.includes('/streamtool.js')) return html; // author already wired it in themselves
@@ -41,6 +55,81 @@ function requireToken(req: Request, res: Response, next: NextFunction): void {
   }
   res.status(401).json({ error: 'unauthorized' });
 }
+
+class InvalidOverlayNameError extends Error {}
+class UnsupportedOverlayFileError extends Error {}
+
+// Broad but bounded — everything a hand-built overlay reasonably needs (markup, styling, script,
+// images, fonts, audio for cue sounds) without accepting arbitrary file types onto disk.
+const ALLOWED_OVERLAY_EXTENSIONS = new Set([
+  '.html',
+  '.css',
+  '.js',
+  '.mjs',
+  '.json',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.svg',
+  '.webp',
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.mp4',
+  '.webm',
+  '.woff',
+  '.woff2',
+  '.ttf',
+]);
+
+/** Both the "create from pasted HTML" and "upload files" routes write into
+ * USER_OVERLAYS_DIR/<name>/ — validated once here so neither route can be used to escape that
+ * directory or shadow a built-in overlay name. */
+function assertValidUserOverlayName(name: string): void {
+  if (!isSafeOverlayName(name)) {
+    throw new InvalidOverlayNameError(
+      'Overlay name may only contain letters, numbers, "_", and "-".',
+    );
+  }
+  if (isBuiltinOverlayName(name)) {
+    throw new InvalidOverlayNameError(`"${name}" is a built-in overlay name — pick another.`);
+  }
+}
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, _file, cb) => {
+      const { name } = req.params;
+      try {
+        assertValidUserOverlayName(name);
+      } catch (err) {
+        cb(err as Error, '');
+        return;
+      }
+      const dir = join(USER_OVERLAYS_DIR, name);
+      mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+    // Uploaded files keep their own name (not randomized like tts's SFX library) — an overlay's
+    // index.html references its sibling assets by literal filename (<script src="app.js">), so
+    // renaming would break every relative reference the author wrote.
+    filename: (_req, file, cb) => cb(null, file.originalname),
+  }),
+  limits: { fileSize: 10 * 1024 * 1024, files: 30 },
+  fileFilter: (_req, file, cb) => {
+    if (!isSafeOverlayName(file.originalname.replace(/\.[a-z0-9]+$/i, ''))) {
+      cb(new UnsupportedOverlayFileError(`invalid file name "${file.originalname}"`));
+      return;
+    }
+    const ext = extname(file.originalname).toLowerCase();
+    if (!ALLOWED_OVERLAY_EXTENSIONS.has(ext)) {
+      cb(new UnsupportedOverlayFileError(`unsupported file type "${ext || '(none)'}"`));
+      return;
+    }
+    cb(null, true);
+  },
+});
 
 export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
   const app = express();
@@ -153,6 +242,61 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     });
   });
 
+  // Create/replace a user overlay from pasted HTML — the Dashboard's simple "just write some
+  // markup" path, no file upload needed. Always writes the folder+index.html shape (not a bare
+  // <name>.html) so a later edit that adds assets via the upload route below lands in the same
+  // place discovery.ts already expects. discovery.ts's fs.watch picks this up and updates the
+  // `overlays` table itself — nothing here touches that table directly.
+  app.post(
+    '/overlays/user/:name',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const { name } = req.params;
+      assertValidUserOverlayName(name);
+      const html = String(req.body?.html ?? '').trim();
+      if (!html) throw new InvalidOverlayNameError('html is required');
+      const dir = join(USER_OVERLAYS_DIR, name);
+      mkdirSync(dir, { recursive: true });
+      await writeFile(join(dir, 'index.html'), html, 'utf8');
+      res.status(201).json({ ok: true, name });
+    }),
+  );
+
+  // Upload one or more files (must include an index.html) for a custom overlay with its own
+  // assets — multer's diskStorage destination/filename callbacks above do the actual writing;
+  // this handler just validates the batch included an entry point once multer's done.
+  app.post(
+    '/overlays/user/:name/upload',
+    requireToken,
+    upload.array('files', 30),
+    asyncHandler(async (req, res) => {
+      const { name } = req.params;
+      const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+      if (!files.some((f) => f.originalname === 'index.html')) {
+        // Multer already wrote whatever DID pass validation to disk — clean up rather than leave
+        // a half-uploaded overlay directory that discovery.ts would reject anyway (no index.html
+        // means resolveEntry() finds nothing, so it'd never actually appear, just linger on disk).
+        rmSync(join(USER_OVERLAYS_DIR, name), { recursive: true, force: true });
+        throw new UnsupportedOverlayFileError('upload must include an index.html');
+      }
+      res.status(201).json({ ok: true, name, files: files.map((f) => f.originalname) });
+    }),
+  );
+
+  app.delete(
+    '/overlays/user/:name',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const { name } = req.params;
+      assertValidUserOverlayName(name);
+      if (!existsSync(join(USER_OVERLAYS_DIR, name))) {
+        return res.status(404).json({ error: 'overlay not found' });
+      }
+      rmSync(join(USER_OVERLAYS_DIR, name), { recursive: true, force: true });
+      res.status(204).end();
+    }),
+  );
+
   // --- Built-in overlays: /overlays/<name>[/<asset>] ---
 
   app.get('/overlays/:name', async (req, res, next) => {
@@ -174,6 +318,24 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     res.sendFile(join(BUILTIN_OVERLAYS_DIR, name, asset), (err) => {
       if (err) next();
     });
+  });
+
+  // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled
+  // rejection from any route above would terminate the process (see packages/twitch/src/http.ts).
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof InvalidOverlayNameError) {
+      return res.status(400).json({ error: err.message });
+    }
+    if (err instanceof UnsupportedOverlayFileError) {
+      return res.status(415).json({ error: err.message });
+    }
+    if (err instanceof MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ error: 'a file exceeds the 10MB overlay upload limit' });
+    }
+    log.error('http request failed', { error: err });
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'internal error' });
+    }
   });
 
   return app;

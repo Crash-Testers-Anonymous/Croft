@@ -1,6 +1,12 @@
 import { ActionForm } from '@/components/ActionForm';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
-import { resetTipCup, saveTipCupConfig } from '@/lib/overlays-actions';
+import {
+  createOverlayFromHtml,
+  deleteUserOverlay,
+  resetTipCup,
+  saveTipCupConfig,
+  uploadOverlayFiles,
+} from '@/lib/overlays-actions';
 import { TestFireOverlay } from './TestFireOverlay';
 
 interface OverlayEntry {
@@ -81,6 +87,7 @@ export default async function OverlaysPage() {
                   <th>events</th>
                   <th />
                   <th />
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -105,17 +112,92 @@ export default async function OverlaysPage() {
                     <td>
                       <TestFireOverlay name={o.name} />
                     </td>
+                    <td>
+                      {o.type === 'user' ? (
+                        <ActionForm action={deleteUserOverlay.bind(null, o.name)}>
+                          <button
+                            type="submit"
+                            className="link-btn"
+                            style={{ color: 'var(--danger)' }}
+                          >
+                            Delete
+                          </button>
+                        </ActionForm>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
                 {overlays.length === 0 && !error ? (
                   <tr>
-                    <td colSpan={6} className="empty-note">
+                    <td colSpan={7} className="empty-note">
                       No overlays found.
                     </td>
                   </tr>
                 ) : null}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>New custom overlay</h2>
+            <span className="meta">
+              shows up above and is watched for changes — no restart needed
+            </span>
+          </div>
+          <div className="grid">
+            <div className="form-card" style={{ maxWidth: 'none' }}>
+              <div className="label" style={{ marginBottom: 10 }}>
+                Write HTML directly
+              </div>
+              <ActionForm action={createOverlayFromHtml}>
+                <div className="field">
+                  <label htmlFor="ov1_name">Name</label>
+                  <input id="ov1_name" name="name" required placeholder="my-overlay" />
+                </div>
+                <div className="field">
+                  <label htmlFor="ov1_html">HTML</label>
+                  <textarea
+                    id="ov1_html"
+                    name="html"
+                    rows={8}
+                    className="mono"
+                    required
+                    placeholder="<div>hello stream</div>"
+                  />
+                  <div className="hint">
+                    streamtool.js is injected automatically — no need to add it yourself.
+                  </div>
+                </div>
+                <button type="submit" className="btn primary">
+                  Create overlay
+                </button>
+              </ActionForm>
+            </div>
+
+            <div className="form-card" style={{ maxWidth: 'none' }}>
+              <div className="label" style={{ marginBottom: 10 }}>
+                Upload files
+              </div>
+              <ActionForm action={uploadOverlayFiles}>
+                <div className="field">
+                  <label htmlFor="ov2_name">Name</label>
+                  <input id="ov2_name" name="name" required placeholder="my-overlay" />
+                </div>
+                <div className="field">
+                  <label htmlFor="ov2_files">Files</label>
+                  <input id="ov2_files" name="files" type="file" multiple required />
+                  <div className="hint">
+                    Must include an <code>index.html</code> — add any sibling CSS/JS/images
+                    alongside it in the same selection.
+                  </div>
+                </div>
+                <button type="submit" className="btn primary">
+                  Upload overlay
+                </button>
+              </ActionForm>
+            </div>
           </div>
         </div>
 

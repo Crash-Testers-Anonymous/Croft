@@ -47,10 +47,31 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+// File uploads (the overlay-upload route below) legitimately take longer than a plain JSON
+// mutation — long enough over a slow connection that the shared 8s REQUEST_TIMEOUT_MS would
+// abort a perfectly good upload mid-transfer. No retry wrapper here either: unlike a GET, retrying
+// a partially-transferred multipart upload isn't safe.
+const UPLOAD_TIMEOUT_MS = 30_000;
+
 export const overlaysApi = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined }),
+  del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  postForm: async <T>(path: string, form: FormData): Promise<T> => {
+    const res = await fetch(`${OVERLAYS_URL}${path}`, {
+      method: 'POST',
+      body: form,
+      headers: OVERLAYS_TOKEN ? { authorization: `Bearer ${OVERLAYS_TOKEN}` } : undefined,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      throw new OverlaysApiError(res.status, await res.text().catch(() => res.statusText));
+    }
+    if (res.status === 204) return undefined as T;
+    return res.json() as Promise<T>;
+  },
 };
 
 /**

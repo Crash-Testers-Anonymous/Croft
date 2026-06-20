@@ -12,7 +12,7 @@
  *  - public-api's `GET /commands` (via core's internal API) — a streamer's own website
  */
 import type { Database } from '@streamtool/db';
-import type { UserLevel } from '@streamtool/shared';
+import type { Platform, UserLevel } from '@streamtool/shared';
 import type { ConditionClause, ConditionNode } from './conditions.js';
 import * as repo from './repo.js';
 
@@ -41,6 +41,9 @@ export interface CommandInfo {
   /** The `userLevel` clause's `min`, if the tree has one anywhere — the permission floor to use
    * this command (e.g. "moderator only"). Null if the tree has no userLevel gate. */
   userLevel: UserLevel | null;
+  /** The `platform` clause's `values`, if the tree has one anywhere — restricts which platform(s)
+   * this command fires on. Null means no platform clause was found (fires on any platform). */
+  platforms: Platform[] | null;
 }
 
 interface FoundCommandClause {
@@ -52,6 +55,7 @@ interface WalkResult {
   hasChatCommandEventType: boolean;
   commandClauses: FoundCommandClause[];
   userLevel: UserLevel | null;
+  platforms: Platform[] | null;
 }
 
 /** Recursively walks an AND/OR condition tree, collecting everything needed to describe one
@@ -78,6 +82,8 @@ function walkTree(node: unknown, result: WalkResult): void {
       result.commandClauses.push({ kind: 'regex', pattern: clause.pattern });
     } else if (clause.kind === 'userLevel' && result.userLevel === null) {
       result.userLevel = clause.min;
+    } else if (clause.kind === 'platform' && result.platforms === null) {
+      result.platforms = clause.values;
     }
   }
 }
@@ -116,6 +122,7 @@ export function deriveCommandInfo(
     hasChatCommandEventType: false,
     commandClauses: [],
     userLevel: null,
+    platforms: null,
   };
   walkTree(trigger.conditionTree as ConditionNode | undefined, result);
 
@@ -155,6 +162,7 @@ export function deriveCommandInfo(
     cooldownMs: trigger.cooldownMs,
     cooldownScope: trigger.cooldownScope,
     userLevel: result.userLevel,
+    platforms: result.platforms,
   };
 }
 
