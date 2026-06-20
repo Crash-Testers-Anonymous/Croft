@@ -16,6 +16,7 @@
     "migrate": "tsx src/migrate.ts"
   },
   "dependencies": {
+    "@streamtool/shared": "*",
     "drizzle-orm": "^0.45.2",
     "pg": "^8.13.1"
   },
