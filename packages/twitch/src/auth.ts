@@ -33,7 +33,13 @@ async function loadRow(db: Database, role: AccountRole): Promise<AccountRow | nu
     .select()
     .from(schema.platformAccounts)
     .where(
-      and(eq(schema.platformAccounts.platform, 'twitch'), eq(schema.platformAccounts.role, role)),
+      and(
+        eq(schema.platformAccounts.platform, 'twitch'),
+        eq(schema.platformAccounts.role, role),
+        // Disabled accounts are treated exactly like "not connected" — see schema.ts's doc
+        // comment on platformAccounts.enabled for why the row (and its tokens) is kept, not wiped.
+        eq(schema.platformAccounts.enabled, true),
+      ),
     )
     .limit(1);
 
