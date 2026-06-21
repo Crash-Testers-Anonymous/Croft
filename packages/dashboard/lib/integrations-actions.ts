@@ -96,6 +96,13 @@ export async function saveIntegrationCard(name: string, formData: FormData) {
       continue;
     }
 
+    if (field.type === 'checkbox') {
+      // A checkbox always has a definite state (checked or not) — unlike text/secret fields,
+      // there's no "blank means leave unchanged" case to preserve here.
+      config[field.key] = formData.get(field.key) === 'on';
+      continue;
+    }
+
     if (field.secret) {
       if (value) config[field.key] = encryptSecret(value);
       // else: leave config[field.key] as whatever was already there (spread from

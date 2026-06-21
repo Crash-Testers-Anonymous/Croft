@@ -207,8 +207,8 @@ against the public LIVE room for a given username.
 ## 7. Integrations
 
 Integrations live on the dashboard's **Integrations** page (`/integrations`)
-— add one by name (autocompletes against the built-in list), then fill in
-its config. Each toggles independently.
+— one card per built-in type, each with a checkbox to enable it and its own
+config fields right there. Each toggles independently.
 
 | Integration | Config fields | Notes |
 |---|---|---|
@@ -219,9 +219,40 @@ its config. Each toggles independently.
 | `midi` | `inputPortName` | Reads a local MIDI input device — only meaningful running on real hardware, not in a container without device passthrough |
 | `kofi` | `verificationToken` | Ko-fi → Settings → API, webhook URL is `<integrations origin>/integrations/kofi/webhook` |
 | `patreon` | `webhookSecret` | Patreon's creator webhook settings, same URL pattern: `/integrations/patreon/webhook` |
+| `paypal` | `sandbox` (optional) | No secret to paste — see below |
 | `streamelements` | `secret` | SE's webhook signing secret: `/integrations/streamelements/webhook` |
 | `throne` | `secret` | `/integrations/throne/webhook` |
 | `pulsoid` | `accessToken` | Heart-rate overlay data, token from your Pulsoid account |
+
+### PayPal
+
+PayPal has no per-account signing secret to configure — instead of a shared
+secret, every inbound webhook (an "IPN") gets verified by immediately POSTing
+the exact same payload back to PayPal's own servers and checking they echo
+back the literal string `VERIFIED`. So setup is just:
+
+1. PayPal (personal or business account) → **Account Settings → Notifications
+   → Instant Payment Notifications (IPN) → Update** (some account types find
+   this under **Account Settings → Website preferences** instead — PayPal has
+   moved this a few times).
+2. Set the IPN URL to `<integrations origin>/integrations/paypal/webhook` and
+   turn IPN notifications **on**.
+3. On the dashboard's Integrations page, enable the PayPal card. Leave
+   `sandbox` unchecked for a real/live PayPal account — only check it if
+   you're testing against PayPal's sandbox environment specifically.
+
+Only `payment_status=Completed` payments become donation events — pending,
+refunded, and reversed payments are acknowledged (so PayPal doesn't retry
+the delivery) but otherwise ignored.
+
+**Venmo and CashApp have no equivalent — this is a real platform limitation,
+not something missing from this setup.** Neither exposes any public API or
+webhook for "notify me when a personal account receives a payment." The only
+practical workaround is routing through a third-party automation tool (e.g.
+Zapier/IFTTT reading a payment-notification email and forwarding it) into
+this project's **generic HTTP poll** or **generic WebSocket client**
+connectors below — there's no dedicated integration for either service to
+configure.
 
 Plus two generic connectors for anything not in the list above, each with
 its own form on the Integrations page:

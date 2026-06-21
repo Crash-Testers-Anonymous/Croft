@@ -14,6 +14,7 @@ import { midiModule } from './midi.js';
 import { obsModule } from './obs.js';
 import { oscModule } from './osc.js';
 import { patreonModule } from './patreon.js';
+import { paypalModule } from './paypal.js';
 import { pulsoidModule } from './pulsoid.js';
 import { streamElementsModule } from './streamelements.js';
 import { throneModule } from './throne.js';
@@ -24,6 +25,7 @@ export const MODULES: IntegrationModule[] = [
   streamElementsModule,
   kofiModule,
   patreonModule,
+  paypalModule,
   throneModule,
   pulsoidModule,
   obsModule,
