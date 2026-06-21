@@ -6,7 +6,7 @@ analytics, and settings.
 
 Auth is local (username/password) plus three optional SSO methods, all simultaneous: Twitch and
 YouTube OAuth reuse whatever BYO OAuth app is already configured on the Platforms page; Keycloak
-OIDC is configured separately via `KEYCLOAK_REALM_URL`/`KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENT_SECRET`.
+OIDC is configured separately via `REALM_URL`/`CLIENT_ID`/`CLIENT_SECRET`.
 The first successful login (any method) creates the initial dashboard owner account; every method
 after that links onto that same account rather than creating a second one — this is a
 single-owner install, not multi-tenant.

@@ -163,7 +163,7 @@ export default async function SettingsPage() {
                       {keycloakEnabled() ? <span className="dot live" /> : null}
                       {keycloakEnabled()
                         ? 'enabled'
-                        : 'set KEYCLOAK_REALM_URL / CLIENT_ID / CLIENT_SECRET'}
+                        : 'set REALM_URL / CLIENT_ID / CLIENT_SECRET'}
                     </span>
                   </td>
                 </tr>

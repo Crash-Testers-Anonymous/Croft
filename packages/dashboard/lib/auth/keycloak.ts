@@ -6,19 +6,15 @@ import { db } from '@/lib/db';
 let configPromise: Promise<client.Configuration> | undefined;
 
 export function keycloakEnabled() {
-  return Boolean(
-    process.env.KEYCLOAK_REALM_URL &&
-      process.env.KEYCLOAK_CLIENT_ID &&
-      process.env.KEYCLOAK_CLIENT_SECRET,
-  );
+  return Boolean(process.env.REALM_URL && process.env.CLIENT_ID && process.env.CLIENT_SECRET);
 }
 
 function getConfig() {
   if (!keycloakEnabled()) throw new Error('Keycloak OIDC is not configured');
   configPromise ??= client.discovery(
-    new URL(process.env.KEYCLOAK_REALM_URL!),
-    process.env.KEYCLOAK_CLIENT_ID!,
-    process.env.KEYCLOAK_CLIENT_SECRET!,
+    new URL(process.env.REALM_URL!),
+    process.env.CLIENT_ID!,
+    process.env.CLIENT_SECRET!,
   );
   return configPromise;
 }
