@@ -215,3 +215,81 @@ describe('logInboundEvent — stream session lifecycle', () => {
     expect(insertChatSpy).toHaveBeenCalledWith(fakeDb, expect.objectContaining({ sessionId: 55 }));
   });
 });
+
+describe('logInboundEvent — active-viewer presence (watch-time loyalty)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    _resetSessionCacheForTests();
+  });
+
+  it('upserts an active viewer on viewer.join, regardless of the logging opt-in', async () => {
+    mockSettings({ chatLoggingEnabled: false, eventLoggingEnabled: false });
+    const upsertSpy = vi.spyOn(repo, 'upsertActiveViewer').mockResolvedValue(undefined);
+
+    await logInboundEvent(
+      makeEvent({
+        type: 'viewer.join',
+        platform: 'tiktok',
+        source: { userId: 'u9', username: 'newviewer', displayName: 'NewViewer' },
+      }),
+      fakeDb,
+    );
+
+    expect(upsertSpy).toHaveBeenCalledWith(fakeDb, 'tiktok', 'u9', 'newviewer');
+  });
+
+  it('removes an active viewer on viewer.leave', async () => {
+    mockSettings();
+    const removeSpy = vi.spyOn(repo, 'removeActiveViewer').mockResolvedValue(undefined);
+
+    await logInboundEvent(
+      makeEvent({
+        type: 'viewer.leave',
+        platform: 'twitch',
+        source: { userId: 'u9', username: 'leaver', displayName: 'Leaver' },
+      }),
+      fakeDb,
+    );
+
+    expect(removeSpy).toHaveBeenCalledWith(fakeDb, 'twitch', 'u9');
+  });
+
+  it('touches an active viewer on a chat message — this is what keeps a TikTok viewer (no viewer.leave on that platform) from going stale while they are still around', async () => {
+    mockSettings({ chatLoggingEnabled: true });
+    vi.spyOn(repo, 'getOpenSessionId').mockResolvedValue(null);
+    vi.spyOn(repo, 'insertChatMessage').mockResolvedValue(undefined);
+    const touchSpy = vi.spyOn(repo, 'touchActiveViewer').mockResolvedValue(undefined);
+
+    await logInboundEvent(
+      makeEvent({
+        type: 'chat.message',
+        platform: 'tiktok',
+        source: { userId: 'u9', username: 'lurker', displayName: 'Lurker' },
+      }),
+      fakeDb,
+    );
+
+    expect(touchSpy).toHaveBeenCalledWith(fakeDb, 'tiktok', 'u9');
+  });
+
+  it('also touches on other presence-carrying event types (gift, follow, like, share, ...)', async () => {
+    mockSettings();
+    const touchSpy = vi.spyOn(repo, 'touchActiveViewer').mockResolvedValue(undefined);
+
+    for (const type of ['gift', 'follow', 'like', 'share', 'subscribe'] as const) {
+      await logInboundEvent(makeEvent({ type, platform: 'tiktok' }), fakeDb);
+    }
+
+    expect(touchSpy).toHaveBeenCalledTimes(5);
+  });
+
+  it('does not touch/upsert/remove for event types that carry no presence signal', async () => {
+    mockSettings();
+    const touchSpy = vi.spyOn(repo, 'touchActiveViewer').mockResolvedValue(undefined);
+    vi.spyOn(repo, 'bumpSessionPeakViewers').mockResolvedValue(undefined);
+
+    await logInboundEvent(makeEvent({ type: 'viewer.count', data: { viewerCount: 12 } }), fakeDb);
+
+    expect(touchSpy).not.toHaveBeenCalled();
+  });
+});

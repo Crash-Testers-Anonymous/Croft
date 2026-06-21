@@ -404,6 +404,30 @@ export async function removeActiveViewer(db: Database, platform: string, userId:
     .where(and(eq(activeViewers.platform, platform), eq(activeViewers.userId, userId)));
 }
 
+/**
+ * Refreshes lastSeenAt for an already-known active viewer — deliberately UPDATE-only (no upsert)
+ * so an event from someone we never saw a viewer.join for doesn't fabricate a presence row.
+ * Exists because TikTok's WebCast protocol never emits viewer.leave (see
+ * packages/tiktok/src/live-connector-adapter.ts) — a TikTok viewer who joins and later actually
+ * leaves would otherwise sit in active_viewers earning watch-time points forever. Any other
+ * presence signal from that viewer (chat, like, share, a paid event, ...) keeps their row fresh;
+ * pruneStaleActiveViewers below removes anyone who's gone quiet.
+ */
+export async function touchActiveViewer(db: Database, platform: string, userId: string) {
+  await db
+    .update(activeViewers)
+    .set({ lastSeenAt: new Date() })
+    .where(and(eq(activeViewers.platform, platform), eq(activeViewers.userId, userId)));
+}
+
+/** Evicts active_viewers rows that have gone quiet longer than staleMs — see touchActiveViewer's
+ * doc comment for why this matters specifically for platforms with no viewer.leave event. */
+export async function pruneStaleActiveViewers(db: Database, staleMs: number): Promise<number> {
+  const cutoff = new Date(Date.now() - staleMs);
+  const result = await db.delete(activeViewers).where(lt(activeViewers.lastSeenAt, cutoff));
+  return result.rowCount ?? 0;
+}
+
 export async function listActiveViewers(db: Database) {
   return db.select().from(activeViewers);
 }
