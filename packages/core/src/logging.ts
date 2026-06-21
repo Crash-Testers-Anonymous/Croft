@@ -18,6 +18,26 @@ import * as repo from './repo.js';
 
 const log = createLogger('core').child({ module: 'logging' });
 
+// Any event type carrying a real, identifiable viewer counts as "still here" — refreshes an
+// already-known active_viewers row's lastSeenAt (see repo.ts's touchActiveViewer). This is what
+// keeps a genuinely-present viewer from being pruned as stale between viewer.join and whenever
+// (if ever) their platform sends a viewer.leave — see scheduler.ts's PRESENCE_STALE_MS.
+const PRESENCE_REFRESH_EVENT_TYPES: ReadonlySet<StreamEvent['type']> = new Set([
+  'chat.message',
+  'chat.command',
+  'follow',
+  'subscribe',
+  'subscribe.gift',
+  'subscribe.milestone',
+  'cheer',
+  'superchat',
+  'gift',
+  'donation',
+  'redeem',
+  'like',
+  'share',
+]);
+
 // In-memory cache of each platform's currently-open stream_sessions id, so the hot chat-message
 // path (one write per chat message when logging is enabled) doesn't do an extra SELECT per
 // message just to find its session — only stream.online/offline (rare) touch the DB for this.
@@ -44,10 +64,28 @@ async function handleStreamOffline(db: Database, platform: string): Promise<void
   openSessionIdByPlatform.set(platform, null);
 }
 
+/** Active-viewer presence for watch-time loyalty accrual (see scheduler.ts's startWatchTimeLoop)
+ * — kept in its own try/catch, separate from logInboundEvent's, so a presence-tracking hiccup
+ * can't also take down chat/event logging for the same event (and vice-versa). */
+async function trackViewerPresence(event: StreamEvent, db: Database): Promise<void> {
+  try {
+    if (event.type === 'viewer.join' && event.source.userId) {
+      await repo.upsertActiveViewer(db, event.platform, event.source.userId, event.source.username);
+    } else if (event.type === 'viewer.leave' && event.source.userId) {
+      await repo.removeActiveViewer(db, event.platform, event.source.userId);
+    } else if (PRESENCE_REFRESH_EVENT_TYPES.has(event.type) && event.source.userId) {
+      await repo.touchActiveViewer(db, event.platform, event.source.userId);
+    }
+  } catch (err) {
+    log.error('failed to track viewer presence', { eventId: event.id, error: err });
+  }
+}
+
 /** Writes an inbound StreamEvent to chat_messages and/or events per the opt-in settings, and
  * maintains stream_sessions lifecycle (open on stream.online, close on stream.offline, track
  * peak viewers on viewer.count). Never throws — logging failures are caught and reported. */
 export async function logInboundEvent(event: StreamEvent, db: Database): Promise<void> {
+  await trackViewerPresence(event, db);
   try {
     // Session lifecycle runs regardless of the logging opt-in — streamSessions backs the
     // Analytics/Recap page's session picker (see packages/dashboard/app/(dashboard)/analytics),

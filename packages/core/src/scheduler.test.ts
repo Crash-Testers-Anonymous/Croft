@@ -1,7 +1,12 @@
 import type { Database } from '@streamtool/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as repo from './repo.js';
-import { DEFAULT_RETENTION_DAYS, startRetentionPruneLoop, tryAdvisoryLock } from './scheduler.js';
+import {
+  DEFAULT_RETENTION_DAYS,
+  startRetentionPruneLoop,
+  startWatchTimeLoop,
+  tryAdvisoryLock,
+} from './scheduler.js';
 
 /** Fake Database whose only method under test calls is `.execute(sql)`, standing in for the
  * `tx` passed to tryAdvisoryLock inside a real Postgres transaction. */
@@ -92,6 +97,51 @@ describe('startRetentionPruneLoop', () => {
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
 
     expect(pruneSpy).not.toHaveBeenCalled();
+    clearInterval(timer);
+  });
+});
+
+describe('startWatchTimeLoop', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  function fakeDepsWithLock(locked: boolean) {
+    const tx = { execute: async () => ({ rows: [{ locked }] }) };
+    const db = {
+      transaction: async (fn: (tx: unknown) => Promise<void>) => fn(tx),
+    } as unknown as Database;
+    return { db, publisher: {} as never };
+  }
+
+  it('prunes stale active viewers before accruing points, when the lock is acquired', async () => {
+    vi.useFakeTimers();
+    const pruneSpy = vi.spyOn(repo, 'pruneStaleActiveViewers').mockResolvedValue(2);
+    const accrueSpy = vi.spyOn(repo, 'accrueWatchTimePoints').mockResolvedValue(5);
+
+    const deps = fakeDepsWithLock(true);
+    const timer = startWatchTimeLoop(deps, 1);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(pruneSpy).toHaveBeenCalledWith(expect.anything(), expect.any(Number));
+    expect(accrueSpy).toHaveBeenCalledWith(expect.anything(), 1);
+    // Prune runs first — an already-stale row shouldn't earn one more tick of points on its way out.
+    expect(pruneSpy.mock.invocationCallOrder[0]).toBeLessThan(accrueSpy.mock.invocationCallOrder[0]);
+    clearInterval(timer);
+  });
+
+  it('does not prune or accrue when the advisory lock is not acquired', async () => {
+    vi.useFakeTimers();
+    const pruneSpy = vi.spyOn(repo, 'pruneStaleActiveViewers');
+    const accrueSpy = vi.spyOn(repo, 'accrueWatchTimePoints');
+
+    const deps = fakeDepsWithLock(false);
+    const timer = startWatchTimeLoop(deps, 1);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(pruneSpy).not.toHaveBeenCalled();
+    expect(accrueSpy).not.toHaveBeenCalled();
     clearInterval(timer);
   });
 });
