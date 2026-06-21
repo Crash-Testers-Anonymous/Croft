@@ -100,8 +100,23 @@ export default async function IntegrationsPage() {
                       const currentValue = config[f.key];
                       return (
                         <div className="field" key={f.key}>
-                          <label htmlFor={fieldId}>{f.label}</label>
-                          {f.type === 'json' ? (
+                          {f.type === 'checkbox' ? (
+                            <label
+                              htmlFor={fieldId}
+                              style={{ display: 'flex', alignItems: 'center', gap: 7 }}
+                            >
+                              <input
+                                type="checkbox"
+                                id={fieldId}
+                                name={f.key}
+                                defaultChecked={currentValue === true}
+                              />
+                              {f.label}
+                            </label>
+                          ) : (
+                            <label htmlFor={fieldId}>{f.label}</label>
+                          )}
+                          {f.type === 'checkbox' ? null : f.type === 'json' ? (
                             <textarea
                               id={fieldId}
                               name={f.key}

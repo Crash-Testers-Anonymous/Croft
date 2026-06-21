@@ -12,6 +12,7 @@ export type Platform =
   | 'pulsoid'
   | 'kofi'
   | 'patreon'
+  | 'paypal'
   | 'throne'
   | 'obs'
   | 'vtubestudio'

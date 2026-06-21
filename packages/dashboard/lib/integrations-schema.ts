@@ -14,7 +14,7 @@
  * check packages/integrations/src/integrations/<name>.ts if this ever drifts.
  */
 
-export type FieldType = 'text' | 'password' | 'number' | 'json';
+export type FieldType = 'text' | 'password' | 'number' | 'json' | 'checkbox';
 
 export interface IntegrationField {
   key: string;
@@ -73,6 +73,14 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     helpUrl: 'https://www.patreon.com/portal',
     helpLabel: 'Get your webhook secret',
     fields: [{ key: 'webhookSecret', label: 'Webhook Secret', type: 'password', secret: true }],
+  },
+  {
+    name: 'paypal',
+    label: 'PayPal',
+    hint: "No secret to paste — verified by round-tripping each payload through PayPal itself. Set the IPN URL in PayPal to the address shown in docs/SETUP.md's Integrations section, then enable this card.",
+    helpUrl: 'https://www.paypal.com/businessmanage/preferences/notifications',
+    helpLabel: 'Turn on Instant Payment Notifications (IPN)',
+    fields: [{ key: 'sandbox', label: 'Sandbox mode (testing only)', type: 'checkbox' }],
   },
   {
     name: 'throne',
