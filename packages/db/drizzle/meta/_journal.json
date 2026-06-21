@@ -71,6 +71,13 @@
       "when": 1785897468563,
       "tag": "0009_careful_white_queen",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1785963292022,
+      "tag": "0010_furry_tyger_tiger",
+      "breakpoints": true
     }
   ]
 }

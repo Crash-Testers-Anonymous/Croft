@@ -6,7 +6,12 @@ export type PlatformAccountRow = typeof platformAccounts.$inferSelect;
 export type TimedBanRow = typeof youtubeTimedBans.$inferSelect;
 
 export function loadYoutubeAccounts(db: Database): Promise<PlatformAccountRow[]> {
-  return db.select().from(platformAccounts).where(eq(platformAccounts.platform, 'youtube'));
+  // Disabled accounts are skipped entirely — treated like "not connected" without wiping their
+  // stored tokens/config, see schema.ts's doc comment on platformAccounts.enabled.
+  return db
+    .select()
+    .from(platformAccounts)
+    .where(and(eq(platformAccounts.platform, 'youtube'), eq(platformAccounts.enabled, true)));
 }
 
 export async function updateAccountTokens(

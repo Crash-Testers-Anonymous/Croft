@@ -295,6 +295,11 @@ export const platformAccounts = pgTable('platform_accounts', {
   externalUserId: varchar('external_user_id', { length: 255 }),
   username: varchar('username', { length: 255 }),
   connectedAt: timestamp('connected_at'),
+  // Lets a streamer stop a connected account from being acted on (chat/EventSub/commands)
+  // without re-running OAuth to reconnect it later — connectors treat a disabled row exactly
+  // like "no account connected" (see each platform's loadRow/loadYoutubeAccounts/
+  // loadTikTokAccount), but the stored tokens/config are left untouched.
+  enabled: boolean('enabled').default(true).notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
