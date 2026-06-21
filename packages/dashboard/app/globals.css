@@ -644,6 +644,51 @@ main {
   }
 }
 
+/* Checkbox styled as the same slider as .toggle, for plain <form>-submitted
+   boolean fields (defaultChecked/name) where an uncontrolled checkbox is
+   what the surrounding form action expects — .toggle itself is a controlled
+   button wired to fire its action immediately on click, which doesn't fit
+   a field that's saved along with the rest of the form. */
+.checkbox-toggle {
+  appearance: none;
+  position: relative;
+  width: 34px;
+  height: 19px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  margin: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.checkbox-toggle::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  transition:
+    transform 0.15s ease,
+    background 0.15s ease;
+}
+.checkbox-toggle:checked {
+  background: var(--live-soft);
+  border-color: var(--live);
+}
+.checkbox-toggle:checked::before {
+  transform: translateX(15px);
+  background: var(--live);
+}
+@media (prefers-reduced-motion: reduce) {
+  .checkbox-toggle::before {
+    transition: none;
+  }
+}
+
 .card-desc {
   font-size: 12px;
   color: var(--text-dim);
@@ -867,6 +912,11 @@ td.num {
   outline: 2px solid var(--accent);
   outline-offset: 0;
   border-color: var(--accent);
+}
+.field input.checkbox-toggle {
+  width: 34px;
+  padding: 0;
+  border-radius: 999px;
 }
 .field-row {
   display: grid;

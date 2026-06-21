@@ -305,12 +305,12 @@ export default async function TtsPage() {
                 </select>
               </div>
               <div className="field">
-                <label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <input
                     type="checkbox"
+                    className="checkbox-toggle"
                     name="chatTtsEnabled"
                     defaultChecked={settings.chatTts.enabled}
-                    style={{ marginRight: 8 }}
                   />
                   Speak chat messages aloud
                 </label>
