@@ -47,23 +47,23 @@ export default async function SettingsPage() {
           </div>
           <ActionForm action={saveGeneralSettings} className="form-card">
             <div className="field">
-              <label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <input
                   type="checkbox"
+                  className="checkbox-toggle"
                   name="chatLoggingEnabled"
                   defaultChecked={Boolean(config.chatLoggingEnabled)}
-                  style={{ marginRight: 8 }}
                 />
                 Log chat messages (Chat Log page, per-session recap)
               </label>
             </div>
             <div className="field">
-              <label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <input
                   type="checkbox"
+                  className="checkbox-toggle"
                   name="eventLoggingEnabled"
                   defaultChecked={Boolean(config.eventLoggingEnabled)}
-                  style={{ marginRight: 8 }}
                 />
                 Log platform events — subs, raids, donations, predictions, etc. (Analytics recap)
               </label>

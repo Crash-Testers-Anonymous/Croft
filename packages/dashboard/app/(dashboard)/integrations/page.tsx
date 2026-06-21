@@ -72,6 +72,7 @@ export default async function IntegrationsPage() {
                       >
                         <input
                           type="checkbox"
+                          className="checkbox-toggle"
                           id={`enabled_${t.name}`}
                           name="enabled"
                           defaultChecked={existing?.enabled ?? false}
@@ -107,6 +108,7 @@ export default async function IntegrationsPage() {
                             >
                               <input
                                 type="checkbox"
+                                className="checkbox-toggle"
                                 id={fieldId}
                                 name={f.key}
                                 defaultChecked={currentValue === true}
