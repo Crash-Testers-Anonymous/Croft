@@ -1,3 +1,7 @@
+### Version 0.1.13
+
+- fix(ci): stop bcrypt cost=12 from starving the whole vitest worker pool in CI
+
 ### Version 0.1.12
 
 - docs: update backlog — #10 fully resolved (ci-templates when: fix + reordering)
