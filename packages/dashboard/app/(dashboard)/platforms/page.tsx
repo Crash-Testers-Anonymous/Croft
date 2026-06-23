@@ -1,8 +1,14 @@
 import { schema } from '@streamtool/db';
 import { ActionForm } from '@/components/ActionForm';
+import { Toggle } from '@/components/Toggle';
 import { db } from '@/lib/db';
 import { resolveOriginFromRequestHeaders } from '@/lib/origin';
-import { disconnectAccount, saveOAuthApp, saveTikTokAccount } from '@/lib/platforms/actions';
+import {
+  disconnectAccount,
+  saveOAuthApp,
+  saveTikTokAccount,
+  setAccountEnabled,
+} from '@/lib/platforms/actions';
 import { fetchTikTokLiveStatus } from '@/lib/tiktok-status';
 
 async function getAccounts() {
@@ -95,6 +101,8 @@ export default async function PlatformsPage({
               disabledReason={
                 !twitchStreamer?.oauthClientId ? 'Save your Twitch app below first' : undefined
               }
+              id={twitchStreamer?.id}
+              enabled={twitchStreamer?.enabled}
             />
             <AccountCard
               title="Bot account"
@@ -106,6 +114,8 @@ export default async function PlatformsPage({
                 !twitchStreamer?.oauthClientId ? 'Save your Twitch app below first' : undefined
               }
               hint="Log in as the bot's own Twitch account when prompted"
+              id={twitchBot?.id}
+              enabled={twitchBot?.enabled}
             />
           </div>
           <div className="form-card">
@@ -203,6 +213,8 @@ export default async function PlatformsPage({
                   ? 'Save the streamer OAuth client below first'
                   : undefined
               }
+              id={youtubeStreamer?.id}
+              enabled={youtubeStreamer?.enabled}
             />
             <AccountCard
               title="Bot account"
@@ -214,6 +226,8 @@ export default async function PlatformsPage({
                 !youtubeBot?.oauthClientId ? 'Save the bot OAuth client below first' : undefined
               }
               hint="Can use its own Google Cloud project, or the same one as the streamer"
+              id={youtubeBot?.id}
+              enabled={youtubeBot?.enabled}
             />
           </div>
           <div className="form-card" style={{ marginBottom: 14 }}>
@@ -344,6 +358,8 @@ export default async function PlatformsPage({
               username={tiktok?.username}
               live={tiktokLive?.live}
               hint="Reads the public LIVE room for this username"
+              id={tiktok?.id}
+              enabled={tiktok?.enabled}
             />
           </div>
           <div className="form-card">
@@ -391,6 +407,8 @@ function AccountCard({
   disabledReason,
   hint,
   live,
+  id,
+  enabled,
 }: {
   title: string;
   connected: boolean;
@@ -404,6 +422,12 @@ function AccountCard({
    * show OAuth connection state instead). `undefined` while unknown (e.g. the tiktok service
    * couldn't be reached) renders neither the live nor the offline pill. */
   live?: boolean;
+  /** platform_accounts row id — needed to target the enable/disable toggle. Omitted (no toggle
+   * rendered) for a not-yet-connected account, which has no row to toggle. */
+  id?: number;
+  /** Whether a connected account is currently being acted on — pausing it (via the toggle) stops
+   * chat/EventSub/commands from using it without disconnecting (no re-auth needed to resume). */
+  enabled?: boolean;
 }) {
   return (
     <div className={`card ${connected ? '' : 'off'}`}>
@@ -428,6 +452,17 @@ function AccountCard({
         </div>
       </div>
       {hint ? <div className="card-desc">{hint}</div> : null}
+      {connected && id !== undefined ? (
+        <div className="card-meta">
+          <Toggle
+            id={id}
+            defaultOn={enabled ?? true}
+            action={setAccountEnabled}
+            label={`${enabled ?? true ? 'Pause' : 'Resume'} ${title}`}
+          />
+          <span>{enabled ?? true ? 'Active — being acted on' : 'Paused — not being acted on'}</span>
+        </div>
+      ) : null}
       <div className="card-actions">
         {connectHref ? (
           disabledReason ? (

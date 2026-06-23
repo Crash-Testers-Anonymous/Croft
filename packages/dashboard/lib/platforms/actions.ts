@@ -70,3 +70,16 @@ export async function disconnectAccount(platform: string, role: 'streamer' | 'bo
     );
   revalidatePath('/platforms');
 }
+
+/**
+ * Pauses/resumes a connected account without touching its stored tokens — every connector's
+ * account-loading query filters on `enabled` (see e.g. packages/twitch/src/auth.ts's loadRow),
+ * so a disabled account is treated exactly like "not connected" and needs no re-auth to resume.
+ */
+export async function setAccountEnabled(id: number, enabled: boolean) {
+  await db()
+    .update(schema.platformAccounts)
+    .set({ enabled, updatedAt: new Date() })
+    .where(eq(schema.platformAccounts.id, id));
+  revalidatePath('/platforms');
+}

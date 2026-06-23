@@ -35,10 +35,19 @@ function build(
 }
 
 export function normalizeChat(event: TikTokChatEvent): UnsentStreamEvent {
-  const isCommand = event.content.trim().startsWith('!');
-  return build(isCommand ? 'chat.command' : 'chat.message', source(event.user), {
-    message: event.content,
-  });
+  const text = event.content.trim();
+  const isCommand = text.startsWith('!');
+  // Mirrors packages/twitch/src/chat.ts's exact command/args split — core's trigger matching
+  // (conditions.ts's extractField with field: 'command') reads event.data.command directly and
+  // is platform-agnostic, so every platform's chat.command event needs this same shape. This was
+  // previously missing entirely on TikTok: every chat.command trigger (built-in or user-created)
+  // silently never matched on TikTok, since there was no `command` field to match against.
+  const [commandName, ...args] = isCommand ? text.slice(1).split(' ') : [];
+  return build(
+    isCommand ? 'chat.command' : 'chat.message',
+    source(event.user),
+    isCommand ? { command: commandName, args, rawText: text } : { message: event.content },
+  );
 }
 
 export function normalizeGift(event: TikTokGiftEvent): UnsentStreamEvent {

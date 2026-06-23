@@ -12,6 +12,32 @@ import type { TwitchChatClient } from './chat.js';
 
 const log = createLogger('twitch');
 
+// Re-checked (rather than trusted from connect-time) because mod status can change while this
+// service is running — a streamer can /mod or /unmod the bot without reconnecting it. Cached
+// briefly so a burst of mod actions doesn't hit the moderation API once per command.
+const MOD_STATUS_CACHE_TTL_MS = 60_000;
+const modStatusCache = new Map<string, { isMod: boolean; checkedAt: number }>();
+
+async function isModerator(
+  api: ApiClient,
+  broadcasterId: string,
+  moderatorId: string,
+): Promise<boolean> {
+  if (moderatorId === broadcasterId) return true; // streamer is always a mod of their own channel
+  const cacheKey = `${broadcasterId}:${moderatorId}`;
+  const cached = modStatusCache.get(cacheKey);
+  if (cached && Date.now() - cached.checkedAt < MOD_STATUS_CACHE_TTL_MS) return cached.isMod;
+  let isMod: boolean;
+  try {
+    isMod = await api.moderation.checkUserMod(broadcasterId, moderatorId);
+  } catch (err) {
+    log.error('failed to check bot moderator status — treating as not-a-mod', { error: err });
+    isMod = false;
+  }
+  modStatusCache.set(cacheKey, { isMod, checkedAt: Date.now() });
+  return isMod;
+}
+
 export interface CommandDeps {
   broadcasterId: string;
   /** ID of the account acting as moderator for mod-scoped calls — the bot account, or the streamer if no bot is configured. */
@@ -44,7 +70,7 @@ export function subscribeToCommands(subscriber: Redis, deps: CommandDeps): void 
   });
 }
 
-async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promise<void> {
+export async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promise<void> {
   const { payload, type } = command;
   const { broadcasterId, moderatorId, api: apiClient, chat } = deps;
 
@@ -55,6 +81,10 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
       return;
     }
     case 'mod.timeout': {
+      if (!(await isModerator(apiClient, broadcasterId, moderatorId))) {
+        log.warn('skipping mod.timeout — bot account is not a moderator on this channel');
+        return;
+      }
       await api.timeoutUser(
         apiClient,
         broadcasterId,
@@ -66,6 +96,10 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
       return;
     }
     case 'mod.ban': {
+      if (!(await isModerator(apiClient, broadcasterId, moderatorId))) {
+        log.warn('skipping mod.ban — bot account is not a moderator on this channel');
+        return;
+      }
       await api.banUser(
         apiClient,
         broadcasterId,
@@ -76,6 +110,10 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
       return;
     }
     case 'mod.unban': {
+      if (!(await isModerator(apiClient, broadcasterId, moderatorId))) {
+        log.warn('skipping mod.unban — bot account is not a moderator on this channel');
+        return;
+      }
       await api.unbanUser(apiClient, broadcasterId, moderatorId, String(payload.userId));
       return;
     }
@@ -84,6 +122,10 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
       // forward a missing/falsy id, or a malformed command silently purges
       // the entire channel's chat history instead of failing loudly.
       if (!payload.messageId) throw new Error('mod.delete_message requires payload.messageId');
+      if (!(await isModerator(apiClient, broadcasterId, moderatorId))) {
+        log.warn('skipping mod.delete_message — bot account is not a moderator on this channel');
+        return;
+      }
       await api.deleteMessage(apiClient, broadcasterId, moderatorId, String(payload.messageId));
       return;
     }
@@ -99,6 +141,10 @@ async function handleCommand(command: OutboundCommand, deps: CommandDeps): Promi
       return;
     }
     case 'twitch.shoutout': {
+      if (!(await isModerator(apiClient, broadcasterId, moderatorId))) {
+        log.warn('skipping twitch.shoutout — bot account is not a moderator on this channel');
+        return;
+      }
       await api.sendShoutout(
         apiClient,
         broadcasterId,

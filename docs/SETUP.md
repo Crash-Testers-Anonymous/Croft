@@ -116,8 +116,8 @@ make down   # stop (add -v via `make clean` to also drop volumes)
 Visit `http://localhost:3000`. With no accounts yet, the first visit creates
 the initial local admin login (username/password). Optional SSO — Twitch,
 YouTube (both reuse whatever OAuth app you configure in
-[§4](#4-connect-twitch)/[§5](#5-connect-youtube)), and Keycloak OIDC
-(`KEYCLOAK_REALM_URL`/`KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENT_SECRET` in
+[§4](#4-connect-twitch)/[§5](#5-connect-youtube)), and generic OIDC SSO
+(`REALM_URL`/`CLIENT_ID`/`CLIENT_SECRET` in
 `.env`) — layers on top of local auth, it doesn't replace it.
 
 ## 4. Connect Twitch

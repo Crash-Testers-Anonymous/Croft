@@ -6,7 +6,7 @@
  */
 import type { Database } from '@streamtool/db';
 import type { ActionStepContext, Platform } from '@streamtool/shared';
-import { assertPublicUrl, runSandboxedCode } from '@streamtool/shared';
+import { assertPublicUrl, formatDuration, runSandboxedCode } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { type CommandInfo, listCommands } from '../commands.js';
 import { publishCommand } from '../redis.js';
@@ -24,6 +24,16 @@ const HTTP_REQUEST_TIMEOUT_MS = 10_000;
 // headroom below that (rather than targeting it exactly) keeps chat.help's output comfortably
 // under the limit even after whatever prefix/formatting a connector adds on top.
 const CHAT_MESSAGE_MAX_LEN = 450;
+
+/** The chat.command connectors (twitch/chat.ts, youtube/events.ts, tiktok/normalize.ts) all parse
+ * `!command arg1 arg2` into `event.data.args: string[]` — shared here so every chat-facing step
+ * below reads it the same way instead of re-deriving the same `as { args?: unknown }` cast. Events
+ * with no args (chat.message, or a chat.command with none typed) get an empty array, never
+ * undefined, so callers can index into it without an extra null check. */
+function commandArgs(event: { data: unknown }): string[] {
+  const args = (event.data as { args?: unknown } | undefined)?.args;
+  return Array.isArray(args) ? (args as string[]) : [];
+}
 
 /** Shared by chat.send and chat.help — both just need to get a rendered message out to one or
  * all connected chat platforms. Resolves 'all' the same way chat.send always has. */
@@ -214,6 +224,284 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
         return { ok: true, output: { linkedActionId: result.item.linkedActionId } };
       }
       return result.ok ? { ok: true } : { ok: false, error: result.error };
+    },
+  });
+
+  registerActionStep(manifest('points.balance'), {
+    type: 'points.balance',
+    schema: { type: 'object', properties: { platform: { type: 'string' } } },
+    async execute(context, params) {
+      const balance = await repo.getLoyaltyBalance(
+        db,
+        context.event.platform,
+        context.event.source.userId,
+      );
+      const label = await repo.getCurrencyLabel(db);
+      await sendChatMessage(
+        publisher,
+        params.platform as Platform | 'all' | undefined,
+        context.event.platform,
+        `${context.event.source.displayName || context.event.source.username}: ${balance} ${label}`,
+      );
+      return { ok: true, output: { balance } };
+    },
+  });
+
+  registerActionStep(manifest('points.give'), {
+    type: 'points.give',
+    schema: { type: 'object', properties: { platform: { type: 'string' } } },
+    async execute(context, params) {
+      const args = commandArgs(context.event);
+      const reply = (message: string) =>
+        sendChatMessage(
+          publisher,
+          params.platform as Platform | 'all' | undefined,
+          context.event.platform,
+          message,
+        );
+      const targetUsername = (args[0] ?? '').replace(/^@/, '');
+      const amount = Number(args[1]);
+      if (!targetUsername || !Number.isInteger(amount) || amount <= 0) {
+        await reply('Usage: !give <user> <amount>');
+        return { ok: true };
+      }
+      const label = await repo.getCurrencyLabel(db);
+      if (targetUsername.toLowerCase() === context.event.source.username.toLowerCase()) {
+        await reply(`You can't give ${label} to yourself.`);
+        return { ok: true };
+      }
+      const recipient = await repo.findLoyaltyAccountByUsername(
+        db,
+        context.event.platform,
+        targetUsername,
+      );
+      if (!recipient) {
+        await reply(`${targetUsername} hasn't earned any ${label} yet.`);
+        return { ok: true };
+      }
+      const result = await repo.transferLoyaltyPoints(
+        db,
+        context.event.platform,
+        { userId: context.event.source.userId, username: context.event.source.username },
+        { userId: recipient.userId, username: recipient.username },
+        amount,
+      );
+      if (!result) {
+        await reply(`You don't have ${amount} ${label} to give.`);
+        return { ok: true };
+      }
+      await reply(`Gave ${amount} ${label} to ${recipient.username}.`);
+      return { ok: true, output: result };
+    },
+  });
+
+  registerActionStep(manifest('points.leaderboard'), {
+    type: 'points.leaderboard',
+    schema: {
+      type: 'object',
+      properties: { platform: { type: 'string' }, limit: { type: 'number' } },
+    },
+    async execute(context, params) {
+      const limit = Math.min(Math.max(1, Number(params.limit ?? 5)), 10);
+      const rows = await repo.getLeaderboard(db, limit);
+      const label = await repo.getCurrencyLabel(db);
+      const message =
+        rows.length === 0
+          ? `No ${label} tracked yet.`
+          : `Top ${label}: ${rows.map((r, i) => `${i + 1}. ${r.username} (${r.balance})`).join(', ')}`;
+      await sendChatMessage(
+        publisher,
+        params.platform as Platform | 'all' | undefined,
+        context.event.platform,
+        message,
+      );
+      return { ok: true, output: { rows } };
+    },
+  });
+
+  // --- Quotes ---
+
+  registerActionStep(manifest('quote.command'), {
+    type: 'quote.command',
+    schema: { type: 'object', properties: { platform: { type: 'string' } } },
+    async execute(context, params) {
+      const args = commandArgs(context.event);
+      const reply = (message: string) =>
+        sendChatMessage(
+          publisher,
+          params.platform as Platform | 'all' | undefined,
+          context.event.platform,
+          message,
+        );
+
+      const sub = args[0]?.toLowerCase();
+      if (sub === 'add') {
+        const text = args.slice(1).join(' ').trim();
+        if (!text) {
+          await reply('Usage: !quote add <text>');
+          return { ok: true };
+        }
+        const quote = await repo.addQuote(db, text, context.event.source.username || null);
+        await reply(`Added quote #${quote.id}.`);
+        return { ok: true, output: quote };
+      }
+      if (sub === 'del' || sub === 'delete' || sub === 'remove') {
+        const id = Number(args[1]);
+        if (!Number.isInteger(id)) {
+          await reply('Usage: !quote del <number>');
+          return { ok: true };
+        }
+        const deleted = await repo.deleteQuote(db, id);
+        await reply(deleted ? `Deleted quote #${id}.` : `No quote #${id}.`);
+        return { ok: true };
+      }
+
+      const requestedId = sub !== undefined && /^\d+$/.test(sub) ? Number(sub) : undefined;
+      const quote =
+        requestedId !== undefined
+          ? await repo.getQuoteById(db, requestedId)
+          : await repo.getRandomQuote(db);
+
+      if (!quote) {
+        await reply(
+          requestedId !== undefined
+            ? `No quote #${requestedId}.`
+            : 'No quotes yet — add one with !quote add <text>',
+        );
+        return { ok: true };
+      }
+      await reply(`Quote #${quote.id}: ${quote.text}`);
+      return { ok: true, output: quote };
+    },
+  });
+
+  // --- Chat games ---
+
+  const EIGHT_BALL_RESPONSES = [
+    'It is certain.',
+    'Without a doubt.',
+    'Yes, definitely.',
+    'You may rely on it.',
+    'As I see it, yes.',
+    'Most likely.',
+    'Outlook good.',
+    'Signs point to yes.',
+    'Reply hazy, try again.',
+    'Ask again later.',
+    'Better not tell you now.',
+    'Cannot predict now.',
+    'Concentrate and ask again.',
+    "Don't count on it.",
+    'My reply is no.',
+    'My sources say no.',
+    'Outlook not so good.',
+    'Very doubtful.',
+  ];
+
+  registerActionStep(manifest('game.8ball'), {
+    type: 'game.8ball',
+    schema: { type: 'object', properties: { platform: { type: 'string' } } },
+    async execute(context, params) {
+      const response = EIGHT_BALL_RESPONSES[Math.floor(Math.random() * EIGHT_BALL_RESPONSES.length)];
+      await sendChatMessage(
+        publisher,
+        params.platform as Platform | 'all' | undefined,
+        context.event.platform,
+        `🎱 ${response}`,
+      );
+      return { ok: true, output: { response } };
+    },
+  });
+
+  // 50/50 double-or-nothing — no house edge by design, this is a fun/self-contained MVP, not a
+  // gambling-economy feature (no configurable odds/limits — that'd need product input on what
+  // "fair" means here, so it's left at the simplest defensible default).
+  registerActionStep(manifest('game.roulette'), {
+    type: 'game.roulette',
+    schema: { type: 'object', properties: { platform: { type: 'string' } } },
+    async execute(context, params) {
+      const args = commandArgs(context.event);
+      const reply = (message: string) =>
+        sendChatMessage(
+          publisher,
+          params.platform as Platform | 'all' | undefined,
+          context.event.platform,
+          message,
+        );
+      const amount = Number(args[0]);
+      if (!Number.isInteger(amount) || amount <= 0) {
+        await reply('Usage: !roulette <amount>');
+        return { ok: true };
+      }
+      const label = await repo.getCurrencyLabel(db);
+      const balance = await repo.getLoyaltyBalance(
+        db,
+        context.event.platform,
+        context.event.source.userId,
+      );
+      if (balance < amount) {
+        await reply(`You only have ${balance} ${label}.`);
+        return { ok: true };
+      }
+      const won = Math.random() < 0.5;
+      const newBalance = await repo.adjustLoyaltyBalance(
+        db,
+        context.event.platform,
+        context.event.source.userId,
+        context.event.source.username,
+        won ? amount : -amount,
+        'roulette',
+      );
+      await reply(
+        won
+          ? `🎰 ${context.event.source.username} won ${amount} ${label}! Balance: ${newBalance}.`
+          : `🎰 ${context.event.source.username} lost ${amount} ${label}. Balance: ${newBalance}.`,
+      );
+      return { ok: true, output: { won, balance: newBalance } };
+    },
+  });
+
+  // Chat-initiated hype message — deliberately distinct from the platform's real raid event
+  // (see @streamtool/shared's EventType 'raid', already handled by alert-box etc.); this is a
+  // "!raid <channel>" fun/community command with no platform API call behind it.
+  registerActionStep(manifest('game.raid'), {
+    type: 'game.raid',
+    schema: { type: 'object', properties: { platform: { type: 'string' } } },
+    async execute(context, params) {
+      const args = commandArgs(context.event);
+      const target = (args[0] ?? '').replace(/^@/, '');
+      const message = target
+        ? `🚨 ${context.event.source.username} is leading a raid on ${target}! Let's go! 🚨`
+        : `🚨 ${context.event.source.username} is starting a raid! 🚨`;
+      await sendChatMessage(
+        publisher,
+        params.platform as Platform | 'all' | undefined,
+        context.event.platform,
+        message,
+      );
+      return { ok: true };
+    },
+  });
+
+  // Purely core-side — stream_sessions is populated by logging.ts's stream.online/offline
+  // handling regardless of the chat/event logging opt-in (see its own doc comment), so this
+  // works even with logging fully disabled. Unlike !followage/!accountage below, uptime needs no
+  // per-platform API call at all.
+  registerActionStep(manifest('stream.uptime'), {
+    type: 'stream.uptime',
+    schema: { type: 'object', properties: { platform: { type: 'string' } } },
+    async execute(context, params) {
+      const startedAt = await repo.getOpenSessionStartedAt(db, context.event.platform);
+      const message = startedAt
+        ? `Live for ${formatDuration(Date.now() - startedAt.getTime())}.`
+        : "Not currently live on this platform — or the stream just started and hasn't registered yet.";
+      await sendChatMessage(
+        publisher,
+        params.platform as Platform | 'all' | undefined,
+        context.event.platform,
+        message,
+      );
+      return { ok: true, output: { startedAt } };
     },
   });
 

@@ -90,7 +90,7 @@ externalSecrets:
   refreshInterval: 1h
   # Path in the KV backend holding all of the auth.* keys above, as a single
   # JSON/KV secret (SECRETS_KEY, SERVICE_TOKEN, CORE_WS_TOKEN, OVERLAYS_TOKEN,
-  # DASHBOARD_SESSION_SECRET, POSTGRES_PASSWORD, KEYCLOAK_CLIENT_SECRET, and
+  # DASHBOARD_SESSION_SECRET, POSTGRES_PASSWORD, CLIENT_SECRET, and
   # DATABASE_URL/REDIS_URL when using external Postgres/Redis).
   remoteRefKey: streamtool/production
 

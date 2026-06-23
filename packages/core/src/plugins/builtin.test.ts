@@ -1,0 +1,271 @@
+import type { Database } from '@streamtool/db';
+import type { ActionStepContext, StreamEvent } from '@streamtool/shared';
+import type { Redis } from 'ioredis';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as repo from '../repo.js';
+import { registerBuiltinSteps } from './builtin.js';
+import { actionStepRegistry } from './registry.js';
+
+const fakeDb = {} as Database;
+const publish = vi.fn().mockResolvedValue(1);
+const fakePublisher = { publish } as unknown as Redis;
+
+registerBuiltinSteps({ db: fakeDb, publisher: fakePublisher, wsBroadcast: vi.fn() });
+
+function makeEvent(overrides: Partial<StreamEvent> = {}): StreamEvent {
+  return {
+    id: 'evt-1',
+    timestamp: new Date().toISOString(),
+    platform: 'tiktok',
+    type: 'chat.command',
+    source: { userId: 'u1', username: 'someviewer', displayName: 'SomeViewer' },
+    data: {},
+    ...overrides,
+  };
+}
+
+function makeContext(event: StreamEvent): ActionStepContext {
+  return {
+    event,
+    getVariable: vi.fn(),
+    setVariable: vi.fn(),
+    emit: vi.fn(),
+    log: vi.fn(),
+  };
+}
+
+/** Every builtin chat-facing step ends by calling publishCommand(publisher, {type: 'chat.send', ...})
+ * — this decodes the single most recent publish() call's JSON payload's message field. */
+function lastChatMessage(): string {
+  const lastCall = publish.mock.calls.at(-1);
+  if (!lastCall) throw new Error('publisher.publish was never called');
+  const command = JSON.parse(lastCall[1] as string);
+  return command.payload.message;
+}
+
+beforeEach(() => {
+  publish.mockClear();
+  vi.restoreAllMocks();
+});
+
+describe('quote.command', () => {
+  const step = actionStepRegistry.get('quote.command')!;
+
+  it('replies with a random quote', async () => {
+    vi.spyOn(repo, 'getRandomQuote').mockResolvedValue({ id: 3, text: 'hello world' });
+    const result = await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(result.ok).toBe(true);
+    expect(lastChatMessage()).toBe('Quote #3: hello world');
+  });
+
+  it('replies with a specific quote by number', async () => {
+    const getByIdSpy = vi.spyOn(repo, 'getQuoteById').mockResolvedValue({ id: 7, text: 'specific one' });
+    await step.execute(makeContext(makeEvent({ data: { args: ['7'] } })), {});
+    expect(getByIdSpy).toHaveBeenCalledWith(fakeDb, 7);
+    expect(lastChatMessage()).toBe('Quote #7: specific one');
+  });
+
+  it('reports when a requested quote number does not exist', async () => {
+    vi.spyOn(repo, 'getQuoteById').mockResolvedValue(null);
+    await step.execute(makeContext(makeEvent({ data: { args: ['99'] } })), {});
+    expect(lastChatMessage()).toBe('No quote #99.');
+  });
+
+  it('reports when there are no quotes yet and none was requested by number', async () => {
+    vi.spyOn(repo, 'getRandomQuote').mockResolvedValue(null);
+    await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(lastChatMessage()).toBe('No quotes yet — add one with !quote add <text>');
+  });
+
+  it('adds a quote from "!quote add <text>", using the caller as addedBy', async () => {
+    const addSpy = vi.spyOn(repo, 'addQuote').mockResolvedValue({ id: 12, text: 'a new one' });
+    await step.execute(
+      makeContext(makeEvent({ data: { args: ['add', 'a', 'new', 'one'] } })),
+      {},
+    );
+    expect(addSpy).toHaveBeenCalledWith(fakeDb, 'a new one', 'someviewer');
+    expect(lastChatMessage()).toBe('Added quote #12.');
+  });
+
+  it('rejects "!quote add" with no text instead of adding an empty quote', async () => {
+    const addSpy = vi.spyOn(repo, 'addQuote');
+    await step.execute(makeContext(makeEvent({ data: { args: ['add'] } })), {});
+    expect(addSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('Usage: !quote add <text>');
+  });
+
+  it('deletes a quote by number on "!quote del <n>"', async () => {
+    const deleteSpy = vi.spyOn(repo, 'deleteQuote').mockResolvedValue(true);
+    await step.execute(makeContext(makeEvent({ data: { args: ['del', '5'] } })), {});
+    expect(deleteSpy).toHaveBeenCalledWith(fakeDb, 5);
+    expect(lastChatMessage()).toBe('Deleted quote #5.');
+  });
+
+  it('reports when deleting a quote number that does not exist', async () => {
+    vi.spyOn(repo, 'deleteQuote').mockResolvedValue(false);
+    await step.execute(makeContext(makeEvent({ data: { args: ['delete', '5'] } })), {});
+    expect(lastChatMessage()).toBe('No quote #5.');
+  });
+});
+
+describe('points.balance', () => {
+  const step = actionStepRegistry.get('points.balance')!;
+
+  it("reports the caller's own balance using the configured currency label", async () => {
+    vi.spyOn(repo, 'getLoyaltyBalance').mockResolvedValue(150);
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('Gems');
+    await step.execute(makeContext(makeEvent()), {});
+    expect(lastChatMessage()).toBe('SomeViewer: 150 Gems');
+  });
+});
+
+describe('points.give', () => {
+  const step = actionStepRegistry.get('points.give')!;
+
+  it('rejects malformed usage without touching the ledger', async () => {
+    const transferSpy = vi.spyOn(repo, 'transferLoyaltyPoints');
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    await step.execute(makeContext(makeEvent({ data: { args: ['@friend'] } })), {});
+    expect(transferSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('Usage: !give <user> <amount>');
+  });
+
+  it('refuses to let someone give points to themselves', async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    await step.execute(
+      makeContext(makeEvent({ data: { args: ['someviewer', '10'] } })),
+      {},
+    );
+    expect(lastChatMessage()).toBe("You can't give points to yourself.");
+  });
+
+  it('reports when the recipient has never earned any points', async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue(null);
+    await step.execute(makeContext(makeEvent({ data: { args: ['newperson', '10'] } })), {});
+    expect(lastChatMessage()).toBe("newperson hasn't earned any points yet.");
+  });
+
+  it('reports when the sender does not have enough to give', async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue({
+      id: 1,
+      platform: 'tiktok',
+      userId: 'u2',
+      username: 'recipient',
+      balance: 0,
+      updatedAt: new Date(),
+    });
+    vi.spyOn(repo, 'transferLoyaltyPoints').mockResolvedValue(null);
+    await step.execute(makeContext(makeEvent({ data: { args: ['recipient', '999'] } })), {});
+    expect(lastChatMessage()).toBe("You don't have 999 points to give.");
+  });
+
+  it('confirms a successful transfer', async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue({
+      id: 1,
+      platform: 'tiktok',
+      userId: 'u2',
+      username: 'recipient',
+      balance: 5,
+      updatedAt: new Date(),
+    });
+    const transferSpy = vi
+      .spyOn(repo, 'transferLoyaltyPoints')
+      .mockResolvedValue({ fromBalance: 40, toBalance: 15 });
+    await step.execute(makeContext(makeEvent({ data: { args: ['recipient', '10'] } })), {});
+    expect(transferSpy).toHaveBeenCalledWith(
+      fakeDb,
+      'tiktok',
+      { userId: 'u1', username: 'someviewer' },
+      { userId: 'u2', username: 'recipient' },
+      10,
+    );
+    expect(lastChatMessage()).toBe('Gave 10 points to recipient.');
+  });
+});
+
+describe('points.leaderboard', () => {
+  const step = actionStepRegistry.get('points.leaderboard')!;
+
+  it('renders a ranked list', async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'getLeaderboard').mockResolvedValue([
+      { id: 1, platform: 'tiktok', userId: 'u1', username: 'alice', balance: 200, updatedAt: new Date() },
+      { id: 2, platform: 'tiktok', userId: 'u2', username: 'bob', balance: 100, updatedAt: new Date() },
+    ]);
+    await step.execute(makeContext(makeEvent()), {});
+    expect(lastChatMessage()).toBe('Top points: 1. alice (200), 2. bob (100)');
+  });
+
+  it('reports when nobody has any points tracked yet', async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'getLeaderboard').mockResolvedValue([]);
+    await step.execute(makeContext(makeEvent()), {});
+    expect(lastChatMessage()).toBe('No points tracked yet.');
+  });
+});
+
+describe('game.8ball', () => {
+  const step = actionStepRegistry.get('game.8ball')!;
+
+  it('replies with one of the fixed responses', async () => {
+    const result = await step.execute(makeContext(makeEvent()), {});
+    expect(result.ok).toBe(true);
+    expect(lastChatMessage()).toMatch(/^🎱 /);
+  });
+});
+
+describe('game.roulette', () => {
+  const step = actionStepRegistry.get('game.roulette')!;
+
+  it('rejects a non-numeric or non-positive wager', async () => {
+    const balanceSpy = vi.spyOn(repo, 'getLoyaltyBalance');
+    await step.execute(makeContext(makeEvent({ data: { args: ['not-a-number'] } })), {});
+    expect(balanceSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('Usage: !roulette <amount>');
+  });
+
+  it("rejects a wager the caller can't cover", async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'getLoyaltyBalance').mockResolvedValue(5);
+    const adjustSpy = vi.spyOn(repo, 'adjustLoyaltyBalance');
+    await step.execute(makeContext(makeEvent({ data: { args: ['50'] } })), {});
+    expect(adjustSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('You only have 5 points.');
+  });
+
+  it('adjusts the balance by +amount on a win, -amount on a loss', async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'getLoyaltyBalance').mockResolvedValue(100);
+    const adjustSpy = vi.spyOn(repo, 'adjustLoyaltyBalance').mockResolvedValue(150);
+
+    vi.spyOn(Math, 'random').mockReturnValue(0.1); // < 0.5 → win
+    await step.execute(makeContext(makeEvent({ data: { args: ['50'] } })), {});
+    expect(adjustSpy).toHaveBeenCalledWith(fakeDb, 'tiktok', 'u1', 'someviewer', 50, 'roulette');
+    expect(lastChatMessage()).toMatch(/^🎰 someviewer won 50 points! Balance: 150\.$/);
+
+    vi.spyOn(Math, 'random').mockReturnValue(0.9); // >= 0.5 → loss
+    adjustSpy.mockResolvedValue(50);
+    await step.execute(makeContext(makeEvent({ data: { args: ['50'] } })), {});
+    expect(adjustSpy).toHaveBeenLastCalledWith(fakeDb, 'tiktok', 'u1', 'someviewer', -50, 'roulette');
+    expect(lastChatMessage()).toMatch(/^🎰 someviewer lost 50 points\. Balance: 50\.$/);
+  });
+});
+
+describe('game.raid', () => {
+  const step = actionStepRegistry.get('game.raid')!;
+
+  it('includes the target when one was given', async () => {
+    await step.execute(makeContext(makeEvent({ data: { args: ['@othersteamer'] } })), {});
+    expect(lastChatMessage()).toBe(
+      "🚨 someviewer is leading a raid on othersteamer! Let's go! 🚨",
+    );
+  });
+
+  it('falls back to a targetless hype message with no argument', async () => {
+    await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(lastChatMessage()).toBe('🚨 someviewer is starting a raid! 🚨');
+  });
+});

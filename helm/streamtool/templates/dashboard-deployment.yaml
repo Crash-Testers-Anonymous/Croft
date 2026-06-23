@@ -37,15 +37,15 @@ spec:
                   name: {{ include "streamtool.secretName" . }}
                   key: DASHBOARD_SESSION_SECRET
             {{- if .Values.auth.keycloak.realmUrl }}
-            - name: KEYCLOAK_REALM_URL
+            - name: REALM_URL
               value: {{ .Values.auth.keycloak.realmUrl | quote }}
-            - name: KEYCLOAK_CLIENT_ID
+            - name: CLIENT_ID
               value: {{ .Values.auth.keycloak.clientId | quote }}
-            - name: KEYCLOAK_CLIENT_SECRET
+            - name: CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ include "streamtool.secretName" . }}
-                  key: KEYCLOAK_CLIENT_SECRET
+                  key: CLIENT_SECRET
             {{- end }}
           {{- include "streamtool.probes" $ctx | nindent 10 }}
           resources:
