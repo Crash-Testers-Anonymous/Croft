@@ -6,7 +6,7 @@
  */
 import type { Database } from '@streamtool/db';
 import type { ActionStepContext, Platform } from '@streamtool/shared';
-import { assertPublicUrl, runSandboxedCode } from '@streamtool/shared';
+import { assertPublicUrl, formatDuration, runSandboxedCode } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { type CommandInfo, listCommands } from '../commands.js';
 import { publishCommand } from '../redis.js';
@@ -480,6 +480,28 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
         message,
       );
       return { ok: true };
+    },
+  });
+
+  // Purely core-side — stream_sessions is populated by logging.ts's stream.online/offline
+  // handling regardless of the chat/event logging opt-in (see its own doc comment), so this
+  // works even with logging fully disabled. Unlike !followage/!accountage below, uptime needs no
+  // per-platform API call at all.
+  registerActionStep(manifest('stream.uptime'), {
+    type: 'stream.uptime',
+    schema: { type: 'object', properties: { platform: { type: 'string' } } },
+    async execute(context, params) {
+      const startedAt = await repo.getOpenSessionStartedAt(db, context.event.platform);
+      const message = startedAt
+        ? `Live for ${formatDuration(Date.now() - startedAt.getTime())}.`
+        : "Not currently live on this platform — or the stream just started and hasn't registered yet.";
+      await sendChatMessage(
+        publisher,
+        params.platform as Platform | 'all' | undefined,
+        context.event.platform,
+        message,
+      );
+      return { ok: true, output: { startedAt } };
     },
   });
 
