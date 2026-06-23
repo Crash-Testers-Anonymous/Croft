@@ -5,6 +5,7 @@
  * preset list, so it lives here instead.
  */
 export const STARTER_COMMANDS: Record<string, { command: string; stepType: string; label: string }> = {
+  commands: { command: 'commands', stepType: 'chat.help', label: '!commands — lists every enabled command' },
   quote: { command: 'quote', stepType: 'quote.command', label: '!quote — quote system' },
   '8ball': { command: '8ball', stepType: 'game.8ball', label: '!8ball — magic 8-ball' },
   balance: { command: 'balance', stepType: 'points.balance', label: '!balance — check your points' },
