@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { core } from '@/lib/core';
+import { STARTER_COMMANDS } from '@/lib/starter-commands';
 
 /** Every platform a chat command's `platform` condition clause can target — kept here (not
  * imported from @streamtool/shared's Platform type) since this file only needs the literal list
@@ -156,6 +157,36 @@ export async function createSimpleReplyCommand(formData: FormData) {
   await saveChatCommandTrigger(created.id, formData);
   await core.put(`/actions/${created.id}/steps`, {
     steps: [{ stepType: 'chat.send', params: { message: reply } }],
+  });
+  revalidatePath('/commands');
+  revalidatePath('/actions');
+}
+
+/**
+ * One-click setup for the built-in chat commands core ships an action step for (quote system,
+ * points balance/give/leaderboard, chat games) but that otherwise need the same
+ * create-action → chat.command trigger → steps sequence as createSimpleReplyCommand above —
+ * this is that sequence, pointed at a fixed stepType instead of a streamer-typed chat.send
+ * message. Everyone-permission, no cooldown, all platforms — a streamer who wants something
+ * different edits it afterward on the Actions page like any other command, same as every other
+ * command created through this page.
+ */
+export async function createStarterCommand(key: string) {
+  const preset = STARTER_COMMANDS[key];
+  if (!preset) throw new Error(`Unknown starter command "${key}"`);
+
+  const created = await core.post<{ id: number }>('/actions', {
+    name: `!${preset.command}`,
+    enabled: true,
+  });
+  const triggerForm = new FormData();
+  triggerForm.set('command', preset.command);
+  triggerForm.set('minLevel', 'everyone');
+  triggerForm.set('cooldownMs', '0');
+  triggerForm.set('cooldownScope', 'global');
+  await saveChatCommandTrigger(created.id, triggerForm);
+  await core.put(`/actions/${created.id}/steps`, {
+    steps: [{ stepType: preset.stepType, params: {} }],
   });
   revalidatePath('/commands');
   revalidatePath('/actions');

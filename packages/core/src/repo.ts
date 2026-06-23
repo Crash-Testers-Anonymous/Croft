@@ -14,6 +14,7 @@ import {
   loyaltyLedger,
   loyaltyPoints,
   plugins,
+  quotes,
   redemptionLog,
   redemptionStoreItems,
   scheduledTriggers,
@@ -22,7 +23,7 @@ import {
   triggers,
   variables,
 } from '@streamtool/db';
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, lt, sql } from 'drizzle-orm';
 
 export interface LoadedAction {
   id: number;
@@ -247,6 +248,74 @@ export async function adjustLoyaltyBalance(
 
 export async function getLeaderboard(db: Database, limit = 10) {
   return db.select().from(loyaltyPoints).orderBy(sql`${loyaltyPoints.balance} desc`).limit(limit);
+}
+
+/** Case-insensitive lookup for the `points.give` chat command, which only has a typed username
+ * to go on (not a userId) — returns null for someone with no loyalty_points row yet (they have to
+ * have chatted/watched at least once to be a transfer target, same constraint most bots apply). */
+export async function findLoyaltyAccountByUsername(
+  db: Database,
+  platform: string,
+  username: string,
+) {
+  const [row] = await db
+    .select()
+    .from(loyaltyPoints)
+    .where(and(eq(loyaltyPoints.platform, platform), ilike(loyaltyPoints.username, username)))
+    .limit(1);
+  // Ternary, not `row ?? null` — TS narrows destructured `row` to always-defined here (no
+  // noUncheckedIndexedAccess), which silently collapses `row ?? null`'s inferred type down to
+  // non-nullable and breaks every caller/mock relying on this returning `| null`.
+  return row ? row : null;
+}
+
+/**
+ * Moves points from one viewer to another atomically — both balance changes (and their ledger
+ * entries) commit together, or neither does. Returns null if the sender doesn't have `amount`
+ * available, without touching either balance.
+ */
+export async function transferLoyaltyPoints(
+  db: Database,
+  platform: string,
+  from: { userId: string; username: string },
+  to: { userId: string; username: string },
+  amount: number,
+): Promise<{ fromBalance: number; toBalance: number } | null> {
+  return db.transaction(async (tx) => {
+    const [senderRow] = await tx
+      .select()
+      .from(loyaltyPoints)
+      .where(and(eq(loyaltyPoints.platform, platform), eq(loyaltyPoints.userId, from.userId)))
+      .limit(1);
+    if (!senderRow || senderRow.balance < amount) return null;
+
+    const [sender] = await tx
+      .update(loyaltyPoints)
+      .set({ balance: sql`${loyaltyPoints.balance} - ${amount}`, updatedAt: new Date() })
+      .where(and(eq(loyaltyPoints.platform, platform), eq(loyaltyPoints.userId, from.userId)))
+      .returning({ balance: loyaltyPoints.balance });
+    const [recipient] = await tx
+      .insert(loyaltyPoints)
+      .values({
+        platform,
+        userId: to.userId,
+        username: to.username,
+        balance: amount,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [loyaltyPoints.platform, loyaltyPoints.userId],
+        set: { balance: sql`${loyaltyPoints.balance} + ${amount}`, updatedAt: new Date() },
+      })
+      .returning({ balance: loyaltyPoints.balance });
+
+    await tx.insert(loyaltyLedger).values([
+      { platform, userId: from.userId, delta: -amount, reason: 'gift-sent' },
+      { platform, userId: to.userId, delta: amount, reason: 'gift-received' },
+    ]);
+
+    return { fromBalance: sender.balance, toBalance: recipient.balance };
+  });
 }
 
 /** Recent earn/spend history for the viewer-facing /me/history endpoint (Phase 14). */
@@ -510,6 +579,68 @@ export async function getLoggingSettings(db: Database): Promise<{
   };
   cachedLoggingSettingsAt = Date.now();
   return cachedLoggingSettings;
+}
+
+// Same TTL-cached, same settings row — separate cache slot so a currency-label read doesn't
+// force-refresh (or get force-refreshed by) the logging-settings cache above; they're written
+// independently on the Settings page and have no reason to share a staleness window.
+let cachedCurrencyLabel: string | null = null;
+let cachedCurrencyLabelAt = 0;
+
+/** Display name for the points/currency system (default "points") — read by every points.*
+ * chat command (points.balance/give/leaderboard) so a streamer can rename their currency once on
+ * the Settings page instead of it being hardcoded everywhere the balance gets mentioned in chat. */
+export async function getCurrencyLabel(db: Database): Promise<string> {
+  if (cachedCurrencyLabel !== null && Date.now() - cachedCurrencyLabelAt < LOGGING_SETTINGS_TTL_MS) {
+    return cachedCurrencyLabel;
+  }
+  const [row] = await db
+    .select()
+    .from(integrations)
+    .where(eq(integrations.name, SETTINGS_ROW_NAME))
+    .limit(1);
+  const config = row?.config ?? {};
+  cachedCurrencyLabel =
+    typeof config.currencyLabel === 'string' && config.currencyLabel.trim()
+      ? config.currencyLabel.trim()
+      : 'points';
+  cachedCurrencyLabelAt = Date.now();
+  return cachedCurrencyLabel;
+}
+
+// --- Quotes ---
+
+export async function addQuote(
+  db: Database,
+  text: string,
+  addedBy: string | null,
+): Promise<{ id: number; text: string }> {
+  const [row] = await db.insert(quotes).values({ text, addedBy }).returning();
+  return { id: row.id, text: row.text };
+}
+
+export async function getQuoteById(
+  db: Database,
+  id: number,
+): Promise<{ id: number; text: string } | null> {
+  const [row] = await db.select().from(quotes).where(eq(quotes.id, id)).limit(1);
+  return row ? { id: row.id, text: row.text } : null;
+}
+
+/** Postgres's `ORDER BY random()` — fine at the scale a single-streamer quote list ever reaches
+ * (hundreds, not millions, of rows), and needs no separate count-then-pick round trip. */
+export async function getRandomQuote(db: Database): Promise<{ id: number; text: string } | null> {
+  const [row] = await db
+    .select()
+    .from(quotes)
+    .orderBy(sql`random()`)
+    .limit(1);
+  return row ? { id: row.id, text: row.text } : null;
+}
+
+export async function deleteQuote(db: Database, id: number): Promise<boolean> {
+  const result = await db.delete(quotes).where(eq(quotes.id, id));
+  return (result.rowCount ?? 0) > 0;
 }
 
 // --- Chat log writer (opt-in — see getLoggingSettings) ---
