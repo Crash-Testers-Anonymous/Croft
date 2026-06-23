@@ -83,6 +83,20 @@ export default async function SettingsPage() {
               </div>
             </div>
             <div className="field">
+              <label htmlFor="f0_currencyLabel">Points/currency name</label>
+              <input
+                id="f0_currencyLabel"
+                name="currencyLabel"
+                defaultValue={String(config.currencyLabel ?? '')}
+                placeholder="points"
+              />
+              <div className="hint">
+                Shown in !balance/!give/!top and everywhere else the loyalty system mentions your
+                currency by name — e.g. set this to "Gems" for "You have 40 Gems." Defaults to
+                "points" if left blank.
+              </div>
+            </div>
+            <div className="field">
               <label htmlFor="f1_Ollama">Ollama URL</label>
               <input
                 id="f1_Ollama"

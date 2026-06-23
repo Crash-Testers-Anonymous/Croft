@@ -504,3 +504,15 @@ export const httpPollInstances = pgTable('http_poll_instances', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+// --- Quotes (Tier 2 backlog: !quote add/!quote/!quote del, Nightbot/StreamElements-style) ---
+
+/** No separate management UI — id doubles as the streamer-facing quote number ("!quote 12"),
+ * managed entirely via chat commands (quote.command action step), matching how most streaming
+ * bots handle this feature. Deleting a quote leaves a gap in the numbering, which is expected. */
+export const quotes = pgTable('quotes', {
+  id: serial('id').primaryKey(),
+  text: text('text').notNull(),
+  addedBy: varchar('added_by', { length: 255 }),
+  addedAt: timestamp('added_at').defaultNow().notNull(),
+});
