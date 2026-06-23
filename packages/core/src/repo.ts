@@ -692,6 +692,18 @@ export async function getOpenSessionId(db: Database, platform: string): Promise<
   return row?.id ?? null;
 }
 
+/** For the !uptime chat command — when this platform has no open session, returns null (streamer
+ * is offline there, or session tracking just hasn't caught up yet). */
+export async function getOpenSessionStartedAt(db: Database, platform: string): Promise<Date | null> {
+  const [row] = await db
+    .select({ startedAt: streamSessions.startedAt })
+    .from(streamSessions)
+    .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)))
+    .orderBy(desc(streamSessions.startedAt))
+    .limit(1);
+  return row?.startedAt ?? null;
+}
+
 /** Returns the (possibly newly created) open session id for this platform. */
 export async function startStreamSession(db: Database, platform: string): Promise<number> {
   const existing = await getOpenSessionId(db, platform);

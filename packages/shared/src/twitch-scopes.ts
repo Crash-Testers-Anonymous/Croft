@@ -21,5 +21,6 @@ export const TWITCH_SCOPES = [
   'moderator:manage:banned_users',
   'moderator:manage:chat_messages',
   'moderator:manage:shoutouts',
+  'moderator:read:followers',
   'user:read:email',
 ];

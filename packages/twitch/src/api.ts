@@ -69,6 +69,31 @@ export async function sendShoutout(
   await api.asUser(moderatorId, (ctx) => ctx.chat.shoutoutUser(fromBroadcasterId, toBroadcasterId));
 }
 
+// --- Followage / account age (!followage / !accountage chat commands) ---
+
+/** Get Channel Followers requires `moderator:read:followers` on the acting user (the bot, or the
+ * streamer acting as their own moderator) — same asUser(moderatorId, ...) pattern as every other
+ * moderator-scoped call above. Passing a specific userId filters to just that one relationship;
+ * an empty result means they don't follow. */
+export async function getFollowDate(
+  api: ApiClient,
+  broadcasterId: string,
+  moderatorId: string,
+  targetUserId: string,
+): Promise<Date | null> {
+  const result = await api.asUser(moderatorId, (ctx) =>
+    ctx.channels.getChannelFollowers(broadcasterId, targetUserId),
+  );
+  return result.data[0]?.followDate ?? null;
+}
+
+/** Get Users needs no special scope beyond what a User Access Token already carries — no
+ * asUser(moderatorId, ...) needed, same as the broadcaster-scoped calls below. */
+export async function getUserCreationDate(api: ApiClient, userId: string): Promise<Date | null> {
+  const user = await api.users.getUserById(userId);
+  return user?.creationDate ?? null;
+}
+
 // --- Channel info / commercial / clips (broadcaster-scoped) ---
 
 export async function updateChannelInfo(

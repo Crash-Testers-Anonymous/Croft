@@ -1,5 +1,6 @@
 export * from './async-handler.js';
 export * from './crypto.js';
+export * from './format-duration.js';
 export * from './http-auth.js';
 export * from './logger.js';
 export * from './metrics.js';
