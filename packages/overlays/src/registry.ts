@@ -50,6 +50,29 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
 
+/**
+ * Test-fire (the dashboard's Overlays page button) used to always send a generic
+ * `{ type: 'test.event', data: { message: 'Test alert!' } }`. That only ever did anything
+ * visible on alert-box, since it's the only builtin overlay whose script listens on
+ * `streamtool.on('*', ...)` — every other overlay (sub-train included) only listens for its own
+ * specific event types and silently ignores an event type it's never heard of. This gives each
+ * builtin overlay a payload shaped like what it actually listens for, so test-fire exercises the
+ * same render path a real event would. Overlays not listed here (media-request — firing it would
+ * actually attempt to play a video with no real URL to give it; custom/user overlays, whose
+ * script is unknown) keep falling back to the generic test.event in http.ts.
+ */
+export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<string, unknown> }> = {
+  'alert-box': { type: 'follow', data: {} },
+  'chat-box': { type: 'chat.message', data: { text: 'This is a test chat message!' } },
+  'sub-train': {
+    type: 'hypetrain.begin',
+    data: { level: 1, progress: 5, goal: 10, topContributors: [{ userName: 'TestUser', total: 3 }] },
+  },
+  'emote-wall': { type: 'chat.message', data: {} },
+  'heart-rate': { type: 'heartrate.update', data: { bpm: 92 } },
+  'tip-cup': { type: 'tip-cup.update', data: { total: 42, goal: 100, unitLabel: '$' } },
+};
+
 export function isBuiltinOverlayName(name: string): boolean {
   return name in BUILTIN_EVENT_TYPES;
 }

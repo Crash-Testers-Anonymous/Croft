@@ -47,23 +47,23 @@ export default async function SettingsPage() {
           </div>
           <ActionForm action={saveGeneralSettings} className="form-card">
             <div className="field">
-              <label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <input
                   type="checkbox"
+                  className="checkbox-toggle"
                   name="chatLoggingEnabled"
                   defaultChecked={Boolean(config.chatLoggingEnabled)}
-                  style={{ marginRight: 8 }}
                 />
                 Log chat messages (Chat Log page, per-session recap)
               </label>
             </div>
             <div className="field">
-              <label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <input
                   type="checkbox"
+                  className="checkbox-toggle"
                   name="eventLoggingEnabled"
                   defaultChecked={Boolean(config.eventLoggingEnabled)}
-                  style={{ marginRight: 8 }}
                 />
                 Log platform events — subs, raids, donations, predictions, etc. (Analytics recap)
               </label>
@@ -80,6 +80,20 @@ export default async function SettingsPage() {
               <div className="hint">
                 Chat messages and events older than this are pruned automatically. Defaults to{' '}
                 {DEFAULT_RETENTION_DAYS} days if left blank or invalid.
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="f0_currencyLabel">Points/currency name</label>
+              <input
+                id="f0_currencyLabel"
+                name="currencyLabel"
+                defaultValue={String(config.currencyLabel ?? '')}
+                placeholder="points"
+              />
+              <div className="hint">
+                Shown in !balance/!give/!top and everywhere else the loyalty system mentions your
+                currency by name — e.g. set this to "Gems" for "You have 40 Gems." Defaults to
+                "points" if left blank.
               </div>
             </div>
             <div className="field">
@@ -163,7 +177,7 @@ export default async function SettingsPage() {
                       {keycloakEnabled() ? <span className="dot live" /> : null}
                       {keycloakEnabled()
                         ? 'enabled'
-                        : 'set KEYCLOAK_REALM_URL / CLIENT_ID / CLIENT_SECRET'}
+                        : 'set REALM_URL / CLIENT_ID / CLIENT_SECRET'}
                     </span>
                   </td>
                 </tr>

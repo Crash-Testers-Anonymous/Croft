@@ -15,6 +15,12 @@ const log = createLogger('core').child({ module: 'scheduler' });
 const SCHEDULER_POLL_MS = 5000;
 const WATCHTIME_TICK_MS = 60_000;
 const DEFAULT_POINTS_PER_TICK = 1;
+// 5 ticks' grace before treating a viewer as gone — long enough to absorb a missed presence
+// signal or brief reconnect, short enough that someone who actually left stops earning points
+// within a few minutes. Matters most for TikTok, whose WebCast protocol never emits viewer.leave
+// (see repo.ts's touchActiveViewer/pruneStaleActiveViewers doc comments) — without this, a
+// TikTok viewer who joined once and left hours ago would keep accruing points forever.
+const PRESENCE_STALE_MS = WATCHTIME_TICK_MS * 5;
 // Once a day is plenty for a delete-by-age sweep — unlike the trigger/watch-time loops this
 // isn't reacting to anything time-sensitive, just keeping chat_messages/events from growing
 // unbounded. Overridable via env for anyone who wants tighter pruning without a full redeploy.
@@ -111,6 +117,7 @@ export function startWatchTimeLoop(
         const db = tx as unknown as Database;
         if (!(await tryAdvisoryLock(db, WATCH_TIME_LOCK_KEY))) return;
 
+        await repo.pruneStaleActiveViewers(db, PRESENCE_STALE_MS);
         // One statement for every active viewer instead of one sequential round-trip per viewer —
         // at 10k concurrent viewers the old loop was 10k one-at-a-time updates every 60s.
         await repo.accrueWatchTimePoints(db, pointsPerTick);

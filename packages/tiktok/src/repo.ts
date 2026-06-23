@@ -23,6 +23,9 @@ export async function loadTikTokAccount(db: Database): Promise<TikTokAccountConf
       and(
         eq(schema.platformAccounts.platform, 'tiktok'),
         eq(schema.platformAccounts.role, 'streamer'),
+        // Disabled accounts are skipped entirely — treated like "not connected" without wiping
+        // stored config, see schema.ts's doc comment on platformAccounts.enabled.
+        eq(schema.platformAccounts.enabled, true),
       ),
     )
     .limit(1);

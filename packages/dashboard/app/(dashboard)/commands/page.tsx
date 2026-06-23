@@ -3,12 +3,14 @@ import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
 import {
   createSimpleReplyCommand,
+  createStarterCommand,
   linkCommandToAction,
   saveChatCommandTrigger,
   toggleAction,
   updateActionDescription,
 } from '@/lib/actions-core';
 import { CoreApiError, core } from '@/lib/core';
+import { STARTER_COMMANDS } from '@/lib/starter-commands';
 
 interface CommandInfo {
   actionId: number;
@@ -65,6 +67,10 @@ export default async function CommandsPage() {
 
   const simple = commands.filter((c) => c.command !== null);
   const advanced = commands.filter((c) => c.command === null);
+  const usedCommandNames = new Set(commands.map((c) => c.command).filter(Boolean));
+  const availableStarters = Object.entries(STARTER_COMMANDS).filter(
+    ([, preset]) => !usedCommandNames.has(preset.command),
+  );
 
   return (
     <>
@@ -161,6 +167,30 @@ export default async function CommandsPage() {
             </div>
           </div>
         </div>
+
+        {availableStarters.length > 0 ? (
+          <div className="section">
+            <div className="section-head">
+              <h2>Starter commands</h2>
+              <span className="meta">built-in — one click, edit afterward like any other command</span>
+            </div>
+            <div className="grid">
+              {availableStarters.map(([key, preset]) => (
+                <ActionForm action={createStarterCommand.bind(null, key)} key={key}>
+                  <div className="form-card" style={{ maxWidth: 'none' }}>
+                    <div className="card-name mono">!{preset.command}</div>
+                    <div className="card-desc" style={{ margin: '4px 0 10px' }}>
+                      {preset.label.split(' — ')[1]}
+                    </div>
+                    <button type="submit" className="btn">
+                      Add
+                    </button>
+                  </div>
+                </ActionForm>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         <div className="section">
           <div className="section-head">

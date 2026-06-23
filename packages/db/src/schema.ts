@@ -295,6 +295,11 @@ export const platformAccounts = pgTable('platform_accounts', {
   externalUserId: varchar('external_user_id', { length: 255 }),
   username: varchar('username', { length: 255 }),
   connectedAt: timestamp('connected_at'),
+  // Lets a streamer stop a connected account from being acted on (chat/EventSub/commands)
+  // without re-running OAuth to reconnect it later — connectors treat a disabled row exactly
+  // like "no account connected" (see each platform's loadRow/loadYoutubeAccounts/
+  // loadTikTokAccount), but the stored tokens/config are left untouched.
+  enabled: boolean('enabled').default(true).notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
@@ -498,4 +503,16 @@ export const httpPollInstances = pgTable('http_poll_instances', {
   lastValue: jsonb('last_value'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// --- Quotes (Tier 2 backlog: !quote add/!quote/!quote del, Nightbot/StreamElements-style) ---
+
+/** No separate management UI — id doubles as the streamer-facing quote number ("!quote 12"),
+ * managed entirely via chat commands (quote.command action step), matching how most streaming
+ * bots handle this feature. Deleting a quote leaves a gap in the numbering, which is expected. */
+export const quotes = pgTable('quotes', {
+  id: serial('id').primaryKey(),
+  text: text('text').notNull(),
+  addedBy: varchar('added_by', { length: 255 }),
+  addedAt: timestamp('added_at').defaultNow().notNull(),
 });
