@@ -3,7 +3,7 @@
  * schema (@streamtool/shared). Predictions/Polls/Hype Train have no YouTube
  * equivalent via the public API and are intentionally not mapped here.
  */
-import type { StreamEvent, StreamEventSource } from '@streamtool/shared';
+import type { StreamEvent, StreamEventSource, UserLevel } from '@streamtool/shared';
 import { COMMAND_PREFIX } from './config.js';
 import type { LiveChatMessageItem } from './youtube-api.js';
 
@@ -33,6 +33,18 @@ function sourceFrom(item: LiveChatMessageItem): StreamEventSource {
   };
 }
 
+/** conditions.ts's `userLevel` clause reads this off event.data — nothing populated it for
+ * YouTube before, so a "moderator only" trigger (e.g. !alerts/!permit) silently never fired.
+ * YouTube has no VIP or follower concept in chat author details, so those ranks never appear
+ * here. */
+function resolveUserLevel(author: LiveChatMessageItem['authorDetails']): UserLevel {
+  if (!author) return 'everyone';
+  if (author.isChatOwner) return 'broadcaster';
+  if (author.isChatModerator) return 'moderator';
+  if (author.isChatSponsor) return 'subscriber';
+  return 'everyone';
+}
+
 /** Returns null for message types this connector intentionally doesn't emit as StreamEvents. */
 export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): UnpublishedEvent | null {
   const snippet = item.snippet;
@@ -43,12 +55,13 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
     case 'textMessageEvent': {
       const text = snippet.textMessageDetails?.messageText ?? '';
       const isCommand = text.startsWith(COMMAND_PREFIX);
+      const userLevel = resolveUserLevel(item.authorDetails);
       if (!isCommand) {
         return {
           platform: 'youtube',
           type: 'chat.message',
           source,
-          data: { message: text, messageId: item.id },
+          data: { message: text, messageId: item.id, userLevel },
           raw: item,
         };
       }
@@ -57,7 +70,13 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
         platform: 'youtube',
         type: 'chat.command',
         source,
-        data: { message: text, command: parts[0] ?? '', args: parts.slice(1), messageId: item.id },
+        data: {
+          message: text,
+          command: parts[0] ?? '',
+          args: parts.slice(1),
+          messageId: item.id,
+          userLevel,
+        },
         raw: item,
       };
     }

@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { mapLiveChatMessageToEvent } from './events.js';
+
+function textMessageItem(authorDetails: Record<string, unknown>, text = 'hello') {
+  return {
+    id: 'msg-1',
+    authorDetails: { channelId: 'c1', displayName: 'Someone', ...authorDetails },
+    snippet: { type: 'textMessageEvent', textMessageDetails: { messageText: text } },
+    // biome-ignore lint/suspicious/noExplicitAny: shaped to just what mapLiveChatMessageToEvent reads
+  } as any;
+}
+
+describe('mapLiveChatMessageToEvent — userLevel', () => {
+  it('resolves the channel owner as broadcaster', () => {
+    const event = mapLiveChatMessageToEvent(textMessageItem({ isChatOwner: true }));
+    expect(event?.data).toMatchObject({ userLevel: 'broadcaster' });
+  });
+
+  it('resolves a moderator badge', () => {
+    const event = mapLiveChatMessageToEvent(textMessageItem({ isChatModerator: true }));
+    expect(event?.data).toMatchObject({ userLevel: 'moderator' });
+  });
+
+  it('resolves a member (sponsor) badge as subscriber', () => {
+    const event = mapLiveChatMessageToEvent(textMessageItem({ isChatSponsor: true }));
+    expect(event?.data).toMatchObject({ userLevel: 'subscriber' });
+  });
+
+  it('defaults to everyone with no special badges', () => {
+    const event = mapLiveChatMessageToEvent(textMessageItem({}));
+    expect(event?.data).toMatchObject({ userLevel: 'everyone' });
+  });
+
+  it('carries userLevel on chat.command events too', () => {
+    const event = mapLiveChatMessageToEvent(
+      textMessageItem({ isChatModerator: true }, '!alerts off'),
+    );
+    expect(event?.type).toBe('chat.command');
+    expect(event?.data).toMatchObject({ userLevel: 'moderator' });
+  });
+});

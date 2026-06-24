@@ -113,6 +113,20 @@
       "when": 1785980608931,
       "tag": "0015_seed_songrequest_command",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1785981913902,
+      "tag": "0016_seed_alerts_permit_commands",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1785982254291,
+      "tag": "0017_dedupe_global_variables",
+      "breakpoints": true
     }
   ]
 }
