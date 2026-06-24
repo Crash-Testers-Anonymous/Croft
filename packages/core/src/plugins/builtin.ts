@@ -227,6 +227,63 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
     },
   });
 
+  // Chat-typed counterpart to points.redeem — that step takes a numeric itemId (set by whoever
+  // built the action, e.g. a channel-points redemption trigger); this one resolves a viewer-typed
+  // item NAME instead, since a chat command has no id to reference. Same underlying
+  // repo.redeemStoreItem, same linked-action chaining (see executor.ts's runAction).
+  registerActionStep(manifest('redeem.command'), {
+    type: 'redeem.command',
+    schema: { type: 'object', properties: { platform: { type: 'string' } } },
+    async execute(context, params) {
+      const args = commandArgs(context.event);
+      const reply = (message: string) =>
+        sendChatMessage(
+          publisher,
+          params.platform as Platform | 'all' | undefined,
+          context.event.platform,
+          message,
+        );
+
+      if (args.length === 0) {
+        const items = await repo.listStoreItems(db);
+        await reply(
+          items.length === 0
+            ? 'No redeemable items right now.'
+            : `Redeemable: ${items.map((i) => `${i.name} (${i.cost})`).join(', ')}`,
+        );
+        return { ok: true };
+      }
+
+      const itemName = args.join(' ');
+      const item = await repo.findStoreItemByName(db, itemName);
+      if (!item) {
+        await reply(`No item named "${itemName}". Type !redeem to see what's available.`);
+        return { ok: true };
+      }
+
+      const result = await repo.redeemStoreItem(
+        db,
+        item.id,
+        context.event.platform,
+        context.event.source.userId,
+        context.event.source.username,
+      );
+      if (!result.ok) {
+        await reply(result.error ?? 'Redemption failed.');
+        return { ok: true };
+      }
+      await reply(`${context.event.source.username} redeemed ${item.name}!`);
+
+      if (result.item?.fulfillmentType === 'action_trigger' && result.item.linkedActionId) {
+        context.log(
+          `redeem.command: item ${result.item.id} fired linked action ${result.item.linkedActionId}`,
+        );
+        return { ok: true, output: { linkedActionId: result.item.linkedActionId } };
+      }
+      return { ok: true };
+    },
+  });
+
   registerActionStep(manifest('points.balance'), {
     type: 'points.balance',
     schema: { type: 'object', properties: { platform: { type: 'string' } } },
