@@ -57,6 +57,88 @@ beforeEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('redeem.command', () => {
+  const step = actionStepRegistry.get('redeem.command')!;
+
+  it('lists redeemable items when called with no arguments', async () => {
+    vi.spyOn(repo, 'listStoreItems').mockResolvedValue([
+      { id: 1, name: 'Song Skip', cost: 50, description: null, enabled: true, fulfillmentType: 'manual', linkedActionId: null },
+      { id: 2, name: 'Shoutout', cost: 100, description: null, enabled: true, fulfillmentType: 'manual', linkedActionId: null },
+    ] as never);
+    await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(lastChatMessage()).toBe('Redeemable: Song Skip (50), Shoutout (100)');
+  });
+
+  it('reports when there is nothing redeemable yet', async () => {
+    vi.spyOn(repo, 'listStoreItems').mockResolvedValue([]);
+    await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(lastChatMessage()).toBe('No redeemable items right now.');
+  });
+
+  it('reports when the named item does not exist', async () => {
+    vi.spyOn(repo, 'findStoreItemByName').mockResolvedValue(null);
+    const redeemSpy = vi.spyOn(repo, 'redeemStoreItem');
+    await step.execute(makeContext(makeEvent({ data: { args: ['Nonexistent', 'Item'] } })), {});
+    expect(redeemSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe(
+      'No item named "Nonexistent Item". Type !redeem to see what\'s available.',
+    );
+  });
+
+  it('reports a redemption failure (e.g. insufficient points) without crashing', async () => {
+    vi.spyOn(repo, 'findStoreItemByName').mockResolvedValue({
+      id: 1,
+      name: 'Song Skip',
+      cost: 50,
+      description: null,
+      enabled: true,
+      fulfillmentType: 'manual',
+      linkedActionId: null,
+    } as never);
+    vi.spyOn(repo, 'redeemStoreItem').mockResolvedValue({ ok: false, error: 'Insufficient points.' });
+    await step.execute(makeContext(makeEvent({ data: { args: ['Song', 'Skip'] } })), {});
+    expect(lastChatMessage()).toBe('Insufficient points.');
+  });
+
+  it('confirms a successful redemption', async () => {
+    const item = {
+      id: 1,
+      name: 'Song Skip',
+      cost: 50,
+      description: null,
+      enabled: true,
+      fulfillmentType: 'manual' as const,
+      linkedActionId: null,
+    };
+    vi.spyOn(repo, 'findStoreItemByName').mockResolvedValue(item as never);
+    const redeemSpy = vi.spyOn(repo, 'redeemStoreItem').mockResolvedValue({ ok: true, item });
+    await step.execute(
+      makeContext(
+        makeEvent({ source: { userId: 'u1', username: 'redeemer', displayName: 'Redeemer' }, data: { args: ['Song', 'Skip'] } }),
+      ),
+      {},
+    );
+    expect(redeemSpy).toHaveBeenCalledWith(fakeDb, 1, 'tiktok', 'u1', 'redeemer');
+    expect(lastChatMessage()).toBe('redeemer redeemed Song Skip!');
+  });
+
+  it('reports a linkedActionId (for the executor to chain) when the item fulfillment is action_trigger', async () => {
+    const item = {
+      id: 1,
+      name: 'Sound Alert',
+      cost: 25,
+      description: null,
+      enabled: true,
+      fulfillmentType: 'action_trigger' as const,
+      linkedActionId: 99,
+    };
+    vi.spyOn(repo, 'findStoreItemByName').mockResolvedValue(item as never);
+    vi.spyOn(repo, 'redeemStoreItem').mockResolvedValue({ ok: true, item });
+    const result = await step.execute(makeContext(makeEvent({ data: { args: ['Sound', 'Alert'] } })), {});
+    expect(result.output).toEqual({ linkedActionId: 99 });
+  });
+});
+
 describe('quote.command', () => {
   const step = actionStepRegistry.get('quote.command')!;
 

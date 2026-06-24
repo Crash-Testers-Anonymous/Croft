@@ -59,4 +59,9 @@ export const STARTER_COMMANDS: Record<
     stepType: 'stream.accountage',
     label: "!accountage — how old your (or @user's, Twitch only) account is",
   },
+  redeem: {
+    command: 'redeem',
+    stepType: 'redeem.command',
+    label: '!redeem — spend points on a Rewards Store item, or list them with no argument',
+  },
 };
