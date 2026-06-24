@@ -166,6 +166,9 @@ export async function getVariable(
         userId ? eq(variables.userId, userId) : isNull(variables.userId),
       ),
     )
+    // Newest first — belt-and-suspenders against any duplicate row a pre-fix setVariable already
+    // wrote (see setVariable's comment above); with the fix, there should only ever be one match.
+    .orderBy(desc(variables.updatedAt))
     .limit(1);
   return row?.value;
 }
@@ -177,13 +180,23 @@ export async function setVariable(
   value: unknown,
   userId?: string,
 ): Promise<void> {
-  await db
-    .insert(variables)
-    .values({ scope, key, userId, value, updatedAt: new Date() })
-    .onConflictDoUpdate({
-      target: [variables.scope, variables.key, variables.userId],
-      set: { value, updatedAt: new Date() },
-    });
+  // Explicit update-then-insert, not `.onConflictDoUpdate` — Postgres unique indexes treat every
+  // NULL as distinct from every other NULL, so a global-scope row (userId IS NULL) never conflicts
+  // with itself on a second write; onConflictDoUpdate would silently insert a duplicate row every
+  // time instead of updating (found live via !alerts toggling alerts_enabled back and forth).
+  // Matches getVariable's own WHERE shape above, so what this writes is exactly what that reads.
+  const matchClause = and(
+    eq(variables.scope, scope),
+    eq(variables.key, key),
+    userId ? eq(variables.userId, userId) : isNull(variables.userId),
+  );
+  const [updated] = await db
+    .update(variables)
+    .set({ value, updatedAt: new Date() })
+    .where(matchClause)
+    .returning({ id: variables.id });
+  if (updated) return;
+  await db.insert(variables).values({ scope, key, userId, value, updatedAt: new Date() });
 }
 
 /** Listing is dashboard-only (browsing/editing all variables) — action steps only ever fetch by key. */

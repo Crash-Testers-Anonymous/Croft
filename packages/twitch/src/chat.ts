@@ -5,7 +5,7 @@
  * built-in outbound rate limiting (see connector.ts's isAlwaysMod/botLevel
  * wiring — ratelimiter.ts is gone, Twurple owns this now).
  */
-import { createLogger, type StreamEvent } from '@streamtool/shared';
+import { createLogger, type StreamEvent, type UserLevel } from '@streamtool/shared';
 import type { AuthProvider } from '@twurple/auth';
 import { ChatClient, type TwitchBotLevel } from '@twurple/chat';
 import type { Redis } from 'ioredis';
@@ -129,6 +129,7 @@ export class TwitchChatClient {
     };
     const isCommand = text.startsWith(COMMAND_PREFIX);
     const [commandName, ...args] = isCommand ? text.slice(COMMAND_PREFIX.length).split(' ') : [];
+    const userLevel = resolveUserLevel(msg.userInfo);
 
     if (isCommand) {
       log.info('chat: command received', { command: commandName, username: user });
@@ -139,14 +140,37 @@ export class TwitchChatClient {
       type: isCommand ? 'chat.command' : 'chat.message',
       source,
       data: isCommand
-        ? { command: commandName, args, rawText: text, bits: msg.bits }
+        ? {
+            command: commandName,
+            args,
+            rawText: text,
+            bits: msg.bits,
+            userLevel,
+            messageId: msg.id,
+          }
         : {
             text,
             bits: msg.bits,
             isCheer: msg.isCheer,
             emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
+            userLevel,
+            messageId: msg.id,
           },
       raw: msg,
     });
   }
+}
+
+/** conditions.ts's `userLevel` clause (used by e.g. !alerts/!permit's mod-only trigger) reads
+ * this off event.data — nothing populated it before, so a "moderator only" trigger silently
+ * never fired for anyone. Twitch chat badges have no "follower" concept, so that rank is never
+ * produced here; only ranks Twitch chat actually tells us about. */
+// biome-ignore lint/suspicious/noExplicitAny: same ChatUser looseness as handleMessage's msg param
+export function resolveUserLevel(userInfo: any): UserLevel {
+  if (!userInfo) return 'everyone';
+  if (userInfo.isBroadcaster) return 'broadcaster';
+  if (userInfo.isMod) return 'moderator';
+  if (userInfo.isVip) return 'vip';
+  if (userInfo.isSubscriber) return 'subscriber';
+  return 'everyone';
 }
