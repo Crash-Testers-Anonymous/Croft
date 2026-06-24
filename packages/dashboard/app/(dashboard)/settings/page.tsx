@@ -175,9 +175,7 @@ export default async function SettingsPage() {
                   <td>
                     <span className={`pill ${keycloakEnabled() ? 'live' : 'off'}`}>
                       {keycloakEnabled() ? <span className="dot live" /> : null}
-                      {keycloakEnabled()
-                        ? 'enabled'
-                        : 'set REALM_URL / CLIENT_ID / CLIENT_SECRET'}
+                      {keycloakEnabled() ? 'enabled' : 'set REALM_URL / CLIENT_ID / CLIENT_SECRET'}
                     </span>
                   </td>
                 </tr>

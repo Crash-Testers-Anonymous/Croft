@@ -591,7 +591,10 @@ let cachedCurrencyLabelAt = 0;
  * chat command (points.balance/give/leaderboard) so a streamer can rename their currency once on
  * the Settings page instead of it being hardcoded everywhere the balance gets mentioned in chat. */
 export async function getCurrencyLabel(db: Database): Promise<string> {
-  if (cachedCurrencyLabel !== null && Date.now() - cachedCurrencyLabelAt < LOGGING_SETTINGS_TTL_MS) {
+  if (
+    cachedCurrencyLabel !== null &&
+    Date.now() - cachedCurrencyLabelAt < LOGGING_SETTINGS_TTL_MS
+  ) {
     return cachedCurrencyLabel;
   }
   const [row] = await db
@@ -630,11 +633,7 @@ export async function getQuoteById(
 /** Postgres's `ORDER BY random()` — fine at the scale a single-streamer quote list ever reaches
  * (hundreds, not millions, of rows), and needs no separate count-then-pick round trip. */
 export async function getRandomQuote(db: Database): Promise<{ id: number; text: string } | null> {
-  const [row] = await db
-    .select()
-    .from(quotes)
-    .orderBy(sql`random()`)
-    .limit(1);
+  const [row] = await db.select().from(quotes).orderBy(sql`random()`).limit(1);
   return row ? { id: row.id, text: row.text } : null;
 }
 
@@ -694,7 +693,10 @@ export async function getOpenSessionId(db: Database, platform: string): Promise<
 
 /** For the !uptime chat command — when this platform has no open session, returns null (streamer
  * is offline there, or session tracking just hasn't caught up yet). */
-export async function getOpenSessionStartedAt(db: Database, platform: string): Promise<Date | null> {
+export async function getOpenSessionStartedAt(
+  db: Database,
+  platform: string,
+): Promise<Date | null> {
   const [row] = await db
     .select({ startedAt: streamSessions.startedAt })
     .from(streamSessions)

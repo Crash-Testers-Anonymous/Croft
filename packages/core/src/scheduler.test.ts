@@ -127,7 +127,9 @@ describe('startWatchTimeLoop', () => {
     expect(pruneSpy).toHaveBeenCalledWith(expect.anything(), expect.any(Number));
     expect(accrueSpy).toHaveBeenCalledWith(expect.anything(), 1);
     // Prune runs first — an already-stale row shouldn't earn one more tick of points on its way out.
-    expect(pruneSpy.mock.invocationCallOrder[0]).toBeLessThan(accrueSpy.mock.invocationCallOrder[0]);
+    expect(pruneSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      accrueSpy.mock.invocationCallOrder[0],
+    );
     clearInterval(timer);
   });
 

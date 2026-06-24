@@ -61,17 +61,23 @@ export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
  * actually attempt to play a video with no real URL to give it; custom/user overlays, whose
  * script is unknown) keep falling back to the generic test.event in http.ts.
  */
-export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<string, unknown> }> = {
-  'alert-box': { type: 'follow', data: {} },
-  'chat-box': { type: 'chat.message', data: { text: 'This is a test chat message!' } },
-  'sub-train': {
-    type: 'hypetrain.begin',
-    data: { level: 1, progress: 5, goal: 10, topContributors: [{ userName: 'TestUser', total: 3 }] },
-  },
-  'emote-wall': { type: 'chat.message', data: {} },
-  'heart-rate': { type: 'heartrate.update', data: { bpm: 92 } },
-  'tip-cup': { type: 'tip-cup.update', data: { total: 42, goal: 100, unitLabel: '$' } },
-};
+export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<string, unknown> }> =
+  {
+    'alert-box': { type: 'follow', data: {} },
+    'chat-box': { type: 'chat.message', data: { text: 'This is a test chat message!' } },
+    'sub-train': {
+      type: 'hypetrain.begin',
+      data: {
+        level: 1,
+        progress: 5,
+        goal: 10,
+        topContributors: [{ userName: 'TestUser', total: 3 }],
+      },
+    },
+    'emote-wall': { type: 'chat.message', data: {} },
+    'heart-rate': { type: 'heartrate.update', data: { bpm: 92 } },
+    'tip-cup': { type: 'tip-cup.update', data: { total: 42, goal: 100, unitLabel: '$' } },
+  };
 
 export function isBuiltinOverlayName(name: string): boolean {
   return name in BUILTIN_EVENT_TYPES;

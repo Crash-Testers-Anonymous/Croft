@@ -176,7 +176,10 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
   app.post('/overlays/:name/test', requireToken, async (req, res) => {
     const { name } = req.params;
     if (!isSafeOverlayName(name)) return res.status(400).json({ error: 'invalid overlay name' });
-    const fallback = DEFAULT_TEST_EVENTS[name] ?? { type: 'test.event', data: { message: 'Test alert!' } };
+    const fallback = DEFAULT_TEST_EVENTS[name] ?? {
+      type: 'test.event',
+      data: { message: 'Test alert!' },
+    };
     const type = (req.body?.type as string | undefined) ?? fallback.type;
     const data = (req.body?.data as Record<string, unknown> | undefined) ?? fallback.data;
     const sent = pushToOverlay(name, type, data);
