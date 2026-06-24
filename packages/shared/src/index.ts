@@ -12,5 +12,6 @@ export * from './readiness.js';
 export * from './redis-bus.js';
 export * from './sandbox.js';
 export * from './shutdown.js';
+export * from './starter-commands.js';
 export * from './twitch-scopes.js';
 export * from './types.js';

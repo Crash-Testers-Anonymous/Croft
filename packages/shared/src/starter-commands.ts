@@ -1,8 +1,14 @@
 /**
- * Plain data, deliberately NOT in actions-core.ts — that file has 'use server' at the top, and
- * Next.js only allows a 'use server' file to export async functions, not a const object like
- * this one. createStarterCommand (actions-core.ts) and the Commands page both need this same
- * preset list, so it lives here instead.
+ * The built-in chat commands core ships an action step for (quote system, points
+ * balance/give/leaderboard, chat games, !uptime, !commands). Single source of truth for two
+ * consumers that must never drift apart:
+ *   - packages/core/src/seed.ts seeds these automatically on a fresh install's first boot (no
+ *     actions exist yet), so a brand-new instance — a new streamer's setup, or this repo's own
+ *     `docker compose up` on an empty volume — gets them working out of the box instead of
+ *     requiring someone to click through the Dashboard once per install.
+ *   - packages/dashboard's Commands page "Starter commands" section still offers the same list
+ *     as one-click adds for anyone who deleted one, or whose instance predates a given entry
+ *     being added here.
  */
 export const STARTER_COMMANDS: Record<string, { command: string; stepType: string; label: string }> = {
   commands: { command: 'commands', stepType: 'chat.help', label: '!commands — lists every enabled command' },
@@ -13,4 +19,5 @@ export const STARTER_COMMANDS: Record<string, { command: string; stepType: strin
   top: { command: 'top', stepType: 'points.leaderboard', label: '!top — points leaderboard' },
   roulette: { command: 'roulette', stepType: 'game.roulette', label: '!roulette — wager your points' },
   raid: { command: 'raid', stepType: 'game.raid', label: '!raid — hype-message-only, chat-initiated' },
+  uptime: { command: 'uptime', stepType: 'stream.uptime', label: '!uptime — how long the stream has been live' },
 };
