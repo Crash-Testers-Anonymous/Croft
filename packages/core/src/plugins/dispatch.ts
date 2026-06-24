@@ -97,6 +97,11 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
     description: 'Fetch a YouTube URL via yt-dlp and queue it for playback',
   },
   {
+    type: 'queue.skip',
+    target: 'tts',
+    description: 'Skip whatever is currently playing (TTS line, SFX, or song)',
+  },
+  {
     type: 'overlay.trigger',
     target: 'overlays',
     description: 'Fire a named event to overlay WS clients',

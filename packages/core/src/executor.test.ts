@@ -280,7 +280,11 @@ describe('runActionById recursive/self-referencing linked actions', () => {
     };
 
     await runAction(
-      { id: 100, name: 'trigger-redeem', steps: [{ stepType: 'redeem.command', params: {} }] as never },
+      {
+        id: 100,
+        name: 'trigger-redeem',
+        steps: [{ stepType: 'redeem.command', params: {} }] as never,
+      },
       makeEvent(),
       deps,
     );

@@ -4,7 +4,12 @@
  * COMMANDS_CHANNEL/OutboundCommand now come from @streamtool/shared —
  * canonicalized there by PR #3, which has merged to main.
  */
-import { COMMANDS_CHANNEL, createLogger, formatDuration, type OutboundCommand } from '@streamtool/shared';
+import {
+  COMMANDS_CHANNEL,
+  createLogger,
+  formatDuration,
+  type OutboundCommand,
+} from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import type { Redis } from 'ioredis';
 import * as api from './api.js';
