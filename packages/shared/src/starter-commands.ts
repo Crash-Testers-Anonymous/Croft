@@ -14,7 +14,13 @@
  */
 export const STARTER_COMMANDS: Record<
   string,
-  { command: string; stepType: string; label: string }
+  {
+    command: string;
+    stepType: string;
+    label: string;
+    /** Defaults to 'everyone' when omitted — set this for a mod-only starter command like !alerts/!permit. */
+    minLevel?: 'everyone' | 'moderator';
+  }
 > = {
   commands: {
     command: 'commands',
@@ -72,4 +78,19 @@ export const STARTER_COMMANDS: Record<
   // song.skip (!skipsong) is deliberately NOT here — every starter command defaults to
   // everyone-permission, and a skip command shouldn't. Wire it up via the Actions/Commands page
   // with a moderator-or-higher trigger permission if you want it.
+  alerts: {
+    command: 'alerts',
+    stepType: 'alerts.toggle',
+    label: "!alerts on|off — mod-only, mutes/unmutes the alert-box overlay's popups & FX",
+    minLevel: 'moderator',
+  },
+  permit: {
+    command: 'permit',
+    stepType: 'permit.grant',
+    label: '!permit <user> — mod-only, lets a viewer post one link past the link filter',
+    minLevel: 'moderator',
+  },
+  // chat.link_guard (the enforcement half of !permit) is NOT a starter command — it isn't
+  // !command-triggered, it fires on every chat.message. Seeded by its own migration instead;
+  // see 0016_seed_alerts_permit_commands.sql.
 };

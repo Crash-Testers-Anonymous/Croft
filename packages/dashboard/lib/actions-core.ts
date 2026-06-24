@@ -181,7 +181,7 @@ export async function createStarterCommand(key: string) {
   });
   const triggerForm = new FormData();
   triggerForm.set('command', preset.command);
-  triggerForm.set('minLevel', 'everyone');
+  triggerForm.set('minLevel', preset.minLevel ?? 'everyone');
   triggerForm.set('cooldownMs', '0');
   triggerForm.set('cooldownScope', 'global');
   await saveChatCommandTrigger(created.id, triggerForm);

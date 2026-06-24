@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import type { StreamEvent } from '@streamtool/shared';
 import { WebSocket, WebSocketServer } from 'ws';
+import { isAlertsEnabled } from './alerts-gate.js';
 import { OVERLAYS_TOKEN } from './config.js';
 import { getUserOverlay } from './discovery.js';
 import { BUILTIN_EVENT_TYPES, isBuiltinOverlayName, isSafeOverlayName } from './registry.js';
@@ -141,6 +142,9 @@ function stripRaw(event: StreamEvent): Omit<StreamEvent, 'raw'> {
 export function broadcastStreamEvent(event: StreamEvent): void {
   const safeEvent = stripRaw(event);
   for (const overlay of clientsByOverlay.keys()) {
+    // !alerts mod command (alerts-gate.ts) — mutes only the alert-box overlay's popups/FX,
+    // every other overlay (chat-box, sub-train, home feed, etc.) keeps receiving events normally.
+    if (overlay === 'alert-box' && !isAlertsEnabled()) continue;
     const filter = filterCache.get(overlay) ?? eventTypesFor(overlay);
     if (filter === '*' || filter?.includes(event.type as never)) {
       sendToOverlay(overlay, { kind: 'event', event: safeEvent });

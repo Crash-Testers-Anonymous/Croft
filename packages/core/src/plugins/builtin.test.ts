@@ -560,3 +560,145 @@ describe('stream.accountage', () => {
     );
   });
 });
+
+describe('alerts.toggle', () => {
+  const step = actionStepRegistry.get('alerts.toggle')!;
+
+  it('rejects anything other than on/off without touching the variable', async () => {
+    const setSpy = vi.spyOn(repo, 'setVariable');
+    await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('Usage: !alerts on|off');
+  });
+
+  it('turns alerts off', async () => {
+    const setSpy = vi.spyOn(repo, 'setVariable').mockResolvedValue(undefined);
+    await step.execute(makeContext(makeEvent({ data: { args: ['off'] } })), {});
+    expect(setSpy).toHaveBeenCalledWith(fakeDb, 'global', 'alerts_enabled', false);
+    expect(lastChatMessage()).toBe('Alerts & FX are now disabled.');
+  });
+
+  it('turns alerts on, case-insensitively', async () => {
+    const setSpy = vi.spyOn(repo, 'setVariable').mockResolvedValue(undefined);
+    await step.execute(makeContext(makeEvent({ data: { args: ['ON'] } })), {});
+    expect(setSpy).toHaveBeenCalledWith(fakeDb, 'global', 'alerts_enabled', true);
+    expect(lastChatMessage()).toBe('Alerts & FX are now enabled.');
+  });
+});
+
+describe('permit.grant', () => {
+  const step = actionStepRegistry.get('permit.grant')!;
+
+  it('rejects usage with no target', async () => {
+    const setSpy = vi.spyOn(repo, 'setVariable');
+    await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('Usage: !permit <user>');
+  });
+
+  it("reports when the target hasn't chatted (no loyalty account) yet", async () => {
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue(null);
+    await step.execute(makeContext(makeEvent({ data: { args: ['newperson'] } })), {});
+    expect(lastChatMessage()).toBe("newperson hasn't chatted yet — can't permit them.");
+  });
+
+  it('grants a one-time link permit to the resolved user', async () => {
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue({
+      id: 1,
+      platform: 'twitch',
+      userId: 'u2',
+      username: 'ChattyViewer',
+      balance: 5,
+      updatedAt: new Date(),
+    });
+    const setSpy = vi.spyOn(repo, 'setVariable').mockResolvedValue(undefined);
+    await step.execute(makeContext(makeEvent({ data: { args: ['@chattyviewer'] } })), {});
+    expect(setSpy).toHaveBeenCalledWith(fakeDb, 'user', 'link_permit', true, 'u2');
+    expect(lastChatMessage()).toBe('ChattyViewer may post one link.');
+  });
+});
+
+describe('chat.link_guard', () => {
+  const step = actionStepRegistry.get('chat.link_guard')!;
+
+  it('ignores a message with no link', async () => {
+    const getSpy = vi.spyOn(repo, 'getVariable');
+    await step.execute(
+      makeContext(makeEvent({ type: 'chat.message', data: { text: 'hello!' } })),
+      {},
+    );
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('lets a moderator post a link unchecked', async () => {
+    const getSpy = vi.spyOn(repo, 'getVariable');
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.message',
+          data: { text: 'check this out https://example.com', userLevel: 'moderator' },
+        }),
+      ),
+      {},
+    );
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('consumes a one-time permit instead of blocking', async () => {
+    vi.spyOn(repo, 'getVariable').mockResolvedValue(true);
+    const setSpy = vi.spyOn(repo, 'setVariable').mockResolvedValue(undefined);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.message',
+          data: { text: 'https://example.com', userLevel: 'everyone' },
+        }),
+      ),
+      {},
+    );
+    expect(setSpy).toHaveBeenCalledWith(fakeDb, 'user', 'link_permit', false, 'u1');
+    expect(publish).not.toHaveBeenCalled(); // no delete dispatched, message stays
+  });
+
+  it('deletes the message and warns when there is no active permit', async () => {
+    vi.spyOn(repo, 'getVariable').mockResolvedValue(undefined);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.message',
+          data: { text: 'https://spam.example', userLevel: 'everyone', messageId: 'msg-1' },
+        }),
+      ),
+      {},
+    );
+    const commands = publish.mock.calls.map((call) => JSON.parse(call[1] as string));
+    expect(commands).toContainEqual({
+      target: 'tiktok',
+      type: 'mod.delete_message',
+      payload: { messageId: 'msg-1' },
+    });
+    expect(lastChatMessage()).toBe(
+      "someviewer, links aren't allowed. A mod can !permit you to post one.",
+    );
+  });
+
+  it('warns without a delete dispatch when there is no messageId to delete (e.g. no connector support)', async () => {
+    vi.spyOn(repo, 'getVariable').mockResolvedValue(undefined);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.message',
+          data: { text: 'https://spam.example', userLevel: 'everyone' },
+        }),
+      ),
+      {},
+    );
+    const commands = publish.mock.calls.map((call) => JSON.parse(call[1] as string));
+    expect(commands.some((c) => c.type === 'mod.delete_message')).toBe(false);
+    expect(lastChatMessage()).toBe(
+      "someviewer, links aren't allowed. A mod can !permit you to post one.",
+    );
+  });
+});
