@@ -32,7 +32,7 @@ function isQueuePriority(value: unknown): value is QueuePriority {
   return value === 'alert' || value === 'event' || value === 'chat';
 }
 
-function handleCommand(command: OutboundCommand, queue: PlaybackQueue): void {
+export function handleCommand(command: OutboundCommand, queue: PlaybackQueue): void {
   const { type, payload } = command;
   const priority = isQueuePriority(payload.priority) ? payload.priority : defaultPriorityFor(type);
 
@@ -61,6 +61,15 @@ function handleCommand(command: OutboundCommand, queue: PlaybackQueue): void {
         return;
       }
       queue.enqueue('media', priority, payload);
+      return;
+    }
+    // Skips whatever's CURRENTLY PLAYING regardless of type (tts/sfx/media) — the queue has no
+    // separate "skip only if it's a song" concept, same as the existing POST /queue/skip REST
+    // endpoint (tts/http.ts) this reuses queue.skip() from. Good enough for !skipsong's actual
+    // use case (get an unwanted song request off the air) since a song and a TTS/SFX line never
+    // play concurrently — this is a single sequenced queue by design.
+    case 'queue.skip': {
+      queue.skip();
       return;
     }
     default:

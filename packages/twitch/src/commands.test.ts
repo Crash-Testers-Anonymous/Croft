@@ -127,7 +127,10 @@ function fakeFollowageApiClient(opts: {
   );
   const getUserByName = vi.fn(() => Promise.resolve(opts.userByName ?? null));
   const inner = { channels: { getChannelFollowers }, users: { getUserById, getUserByName } };
-  const api = { ...inner, asUser: (_userId: string, fn: (ctx: typeof inner) => unknown) => fn(inner) };
+  const api = {
+    ...inner,
+    asUser: (_userId: string, fn: (ctx: typeof inner) => unknown) => fn(inner),
+  };
   return { api, getChannelFollowers, getUserById, getUserByName };
 }
 
@@ -229,9 +232,7 @@ describe('twitch handleCommand — !followage / !accountage', () => {
       { target: 'twitch', type: 'twitch.accountage', payload: CALLER_PAYLOAD } as never,
       { broadcasterId: 'b1', moderatorId: 'b1', api: api as never, chat: { say } as never },
     );
-    expect(say).toHaveBeenCalledWith(
-      "Couldn't check account age right now — try again in a bit.",
-    );
+    expect(say).toHaveBeenCalledWith("Couldn't check account age right now — try again in a bit.");
   });
 
   it('throws if chat is not connected (matches chat.send behavior)', async () => {

@@ -6,7 +6,12 @@
  */
 import type { Database } from '@streamtool/db';
 import type { ActionStepContext, Platform } from '@streamtool/shared';
-import { assertPublicUrl, formatDuration, runSandboxedCode } from '@streamtool/shared';
+import {
+  assertPublicUrl,
+  formatDuration,
+  isValidYoutubeUrl,
+  runSandboxedCode,
+} from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { type CommandInfo, listCommands } from '../commands.js';
 import { publishCommand } from '../redis.js';
@@ -280,6 +285,67 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
         );
         return { ok: true, output: { linkedActionId: result.item.linkedActionId } };
       }
+      return { ok: true };
+    },
+  });
+
+  // !songrequest — queues into repo.songRequests (for streamer-side tracking/history) AND
+  // dispatches the same media.play OutboundCommand the rest of the system already uses (see
+  // packages/tts/src/playback.ts's resolveMedia): TTS plays the actual audio through its one
+  // sequenced queue so a song never overlaps a TTS line or SFX, while that same handler also
+  // fires the visual trigger at the media-request overlay. One playback mechanism, not two —
+  // this just gives it a chat-typed front door alongside the public-api one it already had.
+  registerActionStep(manifest('song.request'), {
+    type: 'song.request',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      const args = commandArgs(context.event);
+      const reply = (message: string) =>
+        sendChatMessage(publisher, undefined, context.event.platform, message);
+
+      const query = args.join(' ').trim();
+      if (!query) {
+        await reply('Usage: !songrequest <YouTube URL>');
+        return { ok: true };
+      }
+      if (!isValidYoutubeUrl(query)) {
+        await reply("That doesn't look like a YouTube URL.");
+        return { ok: true };
+      }
+
+      const result = await repo.addSongRequest(
+        db,
+        context.event.platform,
+        context.event.source.userId,
+        context.event.source.username,
+        query,
+        0, // free for now — a per-request point cost would need a dashboard setting to configure it
+      );
+      if (!result.ok) {
+        await reply(result.error ?? 'Could not add that to the queue.');
+        return { ok: true };
+      }
+
+      await publishCommand(publisher, {
+        target: 'tts',
+        type: 'media.play',
+        payload: { url: query },
+      });
+      await reply(`Queued! You're #${result.position} in the song queue.`);
+      return { ok: true, output: { position: result.position } };
+    },
+  });
+
+  // Mod-scoped by whoever wires up the trigger (this step itself doesn't check userLevel, same
+  // as every other mod-intent step in this file) — skips whatever's currently playing on the
+  // shared TTS/SFX/media queue. Not part of STARTER_COMMANDS' auto-seed since every starter
+  // there defaults to everyone-permission and a skip command shouldn't.
+  registerActionStep(manifest('song.skip'), {
+    type: 'song.skip',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      await publishCommand(publisher, { target: 'tts', type: 'queue.skip', payload: {} });
+      await sendChatMessage(publisher, undefined, context.event.platform, 'Skipped.');
       return { ok: true };
     },
   });
