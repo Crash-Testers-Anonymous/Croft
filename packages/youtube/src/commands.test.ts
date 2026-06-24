@@ -7,9 +7,7 @@ function fakeDeps(opts: {
   liveChatId?: string | null;
 }) {
   const insert = vi.fn(() => Promise.resolve({ data: {} }));
-  const channelsList = vi.fn(
-    opts.channelsList ?? (() => Promise.resolve({ data: { items: [] } })),
-  );
+  const channelsList = vi.fn(opts.channelsList ?? (() => Promise.resolve({ data: { items: [] } })));
   const youtube = {
     channels: { list: channelsList },
     liveChatMessages: { insert },

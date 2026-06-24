@@ -133,7 +133,9 @@ export function createCommandHandler(
         const message = created
           ? `${username}'s account is ${formatDuration(Date.now() - created.getTime())} old.`
           : `Could not look up ${username}'s account.`;
-        deps.sendLimiter.enqueue(() => insertLiveChatMessage(senderAuth.youtube, liveChatId, message));
+        deps.sendLimiter.enqueue(() =>
+          insertLiveChatMessage(senderAuth.youtube, liveChatId, message),
+        );
         return;
       }
 

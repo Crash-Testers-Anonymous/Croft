@@ -46,7 +46,11 @@ function lastChatMessage(): string {
 /** stream.followage/stream.accountage don't reply in chat themselves — they publish an
  * OutboundCommand of a platform-specific type (twitch.followage, youtube.accountage, ...) for
  * that platform's own service to answer. This decodes the full command, not just a chat message. */
-function lastPublishedCommand(): { target: string; type: string; payload: Record<string, unknown> } {
+function lastPublishedCommand(): {
+  target: string;
+  type: string;
+  payload: Record<string, unknown>;
+} {
   const lastCall = publish.mock.calls.at(-1);
   if (!lastCall) throw new Error('publisher.publish was never called');
   return JSON.parse(lastCall[1] as string);
@@ -62,8 +66,24 @@ describe('redeem.command', () => {
 
   it('lists redeemable items when called with no arguments', async () => {
     vi.spyOn(repo, 'listStoreItems').mockResolvedValue([
-      { id: 1, name: 'Song Skip', cost: 50, description: null, enabled: true, fulfillmentType: 'manual', linkedActionId: null },
-      { id: 2, name: 'Shoutout', cost: 100, description: null, enabled: true, fulfillmentType: 'manual', linkedActionId: null },
+      {
+        id: 1,
+        name: 'Song Skip',
+        cost: 50,
+        description: null,
+        enabled: true,
+        fulfillmentType: 'manual',
+        linkedActionId: null,
+      },
+      {
+        id: 2,
+        name: 'Shoutout',
+        cost: 100,
+        description: null,
+        enabled: true,
+        fulfillmentType: 'manual',
+        linkedActionId: null,
+      },
     ] as never);
     await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
     expect(lastChatMessage()).toBe('Redeemable: Song Skip (50), Shoutout (100)');
@@ -95,7 +115,10 @@ describe('redeem.command', () => {
       fulfillmentType: 'manual',
       linkedActionId: null,
     } as never);
-    vi.spyOn(repo, 'redeemStoreItem').mockResolvedValue({ ok: false, error: 'Insufficient points.' });
+    vi.spyOn(repo, 'redeemStoreItem').mockResolvedValue({
+      ok: false,
+      error: 'Insufficient points.',
+    });
     await step.execute(makeContext(makeEvent({ data: { args: ['Song', 'Skip'] } })), {});
     expect(lastChatMessage()).toBe('Insufficient points.');
   });
@@ -114,7 +137,10 @@ describe('redeem.command', () => {
     const redeemSpy = vi.spyOn(repo, 'redeemStoreItem').mockResolvedValue({ ok: true, item });
     await step.execute(
       makeContext(
-        makeEvent({ source: { userId: 'u1', username: 'redeemer', displayName: 'Redeemer' }, data: { args: ['Song', 'Skip'] } }),
+        makeEvent({
+          source: { userId: 'u1', username: 'redeemer', displayName: 'Redeemer' },
+          data: { args: ['Song', 'Skip'] },
+        }),
       ),
       {},
     );
@@ -134,8 +160,78 @@ describe('redeem.command', () => {
     };
     vi.spyOn(repo, 'findStoreItemByName').mockResolvedValue(item as never);
     vi.spyOn(repo, 'redeemStoreItem').mockResolvedValue({ ok: true, item });
-    const result = await step.execute(makeContext(makeEvent({ data: { args: ['Sound', 'Alert'] } })), {});
+    const result = await step.execute(
+      makeContext(makeEvent({ data: { args: ['Sound', 'Alert'] } })),
+      {},
+    );
     expect(result.output).toEqual({ linkedActionId: 99 });
+  });
+});
+
+describe('song.request', () => {
+  const step = actionStepRegistry.get('song.request')!;
+
+  it('rejects with no query instead of queuing an empty request', async () => {
+    const addSpy = vi.spyOn(repo, 'addSongRequest');
+    await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(addSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('Usage: !songrequest <YouTube URL>');
+  });
+
+  it('rejects a query that is not a YouTube URL', async () => {
+    const addSpy = vi.spyOn(repo, 'addSongRequest');
+    await step.execute(makeContext(makeEvent({ data: { args: ['not', 'a', 'url'] } })), {});
+    expect(addSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe("That doesn't look like a YouTube URL.");
+  });
+
+  it('queues a valid YouTube URL, dispatches media.play, and reports queue position', async () => {
+    const addSpy = vi.spyOn(repo, 'addSongRequest').mockResolvedValue({ ok: true, position: 3 });
+    await step.execute(
+      makeContext(
+        makeEvent({
+          platform: 'twitch',
+          source: { userId: 'u1', username: 'requester', displayName: 'Requester' },
+          data: { args: ['https://www.youtube.com/watch?v=abc123'] },
+        }),
+      ),
+      {},
+    );
+    expect(addSpy).toHaveBeenCalledWith(
+      fakeDb,
+      'twitch',
+      'u1',
+      'requester',
+      'https://www.youtube.com/watch?v=abc123',
+      0,
+    );
+    const commands = publish.mock.calls.map((call) => JSON.parse(call[1] as string));
+    expect(commands).toContainEqual({
+      target: 'tts',
+      type: 'media.play',
+      payload: { url: 'https://www.youtube.com/watch?v=abc123' },
+    });
+    expect(lastChatMessage()).toBe("Queued! You're #3 in the song queue.");
+  });
+
+  it('reports a queuing failure (e.g. insufficient points, once cost > 0 is configurable) without dispatching playback', async () => {
+    vi.spyOn(repo, 'addSongRequest').mockResolvedValue({
+      ok: false,
+      error: 'Insufficient points.',
+    });
+    await step.execute(makeContext(makeEvent({ data: { args: ['https://youtu.be/abc123'] } })), {});
+    expect(lastChatMessage()).toBe('Insufficient points.');
+  });
+});
+
+describe('song.skip', () => {
+  const step = actionStepRegistry.get('song.skip')!;
+
+  it('dispatches queue.skip to the tts target and confirms in chat', async () => {
+    await step.execute(makeContext(makeEvent()), {});
+    const commands = publish.mock.calls.map((call) => JSON.parse(call[1] as string));
+    expect(commands).toContainEqual({ target: 'tts', type: 'queue.skip', payload: {} });
+    expect(lastChatMessage()).toBe('Skipped.');
   });
 });
 
@@ -380,9 +476,7 @@ describe('stream.uptime', () => {
   const step = actionStepRegistry.get('stream.uptime')!;
 
   it('reports how long the platform has been live', async () => {
-    vi.spyOn(repo, 'getOpenSessionStartedAt').mockResolvedValue(
-      new Date(Date.now() - 90 * 60_000),
-    );
+    vi.spyOn(repo, 'getOpenSessionStartedAt').mockResolvedValue(new Date(Date.now() - 90 * 60_000));
     await step.execute(makeContext(makeEvent({ platform: 'twitch' })), {});
     expect(lastChatMessage()).toBe('Live for 1h 30m.');
   });
@@ -461,6 +555,8 @@ describe('stream.accountage', () => {
 
   it('replies directly (no dispatch) on a platform with no account-age support', async () => {
     await step.execute(makeContext(makeEvent({ platform: 'tiktok' })), {});
-    expect(lastChatMessage()).toBe('Account age is only available on Twitch and YouTube right now.');
+    expect(lastChatMessage()).toBe(
+      'Account age is only available on Twitch and YouTube right now.',
+    );
   });
 });

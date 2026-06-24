@@ -8,7 +8,16 @@
 import { spawn } from 'node:child_process';
 import { readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
+// Restricts what reaches the yt-dlp child_process argv below. Without this, a crafted "URL"
+// starting with "-" would be parsed as a yt-dlp flag instead of a URL (spawn's argv array avoids
+// shell injection, but not flag injection into the target program itself), and this feature is
+// YouTube-only per spec regardless. Lives in @streamtool/shared, re-exported here, so core's
+// song.request action step (the !songrequest chat command) can run the exact same check before
+// ever queuing a request, instead of duplicating the regex.
+import { isValidYoutubeUrl } from '@streamtool/shared';
 import { AUDIO_CACHE_DIR } from './audio.js';
+
+export { isValidYoutubeUrl };
 
 const YTDLP_BIN = process.env.YTDLP_BIN ?? 'yt-dlp';
 const INFO_TIMEOUT_MS = 20_000;
@@ -18,17 +27,6 @@ const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 /** Refuses to fetch anything longer than this — keeps a single request from tying up the queue/disk. */
 const MAX_DURATION_SECONDS = 600;
 const MAX_FILESIZE = '50M';
-
-// Restricts what reaches the yt-dlp child_process argv. Without this, a
-// crafted "URL" starting with "-" would be parsed as a yt-dlp flag instead
-// of a URL (spawn's argv array avoids shell injection, but not flag
-// injection into the target program itself), and this feature is YouTube-only
-// per spec regardless.
-const YOUTUBE_URL_PATTERN = /^https:\/\/(www\.|m\.|music\.)?(youtube\.com\/|youtu\.be\/)/;
-
-export function isValidYoutubeUrl(url: string): boolean {
-  return YOUTUBE_URL_PATTERN.test(url);
-}
 
 export interface FetchedMedia {
   /** Absolute path under AUDIO_CACHE_DIR — caller owns deleting it once playback finishes. */
