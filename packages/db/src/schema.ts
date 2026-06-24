@@ -111,6 +111,34 @@ export const variables = pgTable(
   (t) => [uniqueIndex('variables_scope_key_user_idx').on(t.scope, t.key, t.userId)],
 );
 
+// --- Counters (deaths, wins, or anything else a streamer wants to track) ---
+
+export const counters = pgTable('counters', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 100 }).notNull().unique(),
+  // When true, each distinct current-game value gets its own running total (via counterValues'
+  // scopeKey below) instead of one number that persists across every game the streamer plays.
+  resetOnGameChange: boolean('reset_on_game_change').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const counterValues = pgTable(
+  'counter_values',
+  {
+    id: serial('id').primaryKey(),
+    counterId: integer('counter_id')
+      .notNull()
+      .references(() => counters.id, { onDelete: 'cascade' }),
+    // 'global' for a counter with resetOnGameChange=false, or `game:<name>` — never null, so
+    // (unlike variables.userId) this unique index conflicts correctly on every write; see
+    // repo.ts's adjustCounter for why that distinction matters.
+    scopeKey: varchar('scope_key', { length: 255 }).notNull().default('global'),
+    value: integer('value').default(0).notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('counter_values_counter_scope_idx').on(t.counterId, t.scopeKey)],
+);
+
 // --- Chat log (opt-in) ---
 
 export const chatMessages = pgTable(

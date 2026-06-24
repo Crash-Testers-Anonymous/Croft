@@ -123,6 +123,20 @@ async function main() {
         username: event.source.username,
       });
     }
+    if (event.type === 'stream.category_change') {
+      // Backs game-aware counters (counter.increment/decrement's resetOnGameChange scoping,
+      // see repo.ts's adjustCounter) — best-effort, same fire-and-forget treatment as the dashboard
+      // log write below, since a missed write just means a counter's scope lags one game behind.
+      const categoryName = (event.data as { categoryName?: unknown } | undefined)?.categoryName;
+      void repo
+        .setVariable(
+          db,
+          'global',
+          'current_game',
+          typeof categoryName === 'string' ? categoryName : null,
+        )
+        .catch((err) => log.error('failed to update current_game variable', { error: err }));
+    }
     broadcastEvent(event);
     void logInboundEvent(event, db); // best-effort dashboard log write, not part of the delivery
     // guarantee below — same fire-and-forget treatment it got under the old PUBLISH/SUBSCRIBE path.
