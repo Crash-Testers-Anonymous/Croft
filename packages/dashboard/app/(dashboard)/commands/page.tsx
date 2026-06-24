@@ -1,3 +1,4 @@
+import { STARTER_COMMANDS } from '@streamtool/shared';
 import Link from 'next/link';
 import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
@@ -10,7 +11,6 @@ import {
   updateActionDescription,
 } from '@/lib/actions-core';
 import { CoreApiError, core } from '@/lib/core';
-import { STARTER_COMMANDS } from '@/lib/starter-commands';
 
 interface CommandInfo {
   actionId: number;

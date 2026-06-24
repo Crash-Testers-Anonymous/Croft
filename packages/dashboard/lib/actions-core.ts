@@ -2,8 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { STARTER_COMMANDS } from '@streamtool/shared';
 import { core } from '@/lib/core';
-import { STARTER_COMMANDS } from '@/lib/starter-commands';
 
 /** Every platform a chat command's `platform` condition clause can target — kept here (not
  * imported from @streamtool/shared's Platform type) since this file only needs the literal list
