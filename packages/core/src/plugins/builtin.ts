@@ -40,6 +40,16 @@ function commandArgs(event: { data: unknown }): string[] {
   return Array.isArray(args) ? (args as string[]) : [];
 }
 
+/** Chat text lives under a different key per connector — twitch/chat.ts uses `text`,
+ * youtube/events.ts and tiktok/normalize.ts use `message` — so chat.link_guard needs to check
+ * both rather than picking one. */
+function chatMessageText(event: { data: unknown }): string {
+  const data = event.data as { message?: unknown; text?: unknown } | undefined;
+  return String(data?.message ?? data?.text ?? '');
+}
+
+const CHAT_LINK_PATTERN = /\bhttps?:\/\/\S+/i;
+
 /** Shared by chat.send and chat.help — both just need to get a rendered message out to one or
  * all connected chat platforms. Resolves 'all' the same way chat.send always has. */
 async function sendChatMessage(
@@ -693,6 +703,103 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
         },
       });
       return { ok: true };
+    },
+  });
+
+  // Mod-only (gated by the trigger's userLevel clause, not by this step). Toggles the alert-box
+  // overlay's popups/FX on or off without disconnecting it — see packages/overlays/src's
+  // alerts-gate.ts, which polls this same global 'alerts_enabled' variable.
+  registerActionStep(manifest('alerts.toggle'), {
+    type: 'alerts.toggle',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      const mode = (commandArgs(context.event)[0] ?? '').toLowerCase();
+      if (mode !== 'on' && mode !== 'off') {
+        await sendChatMessage(
+          publisher,
+          undefined,
+          context.event.platform,
+          'Usage: !alerts on|off',
+        );
+        return { ok: true };
+      }
+      await repo.setVariable(db, 'global', 'alerts_enabled', mode === 'on');
+      await sendChatMessage(
+        publisher,
+        undefined,
+        context.event.platform,
+        `Alerts & FX are now ${mode === 'on' ? 'enabled' : 'disabled'}.`,
+      );
+      return { ok: true, output: { enabled: mode === 'on' } };
+    },
+  });
+
+  // Mod-only. Grants the mentioned viewer a one-time exemption from chat.link_guard below —
+  // resolved via the same loyalty-account username lookup !give uses (a local cache of who's
+  // chatted, not a platform API call), since there's no cross-platform username→id lookup
+  // otherwise. Consumed the moment chat.link_guard sees them post a link, not time-boxed.
+  registerActionStep(manifest('permit.grant'), {
+    type: 'permit.grant',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      const reply = (message: string) =>
+        sendChatMessage(publisher, undefined, context.event.platform, message);
+      const targetUsername = (commandArgs(context.event)[0] ?? '').replace(/^@/, '');
+      if (!targetUsername) {
+        await reply('Usage: !permit <user>');
+        return { ok: true };
+      }
+      const account = await repo.findLoyaltyAccountByUsername(
+        db,
+        context.event.platform,
+        targetUsername,
+      );
+      if (!account) {
+        await reply(`${targetUsername} hasn't chatted yet — can't permit them.`);
+        return { ok: true };
+      }
+      await repo.setVariable(db, 'user', 'link_permit', true, account.userId);
+      await reply(`${account.username} may post one link.`);
+      return { ok: true, output: { userId: account.userId } };
+    },
+  });
+
+  // The enforcement half of permit.grant above — wired up (via migration, not a starter command)
+  // to fire on every chat.message, not a !command. A minimal, deliberately narrow slice of the
+  // full automod rule engine planned for Tier 3 (colors/symbols/words/AI evasion detection):
+  // this only ever looks at bare URLs. Silently no-ops on a platform with no messageId to delete
+  // (TikTok) rather than erroring — the chat warning below still gets sent either way.
+  registerActionStep(manifest('chat.link_guard'), {
+    type: 'chat.link_guard',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      const event = context.event;
+      if (!CHAT_LINK_PATTERN.test(chatMessageText(event))) return { ok: true };
+      const level = (event.data as { userLevel?: string } | undefined)?.userLevel ?? 'everyone';
+      if (level === 'moderator' || level === 'broadcaster') return { ok: true };
+
+      const permitted = await repo.getVariable(db, 'user', 'link_permit', event.source.userId);
+      if (permitted === true) {
+        await repo.setVariable(db, 'user', 'link_permit', false, event.source.userId); // one-time — consume it
+        return { ok: true, output: { permitted: true } };
+      }
+
+      const messageId = (event.data as { messageId?: unknown } | undefined)?.messageId;
+      const target = CONNECTOR_BY_PLATFORM[event.platform];
+      if (target && messageId) {
+        await publishCommand(publisher, {
+          target,
+          type: 'mod.delete_message',
+          payload: { messageId: String(messageId) },
+        });
+      }
+      await sendChatMessage(
+        publisher,
+        undefined,
+        event.platform,
+        `${event.source.username}, links aren't allowed. A mod can !permit you to post one.`,
+      );
+      return { ok: true, output: { blocked: true } };
     },
   });
 

@@ -6,6 +6,7 @@ import {
   type OutboundCommand,
   registerGracefulShutdown,
 } from '@streamtool/shared';
+import { startAlertsGatePolling } from './alerts-gate.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
 import { createHttpApp } from './http.js';
@@ -63,6 +64,7 @@ async function main() {
 
   markSessionStart();
   await startUserOverlayDiscovery(db);
+  const alertsGateTimer = startAlertsGatePolling(db);
 
   const app = createHttpApp(db, eventsSubscriber);
   const server = createServer(app);
@@ -105,7 +107,11 @@ async function main() {
   registerGracefulShutdown({
     serviceName: 'overlays',
     server,
-    onStop: [() => eventsSubscriber.unsubscribe(), () => commandsSubscriber.unsubscribe()],
+    onStop: [
+      () => eventsSubscriber.unsubscribe(),
+      () => commandsSubscriber.unsubscribe(),
+      () => clearInterval(alertsGateTimer),
+    ],
     redisClients: [eventsSubscriber, commandsSubscriber],
     pgPool: { end: closeDb },
   });
