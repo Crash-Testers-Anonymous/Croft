@@ -1,3 +1,7 @@
+### Version 0.1.14
+
+- fix: bump biome schema to 2.5.7 and apply formatting fixes
+
 ### Version 0.1.13
 
 - fix(ci): stop bcrypt cost=12 from starving the whole vitest worker pool in CI
