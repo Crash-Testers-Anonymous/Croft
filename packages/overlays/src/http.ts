@@ -12,6 +12,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import type { Redis } from 'ioredis';
 import multer, { MulterError } from 'multer';
 import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } from './config.js';
+import { getCounterSnapshot } from './counters.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
 import {
   BUILTIN_EVENT_TYPES,
@@ -184,6 +185,22 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     const data = (req.body?.data as Record<string, unknown> | undefined) ?? fallback.data;
     const sent = pushToOverlay(name, type, data);
     res.json({ ok: true, delivered: sent });
+  });
+
+  // --- Counter overlay (initial snapshot only — live updates arrive via counter.update pushes) ---
+
+  app.get('/overlays/counter/value', async (req, res) => {
+    const id = Number(req.query.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'id query param must be an integer counter id' });
+      return;
+    }
+    const snapshot = await getCounterSnapshot(db, id);
+    if (!snapshot) {
+      res.status(404).json({ error: 'Counter not found.' });
+      return;
+    }
+    res.json(snapshot);
   });
 
   // --- Tip-cup / support-meter ---

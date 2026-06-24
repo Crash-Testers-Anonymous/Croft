@@ -1,6 +1,13 @@
 import type { Database } from '@streamtool/db';
 import { describe, expect, it, vi } from 'vitest';
-import { pruneOldLogs, pruneStaleActiveViewers, setVariable } from './repo.js';
+import {
+  adjustCounter,
+  getCounterValue,
+  pruneOldLogs,
+  pruneStaleActiveViewers,
+  resetCounter,
+  setVariable,
+} from './repo.js';
 
 /** Fake Database whose .delete(table).where(cond) resolves to a fixed rowCount — enough to
  * exercise pruneOldLogs' two sequential deletes without a real Postgres connection. */
@@ -85,5 +92,67 @@ describe('setVariable', () => {
     expect(insertValues).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'global', key: 'alerts_enabled', value: true }),
     );
+  });
+});
+
+describe('counters', () => {
+  const COUNTER_GLOBAL = { id: 1, name: 'Deaths', resetOnGameChange: false };
+  const COUNTER_PER_GAME = { id: 2, name: 'Wins', resetOnGameChange: true };
+
+  /** Each call site's sequence of selects is fully determined by repo.ts's own code — this just
+   * hands back the next queued response per select().from()...limit() call, regardless of which
+   * table it targeted. `insertReturning` backs the one insert().values().onConflictDoUpdate()
+   * .returning() call adjustCounter/resetCounter make. */
+  function fakeCounterDb(selectResponses: unknown[][], insertReturning?: unknown[]) {
+    let call = 0;
+    const selectChain = {
+      from: () => selectChain,
+      where: () => selectChain,
+      orderBy: () => selectChain,
+      limit: async () => selectResponses[call++] ?? [],
+    };
+    const insertChain = {
+      values: () => insertChain,
+      onConflictDoUpdate: () => insertChain,
+      returning: async () => insertReturning ?? [],
+    };
+    const builder = { select: () => selectChain, insert: () => insertChain };
+    return builder as unknown as Database;
+  }
+
+  it('getCounterValue returns 0 for a counter that does not exist, without inserting anything', async () => {
+    const db = fakeCounterDb([[]]); // counters lookup finds nothing
+    expect(await getCounterValue(db, 999)).toBe(0);
+  });
+
+  it('getCounterValue reads the global scope for a counter with resetOnGameChange off', async () => {
+    const db = fakeCounterDb([[COUNTER_GLOBAL], [{ value: 5 }]]);
+    expect(await getCounterValue(db, 1)).toBe(5);
+  });
+
+  it('getCounterValue reads the per-game scope for a counter with resetOnGameChange on', async () => {
+    // selects in order: counters, then getVariable('current_game'), then counterValues
+    const db = fakeCounterDb([[COUNTER_PER_GAME], [{ value: 'Elden Ring' }], [{ value: 9 }]]);
+    expect(await getCounterValue(db, 2)).toBe(9);
+  });
+
+  it('getCounterValue falls back to global scope when resetOnGameChange is on but no game is known yet', async () => {
+    const db = fakeCounterDb([[COUNTER_PER_GAME], [], [{ value: 2 }]]);
+    expect(await getCounterValue(db, 2)).toBe(2);
+  });
+
+  it('adjustCounter returns null for a counter that does not exist', async () => {
+    const db = fakeCounterDb([[]]);
+    expect(await adjustCounter(db, 999, 1)).toBeNull();
+  });
+
+  it('adjustCounter returns the counter name and new value', async () => {
+    const db = fakeCounterDb([[COUNTER_GLOBAL]], [{ value: 6 }]);
+    expect(await adjustCounter(db, 1, 1)).toEqual({ name: 'Deaths', value: 6 });
+  });
+
+  it('resetCounter returns the counter reset to 0', async () => {
+    const db = fakeCounterDb([[COUNTER_GLOBAL]], [{ value: 0 }]);
+    expect(await resetCounter(db, 1)).toEqual({ name: 'Deaths', value: 0 });
   });
 });

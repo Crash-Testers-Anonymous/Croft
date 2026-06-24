@@ -24,6 +24,7 @@ import type {
   EventSubChannelSubscriptionEvent,
   EventSubChannelSubscriptionGiftEvent,
   EventSubChannelSubscriptionMessageEvent,
+  EventSubChannelUpdateEvent,
   EventSubStreamOfflineEvent,
   EventSubStreamOnlineEvent,
 } from '@twurple/eventsub-base';
@@ -163,6 +164,19 @@ export function streamOffline(event: EventSubStreamOfflineEvent): Draft {
     type: 'stream.offline',
     source: broadcasterSource(event),
     data: {},
+    raw: event,
+  };
+}
+
+/** Fires on any channel metadata change (title, language, mature flag, ...), not just a category
+ * switch — core only acts on categoryName (see index.ts's onInboundEvent), so a title-only edit
+ * is a harmless no-op write of the same current_game value. */
+export function channelUpdate(event: EventSubChannelUpdateEvent): Draft {
+  return {
+    platform: 'twitch',
+    type: 'stream.category_change',
+    source: broadcasterSource(event),
+    data: { categoryId: event.categoryId, categoryName: event.categoryName },
     raw: event,
   };
 }

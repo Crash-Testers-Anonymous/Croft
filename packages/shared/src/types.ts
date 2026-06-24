@@ -45,6 +45,7 @@ export type EventType =
   // Stream state
   | 'stream.online'
   | 'stream.offline'
+  | 'stream.category_change'
   | 'viewer.join'
   | 'viewer.leave'
   | 'viewer.count'
