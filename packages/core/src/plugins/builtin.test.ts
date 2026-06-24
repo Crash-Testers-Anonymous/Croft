@@ -43,6 +43,15 @@ function lastChatMessage(): string {
   return command.payload.message;
 }
 
+/** stream.followage/stream.accountage don't reply in chat themselves — they publish an
+ * OutboundCommand of a platform-specific type (twitch.followage, youtube.accountage, ...) for
+ * that platform's own service to answer. This decodes the full command, not just a chat message. */
+function lastPublishedCommand(): { target: string; type: string; payload: Record<string, unknown> } {
+  const lastCall = publish.mock.calls.at(-1);
+  if (!lastCall) throw new Error('publisher.publish was never called');
+  return JSON.parse(lastCall[1] as string);
+}
+
 beforeEach(() => {
   publish.mockClear();
   vi.restoreAllMocks();
@@ -282,5 +291,94 @@ describe('game.raid', () => {
   it('falls back to a targetless hype message with no argument', async () => {
     await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
     expect(lastChatMessage()).toBe('🚨 someviewer is starting a raid! 🚨');
+  });
+});
+
+describe('stream.uptime', () => {
+  const step = actionStepRegistry.get('stream.uptime')!;
+
+  it('reports how long the platform has been live', async () => {
+    vi.spyOn(repo, 'getOpenSessionStartedAt').mockResolvedValue(
+      new Date(Date.now() - 90 * 60_000),
+    );
+    await step.execute(makeContext(makeEvent({ platform: 'twitch' })), {});
+    expect(lastChatMessage()).toBe('Live for 1h 30m.');
+  });
+
+  it('reports not live when there is no open session for this platform', async () => {
+    vi.spyOn(repo, 'getOpenSessionStartedAt').mockResolvedValue(null);
+    await step.execute(makeContext(makeEvent({ platform: 'twitch' })), {});
+    expect(lastChatMessage()).toMatch(/^Not currently live/);
+  });
+});
+
+describe('stream.followage', () => {
+  const step = actionStepRegistry.get('stream.followage')!;
+
+  it('dispatches a twitch.followage OutboundCommand carrying the caller identity', async () => {
+    await step.execute(
+      makeContext(
+        makeEvent({
+          platform: 'twitch',
+          source: { userId: 'u9', username: 'someviewer', displayName: 'SomeViewer' },
+          data: { args: [] },
+        }),
+      ),
+      {},
+    );
+    const command = lastPublishedCommand();
+    expect(command.target).toBe('twitch');
+    expect(command.type).toBe('twitch.followage');
+    expect(command.payload).toEqual({ userId: 'u9', username: 'someviewer' });
+  });
+
+  it('includes a stripped @mention as targetUsername when one was typed', async () => {
+    await step.execute(
+      makeContext(makeEvent({ platform: 'twitch', data: { args: ['@otherviewer'] } })),
+      {},
+    );
+    expect(lastPublishedCommand().payload.targetUsername).toBe('otherviewer');
+  });
+
+  it('replies directly (no dispatch) on a platform other than Twitch', async () => {
+    await step.execute(makeContext(makeEvent({ platform: 'tiktok' })), {});
+    expect(lastChatMessage()).toBe('Followage is only available on Twitch right now.');
+  });
+});
+
+describe('stream.accountage', () => {
+  const step = actionStepRegistry.get('stream.accountage')!;
+
+  it('dispatches twitch.accountage on Twitch, with an optional target', async () => {
+    await step.execute(
+      makeContext(makeEvent({ platform: 'twitch', data: { args: ['@otherviewer'] } })),
+      {},
+    );
+    const command = lastPublishedCommand();
+    expect(command.target).toBe('twitch');
+    expect(command.type).toBe('twitch.accountage');
+    expect(command.payload.targetUsername).toBe('otherviewer');
+  });
+
+  it('dispatches youtube.accountage on YouTube, ignoring any target arg', async () => {
+    await step.execute(
+      makeContext(
+        makeEvent({
+          platform: 'youtube',
+          source: { userId: 'channel1', username: 'channel1', displayName: 'Someone' },
+          data: { args: ['@otherviewer'] },
+        }),
+      ),
+      {},
+    );
+    const command = lastPublishedCommand();
+    expect(command.target).toBe('youtube');
+    expect(command.type).toBe('youtube.accountage');
+    expect(command.payload).toEqual({ userId: 'channel1', username: 'channel1' });
+  });
+
+  it('replies directly (no dispatch) on a platform with no account-age support', async () => {
+    await step.execute(makeContext(makeEvent({ platform: 'tiktok' })), {});
+    expect(lastChatMessage()).toBe('Account age is only available on Twitch and YouTube right now.');
   });
 });
