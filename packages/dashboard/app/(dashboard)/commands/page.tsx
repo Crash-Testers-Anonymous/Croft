@@ -172,7 +172,9 @@ export default async function CommandsPage() {
           <div className="section">
             <div className="section-head">
               <h2>Starter commands</h2>
-              <span className="meta">built-in — one click, edit afterward like any other command</span>
+              <span className="meta">
+                built-in — one click, edit afterward like any other command
+              </span>
             </div>
             <div className="grid">
               {availableStarters.map(([key, preset]) => (

@@ -402,7 +402,8 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
     type: 'game.8ball',
     schema: { type: 'object', properties: { platform: { type: 'string' } } },
     async execute(context, params) {
-      const response = EIGHT_BALL_RESPONSES[Math.floor(Math.random() * EIGHT_BALL_RESPONSES.length)];
+      const response =
+        EIGHT_BALL_RESPONSES[Math.floor(Math.random() * EIGHT_BALL_RESPONSES.length)];
       await sendChatMessage(
         publisher,
         params.platform as Platform | 'all' | undefined,

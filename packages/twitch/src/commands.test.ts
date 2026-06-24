@@ -11,7 +11,10 @@ function fakeApiClient(opts: { checkUserMod?: () => Promise<boolean> }) {
     moderation: { checkUserMod, banUser, unbanUser, deleteChatMessages },
     chat: { shoutoutUser },
   };
-  const api = { ...inner, asUser: (_userId: string, fn: (ctx: typeof inner) => unknown) => fn(inner) };
+  const api = {
+    ...inner,
+    asUser: (_userId: string, fn: (ctx: typeof inner) => unknown) => fn(inner),
+  };
   return { api, checkUserMod, banUser, unbanUser, deleteChatMessages, shoutoutUser };
 }
 
@@ -22,16 +25,20 @@ describe('twitch handleCommand — mod status gating', () => {
 
   it('always allows mod commands when the moderator is the streamer themself', async () => {
     const { api, checkUserMod, banUser } = fakeApiClient({});
-    await handleCommand(
-      { target: 'twitch', type: 'mod.ban', payload: { userId: 'u1' } } as never,
-      { broadcasterId: 'b1', moderatorId: 'b1', api: api as never, chat: null },
-    );
+    await handleCommand({ target: 'twitch', type: 'mod.ban', payload: { userId: 'u1' } } as never, {
+      broadcasterId: 'b1',
+      moderatorId: 'b1',
+      api: api as never,
+      chat: null,
+    });
     expect(checkUserMod).not.toHaveBeenCalled();
     expect(banUser).toHaveBeenCalledTimes(1);
   });
 
   it('skips mod.timeout instead of calling Helix when the bot is not a moderator', async () => {
-    const { api, checkUserMod, banUser } = fakeApiClient({ checkUserMod: () => Promise.resolve(false) });
+    const { api, checkUserMod, banUser } = fakeApiClient({
+      checkUserMod: () => Promise.resolve(false),
+    });
     await handleCommand(
       { target: 'twitch', type: 'mod.timeout', payload: { userId: 'u1' } } as never,
       { broadcasterId: 'b2', moderatorId: 'bot2', api: api as never, chat: null },
@@ -42,10 +49,12 @@ describe('twitch handleCommand — mod status gating', () => {
 
   it('proceeds with mod.ban when the bot is confirmed a moderator', async () => {
     const { api, banUser } = fakeApiClient({ checkUserMod: () => Promise.resolve(true) });
-    await handleCommand(
-      { target: 'twitch', type: 'mod.ban', payload: { userId: 'u1' } } as never,
-      { broadcasterId: 'b3', moderatorId: 'bot3', api: api as never, chat: null },
-    );
+    await handleCommand({ target: 'twitch', type: 'mod.ban', payload: { userId: 'u1' } } as never, {
+      broadcasterId: 'b3',
+      moderatorId: 'bot3',
+      api: api as never,
+      chat: null,
+    });
     expect(banUser).toHaveBeenCalledTimes(1);
   });
 
@@ -54,19 +63,29 @@ describe('twitch handleCommand — mod status gating', () => {
       checkUserMod: () => Promise.reject(new Error('Helix down')),
     });
     await expect(
-      handleCommand(
-        { target: 'twitch', type: 'mod.unban', payload: { userId: 'u1' } } as never,
-        { broadcasterId: 'b4', moderatorId: 'bot4', api: api as never, chat: null },
-      ),
+      handleCommand({ target: 'twitch', type: 'mod.unban', payload: { userId: 'u1' } } as never, {
+        broadcasterId: 'b4',
+        moderatorId: 'bot4',
+        api: api as never,
+        chat: null,
+      }),
     ).resolves.toBeUndefined();
     expect(banUser).not.toHaveBeenCalled();
   });
 
   it('caches a positive mod-status result instead of re-checking every command', async () => {
-    const { api, checkUserMod, banUser } = fakeApiClient({ checkUserMod: () => Promise.resolve(true) });
+    const { api, checkUserMod, banUser } = fakeApiClient({
+      checkUserMod: () => Promise.resolve(true),
+    });
     const deps = { broadcasterId: 'b5', moderatorId: 'bot5', api: api as never, chat: null };
-    await handleCommand({ target: 'twitch', type: 'mod.ban', payload: { userId: 'u1' } } as never, deps);
-    await handleCommand({ target: 'twitch', type: 'mod.ban', payload: { userId: 'u2' } } as never, deps);
+    await handleCommand(
+      { target: 'twitch', type: 'mod.ban', payload: { userId: 'u1' } } as never,
+      deps,
+    );
+    await handleCommand(
+      { target: 'twitch', type: 'mod.ban', payload: { userId: 'u2' } } as never,
+      deps,
+    );
     expect(checkUserMod).toHaveBeenCalledTimes(1);
     expect(banUser).toHaveBeenCalledTimes(2);
   });

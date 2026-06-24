@@ -10,14 +10,41 @@
  *     as one-click adds for anyone who deleted one, or whose instance predates a given entry
  *     being added here.
  */
-export const STARTER_COMMANDS: Record<string, { command: string; stepType: string; label: string }> = {
-  commands: { command: 'commands', stepType: 'chat.help', label: '!commands — lists every enabled command' },
+export const STARTER_COMMANDS: Record<
+  string,
+  { command: string; stepType: string; label: string }
+> = {
+  commands: {
+    command: 'commands',
+    stepType: 'chat.help',
+    label: '!commands — lists every enabled command',
+  },
   quote: { command: 'quote', stepType: 'quote.command', label: '!quote — quote system' },
   '8ball': { command: '8ball', stepType: 'game.8ball', label: '!8ball — magic 8-ball' },
-  balance: { command: 'balance', stepType: 'points.balance', label: '!balance — check your points' },
-  give: { command: 'give', stepType: 'points.give', label: '!give — gift points to another viewer' },
+  balance: {
+    command: 'balance',
+    stepType: 'points.balance',
+    label: '!balance — check your points',
+  },
+  give: {
+    command: 'give',
+    stepType: 'points.give',
+    label: '!give — gift points to another viewer',
+  },
   top: { command: 'top', stepType: 'points.leaderboard', label: '!top — points leaderboard' },
-  roulette: { command: 'roulette', stepType: 'game.roulette', label: '!roulette — wager your points' },
-  raid: { command: 'raid', stepType: 'game.raid', label: '!raid — hype-message-only, chat-initiated' },
-  uptime: { command: 'uptime', stepType: 'stream.uptime', label: '!uptime — how long the stream has been live' },
+  roulette: {
+    command: 'roulette',
+    stepType: 'game.roulette',
+    label: '!roulette — wager your points',
+  },
+  raid: {
+    command: 'raid',
+    stepType: 'game.raid',
+    label: '!raid — hype-message-only, chat-initiated',
+  },
+  uptime: {
+    command: 'uptime',
+    stepType: 'stream.uptime',
+    label: '!uptime — how long the stream has been live',
+  },
 };

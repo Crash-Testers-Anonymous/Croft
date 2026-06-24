@@ -458,9 +458,11 @@ function AccountCard({
             id={id}
             defaultOn={enabled ?? true}
             action={setAccountEnabled}
-            label={`${enabled ?? true ? 'Pause' : 'Resume'} ${title}`}
+            label={`${(enabled ?? true) ? 'Pause' : 'Resume'} ${title}`}
           />
-          <span>{enabled ?? true ? 'Active — being acted on' : 'Paused — not being acted on'}</span>
+          <span>
+            {(enabled ?? true) ? 'Active — being acted on' : 'Paused — not being acted on'}
+          </span>
         </div>
       ) : null}
       <div className="card-actions">
