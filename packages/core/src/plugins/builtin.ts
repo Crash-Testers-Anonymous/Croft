@@ -227,6 +227,63 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
     },
   });
 
+  // Chat-typed counterpart to points.redeem — that step takes a numeric itemId (set by whoever
+  // built the action, e.g. a channel-points redemption trigger); this one resolves a viewer-typed
+  // item NAME instead, since a chat command has no id to reference. Same underlying
+  // repo.redeemStoreItem, same linked-action chaining (see executor.ts's runAction).
+  registerActionStep(manifest('redeem.command'), {
+    type: 'redeem.command',
+    schema: { type: 'object', properties: { platform: { type: 'string' } } },
+    async execute(context, params) {
+      const args = commandArgs(context.event);
+      const reply = (message: string) =>
+        sendChatMessage(
+          publisher,
+          params.platform as Platform | 'all' | undefined,
+          context.event.platform,
+          message,
+        );
+
+      if (args.length === 0) {
+        const items = await repo.listStoreItems(db);
+        await reply(
+          items.length === 0
+            ? 'No redeemable items right now.'
+            : `Redeemable: ${items.map((i) => `${i.name} (${i.cost})`).join(', ')}`,
+        );
+        return { ok: true };
+      }
+
+      const itemName = args.join(' ');
+      const item = await repo.findStoreItemByName(db, itemName);
+      if (!item) {
+        await reply(`No item named "${itemName}". Type !redeem to see what's available.`);
+        return { ok: true };
+      }
+
+      const result = await repo.redeemStoreItem(
+        db,
+        item.id,
+        context.event.platform,
+        context.event.source.userId,
+        context.event.source.username,
+      );
+      if (!result.ok) {
+        await reply(result.error ?? 'Redemption failed.');
+        return { ok: true };
+      }
+      await reply(`${context.event.source.username} redeemed ${item.name}!`);
+
+      if (result.item?.fulfillmentType === 'action_trigger' && result.item.linkedActionId) {
+        context.log(
+          `redeem.command: item ${result.item.id} fired linked action ${result.item.linkedActionId}`,
+        );
+        return { ok: true, output: { linkedActionId: result.item.linkedActionId } };
+      }
+      return { ok: true };
+    },
+  });
+
   registerActionStep(manifest('points.balance'), {
     type: 'points.balance',
     schema: { type: 'object', properties: { platform: { type: 'string' } } },
@@ -503,6 +560,73 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
         message,
       );
       return { ok: true, output: { startedAt } };
+    },
+  });
+
+  // Unlike every other builtin step, these two don't answer in chat themselves — only the
+  // platform service (twitch, youtube) holds the OAuth token needed to actually call
+  // Get Channel Followers / Get Users / channels.list, so this just forwards the caller's
+  // identity (and an optional @mentioned target from chat args) as an OutboundCommand and lets
+  // packages/twitch/src/commands.ts (or youtube's) look up the answer and reply directly.
+  registerActionStep(manifest('stream.followage'), {
+    type: 'stream.followage',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      if (context.event.platform !== 'twitch') {
+        await sendChatMessage(
+          publisher,
+          undefined,
+          context.event.platform,
+          'Followage is only available on Twitch right now.',
+        );
+        return { ok: true };
+      }
+      const args = commandArgs(context.event);
+      const targetUsername = args[0] ? args[0].replace(/^@/, '') : undefined;
+      await publishCommand(publisher, {
+        target: CONNECTOR_BY_PLATFORM.twitch!,
+        type: 'twitch.followage',
+        payload: {
+          userId: context.event.source.userId,
+          username: context.event.source.username,
+          ...(targetUsername ? { targetUsername } : {}),
+        },
+      });
+      return { ok: true };
+    },
+  });
+
+  registerActionStep(manifest('stream.accountage'), {
+    type: 'stream.accountage',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      const platform = context.event.platform;
+      if (platform !== 'twitch' && platform !== 'youtube') {
+        await sendChatMessage(
+          publisher,
+          undefined,
+          platform,
+          'Account age is only available on Twitch and YouTube right now.',
+        );
+        return { ok: true };
+      }
+      const args = commandArgs(context.event);
+      // YouTube's handler only supports checking your own account (see its own doc comment on
+      // why resolving a mentioned username needs a costlier search.list call) — a target arg is
+      // silently ignored there rather than erroring, same as Twitch falling back to the caller
+      // when no target was typed.
+      const targetUsername =
+        platform === 'twitch' && args[0] ? args[0].replace(/^@/, '') : undefined;
+      await publishCommand(publisher, {
+        target: CONNECTOR_BY_PLATFORM[platform]!,
+        type: platform === 'twitch' ? 'twitch.accountage' : 'youtube.accountage',
+        payload: {
+          userId: context.event.source.userId,
+          username: context.event.source.username,
+          ...(targetUsername ? { targetUsername } : {}),
+        },
+      });
+      return { ok: true };
     },
   });
 

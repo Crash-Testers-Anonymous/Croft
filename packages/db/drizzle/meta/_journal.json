@@ -92,6 +92,20 @@
       "when": 1785967779695,
       "tag": "0012_seed_starter_commands",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1785978579108,
+      "tag": "0013_seed_followage_accountage",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1785979602515,
+      "tag": "0014_seed_redeem_command",
+      "breakpoints": true
     }
   ]
 }

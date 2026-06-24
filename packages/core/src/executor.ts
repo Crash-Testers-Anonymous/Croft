@@ -92,10 +92,15 @@ export async function runAction(
     ) {
       break;
     }
-    // points.redeem reports a linkedActionId when the redeemed item's fulfillment type is
-    // 'action_trigger' (see plugins/builtin.ts) — this is the executor side of actually running it,
-    // which the step itself can't do (it only has ActionStepContext, not ExecutorDeps/runActionById).
-    if (step.stepType === 'points.redeem' && chainDepth < MAX_ACTION_CHAIN_DEPTH) {
+    // points.redeem (dashboard-driven redemptions) and redeem.command (the !redeem chat command,
+    // which wraps the same repo.redeemStoreItem) both report a linkedActionId when the redeemed
+    // item's fulfillment type is 'action_trigger' (see plugins/builtin.ts) — this is the executor
+    // side of actually running it, which neither step can do itself (they only have
+    // ActionStepContext, not ExecutorDeps/runActionById).
+    if (
+      (step.stepType === 'points.redeem' || step.stepType === 'redeem.command') &&
+      chainDepth < MAX_ACTION_CHAIN_DEPTH
+    ) {
       const linkedActionId = (result.output as { linkedActionId?: unknown } | undefined)
         ?.linkedActionId;
       if (typeof linkedActionId === 'number') {
