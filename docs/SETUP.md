@@ -19,6 +19,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [8. AI personas (optional)](#8-ai-personas-optional)
 - [9. Run it — Kubernetes / Helm](#9-run-it--kubernetes--helm)
 - [10. Database migrations](#10-database-migrations)
+- [11. Built-in chat commands](#11-built-in-chat-commands)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -376,6 +377,65 @@ published to the host at all (see `docker-compose.yml`), so a bare
 `npm run db:migrate` on your host will always fail with
 `DATABASE_URL is not set` (or, if you set it manually, `postgres` won't
 resolve as a hostname outside the Compose network either way).
+
+## 11. Built-in chat commands
+
+A fresh install auto-seeds a set of ready-to-use chat commands on first boot
+— no dashboard setup required, they just work as soon as a platform is
+connected. Each is a normal action under the hood (Actions page → find it by
+name to customize wording, cooldown, or platform targeting), seeded once via
+a guarded database migration so deleting one on your instance doesn't bring
+it back on the next deploy. Anyone who deleted one, or whose instance
+predates a given command being added here, can re-add it with one click from
+the Commands page's **Starter commands** section.
+
+| Command | Who | What it does |
+|---|---|---|
+| `!commands` | everyone | Lists every enabled command |
+| `!quote`, `!quote <n>`, `!quote add <text>`, `!quote del <n>` | everyone (add/del typically restricted via the Actions page if you want) | Quote system — random quote, quote by number, add/remove |
+| `!8ball <question>` | everyone | Magic 8-ball |
+| `!balance` | everyone | Your points balance |
+| `!give <user> <amount>` | everyone | Gift points to another viewer |
+| `!top` | everyone | Points leaderboard |
+| `!roulette <amount>` | everyone | 50/50 wager, no house edge |
+| `!raid` | everyone | Chat-initiated hype message (not the platform raid event) |
+| `!uptime` | everyone | How long the stream has been live |
+| `!followage [@user]` | everyone | How long you (or `@user`) have followed — **Twitch only**, no equivalent public API exists on YouTube or TikTok |
+| `!accountage [@user]` | everyone | How old your (or `@user`'s) account is — Twitch and YouTube; the `@user` target only works on Twitch (see below) |
+| `!redeem [item name]` | everyone | No argument lists redeemable Rewards Store items; `!redeem <item>` redeems it |
+| `!songrequest <YouTube URL>` | everyone | Queues a song — plays through the TTS queue (so it never overlaps a TTS line or SFX) and shows in the media-request overlay |
+| `!skipsong` | **mod-only**, not auto-seeded | Skips whatever's currently playing (song, TTS line, or SFX) — add it yourself via the Actions/Commands page with a moderator-or-higher trigger, since every one-click starter command defaults to everyone-permission |
+| `!alerts on` / `!alerts off` | **mod-only** | Mutes/unmutes the alert-box overlay's popups & FX on the fly, without disconnecting the overlay |
+| `!permit <user>` | **mod-only** | Grants that viewer a one-time exemption from the link filter below |
+
+**Link filter** (not a `!command` — it fires on every chat message, seeded as
+its own action named "Link filter (!permit enforcement)"): any message
+containing a bare URL from a non-moderator gets deleted (where the platform
+supports it — see below) and the poster gets a chat warning, unless they were
+just `!permit`ted, which is consumed the moment they post one link. This is
+deliberately narrow — just URL detection — not the full auto-moderation rule
+engine (forbidden words, spam detection, etc.) planned for later; disable or
+edit this action from the Actions page if you don't want it.
+
+A few things worth knowing:
+
+- **`!followage`/`!accountage`'s `@user` targeting is Twitch-only.**
+  YouTube's `!accountage` only checks your own account — resolving someone
+  else's channel ID from a typed username needs a much costlier YouTube
+  `search.list` call, so it's intentionally not wired up.
+- **`!followage` needs a Twitch reconnect on any account connected before
+  this feature shipped.** It requires the `moderator:read:followers` scope;
+  an account authorized before that scope existed won't have it until you
+  reconnect via the Platforms page. Until then, `!followage` replies with a
+  friendly "couldn't check right now" instead of silently doing nothing.
+- **The link filter can only delete a message on platforms that expose a
+  message ID and a delete API** — currently Twitch and YouTube. On TikTok
+  (no public moderation API) the chat warning still fires, but the message
+  itself can't be removed.
+- **Mod-only commands need the poster to actually be recognized as a
+  moderator by the connector**, not just a Twitch/YouTube badge existing in
+  the abstract — this is read from the same chat event that carries the
+  message, no extra API call.
 
 ## Troubleshooting
 
