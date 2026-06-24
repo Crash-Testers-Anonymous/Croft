@@ -109,3 +109,138 @@ describe('twitch handleCommand — mod status gating', () => {
     expect(say).toHaveBeenCalledWith('hi');
   });
 });
+
+function fakeFollowageApiClient(opts: {
+  followDate?: Date | null;
+  creationDate?: Date | null;
+  userByName?: { id: string; displayName: string } | null;
+}) {
+  const getChannelFollowers = vi.fn(() =>
+    Promise.resolve({ data: opts.followDate ? [{ followDate: opts.followDate }] : [] }),
+  );
+  const getUserById = vi.fn(() =>
+    Promise.resolve(
+      opts.creationDate !== undefined && opts.creationDate !== null
+        ? { creationDate: opts.creationDate }
+        : null,
+    ),
+  );
+  const getUserByName = vi.fn(() => Promise.resolve(opts.userByName ?? null));
+  const inner = { channels: { getChannelFollowers }, users: { getUserById, getUserByName } };
+  const api = { ...inner, asUser: (_userId: string, fn: (ctx: typeof inner) => unknown) => fn(inner) };
+  return { api, getChannelFollowers, getUserById, getUserByName };
+}
+
+describe('twitch handleCommand — !followage / !accountage', () => {
+  const CALLER_PAYLOAD = { userId: 'caller1', username: 'caller_username' };
+
+  it('reports how long the caller has followed', async () => {
+    const followDate = new Date(Date.now() - 25 * 60 * 60 * 1000); // 1d 1h ago
+    const { api } = fakeFollowageApiClient({ followDate });
+    const say = vi.fn(() => Promise.resolve());
+    await handleCommand(
+      { target: 'twitch', type: 'twitch.followage', payload: CALLER_PAYLOAD } as never,
+      { broadcasterId: 'b1', moderatorId: 'b1', api: api as never, chat: { say } as never },
+    );
+    expect(say).toHaveBeenCalledWith('caller_username has followed for 1d 1h.');
+  });
+
+  it("reports not following when there's no follow record", async () => {
+    const { api } = fakeFollowageApiClient({ followDate: null });
+    const say = vi.fn(() => Promise.resolve());
+    await handleCommand(
+      { target: 'twitch', type: 'twitch.followage', payload: CALLER_PAYLOAD } as never,
+      { broadcasterId: 'b1', moderatorId: 'b1', api: api as never, chat: { say } as never },
+    );
+    expect(say).toHaveBeenCalledWith('caller_username is not following.');
+  });
+
+  it('resolves a mentioned username instead of the caller when targetUsername is given', async () => {
+    const followDate = new Date(Date.now() - 45 * 60_000); // 45m ago
+    const { api, getChannelFollowers, getUserByName } = fakeFollowageApiClient({
+      followDate,
+      userByName: { id: 'other1', displayName: 'OtherViewer' },
+    });
+    const say = vi.fn(() => Promise.resolve());
+    await handleCommand(
+      {
+        target: 'twitch',
+        type: 'twitch.followage',
+        payload: { ...CALLER_PAYLOAD, targetUsername: 'otherviewer' },
+      } as never,
+      { broadcasterId: 'b1', moderatorId: 'b1', api: api as never, chat: { say } as never },
+    );
+    expect(getUserByName).toHaveBeenCalledWith('otherviewer');
+    expect(getChannelFollowers).toHaveBeenCalledWith('b1', 'other1');
+    expect(say).toHaveBeenCalledWith('OtherViewer has followed for 45m.');
+  });
+
+  it('replies with an error instead of crashing when the mentioned username does not exist', async () => {
+    const { api, getChannelFollowers } = fakeFollowageApiClient({ userByName: null });
+    const say = vi.fn(() => Promise.resolve());
+    await handleCommand(
+      {
+        target: 'twitch',
+        type: 'twitch.followage',
+        payload: { ...CALLER_PAYLOAD, targetUsername: 'nobody' },
+      } as never,
+      { broadcasterId: 'b1', moderatorId: 'b1', api: api as never, chat: { say } as never },
+    );
+    expect(say).toHaveBeenCalledWith('No Twitch user named nobody.');
+    expect(getChannelFollowers).not.toHaveBeenCalled();
+  });
+
+  it("reports the caller's account age", async () => {
+    const creationDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000); // 2d ago
+    const { api } = fakeFollowageApiClient({ creationDate });
+    const say = vi.fn(() => Promise.resolve());
+    await handleCommand(
+      { target: 'twitch', type: 'twitch.accountage', payload: CALLER_PAYLOAD } as never,
+      { broadcasterId: 'b1', moderatorId: 'b1', api: api as never, chat: { say } as never },
+    );
+    expect(say).toHaveBeenCalledWith("caller_username's account is 2d old.");
+  });
+
+  it('replies with a friendly error instead of dropping silently when getChannelFollowers fails (e.g. a token missing moderator:read:followers)', async () => {
+    const getChannelFollowers = vi.fn(() => Promise.reject(new Error('missing scope')));
+    const api = {
+      channels: { getChannelFollowers },
+      users: { getUserById: vi.fn(), getUserByName: vi.fn() },
+      asUser: (_userId: string, fn: (ctx: unknown) => unknown) =>
+        fn({ channels: { getChannelFollowers } }),
+    };
+    const say = vi.fn(() => Promise.resolve());
+    await handleCommand(
+      { target: 'twitch', type: 'twitch.followage', payload: CALLER_PAYLOAD } as never,
+      { broadcasterId: 'b1', moderatorId: 'b1', api: api as never, chat: { say } as never },
+    );
+    expect(say).toHaveBeenCalledWith("Couldn't check followage right now — try again in a bit.");
+  });
+
+  it('replies with a friendly error instead of dropping silently when getUserById fails', async () => {
+    const getUserById = vi.fn(() => Promise.reject(new Error('boom')));
+    const api = {
+      channels: { getChannelFollowers: vi.fn() },
+      users: { getUserById, getUserByName: vi.fn() },
+      asUser: (_userId: string, fn: (ctx: unknown) => unknown) => fn({}),
+    };
+    const say = vi.fn(() => Promise.resolve());
+    await handleCommand(
+      { target: 'twitch', type: 'twitch.accountage', payload: CALLER_PAYLOAD } as never,
+      { broadcasterId: 'b1', moderatorId: 'b1', api: api as never, chat: { say } as never },
+    );
+    expect(say).toHaveBeenCalledWith(
+      "Couldn't check account age right now — try again in a bit.",
+    );
+  });
+
+  it('throws if chat is not connected (matches chat.send behavior)', async () => {
+    const { api } = fakeFollowageApiClient({});
+    await expect(
+      handleCommand(
+        { target: 'twitch', type: 'twitch.followage', payload: CALLER_PAYLOAD } as never,
+        { broadcasterId: 'b1', moderatorId: 'b1', api: api as never, chat: null },
+      ),
+    ).rejects.toThrow('chat not connected');
+  });
+});

@@ -250,4 +250,41 @@ describe('runActionById recursive/self-referencing linked actions', () => {
     // to no guard at all, this test will hang and time out instead of silently passing.
     expect(executions).toBe(6);
   });
+
+  it('redeem.command (the !redeem chat command) chains a linked action the same way points.redeem does', async () => {
+    const LINKED_ACTION_ID = 43;
+    let linkedRan = false;
+    const redeemStep: ActionStep = {
+      type: 'redeem.command',
+      schema: {},
+      execute: async () => ({ ok: true, output: { linkedActionId: LINKED_ACTION_ID } }),
+    };
+    if (!actionStepRegistry.has('redeem.command')) {
+      registerActionStep(
+        { name: 'redeem.command', type: 'action-step', version: '1.0.0', entry: 'index.js' },
+        redeemStep,
+      );
+    }
+    const linkedName = registerStep(async () => {
+      linkedRan = true;
+      return { ok: true };
+    });
+
+    vi.spyOn(repo, 'loadActionSteps').mockResolvedValue([
+      { id: 1, actionId: LINKED_ACTION_ID, position: 0, stepType: linkedName, params: {} },
+    ] as never);
+
+    const deps = {
+      db: fakeSelfDb({ id: 100, name: 'trigger-redeem' }),
+      publisher: {} as Redis,
+    };
+
+    await runAction(
+      { id: 100, name: 'trigger-redeem', steps: [{ stepType: 'redeem.command', params: {} }] as never },
+      makeEvent(),
+      deps,
+    );
+
+    expect(linkedRan).toBe(true);
+  });
 });

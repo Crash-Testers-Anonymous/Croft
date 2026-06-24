@@ -4,7 +4,7 @@
  * COMMANDS_CHANNEL/OutboundCommand now come from @streamtool/shared —
  * canonicalized there by PR #3, which has merged to main.
  */
-import { COMMANDS_CHANNEL, createLogger, type OutboundCommand } from '@streamtool/shared';
+import { COMMANDS_CHANNEL, createLogger, formatDuration, type OutboundCommand } from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import type { Redis } from 'ioredis';
 import * as api from './api.js';
@@ -44,6 +44,28 @@ export interface CommandDeps {
   moderatorId: string;
   api: ApiClient;
   chat: TwitchChatClient | null;
+}
+
+/** Shared by twitch.followage/twitch.accountage — payload always carries the caller's own
+ * userId/username (core doesn't have a Twitch username→id lookup, so it can't resolve a
+ * "!followage <otheruser>" mention itself); an optional targetUsername resolves someone else via
+ * Helix here instead. Returns null (having already replied in chat) when a requested username
+ * doesn't exist. */
+async function resolveTarget(
+  apiClient: ApiClient,
+  chat: TwitchChatClient,
+  payload: Record<string, unknown>,
+): Promise<{ id: string; label: string } | null> {
+  const requestedUsername = payload.targetUsername ? String(payload.targetUsername) : undefined;
+  if (!requestedUsername) {
+    return { id: String(payload.userId), label: String(payload.username) };
+  }
+  const user = await apiClient.users.getUserByName(requestedUsername);
+  if (!user) {
+    await chat.say(`No Twitch user named ${requestedUsername}.`);
+    return null;
+  }
+  return { id: user.id, label: user.displayName };
 }
 
 export function subscribeToCommands(subscriber: Redis, deps: CommandDeps): void {
@@ -184,6 +206,49 @@ export async function handleCommand(command: OutboundCommand, deps: CommandDeps)
         String(payload.title),
         (payload.choices as string[]) ?? [],
         Number(payload.durationSeconds ?? 120),
+      );
+      return;
+    }
+    case 'twitch.followage': {
+      if (!chat) throw new Error('chat not connected');
+      const target = await resolveTarget(apiClient, chat, payload);
+      if (!target) return; // resolveTarget already replied — unknown username
+      let followDate: Date | null;
+      try {
+        followDate = await api.getFollowDate(apiClient, broadcasterId, moderatorId, target.id);
+      } catch (err) {
+        // Most likely cause: the connected account's token predates moderator:read:followers
+        // being added to TWITCH_SCOPES — it needs reconnecting via the Platforms page for this
+        // to work. Replying (rather than silently dropping, like an uncaught throw here would)
+        // matters because the alternative is a viewer typing !followage and the bot saying
+        // nothing at all, with no visible sign anything went wrong.
+        log.error('twitch.followage: getFollowDate failed', { error: err });
+        await chat.say("Couldn't check followage right now — try again in a bit.");
+        return;
+      }
+      await chat.say(
+        followDate
+          ? `${target.label} has followed for ${formatDuration(Date.now() - followDate.getTime())}.`
+          : `${target.label} is not following.`,
+      );
+      return;
+    }
+    case 'twitch.accountage': {
+      if (!chat) throw new Error('chat not connected');
+      const target = await resolveTarget(apiClient, chat, payload);
+      if (!target) return;
+      let created: Date | null;
+      try {
+        created = await api.getUserCreationDate(apiClient, target.id);
+      } catch (err) {
+        log.error('twitch.accountage: getUserCreationDate failed', { error: err });
+        await chat.say("Couldn't check account age right now — try again in a bit.");
+        return;
+      }
+      await chat.say(
+        created
+          ? `${target.label}'s account is ${formatDuration(Date.now() - created.getTime())} old.`
+          : `Could not look up ${target.label}'s account.`,
       );
       return;
     }

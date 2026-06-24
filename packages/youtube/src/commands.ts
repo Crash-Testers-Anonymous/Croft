@@ -3,13 +3,14 @@
  * service owns every direct YouTube API call, inbound and outbound — core
  * never talks to YouTube directly.
  */
-import { createLogger, type OutboundCommand } from '@streamtool/shared';
+import { createLogger, formatDuration, type OutboundCommand } from '@streamtool/shared';
 import type { BanManager } from './ban-manager.js';
 import type { GoogleAccountAuth } from './google-auth.js';
 import type { YoutubeChatPoller } from './poller.js';
 import type { ChatSendLimiter } from './rate-limiter.js';
 import {
   deleteLiveChatMessage,
+  getChannelCreationDate,
   insertLiveChatBan,
   insertLiveChatMessage,
   updateStreamInfo,
@@ -100,6 +101,39 @@ export function createCommandHandler(
           return;
         }
         await deleteLiveChatMessage(deps.streamerAuth.youtube, messageId);
+        return;
+      }
+
+      case 'youtube.accountage': {
+        // Self-only for now — unlike Twitch's getUserByName, resolving a mentioned display name
+        // to a channelId needs a separate (quota-costlier) search.list call; source.userId is
+        // already the channelId (see events.ts's normalizeChat), so the caller checking their
+        // own account needs no extra lookup at all.
+        const liveChatId = deps.poller.currentLiveChatId;
+        const userId = String(command.payload.userId ?? '');
+        const username = String(command.payload.username ?? userId);
+        if (!liveChatId || !userId) {
+          log.warn('youtube.accountage dropped — no active live chat or missing userId');
+          return;
+        }
+        let created: Date | null;
+        try {
+          created = await getChannelCreationDate(deps.streamerAuth.youtube, userId);
+        } catch (err) {
+          log.error('youtube.accountage: getChannelCreationDate failed', { error: err });
+          deps.sendLimiter.enqueue(() =>
+            insertLiveChatMessage(
+              senderAuth.youtube,
+              liveChatId,
+              "Couldn't check account age right now — try again in a bit.",
+            ),
+          );
+          return;
+        }
+        const message = created
+          ? `${username}'s account is ${formatDuration(Date.now() - created.getTime())} old.`
+          : `Could not look up ${username}'s account.`;
+        deps.sendLimiter.enqueue(() => insertLiveChatMessage(senderAuth.youtube, liveChatId, message));
         return;
       }
 

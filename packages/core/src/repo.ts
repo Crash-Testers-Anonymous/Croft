@@ -337,6 +337,21 @@ export async function listStoreItems(db: Database) {
   return db.select().from(redemptionStoreItems).where(eq(redemptionStoreItems.enabled, true));
 }
 
+/** For the `!redeem <item name>` chat command, which only has a typed name to go on — the
+ * Rewards Store page (and everything else) addresses items by id. Case-insensitive exact match,
+ * not a substring search: "Song Skip" shouldn't also match "Song Request" and redeem the wrong
+ * (possibly costlier) item just because a viewer's typing was close. */
+export async function findStoreItemByName(db: Database, name: string) {
+  const [item] = await db
+    .select()
+    .from(redemptionStoreItems)
+    .where(and(eq(redemptionStoreItems.enabled, true), ilike(redemptionStoreItems.name, name)))
+    .limit(1);
+  // Ternary, not `item ?? null` — see findLoyaltyAccountByUsername's identical comment above for
+  // why `??` silently collapses the inferred return type to non-nullable here.
+  return item ? item : null;
+}
+
 /**
  * Runs the whole redeem as one transaction. The balance deduction is a
  * conditional UPDATE (`WHERE balance >= cost`) rather than a separate

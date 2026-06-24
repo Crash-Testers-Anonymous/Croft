@@ -43,9 +43,100 @@ function lastChatMessage(): string {
   return command.payload.message;
 }
 
+/** stream.followage/stream.accountage don't reply in chat themselves — they publish an
+ * OutboundCommand of a platform-specific type (twitch.followage, youtube.accountage, ...) for
+ * that platform's own service to answer. This decodes the full command, not just a chat message. */
+function lastPublishedCommand(): { target: string; type: string; payload: Record<string, unknown> } {
+  const lastCall = publish.mock.calls.at(-1);
+  if (!lastCall) throw new Error('publisher.publish was never called');
+  return JSON.parse(lastCall[1] as string);
+}
+
 beforeEach(() => {
   publish.mockClear();
   vi.restoreAllMocks();
+});
+
+describe('redeem.command', () => {
+  const step = actionStepRegistry.get('redeem.command')!;
+
+  it('lists redeemable items when called with no arguments', async () => {
+    vi.spyOn(repo, 'listStoreItems').mockResolvedValue([
+      { id: 1, name: 'Song Skip', cost: 50, description: null, enabled: true, fulfillmentType: 'manual', linkedActionId: null },
+      { id: 2, name: 'Shoutout', cost: 100, description: null, enabled: true, fulfillmentType: 'manual', linkedActionId: null },
+    ] as never);
+    await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(lastChatMessage()).toBe('Redeemable: Song Skip (50), Shoutout (100)');
+  });
+
+  it('reports when there is nothing redeemable yet', async () => {
+    vi.spyOn(repo, 'listStoreItems').mockResolvedValue([]);
+    await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(lastChatMessage()).toBe('No redeemable items right now.');
+  });
+
+  it('reports when the named item does not exist', async () => {
+    vi.spyOn(repo, 'findStoreItemByName').mockResolvedValue(null);
+    const redeemSpy = vi.spyOn(repo, 'redeemStoreItem');
+    await step.execute(makeContext(makeEvent({ data: { args: ['Nonexistent', 'Item'] } })), {});
+    expect(redeemSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe(
+      'No item named "Nonexistent Item". Type !redeem to see what\'s available.',
+    );
+  });
+
+  it('reports a redemption failure (e.g. insufficient points) without crashing', async () => {
+    vi.spyOn(repo, 'findStoreItemByName').mockResolvedValue({
+      id: 1,
+      name: 'Song Skip',
+      cost: 50,
+      description: null,
+      enabled: true,
+      fulfillmentType: 'manual',
+      linkedActionId: null,
+    } as never);
+    vi.spyOn(repo, 'redeemStoreItem').mockResolvedValue({ ok: false, error: 'Insufficient points.' });
+    await step.execute(makeContext(makeEvent({ data: { args: ['Song', 'Skip'] } })), {});
+    expect(lastChatMessage()).toBe('Insufficient points.');
+  });
+
+  it('confirms a successful redemption', async () => {
+    const item = {
+      id: 1,
+      name: 'Song Skip',
+      cost: 50,
+      description: null,
+      enabled: true,
+      fulfillmentType: 'manual' as const,
+      linkedActionId: null,
+    };
+    vi.spyOn(repo, 'findStoreItemByName').mockResolvedValue(item as never);
+    const redeemSpy = vi.spyOn(repo, 'redeemStoreItem').mockResolvedValue({ ok: true, item });
+    await step.execute(
+      makeContext(
+        makeEvent({ source: { userId: 'u1', username: 'redeemer', displayName: 'Redeemer' }, data: { args: ['Song', 'Skip'] } }),
+      ),
+      {},
+    );
+    expect(redeemSpy).toHaveBeenCalledWith(fakeDb, 1, 'tiktok', 'u1', 'redeemer');
+    expect(lastChatMessage()).toBe('redeemer redeemed Song Skip!');
+  });
+
+  it('reports a linkedActionId (for the executor to chain) when the item fulfillment is action_trigger', async () => {
+    const item = {
+      id: 1,
+      name: 'Sound Alert',
+      cost: 25,
+      description: null,
+      enabled: true,
+      fulfillmentType: 'action_trigger' as const,
+      linkedActionId: 99,
+    };
+    vi.spyOn(repo, 'findStoreItemByName').mockResolvedValue(item as never);
+    vi.spyOn(repo, 'redeemStoreItem').mockResolvedValue({ ok: true, item });
+    const result = await step.execute(makeContext(makeEvent({ data: { args: ['Sound', 'Alert'] } })), {});
+    expect(result.output).toEqual({ linkedActionId: 99 });
+  });
 });
 
 describe('quote.command', () => {
@@ -282,5 +373,94 @@ describe('game.raid', () => {
   it('falls back to a targetless hype message with no argument', async () => {
     await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
     expect(lastChatMessage()).toBe('🚨 someviewer is starting a raid! 🚨');
+  });
+});
+
+describe('stream.uptime', () => {
+  const step = actionStepRegistry.get('stream.uptime')!;
+
+  it('reports how long the platform has been live', async () => {
+    vi.spyOn(repo, 'getOpenSessionStartedAt').mockResolvedValue(
+      new Date(Date.now() - 90 * 60_000),
+    );
+    await step.execute(makeContext(makeEvent({ platform: 'twitch' })), {});
+    expect(lastChatMessage()).toBe('Live for 1h 30m.');
+  });
+
+  it('reports not live when there is no open session for this platform', async () => {
+    vi.spyOn(repo, 'getOpenSessionStartedAt').mockResolvedValue(null);
+    await step.execute(makeContext(makeEvent({ platform: 'twitch' })), {});
+    expect(lastChatMessage()).toMatch(/^Not currently live/);
+  });
+});
+
+describe('stream.followage', () => {
+  const step = actionStepRegistry.get('stream.followage')!;
+
+  it('dispatches a twitch.followage OutboundCommand carrying the caller identity', async () => {
+    await step.execute(
+      makeContext(
+        makeEvent({
+          platform: 'twitch',
+          source: { userId: 'u9', username: 'someviewer', displayName: 'SomeViewer' },
+          data: { args: [] },
+        }),
+      ),
+      {},
+    );
+    const command = lastPublishedCommand();
+    expect(command.target).toBe('twitch');
+    expect(command.type).toBe('twitch.followage');
+    expect(command.payload).toEqual({ userId: 'u9', username: 'someviewer' });
+  });
+
+  it('includes a stripped @mention as targetUsername when one was typed', async () => {
+    await step.execute(
+      makeContext(makeEvent({ platform: 'twitch', data: { args: ['@otherviewer'] } })),
+      {},
+    );
+    expect(lastPublishedCommand().payload.targetUsername).toBe('otherviewer');
+  });
+
+  it('replies directly (no dispatch) on a platform other than Twitch', async () => {
+    await step.execute(makeContext(makeEvent({ platform: 'tiktok' })), {});
+    expect(lastChatMessage()).toBe('Followage is only available on Twitch right now.');
+  });
+});
+
+describe('stream.accountage', () => {
+  const step = actionStepRegistry.get('stream.accountage')!;
+
+  it('dispatches twitch.accountage on Twitch, with an optional target', async () => {
+    await step.execute(
+      makeContext(makeEvent({ platform: 'twitch', data: { args: ['@otherviewer'] } })),
+      {},
+    );
+    const command = lastPublishedCommand();
+    expect(command.target).toBe('twitch');
+    expect(command.type).toBe('twitch.accountage');
+    expect(command.payload.targetUsername).toBe('otherviewer');
+  });
+
+  it('dispatches youtube.accountage on YouTube, ignoring any target arg', async () => {
+    await step.execute(
+      makeContext(
+        makeEvent({
+          platform: 'youtube',
+          source: { userId: 'channel1', username: 'channel1', displayName: 'Someone' },
+          data: { args: ['@otherviewer'] },
+        }),
+      ),
+      {},
+    );
+    const command = lastPublishedCommand();
+    expect(command.target).toBe('youtube');
+    expect(command.type).toBe('youtube.accountage');
+    expect(command.payload).toEqual({ userId: 'channel1', username: 'channel1' });
+  });
+
+  it('replies directly (no dispatch) on a platform with no account-age support', async () => {
+    await step.execute(makeContext(makeEvent({ platform: 'tiktok' })), {});
+    expect(lastChatMessage()).toBe('Account age is only available on Twitch and YouTube right now.');
   });
 });
