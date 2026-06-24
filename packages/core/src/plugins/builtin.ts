@@ -506,6 +506,73 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
     },
   });
 
+  // Unlike every other builtin step, these two don't answer in chat themselves — only the
+  // platform service (twitch, youtube) holds the OAuth token needed to actually call
+  // Get Channel Followers / Get Users / channels.list, so this just forwards the caller's
+  // identity (and an optional @mentioned target from chat args) as an OutboundCommand and lets
+  // packages/twitch/src/commands.ts (or youtube's) look up the answer and reply directly.
+  registerActionStep(manifest('stream.followage'), {
+    type: 'stream.followage',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      if (context.event.platform !== 'twitch') {
+        await sendChatMessage(
+          publisher,
+          undefined,
+          context.event.platform,
+          'Followage is only available on Twitch right now.',
+        );
+        return { ok: true };
+      }
+      const args = commandArgs(context.event);
+      const targetUsername = args[0] ? args[0].replace(/^@/, '') : undefined;
+      await publishCommand(publisher, {
+        target: CONNECTOR_BY_PLATFORM.twitch!,
+        type: 'twitch.followage',
+        payload: {
+          userId: context.event.source.userId,
+          username: context.event.source.username,
+          ...(targetUsername ? { targetUsername } : {}),
+        },
+      });
+      return { ok: true };
+    },
+  });
+
+  registerActionStep(manifest('stream.accountage'), {
+    type: 'stream.accountage',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      const platform = context.event.platform;
+      if (platform !== 'twitch' && platform !== 'youtube') {
+        await sendChatMessage(
+          publisher,
+          undefined,
+          platform,
+          'Account age is only available on Twitch and YouTube right now.',
+        );
+        return { ok: true };
+      }
+      const args = commandArgs(context.event);
+      // YouTube's handler only supports checking your own account (see its own doc comment on
+      // why resolving a mentioned username needs a costlier search.list call) — a target arg is
+      // silently ignored there rather than erroring, same as Twitch falling back to the caller
+      // when no target was typed.
+      const targetUsername =
+        platform === 'twitch' && args[0] ? args[0].replace(/^@/, '') : undefined;
+      await publishCommand(publisher, {
+        target: CONNECTOR_BY_PLATFORM[platform]!,
+        type: platform === 'twitch' ? 'twitch.accountage' : 'youtube.accountage',
+        payload: {
+          userId: context.event.source.userId,
+          username: context.event.source.username,
+          ...(targetUsername ? { targetUsername } : {}),
+        },
+      });
+      return { ok: true };
+    },
+  });
+
   registerActionStep(manifest('delay'), {
     type: 'delay',
     schema: { type: 'object', properties: { ms: { type: 'number' } } },

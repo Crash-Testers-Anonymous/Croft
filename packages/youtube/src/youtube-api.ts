@@ -127,6 +127,20 @@ export async function deleteLiveChatBan(youtube: youtube_v3.Youtube, banId: stri
   await youtube.liveChatBans.delete({ id: banId });
 }
 
+// --- Channel lookup (!accountage) ---
+
+/** A YouTube chat event's source.userId is already the channelId (see events.ts's normalizeChat
+ * — `author?.channelId`), so this needs no separate username→id resolution the way Twitch's
+ * getFollowDate/getUserCreationDate do. */
+export async function getChannelCreationDate(
+  youtube: youtube_v3.Youtube,
+  channelId: string,
+): Promise<Date | null> {
+  const res = await youtube.channels.list({ part: ['snippet'], id: [channelId] });
+  const publishedAt = res.data.items?.[0]?.snippet?.publishedAt;
+  return publishedAt ? new Date(publishedAt) : null;
+}
+
 // --- Stream info (title/description live on the broadcast; category lives on the underlying video) ---
 
 export interface StreamInfoUpdate {

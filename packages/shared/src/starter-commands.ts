@@ -1,14 +1,16 @@
 /**
  * The built-in chat commands core ships an action step for (quote system, points
- * balance/give/leaderboard, chat games, !uptime, !commands). Single source of truth for two
- * consumers that must never drift apart:
- *   - packages/core/src/seed.ts seeds these automatically on a fresh install's first boot (no
- *     actions exist yet), so a brand-new instance — a new streamer's setup, or this repo's own
- *     `docker compose up` on an empty volume — gets them working out of the box instead of
- *     requiring someone to click through the Dashboard once per install.
- *   - packages/dashboard's Commands page "Starter commands" section still offers the same list
- *     as one-click adds for anyone who deleted one, or whose instance predates a given entry
- *     being added here.
+ * balance/give/leaderboard, chat games, !uptime, !followage, !accountage, !commands). Single
+ * source of truth for two consumers that must never drift apart:
+ *   - packages/db/drizzle's numbered "seed_starter_commands"-style migrations insert these as
+ *     real actions/triggers/action_steps rows on first boot (see 0012_seed_starter_commands.sql),
+ *     guarded per-command by name so a fresh install gets them automatically and re-running a
+ *     migration against an instance that already has some is a no-op. A later addition to this
+ *     list needs its own new migration to actually seed it — adding an entry here alone does not
+ *     retroactively seed existing instances.
+ *   - packages/dashboard's Commands page "Starter commands" section offers the same list as
+ *     one-click adds for anyone who deleted one, or whose instance predates a given entry being
+ *     added here (and its matching migration).
  */
 export const STARTER_COMMANDS: Record<
   string,
@@ -46,5 +48,15 @@ export const STARTER_COMMANDS: Record<
     command: 'uptime',
     stepType: 'stream.uptime',
     label: '!uptime — how long the stream has been live',
+  },
+  followage: {
+    command: 'followage',
+    stepType: 'stream.followage',
+    label: '!followage — how long you (or @user) have followed on Twitch',
+  },
+  accountage: {
+    command: 'accountage',
+    stepType: 'stream.accountage',
+    label: "!accountage — how old your (or @user's, Twitch only) account is",
   },
 };
