@@ -64,4 +64,12 @@ export const STARTER_COMMANDS: Record<
     stepType: 'redeem.command',
     label: '!redeem — spend points on a Rewards Store item, or list them with no argument',
   },
+  songrequest: {
+    command: 'songrequest',
+    stepType: 'song.request',
+    label: "!songrequest — queue a YouTube URL (plays via TTS's queue + the media-request overlay)",
+  },
+  // song.skip (!skipsong) is deliberately NOT here — every starter command defaults to
+  // everyone-permission, and a skip command shouldn't. Wire it up via the Actions/Commands page
+  // with a moderator-or-higher trigger permission if you want it.
 };
