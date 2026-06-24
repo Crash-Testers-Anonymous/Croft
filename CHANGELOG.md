@@ -1,3 +1,7 @@
+### Version 0.1.16
+
+- Merge pull request 'docs(setup): document built-in chat commands and link filter' (#45) from claude/project-agent-breakdown-71db3e into main
+
 ### Version 0.1.15
 
 - Merge pull request '!songrequest and mod-only !skipsong' (#43) from claude/project-agent-breakdown-71db3e into main
