@@ -765,3 +765,221 @@ describe('counter.increment / counter.decrement / counter.reset / counter.get', 
     expect(lastChatMessage()).toBe('Deaths: 4');
   });
 });
+
+describe('command.manage', () => {
+  const step = actionStepRegistry.get('command.manage')!;
+  // command.manage bypasses repo.ts and operates on actions/triggers/actionSteps directly (same
+  // tables http.ts's /actions* routes use) — fakeDb needs real insert/update/delete chains for
+  // this one step, unlike every other suite here which only ever mocks repo.* functions.
+  const mutableDb = fakeDb as unknown as {
+    insert: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+  };
+
+  function fakeInsert(returningRows: unknown[] = []) {
+    return vi.fn(() => ({
+      values: vi.fn(() => ({ returning: vi.fn(async () => returningRows) })),
+    }));
+  }
+
+  function fakeUpdate() {
+    const setSpy = vi.fn(() => ({ where: vi.fn(async () => undefined) }));
+    return { update: vi.fn(() => ({ set: setSpy })), setSpy };
+  }
+
+  function fakeDelete() {
+    const whereSpy = vi.fn(async () => undefined);
+    return { del: vi.fn(() => ({ where: whereSpy })), whereSpy };
+  }
+
+  function commandRow(id: number, name: string, level: 'everyone' | 'moderator' = 'everyone') {
+    const children: unknown[] = [
+      { kind: 'clause', clause: { kind: 'eventType', values: ['chat.command'] } },
+      { kind: 'clause', clause: { kind: 'keyword', field: 'command', pattern: name } },
+    ];
+    if (level !== 'everyone') {
+      children.push({ kind: 'clause', clause: { kind: 'userLevel', min: level } });
+    }
+    return {
+      id,
+      name: `!${name}`,
+      enabled: true,
+      description: null,
+      trigger: {
+        id: id + 1000,
+        conditionTree: { kind: 'and', children },
+        cooldownMs: 0,
+        cooldownScope: 'global',
+      },
+    };
+  }
+
+  it('add rejects usage with no reply text', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([]);
+    mutableDb.insert = fakeInsert();
+    await step.execute(makeContext(makeEvent({ data: { args: ['add', 'hype'] } })), {});
+    expect(mutableDb.insert).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toMatch(/^Usage: !command/);
+  });
+
+  it('add creates the action/trigger/step and confirms', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([]);
+    mutableDb.insert = fakeInsert([{ id: 42 }]);
+    await step.execute(
+      makeContext(makeEvent({ data: { args: ['add', 'hype', 'LETS', 'GO'] } })),
+      {},
+    );
+    expect(mutableDb.insert).toHaveBeenCalledTimes(3); // action, trigger, step
+    expect(lastChatMessage()).toBe('Added !hype.');
+  });
+
+  it('add refuses to create a duplicate', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([
+      commandRow(1, 'hype') as never,
+    ]);
+    mutableDb.insert = fakeInsert();
+    await step.execute(
+      makeContext(makeEvent({ data: { args: ['add', 'hype', 'LETS', 'GO'] } })),
+      {},
+    );
+    expect(mutableDb.insert).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('!hype already exists.');
+  });
+
+  it('edit updates a simple chat.send command', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([
+      commandRow(1, 'hype') as never,
+    ]);
+    vi.spyOn(repo, 'loadActionSteps').mockResolvedValue([
+      { id: 7, actionId: 1, position: 0, stepType: 'chat.send', params: { message: 'old' } },
+    ] as never);
+    const { update, setSpy } = fakeUpdate();
+    mutableDb.update = update;
+    await step.execute(
+      makeContext(makeEvent({ data: { args: ['edit', 'hype', 'NEW', 'TEXT'] } })),
+      {},
+    );
+    expect(setSpy).toHaveBeenCalledWith({ params: { message: 'NEW TEXT' } });
+    expect(lastChatMessage()).toBe('Updated !hype.');
+  });
+
+  it('edit refuses a command that is not a simple chat.send step', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([
+      commandRow(1, 'redeem') as never,
+    ]);
+    vi.spyOn(repo, 'loadActionSteps').mockResolvedValue([
+      { id: 7, actionId: 1, position: 0, stepType: 'redeem.command', params: {} },
+    ] as never);
+    const { update } = fakeUpdate();
+    mutableDb.update = update;
+    await step.execute(makeContext(makeEvent({ data: { args: ['edit', 'redeem', 'x'] } })), {});
+    expect(update).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toMatch(/isn't a simple text-reply command/);
+  });
+
+  it('edit reports when the command does not exist', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([]);
+    await step.execute(makeContext(makeEvent({ data: { args: ['edit', 'nope', 'x'] } })), {});
+    expect(lastChatMessage()).toBe('No command named !nope.');
+  });
+
+  it('remove deletes a simple chat.send command', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([
+      commandRow(1, 'hype') as never,
+    ]);
+    vi.spyOn(repo, 'loadActionSteps').mockResolvedValue([
+      { id: 7, actionId: 1, position: 0, stepType: 'chat.send', params: {} },
+    ] as never);
+    const { del, whereSpy } = fakeDelete();
+    mutableDb.delete = del;
+    await step.execute(makeContext(makeEvent({ data: { args: ['remove', 'hype'] } })), {});
+    expect(whereSpy).toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('Removed !hype.');
+  });
+
+  it('cooldown updates the trigger cooldownMs', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([
+      commandRow(1, 'hype') as never,
+    ]);
+    const { update, setSpy } = fakeUpdate();
+    mutableDb.update = update;
+    await step.execute(makeContext(makeEvent({ data: { args: ['cooldown', 'hype', '10'] } })), {});
+    expect(setSpy).toHaveBeenCalledWith({ cooldownMs: 10000 });
+    expect(lastChatMessage()).toBe('!hype cooldown set to 10s.');
+  });
+
+  it('permission adds a userLevel clause to the existing tree', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([
+      commandRow(1, 'hype') as never,
+    ]);
+    const { update, setSpy } = fakeUpdate();
+    mutableDb.update = update;
+    await step.execute(
+      makeContext(makeEvent({ data: { args: ['permission', 'hype', 'moderator'] } })),
+      {},
+    );
+    expect(setSpy).toHaveBeenCalledWith({
+      conditionTree: {
+        kind: 'and',
+        children: [
+          { kind: 'clause', clause: { kind: 'eventType', values: ['chat.command'] } },
+          { kind: 'clause', clause: { kind: 'keyword', field: 'command', pattern: 'hype' } },
+          { kind: 'clause', clause: { kind: 'userLevel', min: 'moderator' } },
+        ],
+      },
+    });
+    expect(lastChatMessage()).toBe('!hype permission set to moderator.');
+  });
+
+  it('permission back to everyone removes the userLevel clause', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([
+      commandRow(1, 'hype', 'moderator') as never,
+    ]);
+    const { update, setSpy } = fakeUpdate();
+    mutableDb.update = update;
+    await step.execute(
+      makeContext(makeEvent({ data: { args: ['permission', 'hype', 'everyone'] } })),
+      {},
+    );
+    expect(setSpy).toHaveBeenCalledWith({
+      conditionTree: {
+        kind: 'and',
+        children: [
+          { kind: 'clause', clause: { kind: 'eventType', values: ['chat.command'] } },
+          { kind: 'clause', clause: { kind: 'keyword', field: 'command', pattern: 'hype' } },
+        ],
+      },
+    });
+  });
+
+  it('permission rejects an invalid level', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([
+      commandRow(1, 'hype') as never,
+    ]);
+    const { update } = fakeUpdate();
+    mutableDb.update = update;
+    await step.execute(
+      makeContext(makeEvent({ data: { args: ['permission', 'hype', 'nonsense'] } })),
+      {},
+    );
+    expect(update).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toMatch(/^Usage: !command/);
+  });
+
+  it('enable and disable toggle the action', async () => {
+    vi.spyOn(repo, 'loadAllEventActionsWithTriggers').mockResolvedValue([
+      commandRow(1, 'hype') as never,
+    ]);
+    const { update, setSpy } = fakeUpdate();
+    mutableDb.update = update;
+    await step.execute(makeContext(makeEvent({ data: { args: ['disable', 'hype'] } })), {});
+    expect(setSpy).toHaveBeenCalledWith({ enabled: false });
+    expect(lastChatMessage()).toBe('!hype disabled.');
+  });
+
+  it('replies with usage for an unrecognized subcommand', async () => {
+    await step.execute(makeContext(makeEvent({ data: { args: ['frobnicate'] } })), {});
+    expect(lastChatMessage()).toMatch(/^Usage: !command/);
+  });
+});

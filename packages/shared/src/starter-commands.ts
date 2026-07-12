@@ -93,4 +93,11 @@ export const STARTER_COMMANDS: Record<
   // chat.link_guard (the enforcement half of !permit) is NOT a starter command — it isn't
   // !command-triggered, it fires on every chat.message. Seeded by its own migration instead;
   // see 0016_seed_alerts_permit_commands.sql.
+  command: {
+    command: 'command',
+    stepType: 'command.manage',
+    label:
+      '!command add|edit|remove|cooldown|permission|enable|disable — mod-only, manage simple text-reply commands from chat',
+    minLevel: 'moderator',
+  },
 };
