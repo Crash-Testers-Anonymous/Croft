@@ -34,6 +34,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   ],
   'chat-box': ['chat.message', 'chat.command'],
   'media-request': [], // driven entirely by overlay.trigger commands, not StreamEvents
+  counter: [], // same — driven by counter.increment/decrement/reset action steps' overlay.trigger
   'heart-rate': ['heartrate.update'],
   'sub-train': [
     'hypetrain.begin',
@@ -77,6 +78,7 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     'emote-wall': { type: 'chat.message', data: {} },
     'heart-rate': { type: 'heartrate.update', data: { bpm: 92 } },
     'tip-cup': { type: 'tip-cup.update', data: { total: 42, goal: 100, unitLabel: '$' } },
+    counter: { type: 'counter.update', data: { counterId: 0, name: 'Deaths', value: 7 } },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {

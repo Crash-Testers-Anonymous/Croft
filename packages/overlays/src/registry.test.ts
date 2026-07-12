@@ -4,8 +4,11 @@ import { BUILTIN_EVENT_TYPES, DEFAULT_TEST_EVENTS } from './registry.js';
 // tip-cup's own StreamEvent allowlist covers the monetary events that drive its internal total
 // (cheer/subscribe/donation/...), not the synthesized 'tip-cup.update' pushed to the overlay
 // client itself — same pattern resetTipCup already uses via pushToOverlay, which bypasses the
-// per-overlay filter entirely for exactly this kind of server-synthesized push.
-const SYNTHETIC_PUSH_TYPES = new Set(['tip-cup.update']);
+// per-overlay filter entirely for exactly this kind of server-synthesized push. counter.update is
+// the same shape: counter's own eventTypes is [] (driven entirely by overlay.trigger commands,
+// like media-request), but unlike media-request a test-fire is harmless (no real playback), so it
+// gets a DEFAULT_TEST_EVENTS entry here instead of falling back to the generic test.event.
+const SYNTHETIC_PUSH_TYPES = new Set(['tip-cup.update', 'counter.update']);
 
 describe('DEFAULT_TEST_EVENTS', () => {
   it('only fires an event type each overlay actually listens for', () => {

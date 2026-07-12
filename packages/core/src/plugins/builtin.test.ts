@@ -702,3 +702,66 @@ describe('chat.link_guard', () => {
     );
   });
 });
+
+describe('counter.increment / counter.decrement / counter.reset / counter.get', () => {
+  const increment = actionStepRegistry.get('counter.increment')!;
+  const decrement = actionStepRegistry.get('counter.decrement')!;
+  const reset = actionStepRegistry.get('counter.reset')!;
+  const get = actionStepRegistry.get('counter.get')!;
+
+  it('increment adjusts by 1 by default, replies with the new value, and pushes to the overlay', async () => {
+    vi.spyOn(repo, 'adjustCounter').mockResolvedValue({ name: 'Deaths', value: 6 });
+    await increment.execute(makeContext(makeEvent({ data: { counterId: 1 } })), { counterId: 1 });
+    expect(repo.adjustCounter).toHaveBeenCalledWith(fakeDb, 1, 1);
+    expect(lastChatMessage()).toBe('Deaths: 6');
+    const commands = publish.mock.calls.map((call) => JSON.parse(call[1] as string));
+    expect(commands).toContainEqual({
+      target: 'overlays',
+      type: 'overlay.trigger',
+      payload: {
+        overlay: 'counter',
+        type: 'counter.update',
+        data: { counterId: 1, name: 'Deaths', value: 6 },
+      },
+    });
+  });
+
+  it('increment honors a custom amount', async () => {
+    vi.spyOn(repo, 'adjustCounter').mockResolvedValue({ name: 'Deaths', value: 10 });
+    await increment.execute(makeContext(makeEvent()), { counterId: 1, amount: 5 });
+    expect(repo.adjustCounter).toHaveBeenCalledWith(fakeDb, 1, 5);
+  });
+
+  it('increment on a counter that no longer exists does nothing (no crash, no reply)', async () => {
+    vi.spyOn(repo, 'adjustCounter').mockResolvedValue(null);
+    await increment.execute(makeContext(makeEvent()), { counterId: 999 });
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('decrement adjusts by a negative amount', async () => {
+    vi.spyOn(repo, 'adjustCounter').mockResolvedValue({ name: 'Lives', value: 2 });
+    await decrement.execute(makeContext(makeEvent()), { counterId: 3, amount: 1 });
+    expect(repo.adjustCounter).toHaveBeenCalledWith(fakeDb, 3, -1);
+    expect(lastChatMessage()).toBe('Lives: 2');
+  });
+
+  it('reset zeroes the counter and replies accordingly', async () => {
+    vi.spyOn(repo, 'resetCounter').mockResolvedValue({ name: 'Deaths', value: 0 });
+    await reset.execute(makeContext(makeEvent()), { counterId: 1 });
+    expect(lastChatMessage()).toBe('Deaths reset to 0.');
+  });
+
+  it('get replies with the current value without adjusting it', async () => {
+    vi.spyOn(repo, 'getCounter').mockResolvedValue({
+      id: 1,
+      name: 'Deaths',
+      resetOnGameChange: false,
+      createdAt: new Date(),
+    });
+    vi.spyOn(repo, 'getCounterValue').mockResolvedValue(4);
+    const adjustSpy = vi.spyOn(repo, 'adjustCounter');
+    await get.execute(makeContext(makeEvent()), { counterId: 1 });
+    expect(adjustSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('Deaths: 4');
+  });
+});
