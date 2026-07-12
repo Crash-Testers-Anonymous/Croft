@@ -134,6 +134,13 @@
       "when": 1786027948421,
       "tag": "0018_add_counters",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1786029152155,
+      "tag": "0019_seed_command_manage",
+      "breakpoints": true
     }
   ]
 }

@@ -4,17 +4,19 @@
  * every other step — core "dogfoods" the Phase 13 plugin SDK for its own
  * first-party behavior rather than special-casing it.
  */
-import type { Database } from '@streamtool/db';
-import type { ActionStepContext, Platform } from '@streamtool/shared';
+import { actionSteps, actions, type Database, triggers } from '@streamtool/db';
+import type { ActionStepContext, Platform, UserLevel } from '@streamtool/shared';
 import {
   assertPublicUrl,
   formatDuration,
   isValidYoutubeUrl,
   runSandboxedCode,
 } from '@streamtool/shared';
+import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { type CommandInfo, listCommands } from '../commands.js';
-import { publishCommand } from '../redis.js';
+import { type CommandInfo, deriveCommandInfo, listCommands } from '../commands.js';
+import type { ConditionNode } from '../conditions.js';
+import { publishActionsChanged, publishCommand } from '../redis.js';
 import * as repo from '../repo.js';
 import { CONNECTOR_BY_PLATFORM } from './platform-targets.js';
 import { registerActionStep } from './registry.js';
@@ -49,6 +51,53 @@ function chatMessageText(event: { data: unknown }): string {
 }
 
 const CHAT_LINK_PATTERN = /\bhttps?:\/\/\S+/i;
+
+const VALID_USER_LEVELS: UserLevel[] = [
+  'everyone',
+  'follower',
+  'subscriber',
+  'vip',
+  'moderator',
+  'broadcaster',
+];
+
+/** Same condition-tree shape packages/dashboard/lib/actions-core.ts's saveChatCommandTrigger
+ * builds for a `!command add`-created command — must stay in sync with that, and with
+ * commands.ts's deriveCommandInfo, which is what reads it back. */
+function buildCommandConditionTree(name: string, minLevel: UserLevel): ConditionNode {
+  const children: ConditionNode[] = [
+    { kind: 'clause', clause: { kind: 'eventType', values: ['chat.command'] } },
+    { kind: 'clause', clause: { kind: 'keyword', field: 'command', pattern: name } },
+  ];
+  if (minLevel !== 'everyone') {
+    children.push({ kind: 'clause', clause: { kind: 'userLevel', min: minLevel } });
+  }
+  return { kind: 'and', children };
+}
+
+/** Surgical edit for `!command permission` — replaces (or adds/removes) the userLevel clause
+ * within an existing tree instead of rebuilding it from scratch, so any other clause a streamer
+ * added by hand on the dashboard (a platform restriction, say) survives untouched. Only handles
+ * the top-level-'and' shape buildCommandConditionTree itself produces; a tree that doesn't match
+ * (hand-built into something more exotic) is left alone and the caller reports that edit refused. */
+function withUpdatedPermission(tree: unknown, minLevel: UserLevel): ConditionNode | null {
+  if (
+    !tree ||
+    typeof tree !== 'object' ||
+    (tree as ConditionNode).kind !== 'and' ||
+    !Array.isArray((tree as { children?: unknown }).children)
+  ) {
+    return null;
+  }
+  const node = tree as { kind: 'and'; children: ConditionNode[] };
+  const children = node.children.filter(
+    (c) => !(c.kind === 'clause' && c.clause.kind === 'userLevel'),
+  );
+  if (minLevel !== 'everyone') {
+    children.push({ kind: 'clause', clause: { kind: 'userLevel', min: minLevel } });
+  }
+  return { kind: 'and', children };
+}
 
 /** Shared by chat.send and chat.help — both just need to get a rendered message out to one or
  * all connected chat platforms. Resolves 'all' the same way chat.send always has. */
@@ -890,6 +939,201 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
       const value = await repo.getCounterValue(db, counterId);
       await sendChatMessage(publisher, undefined, context.event.platform, `${name}: ${value}`);
       return { ok: true, output: { name, value } };
+    },
+  });
+
+  // Mod-only. Lets a streamer manage simple text-reply commands entirely from chat — mirrors
+  // packages/dashboard/lib/actions-core.ts's createSimpleReplyCommand/saveChatCommandTrigger, but
+  // runs in-process against the same tables http.ts's /actions* routes use (no HTTP round trip)
+  // since this executes inside core itself. Deliberately restricted to commands this feature
+  // itself created (a single chat.send step) for edit/remove — a mod chat-editing/deleting a
+  // complex multi-step dashboard-built action by accident would be a bad surprise, so those are
+  // refused with a pointer to the dashboard instead of silently mangled.
+  registerActionStep(manifest('command.manage'), {
+    type: 'command.manage',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      const args = commandArgs(context.event);
+      const reply = (message: string) =>
+        sendChatMessage(publisher, undefined, context.event.platform, message);
+      const sub = (args[0] ?? '').toLowerCase();
+      const usage =
+        'Usage: !command add <name> <reply> | edit <name> <reply> | remove <name> | ' +
+        'cooldown <name> <seconds> | permission <name> <everyone|follower|subscriber|vip|moderator|broadcaster> | ' +
+        'enable <name> | disable <name>';
+
+      async function findCommand(name: string) {
+        const rows = await repo.loadAllEventActionsWithTriggers(db);
+        for (const row of rows) {
+          const info = deriveCommandInfo(row, row.trigger);
+          if (info?.command === name) return { row, info };
+        }
+        return null;
+      }
+
+      async function invalidate() {
+        repo.invalidateActionCache();
+        await publishActionsChanged(publisher);
+      }
+
+      if (sub === 'add') {
+        const name = (args[1] ?? '').replace(/^!/, '').toLowerCase();
+        const text = args.slice(2).join(' ').trim();
+        if (!name || !text) {
+          await reply(usage);
+          return { ok: true };
+        }
+        if (await findCommand(name)) {
+          await reply(`!${name} already exists.`);
+          return { ok: true };
+        }
+        const [action] = await db
+          .insert(actions)
+          .values({ name: `!${name}`, enabled: true })
+          .returning();
+        await db.insert(triggers).values({
+          actionId: action.id,
+          triggerType: 'event',
+          conditionTree: buildCommandConditionTree(name, 'everyone'),
+          cooldownMs: 0,
+          cooldownScope: 'global',
+        });
+        await db
+          .insert(actionSteps)
+          .values({
+            actionId: action.id,
+            position: 0,
+            stepType: 'chat.send',
+            params: { message: text },
+          });
+        await invalidate();
+        await reply(`Added !${name}.`);
+        return { ok: true, output: { actionId: action.id } };
+      }
+
+      if (sub === 'edit') {
+        const name = (args[1] ?? '').replace(/^!/, '').toLowerCase();
+        const text = args.slice(2).join(' ').trim();
+        if (!name || !text) {
+          await reply(usage);
+          return { ok: true };
+        }
+        const found = await findCommand(name);
+        if (!found) {
+          await reply(`No command named !${name}.`);
+          return { ok: true };
+        }
+        const steps = await repo.loadActionSteps(db, found.row.id);
+        if (steps.length !== 1 || steps[0].stepType !== 'chat.send') {
+          await reply(
+            `!${name} isn't a simple text-reply command — edit it from the dashboard instead.`,
+          );
+          return { ok: true };
+        }
+        await db
+          .update(actionSteps)
+          .set({ params: { message: text } })
+          .where(eq(actionSteps.id, steps[0].id));
+        await invalidate();
+        await reply(`Updated !${name}.`);
+        return { ok: true };
+      }
+
+      if (sub === 'remove' || sub === 'delete') {
+        const name = (args[1] ?? '').replace(/^!/, '').toLowerCase();
+        if (!name) {
+          await reply(usage);
+          return { ok: true };
+        }
+        const found = await findCommand(name);
+        if (!found) {
+          await reply(`No command named !${name}.`);
+          return { ok: true };
+        }
+        const steps = await repo.loadActionSteps(db, found.row.id);
+        if (steps.length !== 1 || steps[0].stepType !== 'chat.send') {
+          await reply(
+            `!${name} isn't a simple text-reply command — remove it from the dashboard instead.`,
+          );
+          return { ok: true };
+        }
+        await db.delete(actions).where(eq(actions.id, found.row.id));
+        await invalidate();
+        await reply(`Removed !${name}.`);
+        return { ok: true };
+      }
+
+      if (sub === 'cooldown') {
+        const name = (args[1] ?? '').replace(/^!/, '').toLowerCase();
+        const seconds = Number(args[2]);
+        if (!name || !Number.isFinite(seconds) || seconds < 0) {
+          await reply(usage);
+          return { ok: true };
+        }
+        const found = await findCommand(name);
+        if (!found) {
+          await reply(`No command named !${name}.`);
+          return { ok: true };
+        }
+        await db
+          .update(triggers)
+          .set({ cooldownMs: Math.round(seconds * 1000) })
+          .where(eq(triggers.id, found.row.trigger.id));
+        await invalidate();
+        await reply(`!${name} cooldown set to ${seconds}s.`);
+        return { ok: true };
+      }
+
+      if (sub === 'permission' || sub === 'perm') {
+        const name = (args[1] ?? '').replace(/^!/, '').toLowerCase();
+        const level = (args[2] ?? '').toLowerCase() as UserLevel;
+        if (!name || !VALID_USER_LEVELS.includes(level)) {
+          await reply(usage);
+          return { ok: true };
+        }
+        const found = await findCommand(name);
+        if (!found) {
+          await reply(`No command named !${name}.`);
+          return { ok: true };
+        }
+        const newTree = withUpdatedPermission(found.row.trigger.conditionTree, level);
+        if (!newTree) {
+          await reply(
+            `!${name}'s trigger is too custom to edit this way — use the dashboard instead.`,
+          );
+          return { ok: true };
+        }
+        await db
+          .update(triggers)
+          .set({ conditionTree: newTree })
+          .where(eq(triggers.id, found.row.trigger.id));
+        await invalidate();
+        await reply(`!${name} permission set to ${level}.`);
+        return { ok: true };
+      }
+
+      if (sub === 'enable' || sub === 'disable') {
+        const name = (args[1] ?? '').replace(/^!/, '').toLowerCase();
+        if (!name) {
+          await reply(usage);
+          return { ok: true };
+        }
+        const found = await findCommand(name);
+        if (!found) {
+          await reply(`No command named !${name}.`);
+          return { ok: true };
+        }
+        await db
+          .update(actions)
+          .set({ enabled: sub === 'enable' })
+          .where(eq(actions.id, found.row.id));
+        await invalidate();
+        await reply(`!${name} ${sub === 'enable' ? 'enabled' : 'disabled'}.`);
+        return { ok: true };
+      }
+
+      await reply(usage);
+      return { ok: true };
     },
   });
 
