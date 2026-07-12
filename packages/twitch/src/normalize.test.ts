@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cheer, follow, redemptionAdd, subscribe } from './normalize.js';
+import { channelUpdate, cheer, follow, redemptionAdd, subscribe } from './normalize.js';
 
 describe('twitch normalize', () => {
   it('maps a follow event onto a StreamEvent draft', () => {
@@ -88,5 +88,20 @@ describe('twitch normalize', () => {
       status: 'fulfilled',
       redeemedAt: '2026-02-01T00:00:00.000Z',
     });
+  });
+
+  it('maps a channel.update event onto a "stream.category_change" StreamEvent (backs game-aware counters)', () => {
+    const event = {
+      broadcasterId: 'b1',
+      broadcasterName: 'streamer',
+      broadcasterDisplayName: 'Streamer',
+      categoryId: '509658',
+      categoryName: 'Just Chatting',
+    };
+    const draft = channelUpdate(event as never);
+    expect(draft.platform).toBe('twitch');
+    expect(draft.type).toBe('stream.category_change');
+    expect(draft.source).toEqual({ userId: 'b1', username: 'streamer', displayName: 'Streamer' });
+    expect(draft.data).toEqual({ categoryId: '509658', categoryName: 'Just Chatting' });
   });
 });

@@ -14,7 +14,7 @@ import { listCommands } from './commands.js';
 import { findDangerousRegexPatterns } from './conditions.js';
 import { type ExecutorDeps, runActionById } from './executor.js';
 import { listActionStepManifests } from './plugins/registry.js';
-import { publishActionsChanged, tryAcquireCooldown } from './redis.js';
+import { publishActionsChanged, publishCommand, tryAcquireCooldown } from './redis.js';
 import * as repo from './repo.js';
 import { invalidateActionCache } from './repo.js';
 
@@ -339,6 +339,90 @@ export function createHttpApp(deps: ExecutorDeps): Express {
         username,
       );
       res.status(result.ok ? 200 : 400).json(result);
+    }),
+  );
+
+  // --- Counters (deaths, wins, or anything else a streamer wants to track) ---
+
+  app.get(
+    '/counters',
+    asyncHandler(async (_req, res) => {
+      const rows = await repo.listCounters(deps.db);
+      const withValues = await Promise.all(
+        rows.map(async (row) => ({ ...row, value: await repo.getCounterValue(deps.db, row.id) })),
+      );
+      res.json(withValues);
+    }),
+  );
+
+  app.post(
+    '/counters',
+    asyncHandler(async (req, res) => {
+      const { name, resetOnGameChange } = req.body as {
+        name?: string;
+        resetOnGameChange?: boolean;
+      };
+      if (!name?.trim()) {
+        res.status(400).json({ error: 'name is required.' });
+        return;
+      }
+      const row = await repo.createCounter(deps.db, name.trim(), Boolean(resetOnGameChange));
+      res.status(201).json(row);
+    }),
+  );
+
+  app.delete(
+    '/counters/:id',
+    asyncHandler(async (req, res) => {
+      await repo.deleteCounter(deps.db, Number(req.params.id));
+      res.status(204).end();
+    }),
+  );
+
+  app.post(
+    '/counters/:id/adjust',
+    asyncHandler(async (req, res) => {
+      const delta = Number(req.body.delta);
+      if (!Number.isFinite(delta) || delta === 0) {
+        res.status(400).json({ error: 'delta must be a non-zero number' });
+        return;
+      }
+      const result = await repo.adjustCounter(deps.db, Number(req.params.id), delta);
+      if (!result) {
+        res.status(404).json({ error: 'Counter not found.' });
+        return;
+      }
+      await publishCommand(deps.publisher, {
+        target: 'overlays',
+        type: 'overlay.trigger',
+        payload: {
+          overlay: 'counter',
+          type: 'counter.update',
+          data: { counterId: Number(req.params.id), ...result },
+        },
+      });
+      res.json(result);
+    }),
+  );
+
+  app.post(
+    '/counters/:id/reset',
+    asyncHandler(async (req, res) => {
+      const result = await repo.resetCounter(deps.db, Number(req.params.id));
+      if (!result) {
+        res.status(404).json({ error: 'Counter not found.' });
+        return;
+      }
+      await publishCommand(deps.publisher, {
+        target: 'overlays',
+        type: 'overlay.trigger',
+        payload: {
+          overlay: 'counter',
+          type: 'counter.update',
+          data: { counterId: Number(req.params.id), ...result },
+        },
+      });
+      res.json(result);
     }),
   );
 
