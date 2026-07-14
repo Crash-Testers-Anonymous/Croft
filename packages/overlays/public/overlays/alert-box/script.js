@@ -13,11 +13,31 @@
  *   alert.block_user / alert.unblock_user — data: { userId } — silently
  *     drop (past-queued and future) alerts from that user
  *   alert.remove                 — data: { id } — drop one queued alert by StreamEvent id
+ *
+ * Customizable without editing this file — append to the Browser Source URL:
+ *   ?duration=8       how long an alert stays up, in seconds (default 5)
+ *   ?bg=1a1a2e        card background color, hex without '#' (default a dark translucent card)
+ *   ?text=ffcc00      text color, hex without '#' (default white)
+ * Combine with '&', e.g. /overlays/alert-box?duration=8&bg=1a1a2e&text=ffcc00
  */
 (() => {
-  var VISIBLE_MS = 5000;
+  var params = new URLSearchParams(location.search);
+
+  var VISIBLE_MS =
+    Number(params.get('duration')) > 0 ? Number(params.get('duration')) * 1000 : 5000;
   var MAX_QUEUE = 20; // a 1000-sub gift bomb shouldn't queue up 80+ minutes of alerts
   var GIFT_COALESCE_MS = 3000; // bursty gift-sub trains from one gifter collapse into one alert
+
+  // Applies ?bg=/?text= as CSS custom properties — see style.css's --alert-bg/--alert-text,
+  // which everything else in this stylesheet reads from rather than a hardcoded color. A bad/
+  // missing hex just leaves the stylesheet's own default in place (setProperty is skipped).
+  var HEX_COLOR_RE = /^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/;
+  ['bg', 'text'].forEach((key) => {
+    var value = params.get(key);
+    if (value && HEX_COLOR_RE.test(value)) {
+      document.documentElement.style.setProperty(`--alert-${key}`, `#${value}`);
+    }
+  });
 
   var queue = [];
   var showing = false;
