@@ -998,14 +998,12 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
           cooldownMs: 0,
           cooldownScope: 'global',
         });
-        await db
-          .insert(actionSteps)
-          .values({
-            actionId: action.id,
-            position: 0,
-            stepType: 'chat.send',
-            params: { message: text },
-          });
+        await db.insert(actionSteps).values({
+          actionId: action.id,
+          position: 0,
+          stepType: 'chat.send',
+          params: { message: text },
+        });
         await invalidate();
         await reply(`Added !${name}.`);
         return { ok: true, output: { actionId: action.id } };
