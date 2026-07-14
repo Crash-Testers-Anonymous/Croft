@@ -1,8 +1,11 @@
 import { schema } from '@streamtool/db';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray } from 'drizzle-orm';
+import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
 import { toggleIntegration, togglePersona } from '@/lib/actions-shared';
+import { core } from '@/lib/core';
 import { db } from '@/lib/db';
+import { clearHomeFeed, unclearHomeFeed, updateHomeFeedFilter } from '@/lib/home-feed-actions';
 
 const RECENT_EVENTS_LIMIT = 40;
 
@@ -14,7 +17,9 @@ async function getOverviewData() {
     actions,
     rewardItems,
     redemptions30d,
-    recentEvents,
+    allTypeRows,
+    visibleTypesResult,
+    clearedAtResult,
   ] = await Promise.all([
     db().select().from(schema.integrations),
     db().select().from(schema.personas),
@@ -22,12 +27,45 @@ async function getOverviewData() {
     db().select().from(schema.actions),
     db().select().from(schema.redemptionStoreItems),
     db().select().from(schema.redemptionLog),
-    db()
-      .select()
-      .from(schema.events)
-      .orderBy(desc(schema.events.createdAt))
-      .limit(RECENT_EVENTS_LIMIT),
+    // Every type that has ever appeared, not just what's in the current top-40 — otherwise a
+    // type a streamer wants to re-enable could disappear from the checkbox list entirely once
+    // it's been filtered out for a while.
+    db().selectDistinct({ type: schema.events.type }).from(schema.events),
+    core
+      .get<{ value?: unknown }>('/variables/global/home_feed_visible_types')
+      .catch(() => ({ value: undefined })),
+    core
+      .get<{ value?: unknown }>('/variables/global/home_feed_cleared_at')
+      .catch(() => ({ value: undefined })),
   ]);
+
+  const allEventTypes = allTypeRows.map((r) => r.type).sort();
+  // Unset (never saved) means "show everything" — an empty array (every checkbox unchecked and
+  // saved) is a real, distinct choice meaning "show nothing," not the same as unset. See
+  // home-feed-actions.ts's updateHomeFeedFilter for the write side.
+  const visibleTypes = Array.isArray(visibleTypesResult.value)
+    ? (visibleTypesResult.value as string[])
+    : null;
+  // "Clear feed" just moves this cutoff forward — it never deletes an events row. Set back to
+  // null by unclearHomeFeed to show history again.
+  const clearedAt =
+    typeof clearedAtResult.value === 'string' ? new Date(clearedAtResult.value) : null;
+
+  const conditions = [
+    visibleTypes ? inArray(schema.events.type, visibleTypes) : undefined,
+    clearedAt ? gt(schema.events.createdAt, clearedAt) : undefined,
+  ].filter((c): c is NonNullable<typeof c> => c !== undefined);
+
+  const recentEvents =
+    visibleTypes && visibleTypes.length === 0
+      ? []
+      : await db()
+          .select()
+          .from(schema.events)
+          .where(conditions.length > 0 ? and(...conditions) : undefined)
+          .orderBy(desc(schema.events.createdAt))
+          .limit(RECENT_EVENTS_LIMIT);
+
   return {
     integrations,
     personas,
@@ -36,6 +74,9 @@ async function getOverviewData() {
     rewardItems,
     redemptions30d,
     recentEvents,
+    allEventTypes,
+    visibleTypes,
+    clearedAt,
   };
 }
 
@@ -191,6 +232,68 @@ export default async function OverviewPage() {
               platform and integration
             </span>
           </div>
+          {data && data.allEventTypes.length > 0 ? (
+            <ActionForm action={updateHomeFeedFilter} style={{ marginBottom: 14 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '6px 16px',
+                  fontSize: 13,
+                  marginBottom: 10,
+                }}
+              >
+                {data.allEventTypes.map((type) => (
+                  <label
+                    key={type}
+                    style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
+                  >
+                    <input
+                      type="checkbox"
+                      name="visibleTypes"
+                      value={type}
+                      defaultChecked={
+                        data.visibleTypes === null || data.visibleTypes.includes(type)
+                      }
+                    />
+                    {type}
+                  </label>
+                ))}
+              </div>
+              <button type="submit" className="btn">
+                Save feed filter
+              </button>
+            </ActionForm>
+          ) : null}
+          {data ? (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                marginBottom: 14,
+                fontSize: 13,
+              }}
+            >
+              <ActionForm action={clearHomeFeed}>
+                <button type="submit" className="btn">
+                  Clear feed
+                </button>
+              </ActionForm>
+              {data.clearedAt ? (
+                <>
+                  <span className="meta">
+                    hiding activity from before {data.clearedAt.toLocaleString()}
+                  </span>
+                  <ActionForm action={unclearHomeFeed}>
+                    <button type="submit" className="link-btn">
+                      Show older activity again
+                    </button>
+                  </ActionForm>
+                </>
+              ) : null}
+            </div>
+          ) : null}
           <div className="table-wrap">
             <table>
               <thead>
@@ -211,8 +314,9 @@ export default async function OverviewPage() {
                 {data?.recentEvents.length === 0 && !error ? (
                   <tr>
                     <td colSpan={3} className="empty-note">
-                      No activity logged yet — event logging is opt-in, check the toggle on the
-                      Settings page if this looks empty and you expect activity here.
+                      {data.visibleTypes?.length === 0
+                        ? 'Every event type is unchecked above — check at least one to see activity here.'
+                        : 'No activity logged yet — event logging is opt-in, check the toggle on the Settings page if this looks empty and you expect activity here.'}
                     </td>
                   </tr>
                 ) : null}
