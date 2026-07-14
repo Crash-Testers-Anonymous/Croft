@@ -5,7 +5,11 @@ body {
   background: transparent;
   overflow: hidden;
   font-family: "Segoe UI", Arial, sans-serif;
-  color: #fff;
+  /* Overridable via ?text=<hex> and ?bg=<hex> — see script.js's applyQueryCustomization(),
+     which sets these two custom properties from the URL before anything renders. */
+  --alert-text: #fff;
+  --alert-bg: rgba(20, 20, 30, 0.85);
+  color: var(--alert-text);
 }
 
 .alert-box {
@@ -18,7 +22,7 @@ body {
   gap: 20px;
   padding: 24px 36px;
   border-radius: 16px;
-  background: rgba(20, 20, 30, 0.85);
+  background: var(--alert-bg);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
   opacity: 0;
   transition:

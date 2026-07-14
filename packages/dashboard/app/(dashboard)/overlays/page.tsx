@@ -191,6 +191,26 @@ export default async function OverlaysPage() {
           </div>
         ) : null}
 
+        {overlays.some((o) => o.name === 'alert-box') ? (
+          <div className="section">
+            <div className="section-head">
+              <h2>Alert box — customization</h2>
+              <span className="meta">
+                append params to the alert-box URL, no file editing needed
+              </span>
+            </div>
+            <p className="hint">
+              <code>?duration=8</code> — how long an alert stays up, in seconds (default 5).{' '}
+              <code>&amp;bg=1a1a2e</code> — card background color, hex without <code>#</code>.{' '}
+              <code>&amp;text=ffcc00</code> — text color, hex without <code>#</code>. Combine with{' '}
+              <code>&amp;</code>, e.g.{' '}
+              <code className="mono">
+                {overlayPublicUrl('/overlays/alert-box')}?duration=8&amp;bg=1a1a2e&amp;text=ffcc00
+              </code>
+            </p>
+          </div>
+        ) : null}
+
         <div className="section">
           <div className="section-head">
             <h2>New custom overlay</h2>
