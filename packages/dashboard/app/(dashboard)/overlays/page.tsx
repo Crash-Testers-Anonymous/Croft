@@ -198,6 +198,16 @@ export default async function OverlaysPage() {
               shows up above and is watched for changes — no restart needed
             </span>
           </div>
+          <p className="hint" style={{ marginBottom: 14 }}>
+            New to building overlays? The built-in{' '}
+            <a href={overlayPublicUrl('/overlays/custom')} target="_blank" rel="noreferrer">
+              custom
+            </a>{' '}
+            overlay above is a real, working example — view its page source for a fully-commented
+            walkthrough of the <code>streamtool.js</code> API, the event shape, and a working
+            alert-banner + debug-log pattern you can copy. Test-fire a <code>follow</code> from the
+            table above to see it react live.
+          </p>
           <div className="grid">
             <div className="form-card" style={{ maxWidth: 'none' }}>
               <div className="label" style={{ marginBottom: 10 }}>

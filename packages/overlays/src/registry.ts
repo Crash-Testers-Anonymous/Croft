@@ -79,6 +79,9 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     'heart-rate': { type: 'heartrate.update', data: { bpm: 92 } },
     'tip-cup': { type: 'tip-cup.update', data: { total: 42, goal: 100, unitLabel: '$' } },
     counter: { type: 'counter.update', data: { counterId: 0, name: 'Deaths', value: 7 } },
+    // Shows off the example overlay's alert-banner handling out of the box, rather than the
+    // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
+    custom: { type: 'follow', data: {} },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
