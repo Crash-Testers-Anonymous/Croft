@@ -4,30 +4,97 @@
     <meta charset="utf-8" />
     <title>custom overlay</title>
     <!--
-      Blank starter template. Copy this folder's index.html into
-      packages/overlays/user/<your-name>.html (or a
-      packages/overlays/user/<your-name>/index.html folder if you need
-      separate CSS/JS files) and it'll be auto-discovered and served at
-      /overlays/user/<your-name>.
+      ============================================================================
+      EXAMPLE OVERLAY — read this comment block before writing your own.
+      ============================================================================
 
-      streamtool.js is auto-injected into every overlay page — no <script
-      src> needed here. It exposes a global `streamtool`:
+      This is the 'custom' built-in overlay (served live at /overlays/custom) —
+      it's a real, working overlay, not just a doc file. Load the URL above in a
+      browser (or add it as an OBS Browser Source) and use the dashboard's
+      Overlays page "Test fire" button on any event type to see it react.
 
-        streamtool.on('follow', (event) => { ... })   // one event type
-        streamtool.on('*', (event) => { ... })         // everything this
-                                                         // overlay receives
-        streamtool.send({ type: 'my.message', data: {} }) // send upstream
-        streamtool.ready(() => { ... })                // WS handshake done
-        streamtool.config                              // set once ready
+      To build your OWN overlay instead of just reading this one:
+        1. Copy this whole folder (or just this file, if you don't need
+           separate CSS/JS) into packages/overlays/user/<your-name>/.
+        2. It's auto-discovered — no restart needed — and served at
+           /overlays/user/<your-name>.
+        3. Edit freely; this file is just a starting point.
 
-      `event` is a StreamEvent (see @streamtool/shared): { id, timestamp,
-      platform, type, source: { userId, username, displayName, avatarUrl },
-      data, raw }.
+      --- The streamtool.js API ---
 
-      Custom overlays (the 'custom' built-in and anything you drop in
-      user/) receive every event this overlays service forwards — no
-      server-side event-type filter is applied, unlike the built-in
-      templates.
+      Every overlay page gets `streamtool.js` auto-injected — no <script src>
+      needed, it's just there as a global `streamtool` object:
+
+        streamtool.ready(() => { ... })
+          Fires once the WebSocket handshake completes. Do your initial
+          fetch()-and-render here, not at the top of the page — the overlay's
+          config (below) isn't available before this fires.
+
+        streamtool.on('follow', (event) => { ... })
+          Subscribe to exactly one event type. Call streamtool.on() again for
+          each type you care about — see the multi-type example below.
+
+        streamtool.on('*', (event) => { ... })
+          Subscribe to every event type this overlay is allowed to receive.
+          Built-in overlays other than 'custom' only ever receive their own
+          fixed subset (e.g. alert-box never receives chat.message) — that
+          filtering happens server-side, before it reaches your JS at all, so
+          you can't accidentally over-fetch. 'custom' (this overlay) and
+          anything you drop in user/ have NO server-side filter — you receive
+          everything, and decide what to react to in your own code.
+
+        streamtool.off('follow', handlerFn)
+          Unsubscribe a specific handler you passed to .on() earlier.
+
+        streamtool.send({ type: 'my.message', data: {} })
+          Send a message back upstream over the same WebSocket — rarely
+          needed for a passive overlay, but there if you're building
+          something interactive.
+
+        streamtool.config
+          Set once .ready() fires — currently just { overlay: '<name>' }, so
+          one shared overlay file could branch behavior by name if you ever
+          reuse a template across several overlays.
+
+      --- The event shape ---
+
+      Every event handed to your callback is a StreamEvent (defined in
+      @streamtool/shared — see packages/shared/src/types.ts for the full
+      EventType union):
+
+        {
+          id: string,          // uuid, unique per event
+          timestamp: string,   // ISO 8601
+          platform: 'twitch' | 'youtube' | 'tiktok' | 'internal' | ...,
+          type: EventType,     // 'follow', 'cheer', 'chat.message', ...
+          source: {
+            userId: string,
+            username: string,
+            displayName: string,
+            avatarUrl?: string,
+          },
+          data: Record<string, unknown>,  // type-specific — see below
+        }
+
+      `data`'s shape depends on `type` — a few common ones:
+        follow:        {}
+        subscribe:     { tier, isGift }
+        cheer:         { bits, message, isAnonymous }
+        donation:      { amount, currency, message }
+        chat.message:  { text or message (varies by platform), ... }
+
+      When in doubt, log the whole event (see the debug log at the bottom of
+      this page) and look at what actually arrives — the exact `data` keys
+      per event type aren't independently documented anywhere else, the
+      normalize.ts file for each platform connector is the source of truth.
+
+      --- Testing without waiting for a real event ---
+
+      The dashboard's Overlays page has a "Test fire" button per overlay —
+      it sends a synthetic event through the exact same path a real one
+      would take, so you can iterate on styling without triggering a real
+      follow/sub/etc. on your actual channel.
+      ============================================================================
     -->
     <style>
       html,
@@ -39,15 +106,104 @@
         font-family: 'Segoe UI', Arial, sans-serif;
         color: #fff;
       }
+
+      /* Alerts pop in near the top and fade themselves out — see the
+         handleBigEvent() timing below for how this pairs with the CSS. */
+      #alert {
+        position: fixed;
+        top: 40px;
+        left: 50%;
+        transform: translate(-50%, -20px) scale(0.9);
+        opacity: 0;
+        transition: transform 0.3s ease, opacity 0.3s ease;
+        font-size: 28px;
+        font-weight: 700;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+        pointer-events: none;
+      }
+      #alert.show {
+        transform: translate(-50%, 0) scale(1);
+        opacity: 1;
+      }
+
+      /* A small rolling debug log — genuinely useful while you're building
+         (leave it in during development, delete the whole #log block once
+         you know what you're doing and want a clean production overlay). */
+      #log {
+        position: fixed;
+        bottom: 10px;
+        left: 10px;
+        font-size: 11px;
+        line-height: 1.4;
+        opacity: 0.6;
+        max-width: 420px;
+      }
+      #log div {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
     </style>
   </head>
   <body>
-    <div id="output"></div>
+    <div id="alert"></div>
+    <div id="log"></div>
+
     <script>
+      var alertEl = document.getElementById('alert');
+      var logEl = document.getElementById('log');
+      var alertHideTimer = null;
+
+      // "Big" events get the pop-in banner treatment; everything else just
+      // goes to the debug log. This is the pattern for reacting differently
+      // per event type instead of one generic handler for everything.
+      var BIG_EVENT_MESSAGES = {
+        follow: (e) => `${e.source.displayName} followed!`,
+        subscribe: (e) => `${e.source.displayName} subscribed!`,
+        'subscribe.gift': (e) => `${e.source.displayName} gifted a sub!`,
+        cheer: (e) => `${e.source.displayName} cheered ${e.data.bits ?? '?'} bits!`,
+        donation: (e) => `${e.source.displayName} donated!`,
+        raid: (e) => `${e.source.displayName} raided with ${e.data.viewers ?? '?'} viewers!`,
+      };
+
+      function handleBigEvent(event) {
+        var render = BIG_EVENT_MESSAGES[event.type];
+        if (!render) return;
+
+        alertEl.textContent = render(event);
+        alertEl.classList.add('show');
+
+        // Each new alert resets the hide timer rather than stacking — a
+        // second alert arriving mid-animation just extends how long the
+        // first one's text stays up instead of overlapping two banners.
+        clearTimeout(alertHideTimer);
+        alertHideTimer = setTimeout(() => {
+          alertEl.classList.remove('show');
+        }, 4000);
+      }
+
+      function logEvent(event) {
+        var line = document.createElement('div');
+        line.textContent = `${event.type} — ${event.source.displayName}`;
+        logEl.prepend(line);
+        // Keep the log from growing forever — this is a live overlay, not
+        // an audit trail.
+        while (logEl.children.length > 8) {
+          logEl.removeChild(logEl.lastChild);
+        }
+      }
+
+      streamtool.ready(() => {
+        console.log('streamtool overlay ready, config:', streamtool.config);
+      });
+
+      // One '*' subscription drives both the alert banner and the debug
+      // log — you could just as easily call streamtool.on('follow', ...),
+      // streamtool.on('cheer', ...) etc. separately if you'd rather keep
+      // each event type's handling in its own callback.
       streamtool.on('*', (event) => {
-        var el = document.createElement('div');
-        el.textContent = `${event.type} from ${event.source.displayName}`;
-        document.getElementById('output').appendChild(el);
+        handleBigEvent(event);
+        logEvent(event);
       });
     </script>
   </body>
