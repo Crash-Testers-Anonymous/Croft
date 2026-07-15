@@ -243,39 +243,40 @@ export async function resetTotal(db: Database, periodKey: string): Promise<void>
     });
 }
 
-export interface DailyAmount {
-  date: string; // yyyy-mm-dd (UTC)
-  amount: number;
+export interface AggregateFilter {
+  /** Defaults to every FINANCIAL_EVENT_TYPES member. */
+  types?: string[];
+  /** Defaults to every platform. */
+  platforms?: string[];
 }
 
-/** Sums extractUnits() over every financial event in [from, to) using the current tip-cup
- * conversion config. Separate from addUnits/getTotal's running `tip_cup_totals` counter — that
- * one only tracks the current fixed reset-period (session/daily/monthly/all-time), not an
- * arbitrary caller-chosen range. Powers the dashboard Overview page's month-navigable "Tips"
- * stat card and chart, which needs the latter. */
+/** Sums extractUnits() over every financial event in [from, to) matching an optional
+ * type/platform filter, using the current tip-cup conversion config. Separate from
+ * addUnits/getTotal's running `tip_cup_totals` counter — that one only tracks the current fixed
+ * reset-period (session/daily/monthly/all-time), not an arbitrary caller-chosen range. Powers
+ * the dashboard Overview page's month-navigable stat cards (e.g. filtering to
+ * types=donation,superchat for "Tips", or types=gift&platforms=tiktok for "TikTok Gifts", to
+ * keep unrelated monetization sources from blending into one number). */
 export async function aggregateFinancialEvents(
   db: Database,
   from: Date,
   to: Date,
-): Promise<{ total: number; unitLabel: string; byDay: DailyAmount[] }> {
+  filter: AggregateFilter = {},
+): Promise<{ total: number; unitLabel: string }> {
   const config = await getTipCupConfig(db);
-  const rows = await db
-    .select({
-      type: events.type,
-      platform: events.platform,
-      data: events.data,
-      createdAt: events.createdAt,
-    })
-    .from(events)
-    .where(
-      and(
-        inArray(events.type, [...FINANCIAL_EVENT_TYPES]),
-        gte(events.createdAt, from),
-        lt(events.createdAt, to),
-      ),
-    );
+  const types = filter.types?.length ? filter.types : [...FINANCIAL_EVENT_TYPES];
+  const conditions = [
+    inArray(events.type, types),
+    gte(events.createdAt, from),
+    lt(events.createdAt, to),
+  ];
+  if (filter.platforms?.length) conditions.push(inArray(events.platform, filter.platforms));
 
-  const byDay = new Map<string, number>();
+  const rows = await db
+    .select({ type: events.type, platform: events.platform, data: events.data })
+    .from(events)
+    .where(and(...conditions));
+
   let total = 0;
   for (const row of rows) {
     const units = extractUnits(
@@ -286,17 +287,8 @@ export async function aggregateFinancialEvents(
       },
       config.conversionRates,
     );
-    if (units === null) continue;
-    total += units;
-    const day = row.createdAt.toISOString().slice(0, 10);
-    byDay.set(day, (byDay.get(day) ?? 0) + units);
+    if (units !== null) total += units;
   }
 
-  return {
-    total: Math.round(total * 100) / 100,
-    unitLabel: config.unitLabel,
-    byDay: [...byDay.entries()]
-      .map(([date, amount]) => ({ date, amount: Math.round(amount * 100) / 100 }))
-      .sort((a, b) => a.date.localeCompare(b.date)),
-  };
+  return { total: Math.round(total * 100) / 100, unitLabel: config.unitLabel };
 }
