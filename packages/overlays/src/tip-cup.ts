@@ -5,9 +5,9 @@
  * and normalizes every financial StreamEvent to one unit via configurable
  * per-source conversion rates (in `tip_cup_config`).
  */
-import { type Database, tipCupConfig, tipCupTotals } from '@streamtool/db';
+import { type Database, events, tipCupConfig, tipCupTotals } from '@streamtool/db';
 import type { StreamEvent } from '@streamtool/shared';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 
 export type ResetPeriod = 'session' | 'daily' | 'monthly' | 'all-time';
 
@@ -156,8 +156,14 @@ function currencyRate(rates: Record<string, number>, currency: unknown): number 
   return rates[`donation.currency.${currency.toUpperCase()}`] ?? rates['donation.default'] ?? 1;
 }
 
-/** Returns the number of configured units this event contributes, or null if it's not financial. */
-export function extractUnits(event: StreamEvent, rates: Record<string, number>): number | null {
+/** Returns the number of configured units this event contributes, or null if it's not financial.
+ * Takes just the fields it actually reads (not the full StreamEvent) so a plain `events` table
+ * row — no `id`/`timestamp`/`source` — can be passed straight in, see aggregateFinancialEvents
+ * below. */
+export function extractUnits(
+  event: Pick<StreamEvent, 'type' | 'platform' | 'data'>,
+  rates: Record<string, number>,
+): number | null {
   const rate = (key: string, fallback = 0) => rates[key] ?? fallback;
 
   switch (event.type) {
@@ -235,4 +241,62 @@ export async function resetTotal(db: Database, periodKey: string): Promise<void>
       target: tipCupTotals.periodKey,
       set: { totalUnits: 0, updatedAt: new Date() },
     });
+}
+
+export interface DailyAmount {
+  date: string; // yyyy-mm-dd (UTC)
+  amount: number;
+}
+
+/** Sums extractUnits() over every financial event in [from, to) using the current tip-cup
+ * conversion config. Separate from addUnits/getTotal's running `tip_cup_totals` counter — that
+ * one only tracks the current fixed reset-period (session/daily/monthly/all-time), not an
+ * arbitrary caller-chosen range. Powers the dashboard Overview page's month-navigable "Tips"
+ * stat card and chart, which needs the latter. */
+export async function aggregateFinancialEvents(
+  db: Database,
+  from: Date,
+  to: Date,
+): Promise<{ total: number; unitLabel: string; byDay: DailyAmount[] }> {
+  const config = await getTipCupConfig(db);
+  const rows = await db
+    .select({
+      type: events.type,
+      platform: events.platform,
+      data: events.data,
+      createdAt: events.createdAt,
+    })
+    .from(events)
+    .where(
+      and(
+        inArray(events.type, [...FINANCIAL_EVENT_TYPES]),
+        gte(events.createdAt, from),
+        lt(events.createdAt, to),
+      ),
+    );
+
+  const byDay = new Map<string, number>();
+  let total = 0;
+  for (const row of rows) {
+    const units = extractUnits(
+      {
+        type: row.type as StreamEvent['type'],
+        platform: row.platform as StreamEvent['platform'],
+        data: (row.data ?? {}) as Record<string, unknown>,
+      },
+      config.conversionRates,
+    );
+    if (units === null) continue;
+    total += units;
+    const day = row.createdAt.toISOString().slice(0, 10);
+    byDay.set(day, (byDay.get(day) ?? 0) + units);
+  }
+
+  return {
+    total: Math.round(total * 100) / 100,
+    unitLabel: config.unitLabel,
+    byDay: [...byDay.entries()]
+      .map(([date, amount]) => ({ date, amount: Math.round(amount * 100) / 100 }))
+      .sort((a, b) => a.date.localeCompare(b.date)),
+  };
 }

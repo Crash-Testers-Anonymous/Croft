@@ -1,0 +1,18 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { CoreApiError, core } from '@/lib/core';
+
+/** Backs the Overview page's "Quick settings" panel — see core's POST /stream/title for which
+ * platforms actually get updated (every connected Twitch/YouTube streamer account). */
+export async function updateStreamTitle(formData: FormData) {
+  const title = String(formData.get('title') ?? '').trim();
+  if (!title) throw new Error('Title is required.');
+  try {
+    await core.post('/stream/title', { title });
+  } catch (err) {
+    if (err instanceof CoreApiError) throw new Error(err.message);
+    throw err;
+  }
+  revalidatePath('/');
+}
