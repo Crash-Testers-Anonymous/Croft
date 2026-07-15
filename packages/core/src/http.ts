@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { actionSteps, actions, pingDb, plugins, scheduledTriggers, triggers } from '@streamtool/db';
+import {
+  actionSteps,
+  actions,
+  pingDb,
+  platformAccounts,
+  plugins,
+  scheduledTriggers,
+  triggers,
+} from '@streamtool/db';
 import {
   asyncHandler,
   createLogger,
@@ -8,7 +16,7 @@ import {
   resolveServiceToken,
   type StreamEvent,
 } from '@streamtool/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { listCommands } from './commands.js';
 import { findDangerousRegexPatterns } from './conditions.js';
@@ -252,6 +260,48 @@ export function createHttpApp(deps: ExecutorDeps): Express {
   app.get('/event-types', (_req, res) => {
     res.json({ types: [...LOGGED_EVENT_TYPES].sort() });
   });
+
+  // --- Stream info ---
+
+  // Backs the dashboard Overview page's "Quick settings" panel — fires stream.update_info (see
+  // plugins/dispatch.ts) to every connected Twitch/YouTube streamer account, the same dispatch
+  // step an action's stream.update_info step already uses, just reachable directly instead of
+  // only through an action. Title-only for now: title is a plain string on every platform, but
+  // category/game is a platform-specific ID (Twitch category ID vs YouTube category ID) with no
+  // shared lookup UI yet — out of scope here, see the backlog doc.
+  app.post(
+    '/stream/title',
+    asyncHandler(async (req, res) => {
+      const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
+      if (!title) {
+        res.status(400).json({ error: 'title is required.' });
+        return;
+      }
+      const streamerAccounts = await deps.db
+        .select()
+        .from(platformAccounts)
+        .where(and(eq(platformAccounts.role, 'streamer'), eq(platformAccounts.enabled, true)));
+      const targets = streamerAccounts.filter(
+        (a) => a.connectedAt && (a.platform === 'twitch' || a.platform === 'youtube'),
+      );
+      if (targets.length === 0) {
+        res
+          .status(400)
+          .json({ error: 'No connected Twitch or YouTube streamer account to update.' });
+        return;
+      }
+      await Promise.all(
+        targets.map((account) =>
+          publishCommand(deps.publisher, {
+            target: account.platform,
+            type: 'stream.update_info',
+            payload: { title },
+          }),
+        ),
+      );
+      res.json({ ok: true, updated: targets.map((a) => a.platform) });
+    }),
+  );
 
   // --- Variables ---
 

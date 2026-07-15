@@ -22,6 +22,7 @@ import {
   isSafeOverlayName,
 } from './registry.js';
 import {
+  aggregateFinancialEvents,
   currentPeriodKey,
   getTipCupConfig,
   getTotal,
@@ -219,6 +220,18 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     const periodKey = currentPeriodKey(config.resetPeriod, config.timezone);
     const total = await getTotal(db, periodKey);
     res.json({ total, goal: config.goalUnits, unitLabel: config.unitLabel, periodKey });
+  });
+
+  // Powers the dashboard Overview page's month-navigable "Tips" stat card + chart — see
+  // aggregateFinancialEvents's own comment for why this is separate from /total above.
+  app.get('/overlays/tip-cup/aggregate', async (req, res) => {
+    const from = req.query.from ? new Date(String(req.query.from)) : null;
+    const to = req.query.to ? new Date(String(req.query.to)) : null;
+    if (!from || !to || Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+      res.status(400).json({ error: '"from" and "to" query params (ISO dates) are required.' });
+      return;
+    }
+    res.json(await aggregateFinancialEvents(db, from, to));
   });
 
   app.post('/overlays/tip-cup/reset', requireToken, async (_req, res) => {
