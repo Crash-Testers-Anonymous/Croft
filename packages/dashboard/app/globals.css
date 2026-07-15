@@ -525,6 +525,23 @@ main {
   font-size: 11.5px;
   margin-top: 4px;
 }
+.stats.compact {
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.stats.compact .stat {
+  padding: 9px 11px;
+}
+.stats.compact .stat .label {
+  margin-bottom: 3px;
+}
+.stats.compact .stat .value {
+  font-size: 16px;
+}
+.stats.compact .stat .value.mono {
+  font-size: 15px;
+}
 .delta.up {
   color: var(--live);
 }

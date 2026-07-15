@@ -9,7 +9,6 @@ import { getHomeFeedData } from '@/lib/home-feed-data';
 import { getOverviewStats, parseMonthParam } from '@/lib/overview-stats';
 import { updateStreamTitle } from '@/lib/stream-info-actions';
 import { HomeFeed } from './HomeFeed';
-import { type ChartTab, OverviewChart } from './OverviewChart';
 
 async function getOverviewData() {
   const [integrations, personas, platformAccounts, actions, rewardItems, redemptions30d] =
@@ -73,17 +72,6 @@ export default async function OverviewPage({
     streamStatsError = err instanceof Error ? err.message : 'Failed to load stream stats';
   }
 
-  const chartTabs: ChartTab[] = streamStats
-    ? [
-        { key: 'tips', label: 'Tips', ...streamStats.tips },
-        { key: 'followers', label: 'Followers', ...streamStats.followers },
-        { key: 'subscribers', label: 'Subscribers', ...streamStats.subscribers },
-        { key: 'bits', label: 'Bits', ...streamStats.bits },
-        { key: 'raids', label: 'Raids', ...streamStats.raids },
-        { key: 'redemptions', label: 'Redemptions', ...streamStats.redemptions },
-      ]
-    : [];
-
   const actionsEnabled = data?.actions.filter((a) => a.enabled).length ?? 0;
   const platformsConnected = data?.platformAccounts.filter((p) => p.connectedAt).length ?? 0;
   const rewardsEnabled = data?.rewardItems.filter((r) => r.enabled).length ?? 0;
@@ -144,14 +132,22 @@ export default async function OverviewPage({
 
           {streamStats ? (
             <>
-              <div className="stats" style={{ marginBottom: 18 }}>
+              <div className="stats compact">
                 <div className="stat">
                   <div className="label">Followers</div>
-                  <div className="value mono">{streamStats.followers.total.toLocaleString()}</div>
+                  <div className="value mono">{streamStats.followers.toLocaleString()}</div>
                 </div>
                 <div className="stat">
                   <div className="label">Subscribers</div>
-                  <div className="value mono">{streamStats.subscribers.total.toLocaleString()}</div>
+                  <div className="value mono">{streamStats.subscribers.toLocaleString()}</div>
+                </div>
+                <div className="stat">
+                  <div className="label">Members</div>
+                  <div className="value mono">{streamStats.members.toLocaleString()}</div>
+                </div>
+                <div className="stat">
+                  <div className="label">Bits</div>
+                  <div className="value mono">{streamStats.bits.toLocaleString()}</div>
                 </div>
                 <div className="stat">
                   <div className="label">Tips</div>
@@ -161,29 +157,30 @@ export default async function OverviewPage({
                   </div>
                 </div>
                 <div className="stat">
-                  <div className="label">Bits</div>
-                  <div className="value mono">{streamStats.bits.total.toLocaleString()}</div>
+                  <div className="label">TikTok gifts</div>
+                  <div className="value mono">
+                    {streamStats.tiktokGifts.unitLabel}
+                    {streamStats.tiktokGifts.total.toLocaleString()}
+                  </div>
                 </div>
                 <div className="stat">
                   <div className="label">Raids</div>
                   <div className="value mono">
-                    {streamStats.raids.total.toLocaleString()}{' '}
+                    {streamStats.raids.toLocaleString()}{' '}
                     <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>
-                      / {streamStats.raids.viewers.toLocaleString()} viewers
+                      / {streamStats.raidViewers.toLocaleString()} viewers
                     </span>
                   </div>
                 </div>
                 <div className="stat">
                   <div className="label">Redemptions</div>
-                  <div className="value mono">{streamStats.redemptions.total.toLocaleString()}</div>
+                  <div className="value mono">{streamStats.redemptions.toLocaleString()}</div>
                 </div>
               </div>
 
-              <OverviewChart tabs={chartTabs} />
-
-              <p className="hint" style={{ marginTop: 14 }}>
-                Sponsorships and merch aren't shown — nothing in this stack logs a StreamEvent for
-                either yet, so there's no real data to chart.
+              <p className="hint" style={{ marginTop: 10 }}>
+                Sponsorships (recurring memberships beyond the count above) and merch aren't shown —
+                nothing in this stack logs a StreamEvent for either yet.
               </p>
             </>
           ) : null}

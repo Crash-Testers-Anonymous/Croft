@@ -222,8 +222,9 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     res.json({ total, goal: config.goalUnits, unitLabel: config.unitLabel, periodKey });
   });
 
-  // Powers the dashboard Overview page's month-navigable "Tips" stat card + chart — see
-  // aggregateFinancialEvents's own comment for why this is separate from /total above.
+  // Powers the dashboard Overview page's month-navigable monetization stat cards — see
+  // aggregateFinancialEvents's own comment for why this is separate from /total above, and for
+  // what the optional types/platforms filters are for.
   app.get('/overlays/tip-cup/aggregate', async (req, res) => {
     const from = req.query.from ? new Date(String(req.query.from)) : null;
     const to = req.query.to ? new Date(String(req.query.to)) : null;
@@ -231,7 +232,11 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
       res.status(400).json({ error: '"from" and "to" query params (ISO dates) are required.' });
       return;
     }
-    res.json(await aggregateFinancialEvents(db, from, to));
+    const types = req.query.types ? String(req.query.types).split(',').filter(Boolean) : undefined;
+    const platforms = req.query.platforms
+      ? String(req.query.platforms).split(',').filter(Boolean)
+      : undefined;
+    res.json(await aggregateFinancialEvents(db, from, to, { types, platforms }));
   });
 
   app.post('/overlays/tip-cup/reset', requireToken, async (_req, res) => {

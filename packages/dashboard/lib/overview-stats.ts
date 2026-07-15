@@ -5,51 +5,48 @@ import { overlaysApi } from '@/lib/overlays';
 
 const RELEVANT_TYPES = ['follow', 'subscribe', 'subscribe.gift', 'cheer', 'raid'] as const;
 
-export interface DailyPoint {
-  date: string;
-  value: number;
-}
-
-export interface MetricStats {
-  total: number;
-  series: DailyPoint[];
-}
-
 export interface OverviewStats {
-  followers: MetricStats;
-  subscribers: MetricStats;
-  bits: MetricStats;
-  raids: MetricStats & { viewers: number };
-  redemptions: MetricStats;
-  tips: MetricStats & { unitLabel: string };
+  followers: number;
+  subscribers: number; // Twitch
+  members: number; // YouTube
+  bits: number;
+  raids: number;
+  raidViewers: number;
+  redemptions: number;
+  tips: { total: number; unitLabel: string }; // donations + Super Chats
+  tiktokGifts: { total: number; unitLabel: string };
 }
 
-function bump(series: Map<string, number>, day: string, amount: number) {
-  series.set(day, (series.get(day) ?? 0) + amount);
+async function aggregate(
+  monthStart: Date,
+  monthEnd: Date,
+  filter: { types?: string[]; platforms?: string[] },
+): Promise<{ total: number; unitLabel: string }> {
+  const params = new URLSearchParams({
+    from: monthStart.toISOString(),
+    to: monthEnd.toISOString(),
+  });
+  if (filter.types?.length) params.set('types', filter.types.join(','));
+  if (filter.platforms?.length) params.set('platforms', filter.platforms.join(','));
+  return overlaysApi
+    .get<{ total: number; unitLabel: string }>(`/overlays/tip-cup/aggregate?${params}`)
+    .catch(() => ({ total: 0, unitLabel: '$' }));
 }
 
-function toSeries(series: Map<string, number>): DailyPoint[] {
-  return [...series.entries()]
-    .map(([date, value]) => ({ date, value }))
-    .sort((a, b) => a.date.localeCompare(b.date));
-}
-
-function sumOf(series: Map<string, number>): number {
-  return [...series.values()].reduce((a, b) => a + b, 0);
-}
-
-/** Stats for the Overview page's stat cards + time-series chart, scoped to [monthStart,
- * monthEnd). Everything except `tips` comes straight off the `events`/`redemption_log` tables
- * dashboard already reads directly elsewhere; `tips` goes through the overlays service instead
- * since that's where the per-source $ conversion rates live (see tip-cup.ts's
- * aggregateFinancialEvents) — duplicating those rates here would just let the two drift. */
+/** Stats for the Overview page's stat cards, scoped to [monthStart, monthEnd). Everything except
+ * `tips`/`tiktokGifts` comes straight off the `events`/`redemption_log` tables the dashboard
+ * already reads directly elsewhere; those two go through the overlays service instead since
+ * that's where the per-source $ conversion rates live (see tip-cup.ts's
+ * aggregateFinancialEvents) — duplicating those rates here would just let the two drift. They're
+ * kept as separate calls (rather than one blended "Tips" number) so a TikTok gift-diamond total
+ * doesn't get silently folded into a Twitch/YouTube cash-donation total. */
 export async function getOverviewStats(monthStart: Date, monthEnd: Date): Promise<OverviewStats> {
-  const [eventRows, redemptionRows, tips] = await Promise.all([
+  const [eventRows, redemptionRows, tips, tiktokGifts] = await Promise.all([
     db()
       .select({
         type: schema.events.type,
+        platform: schema.events.platform,
         data: schema.events.data,
-        createdAt: schema.events.createdAt,
       })
       .from(schema.events)
       .where(
@@ -60,7 +57,7 @@ export async function getOverviewStats(monthStart: Date, monthEnd: Date): Promis
         ),
       ),
     db()
-      .select({ redeemedAt: schema.redemptionLog.redeemedAt })
+      .select({ id: schema.redemptionLog.id })
       .from(schema.redemptionLog)
       .where(
         and(
@@ -68,37 +65,36 @@ export async function getOverviewStats(monthStart: Date, monthEnd: Date): Promis
           lt(schema.redemptionLog.redeemedAt, monthEnd),
         ),
       ),
-    overlaysApi
-      .get<{ total: number; unitLabel: string; byDay: { date: string; amount: number }[] }>(
-        `/overlays/tip-cup/aggregate?from=${monthStart.toISOString()}&to=${monthEnd.toISOString()}`,
-      )
-      .catch(() => ({ total: 0, unitLabel: '$', byDay: [] })),
+    aggregate(monthStart, monthEnd, { types: ['donation', 'superchat'] }),
+    aggregate(monthStart, monthEnd, { types: ['gift'], platforms: ['tiktok'] }),
   ]);
 
-  const followersSeries = new Map<string, number>();
-  const subscribersSeries = new Map<string, number>();
-  const bitsSeries = new Map<string, number>();
-  const raidsSeries = new Map<string, number>();
+  let followers = 0;
+  let subscribers = 0;
+  let members = 0;
+  let bits = 0;
+  let raids = 0;
   let raidViewers = 0;
 
   for (const row of eventRows) {
-    const day = row.createdAt.toISOString().slice(0, 10);
     const data = (row.data as Record<string, unknown> | null) ?? {};
     switch (row.type) {
       case 'follow':
-        bump(followersSeries, day, 1);
+        followers += 1;
         break;
       case 'subscribe':
-        bump(subscribersSeries, day, 1);
+        if (row.platform === 'twitch') subscribers += 1;
+        else if (row.platform === 'youtube') members += 1;
         break;
       case 'subscribe.gift':
-        bump(subscribersSeries, day, Number(data.total ?? 1));
+        if (row.platform === 'twitch') subscribers += Number(data.total ?? 1);
+        else if (row.platform === 'youtube') members += 1; // one event per gifted membership
         break;
       case 'cheer':
-        bump(bitsSeries, day, Number(data.bits ?? 0));
+        bits += Number(data.bits ?? 0);
         break;
       case 'raid':
-        bump(raidsSeries, day, 1);
+        raids += 1;
         raidViewers += Number(data.viewers ?? 0);
         break;
       default:
@@ -106,21 +102,16 @@ export async function getOverviewStats(monthStart: Date, monthEnd: Date): Promis
     }
   }
 
-  const redemptionsSeries = new Map<string, number>();
-  for (const row of redemptionRows) {
-    bump(redemptionsSeries, row.redeemedAt.toISOString().slice(0, 10), 1);
-  }
-
-  const tipsSeries = new Map<string, number>();
-  for (const point of tips.byDay) tipsSeries.set(point.date, point.amount);
-
   return {
-    followers: { total: sumOf(followersSeries), series: toSeries(followersSeries) },
-    subscribers: { total: sumOf(subscribersSeries), series: toSeries(subscribersSeries) },
-    bits: { total: sumOf(bitsSeries), series: toSeries(bitsSeries) },
-    raids: { total: sumOf(raidsSeries), viewers: raidViewers, series: toSeries(raidsSeries) },
-    redemptions: { total: redemptionRows.length, series: toSeries(redemptionsSeries) },
-    tips: { total: tips.total, unitLabel: tips.unitLabel, series: toSeries(tipsSeries) },
+    followers,
+    subscribers,
+    members,
+    bits,
+    raids,
+    raidViewers,
+    redemptions: redemptionRows.length,
+    tips,
+    tiktokGifts,
   };
 }
 
