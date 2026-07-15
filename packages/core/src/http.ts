@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { listCommands } from './commands.js';
 import { findDangerousRegexPatterns } from './conditions.js';
+import { LOGGED_EVENT_TYPES } from './event-log.js';
 import { type ExecutorDeps, runActionById } from './executor.js';
 import { listActionStepManifests } from './plugins/registry.js';
 import { publishActionsChanged, publishCommand, tryAcquireCooldown } from './redis.js';
@@ -241,6 +242,16 @@ export function createHttpApp(deps: ExecutorDeps): Express {
       res.json({ ok: true });
     }),
   );
+
+  // --- Event log ---
+
+  // The full set of event types that ever get written to the `events` table — see
+  // LOGGED_EVENT_TYPES's own comment for why this is an include-list. Lets a consumer (the
+  // dashboard's home feed filter) offer every possible type as a checkbox, including ones like a
+  // freshly-connected platform's `follow` that haven't actually appeared in the table yet.
+  app.get('/event-types', (_req, res) => {
+    res.json({ types: [...LOGGED_EVENT_TYPES].sort() });
+  });
 
   // --- Variables ---
 
