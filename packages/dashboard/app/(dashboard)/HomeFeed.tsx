@@ -174,7 +174,7 @@ export function HomeFeed({ initialData }: { initialData: HomeFeedData }) {
             width: 7,
             height: 7,
             borderRadius: '50%',
-            background: live ? 'var(--success, #3ba55c)' : 'var(--danger)',
+            background: live ? 'var(--live)' : 'var(--danger)',
             display: 'inline-block',
           }}
         />
