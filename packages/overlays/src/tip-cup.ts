@@ -5,9 +5,9 @@
  * and normalizes every financial StreamEvent to one unit via configurable
  * per-source conversion rates (in `tip_cup_config`).
  */
-import { type Database, tipCupConfig, tipCupTotals } from '@streamtool/db';
+import { type Database, events, tipCupConfig, tipCupTotals } from '@streamtool/db';
 import type { StreamEvent } from '@streamtool/shared';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 
 export type ResetPeriod = 'session' | 'daily' | 'monthly' | 'all-time';
 
@@ -156,8 +156,14 @@ function currencyRate(rates: Record<string, number>, currency: unknown): number 
   return rates[`donation.currency.${currency.toUpperCase()}`] ?? rates['donation.default'] ?? 1;
 }
 
-/** Returns the number of configured units this event contributes, or null if it's not financial. */
-export function extractUnits(event: StreamEvent, rates: Record<string, number>): number | null {
+/** Returns the number of configured units this event contributes, or null if it's not financial.
+ * Takes just the fields it actually reads (not the full StreamEvent) so a plain `events` table
+ * row — no `id`/`timestamp`/`source` — can be passed straight in, see aggregateFinancialEvents
+ * below. */
+export function extractUnits(
+  event: Pick<StreamEvent, 'type' | 'platform' | 'data'>,
+  rates: Record<string, number>,
+): number | null {
   const rate = (key: string, fallback = 0) => rates[key] ?? fallback;
 
   switch (event.type) {
@@ -235,4 +241,54 @@ export async function resetTotal(db: Database, periodKey: string): Promise<void>
       target: tipCupTotals.periodKey,
       set: { totalUnits: 0, updatedAt: new Date() },
     });
+}
+
+export interface AggregateFilter {
+  /** Defaults to every FINANCIAL_EVENT_TYPES member. */
+  types?: string[];
+  /** Defaults to every platform. */
+  platforms?: string[];
+}
+
+/** Sums extractUnits() over every financial event in [from, to) matching an optional
+ * type/platform filter, using the current tip-cup conversion config. Separate from
+ * addUnits/getTotal's running `tip_cup_totals` counter — that one only tracks the current fixed
+ * reset-period (session/daily/monthly/all-time), not an arbitrary caller-chosen range. Powers
+ * the dashboard Overview page's month-navigable stat cards (e.g. filtering to
+ * types=donation,superchat for "Tips", or types=gift&platforms=tiktok for "TikTok Gifts", to
+ * keep unrelated monetization sources from blending into one number). */
+export async function aggregateFinancialEvents(
+  db: Database,
+  from: Date,
+  to: Date,
+  filter: AggregateFilter = {},
+): Promise<{ total: number; unitLabel: string }> {
+  const config = await getTipCupConfig(db);
+  const types = filter.types?.length ? filter.types : [...FINANCIAL_EVENT_TYPES];
+  const conditions = [
+    inArray(events.type, types),
+    gte(events.createdAt, from),
+    lt(events.createdAt, to),
+  ];
+  if (filter.platforms?.length) conditions.push(inArray(events.platform, filter.platforms));
+
+  const rows = await db
+    .select({ type: events.type, platform: events.platform, data: events.data })
+    .from(events)
+    .where(and(...conditions));
+
+  let total = 0;
+  for (const row of rows) {
+    const units = extractUnits(
+      {
+        type: row.type as StreamEvent['type'],
+        platform: row.platform as StreamEvent['platform'],
+        data: (row.data ?? {}) as Record<string, unknown>,
+      },
+      config.conversionRates,
+    );
+    if (units !== null) total += units;
+  }
+
+  return { total: Math.round(total * 100) / 100, unitLabel: config.unitLabel };
 }

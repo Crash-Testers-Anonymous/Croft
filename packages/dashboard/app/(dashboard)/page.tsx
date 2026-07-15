@@ -1,9 +1,13 @@
 import { schema } from '@streamtool/db';
 import { eq } from 'drizzle-orm';
+import Link from 'next/link';
+import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
 import { toggleIntegration, togglePersona } from '@/lib/actions-shared';
 import { db } from '@/lib/db';
 import { getHomeFeedData } from '@/lib/home-feed-data';
+import { getOverviewStats, parseMonthParam } from '@/lib/overview-stats';
+import { updateStreamTitle } from '@/lib/stream-info-actions';
 import { HomeFeed } from './HomeFeed';
 
 async function getOverviewData() {
@@ -23,7 +27,26 @@ async function getOverviewData() {
   return { integrations, personas, platformAccounts, actions, rewardItems, redemptions30d };
 }
 
-export default async function OverviewPage() {
+function shiftMonth(monthKey: string, delta: number): string {
+  const [year, month] = monthKey.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+const MONTH_FORMAT = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+export default async function OverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ month?: string }>;
+}) {
+  const { month: monthParam } = await searchParams;
+  const { start: monthStart, end: monthEnd, key: monthKey } = parseMonthParam(monthParam);
+
   let data: Awaited<ReturnType<typeof getOverviewData>> | null = null;
   let error: string | null = null;
   try {
@@ -39,6 +62,14 @@ export default async function OverviewPage() {
     homeFeedData = await getHomeFeedData();
   } catch {
     // HomeFeed has no data to seed with — it renders nothing until its own polling succeeds.
+  }
+
+  let streamStats: Awaited<ReturnType<typeof getOverviewStats>> | null = null;
+  let streamStatsError: string | null = null;
+  try {
+    streamStats = await getOverviewStats(monthStart, monthEnd);
+  } catch (err) {
+    streamStatsError = err instanceof Error ? err.message : 'Failed to load stream stats';
   }
 
   const actionsEnabled = data?.actions.filter((a) => a.enabled).length ?? 0;
@@ -77,35 +108,136 @@ export default async function OverviewPage() {
           </div>
         ) : null}
 
-        <div className="stats">
-          <div className="stat">
-            <div className="label">Actions enabled</div>
-            <div className="value mono">
-              {actionsEnabled}{' '}
-              <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>
-                / {data?.actions.length ?? 0}
+        <div className="section">
+          <div className="section-head">
+            <h2>Stream stats</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Link href={`/?month=${shiftMonth(monthKey, -1)}`} className="link-btn">
+                ← prev
+              </Link>
+              <span className="meta" style={{ minWidth: 120, textAlign: 'center' }}>
+                {MONTH_FORMAT.format(monthStart)}
               </span>
+              <Link href={`/?month=${shiftMonth(monthKey, 1)}`} className="link-btn">
+                next →
+              </Link>
             </div>
           </div>
-          <div className="stat">
-            <div className="label">Platforms connected</div>
-            <div className="value mono">
-              {platformsConnected}{' '}
-              <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>/ 3</span>
+
+          {streamStatsError ? (
+            <div className="callout danger">
+              <div>{streamStatsError}</div>
             </div>
+          ) : null}
+
+          {streamStats ? (
+            <>
+              <div className="stats compact">
+                <div className="stat">
+                  <div className="label">Followers</div>
+                  <div className="value mono">{streamStats.followers.toLocaleString()}</div>
+                </div>
+                <div className="stat">
+                  <div className="label">Subscribers</div>
+                  <div className="value mono">{streamStats.subscribers.toLocaleString()}</div>
+                </div>
+                <div className="stat">
+                  <div className="label">Members</div>
+                  <div className="value mono">{streamStats.members.toLocaleString()}</div>
+                </div>
+                <div className="stat">
+                  <div className="label">Bits</div>
+                  <div className="value mono">{streamStats.bits.toLocaleString()}</div>
+                </div>
+                <div className="stat">
+                  <div className="label">Tips</div>
+                  <div className="value mono">
+                    {streamStats.tips.unitLabel}
+                    {streamStats.tips.total.toLocaleString()}
+                  </div>
+                </div>
+                <div className="stat">
+                  <div className="label">TikTok gifts</div>
+                  <div className="value mono">
+                    {streamStats.tiktokGifts.unitLabel}
+                    {streamStats.tiktokGifts.total.toLocaleString()}
+                  </div>
+                </div>
+                <div className="stat">
+                  <div className="label">Raids</div>
+                  <div className="value mono">
+                    {streamStats.raids.toLocaleString()}{' '}
+                    <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>
+                      / {streamStats.raidViewers.toLocaleString()} viewers
+                    </span>
+                  </div>
+                </div>
+                <div className="stat">
+                  <div className="label">Redemptions</div>
+                  <div className="value mono">{streamStats.redemptions.toLocaleString()}</div>
+                </div>
+              </div>
+
+              <p className="hint" style={{ marginTop: 10 }}>
+                Sponsorships (recurring memberships beyond the count above) and merch aren't shown —
+                nothing in this stack logs a StreamEvent for either yet.
+              </p>
+            </>
+          ) : null}
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>Quick settings</h2>
+            <span className="meta">
+              updates every connected Twitch/YouTube stream's title at once
+            </span>
           </div>
-          <div className="stat">
-            <div className="label">Rewards active</div>
-            <div className="value mono">
-              {rewardsEnabled}{' '}
-              <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>
-                / {data?.rewardItems.length ?? 0}
-              </span>
+          <ActionForm action={updateStreamTitle} className="form-card" style={{ maxWidth: 480 }}>
+            <div className="field">
+              <label htmlFor="stream_title">Stream title</label>
+              <input id="stream_title" name="title" required placeholder="Playing something fun" />
             </div>
+            <button type="submit" className="btn primary">
+              Update
+            </button>
+          </ActionForm>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>System status</h2>
           </div>
-          <div className="stat">
-            <div className="label">Redemptions logged</div>
-            <div className="value mono">{data?.redemptions30d.length ?? 0}</div>
+          <div className="stats">
+            <div className="stat">
+              <div className="label">Actions enabled</div>
+              <div className="value mono">
+                {actionsEnabled}{' '}
+                <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>
+                  / {data?.actions.length ?? 0}
+                </span>
+              </div>
+            </div>
+            <div className="stat">
+              <div className="label">Platforms connected</div>
+              <div className="value mono">
+                {platformsConnected}{' '}
+                <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>/ 3</span>
+              </div>
+            </div>
+            <div className="stat">
+              <div className="label">Rewards active</div>
+              <div className="value mono">
+                {rewardsEnabled}{' '}
+                <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>
+                  / {data?.rewardItems.length ?? 0}
+                </span>
+              </div>
+            </div>
+            <div className="stat">
+              <div className="label">Redemptions logged</div>
+              <div className="value mono">{data?.redemptions30d.length ?? 0}</div>
+            </div>
           </div>
         </div>
 
