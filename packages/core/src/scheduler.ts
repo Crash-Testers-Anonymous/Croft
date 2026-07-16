@@ -32,7 +32,14 @@ const RETENTION_PRUNE_INTERVAL_MS = Number(
 // stay useful for a while" against "this table doesn't grow forever for an opt-in feature no one
 // is actively pruning." Overridden per-install via the same dashboard-settings config the
 // chat/event logging toggles live in, not hardcoded here beyond this fallback.
-export const DEFAULT_RETENTION_DAYS = 90;
+// 14, not 90: the events table is an append-only, high-volume firehose (TikTok `like`/`share`
+// alone routinely runs 10k+ rows per stream), and a self-hosted install has no operator watching
+// disk usage — 90 days of that at real stream volume adds up to millions of rows well before
+// anyone notices. 14 days is enough for "what happened this week/last stream" (the dashboard's
+// own use of this data — recent activity feed, analytics recap) without letting a single-VPS
+// Postgres volume grow unbounded by default. Still fully operator-configurable (see the
+// Settings page / settings-actions.ts) for anyone who wants longer history and has the disk for it.
+export const DEFAULT_RETENTION_DAYS = 14;
 
 // Arbitrary bigint keys namespacing these two locks in Postgres's advisory-lock keyspace —
 // only meaningful as constants shared across every core process, not tied to any table/row.

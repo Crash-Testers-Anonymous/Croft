@@ -1,5 +1,5 @@
 /**
- * Shared Redis pub/sub wrapper for `StreamEvent`/`OutboundCommand` traffic.
+ * Shared Redis wrapper for `StreamEvent`/`OutboundCommand` traffic.
  *
  * Previously duplicated independently across packages/core, ai, overlays,
  * tts, integrations, twitch, and tiktok's own `redis.ts` files (see
@@ -9,24 +9,33 @@
  * it up by importing from @streamtool/shared rather than a hand-edited
  * local copy.
  *
+ * Events (`StreamEvent`) are Streams-only: every consumer reads via its own
+ * `consumeEventsGroup` consumer group (docs/redis-streams-migration.md
+ * Phases 2–3 completed this — no more `PUBLISH streamtool:events` write or
+ * pub/sub-based `subscribeToEvents` reader). Commands (`OutboundCommand`)
+ * are still plain pub/sub via `publishCommand`/`subscribeToCommands` below —
+ * out of scope for the Streams migration (see that doc's "Out of scope"
+ * note): every command subscriber intentionally wants every command
+ * addressed to its own `target`, which is pub/sub's actual broadcast
+ * semantics, not a durability requirement Streams would improve on.
+ *
  * Service-specific Redis usage (core's ACTIONS_CHANGED_CHANNEL cache-
  * invalidation ping and tryAcquireCooldown, tts's TTS_QUEUE_CHANNEL queue
  * state, integrations' webhook dedupe SET NX) stays local to those
- * packages — only the generic five functions (create clients, publish/
- * subscribe events, publish/subscribe commands) live here.
+ * packages — only the generic functions (create clients, publish events,
+ * publish/subscribe commands, the Streams consumer-group loop) live here.
  */
 import { Redis } from 'ioredis';
 import type { Logger } from './logger.js';
 import {
   COMMANDS_CHANNEL,
   type OutboundCommand,
-  STREAM_EVENTS_CHANNEL,
   STREAM_EVENTS_STREAM,
   type StreamEvent,
 } from './types.js';
 
 export type { OutboundCommand, StreamEvent };
-export { COMMANDS_CHANNEL, STREAM_EVENTS_CHANNEL, STREAM_EVENTS_STREAM };
+export { COMMANDS_CHANNEL, STREAM_EVENTS_STREAM };
 
 /** Where `consumeEventsGroup` moves entries that have exceeded `maxDeliveries` (see below) rather
  * than retrying forever and head-of-line-blocking the `core-consumers` group. See
@@ -65,16 +74,14 @@ export async function publishCommand(publisher: Redis, command: OutboundCommand)
 }
 
 /**
- * Publishes a StreamEvent both ways during the Redis Streams migration's Phase 1 (dual-write,
- * no consumer behavior change yet — see docs/redis-streams-migration.md):
- *   - `PUBLISH streamtool:events` — the live path every current subscriber (core, overlays, ai)
- *     still reads from via `subscribeToEvents` below. Unchanged from before this migration.
- *   - `XADD streamtool:events:stream` — nothing reads this yet. It exists purely to prove every
- *     publisher round-trips cleanly through XADD (payload size, encoding) and to give the stream-
- *     side tooling (XLEN/XRANGE/consumer lag) real traffic to validate against before core's
- *     consumption moves over to it in Phase 2.
- * The two writes are independent — if XADD ever failed, core (still on SUBSCRIBE) would be
- * unaffected either way, so this does not wrap them in any all-or-nothing transaction.
+ * Publishes a StreamEvent to `streamtool:events:stream` via XADD. Every consumer (core, overlays,
+ * ai, tts's chat-TTS) reads via its own Streams consumer group — see `consumeEventsGroup` below.
+ *
+ * Previously (docs/redis-streams-migration.md Phases 1–2) this also did a `PUBLISH
+ * streamtool:events` alongside the XADD, dual-writing during the migration so pub/sub-based
+ * consumers kept working while core switched over first. That PUBLISH — and the
+ * `streamtool:events` channel/`subscribeToEvents` reader it fed — is gone now that every
+ * consumer has migrated to a Streams consumer group (Phase 3).
  */
 export async function publishEvent(
   publisher: Redis,
@@ -86,7 +93,6 @@ export async function publishEvent(
     timestamp: new Date().toISOString(),
   };
   const payload = JSON.stringify(full);
-  await publisher.publish(STREAM_EVENTS_CHANNEL, payload);
   await publisher.xadd(
     STREAM_EVENTS_STREAM,
     'MAXLEN',
@@ -96,20 +102,6 @@ export async function publishEvent(
     'data',
     payload,
   );
-}
-
-export function subscribeToEvents(subscriber: Redis, onEvent: (event: StreamEvent) => void): void {
-  subscriber.subscribe(STREAM_EVENTS_CHANNEL, (err) => {
-    if (err) console.error(`failed to subscribe to ${STREAM_EVENTS_CHANNEL}:`, err);
-  });
-  subscriber.on('message', (channel, message) => {
-    if (channel !== STREAM_EVENTS_CHANNEL) return;
-    try {
-      onEvent(JSON.parse(message) as StreamEvent);
-    } catch (err) {
-      console.error('failed to parse StreamEvent from Redis:', err);
-    }
-  });
 }
 
 /** Commands and events share one pub/sub connection cleanly via separate channel names. */
@@ -147,7 +139,12 @@ export function subscribeToCommands(
 //   dispatched to `onEvent` concurrently (not one-at-a-time as the doc's sketch reads) so that
 //   `core`'s own `ConcurrencyLimiter` — not this loop's batch size — is what bounds concurrent
 //   DB-touching work. See packages/core/src/concurrency.ts and how packages/core/src/index.ts
-//   wires `onEvent` to await `eventLimiter.run(...)`.
+//   wires `onEvent` to await `eventLimiter.run(...)`. That decoupling only bounds how much work
+//   runs CONCURRENTLY, though — nothing stopped this loop from reading MORE batches while a slow
+//   `onEvent` (or a saturated ConcurrencyLimiter queue) fell behind, so `maxInFlight` (see its own
+//   doc comment above) caps how many dispatched-but-unresolved entries this loop will let pile up
+//   in `inFlight` before it pauses XREADGROUP entirely — durable backpressure, since anything not
+//   yet read simply stays in the stream rather than being pulled into process memory.
 // - Stale-entry reclaim (XAUTOCLAIM's job) and dead-lettering (XPENDING's delivery-count field)
 //   are combined into one periodic pass: entries idle past `claimIdleMs` get inspected via
 //   XPENDING's extended form (which reports each entry's delivery count), anything already over
@@ -214,6 +211,26 @@ export interface ConsumeEventsGroupOptions {
   maxDeliveries?: number;
   /** Stream entries are moved to on dead-letter. Default EVENTS_DLQ_STREAM. */
   dlqStream?: string;
+  /** Backpressure ceiling: once `inFlight.size` (entries dispatched to `onEvent` but not yet
+   * resolved) reaches this many, the loop stops calling XREADGROUP for more until it drops back
+   * below. Without this, prefetch (`count`) bounds how many entries arrive per READ, but nothing
+   * bounds how many READs can pile up ahead of a slow `onEvent` — e.g. core's `onEvent` awaits
+   * `eventLimiter.run(...)` (see packages/core/src/concurrency.ts), and that limiter's own queue
+   * has no ceiling, so a sustained event flood faster than the limiter drains would otherwise
+   * grow that queue (and this loop's `inFlight` set) without bound until the process OOMs — the
+   * exact failure mode Streams was meant to avoid, just moved from "unbounded pub/sub handler"
+   * to "unbounded XREADGROUP loop." Bounding here instead of inside `ConcurrencyLimiter` itself
+   * keeps the backpressure decision where the durability already lives: entries left unread
+   * simply stay in the stream (safe, replayable) rather than being pulled into process memory
+   * and queued there. Default 4x `count` — generous headroom over one batch so a brief onEvent
+   * slowdown doesn't stall reads on every single dispatch, while still capping runaway growth
+   * during a sustained flood (a raid, a gift-sub bomb) at a bounded multiple of the prefetch
+   * size instead of "however many events Redis was asked to deliver before anyone noticed." */
+  maxInFlight?: number;
+  /** How often (while backpressured) the loop re-checks whether `inFlight.size` has dropped
+   * below `maxInFlight`. Short enough that reads resume promptly once the limiter drains, long
+   * enough not to busy-poll a JS `Set`'s `.size` getter needlessly. Default 50ms. */
+  backpressurePollMs?: number;
 }
 
 export interface ConsumeEventsGroupHandle {
@@ -254,6 +271,8 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     claimBatchSize = 50,
     maxDeliveries = 5,
     dlqStream = EVENTS_DLQ_STREAM,
+    maxInFlight = count * 4,
+    backpressurePollMs = 50,
   } = options;
 
   let stopped = false;
@@ -422,8 +441,27 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     });
 
     let lastClaimAt = Date.now();
+    let backpressureLoggedAt = 0;
 
     while (!stopped) {
+      // Backpressure: if `onEvent` (via whatever downstream limiter it awaits — core's
+      // ConcurrencyLimiter, notably) can't keep up, stop pulling MORE entries off the stream
+      // until the ones already dispatched drain below the ceiling. Entries not yet read stay
+      // safely in the stream rather than piling up as in-memory Promises in `inFlight` — see
+      // `maxInFlight`'s own doc comment above for why this matters. Checked at the top of every
+      // iteration (not just after a read) so a reclaim pass's own dispatches count too.
+      while (!stopped && inFlight.size >= maxInFlight) {
+        if (Date.now() - backpressureLoggedAt >= 5000) {
+          logger.warn('event backlog at capacity, pausing new stream reads until it drains', {
+            inFlight: inFlight.size,
+            maxInFlight,
+          });
+          backpressureLoggedAt = Date.now();
+        }
+        await sleep(backpressurePollMs);
+      }
+      if (stopped) break;
+
       let reply: XReadGroupReply = null;
       try {
         reply = (await redis.xreadgroup(

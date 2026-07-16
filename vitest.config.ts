@@ -26,11 +26,43 @@ export default defineConfig({
     },
   },
   resolve: {
-    alias: {
+    alias: [
       // Mirrors packages/dashboard/tsconfig.json's "@/*" -> "./*" path mapping, so
       // dashboard tests (which live outside a src/ dir, unlike every other package)
       // can import with the same specifiers the app code itself uses.
-      '@': fileURLToPath(new URL('./packages/dashboard', import.meta.url)),
-    },
+      {
+        find: '@',
+        replacement: fileURLToPath(new URL('./packages/dashboard', import.meta.url)),
+      },
+      // Every in-repo workspace package resolves to its own dist/ (see each package.json's
+      // "exports") — correct for real consumers, but it means a test run silently uses
+      // whatever was last built rather than the source under test. A stale or partially
+      // rebuilt dist/ (e.g. `tsc --build` interrupted mid-write, or a package whose build
+      // was skipped) then produces confusing failures that point at the CONSUMING code
+      // ("formatDuration is not a function" in builtin.ts) instead of at the real cause
+      // (shared wasn't rebuilt). Aliasing straight to src/ makes `vitest run` always exercise
+      // the code as written, with zero build step required first — matching how dashboard's
+      // own "@/*" alias above already works.
+      //
+      // Regex form (not a plain string->string map) so this covers every one of
+      // @streamtool/shared's subpath exports (package.json's "./otel", "./crypto", etc. — see
+      // that file's own doc comment for why they exist) generically, rather than needing a new
+      // alias entry added here every time shared grows another one. The bare "@streamtool/shared"
+      // barrel import is just "@streamtool/shared/index" with an empty subpath, handled by the
+      // `(.*)` group matching '' and resolving to '.../src/index.ts'.
+      {
+        find: /^@streamtool\/shared(?:\/(.*))?$/,
+        replacement: `${fileURLToPath(new URL('./packages/shared/src/', import.meta.url))}$1`,
+        customResolver: (source) => (source.endsWith('/') ? `${source}index.ts` : `${source}.ts`),
+      },
+      {
+        find: '@streamtool/db/run-migrations',
+        replacement: fileURLToPath(new URL('./packages/db/src/run-migrations.ts', import.meta.url)),
+      },
+      {
+        find: '@streamtool/db',
+        replacement: fileURLToPath(new URL('./packages/db/src/index.ts', import.meta.url)),
+      },
+    ],
   },
 });

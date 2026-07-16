@@ -1,8 +1,10 @@
 import { createServer } from 'node:http';
+import os from 'node:os';
 import { closeDb, createDb } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
+  intEnv,
   type OutboundCommand,
   registerGracefulShutdown,
 } from '@streamtool/shared';
@@ -10,7 +12,12 @@ import { startAlertsGatePolling } from './alerts-gate.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
 import { createHttpApp } from './http.js';
-import { createRedisClients, subscribeToCommands, subscribeToEvents } from './redis.js';
+import {
+  consumeEventsGroup,
+  createRedisClients,
+  type StreamEvent,
+  subscribeToCommands,
+} from './redis.js';
 import { BUILTIN_OVERLAY_NAMES } from './registry.js';
 import {
   addUnits,
@@ -23,6 +30,18 @@ import {
 import { broadcastStreamEvent, createOverlayWsServer, pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
+
+// Own consumer group, separate from core's 'core-consumers' — Redis Streams consumer groups
+// track delivery independently per group, so overlays gets every stream entry delivered to IT
+// exactly once regardless of what core (a different group) has already read/acked. This is what
+// makes the two services' consumption independent: core being down/slow/restarting has no effect
+// on what overlays receives, and vice versa — the previous pub/sub-based subscribeToEvents had
+// no such isolation (a message published while overlays' process wasn't running was simply lost,
+// with no group/PEL/redelivery to recover it).
+const EVENTS_CONSUMER_GROUP = process.env.OVERLAYS_EVENTS_CONSUMER_GROUP ?? 'overlays-consumers';
+// Same hostname+pid pattern as core's EVENTS_CONSUMER_NAME — unique per pod/process so Redis can
+// track a separate pending-entries list per consumer within the group.
+const EVENTS_CONSUMER_NAME = `${os.hostname()}-${process.pid}`;
 
 function handleOverlayTriggerCommand(command: OutboundCommand): void {
   const overlay = typeof command.payload.overlay === 'string' ? command.payload.overlay : undefined;
@@ -60,36 +79,70 @@ function handleCommand(command: OutboundCommand): void {
 async function main() {
   await initOtel('overlays');
   const db = createDb();
-  const { eventsSubscriber, commandsSubscriber } = createRedisClients();
+  const { eventsConsumerRedis, commandsSubscriber } = createRedisClients();
 
   markSessionStart();
   await startUserOverlayDiscovery(db);
   const alertsGateTimer = startAlertsGatePolling(db);
 
-  const app = createHttpApp(db, eventsSubscriber);
+  const app = createHttpApp(db, eventsConsumerRedis);
   const server = createServer(app);
   createOverlayWsServer(server);
 
-  subscribeToEvents(eventsSubscriber, (event) => {
+  // Every StreamEvent this service needs — broadcastStreamEvent (fan-out to connected overlay
+  // WS clients) and the tip-cup total's financial-event bump — arrives here. Streams-backed (via
+  // consumeEventsGroup) rather than pub/sub: a restart, a rolling deploy, or a brief Redis blip
+  // no longer silently drops whatever events fired during the gap. Any handler failure below is
+  // caught (not rethrown) so it's treated as "handled" and acked, same fire-and-forget-but-logged
+  // semantics the old pub/sub handler had for tip-cup's own .catch() — a missed tip-cup update
+  // just means the total lags one event behind, not something worth retrying/redelivering.
+  async function onEvent(event: StreamEvent): Promise<void> {
     broadcastStreamEvent(event);
 
     // skip the config lookup (and its DB round trip on a cache miss) entirely for the vast
     // majority of events — only cheer/subscribe/superchat/gift/donation ever move the total
     if (!FINANCIAL_EVENT_TYPES.has(event.type)) return;
 
-    getTipCupConfig(db)
-      .then(async (config) => {
-        const units = extractUnits(event, config.conversionRates);
-        if (units === null || units === 0) return;
-        const periodKey = currentPeriodKey(config.resetPeriod, config.timezone);
-        const total = await addUnits(db, periodKey, units);
-        pushToOverlay('tip-cup', 'tip-cup.update', {
-          total,
-          goal: config.goalUnits,
-          unitLabel: config.unitLabel,
-        });
-      })
-      .catch((err) => log.error('tip-cup update failed', { error: err }));
+    try {
+      const config = await getTipCupConfig(db);
+      const units = extractUnits(event, config.conversionRates);
+      if (units === null || units === 0) return;
+      const periodKey = currentPeriodKey(config.resetPeriod, config.timezone);
+      const total = await addUnits(db, periodKey, units);
+      pushToOverlay('tip-cup', 'tip-cup.update', {
+        total,
+        goal: config.goalUnits,
+        unitLabel: config.unitLabel,
+      });
+    } catch (err) {
+      log.error('tip-cup update failed', { error: err });
+    }
+  }
+
+  const eventsGroup = consumeEventsGroup({
+    redis: eventsConsumerRedis,
+    groupName: EVENTS_CONSUMER_GROUP,
+    consumerName: EVENTS_CONSUMER_NAME,
+    onEvent,
+    logger: log,
+    blockMs: intEnv('OVERLAYS_EVENTS_BLOCK_MS', 5000),
+    count: intEnv('OVERLAYS_EVENTS_READ_COUNT', 32),
+    claimIdleMs: intEnv('OVERLAYS_EVENTS_CLAIM_IDLE_MS', 30_000),
+    claimIntervalMs: intEnv('OVERLAYS_EVENTS_CLAIM_INTERVAL_MS', 30_000),
+    claimBatchSize: intEnv('OVERLAYS_EVENTS_CLAIM_BATCH', 50),
+    maxDeliveries: intEnv('OVERLAYS_EVENTS_MAX_DELIVERIES', 5),
+  });
+  log.info('consuming streamtool:events:stream via consumer group', {
+    group: EVENTS_CONSUMER_GROUP,
+    consumer: EVENTS_CONSUMER_NAME,
+  });
+  // Broadcasting to connected overlay WS clients and bumping the tip-cup total are both cheap,
+  // best-effort operations with no durable side effect worth retrying (unlike core's action
+  // engine) — a rejection here would just mean this whole loop stopped consuming, which is still
+  // worth surfacing loudly rather than limping along silently.
+  eventsGroup.done.catch((err) => {
+    log.error('events consumer group loop failed unrecoverably', { error: err });
+    process.exit(1);
   });
 
   subscribeToCommands(commandsSubscriber, (command) => {
@@ -108,11 +161,14 @@ async function main() {
     serviceName: 'overlays',
     server,
     onStop: [
-      () => eventsSubscriber.unsubscribe(),
       () => commandsSubscriber.unsubscribe(),
       () => clearInterval(alertsGateTimer),
+      async () => {
+        eventsGroup.stop();
+        await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected
+      },
     ],
-    redisClients: [eventsSubscriber, commandsSubscriber],
+    redisClients: [eventsConsumerRedis, commandsSubscriber],
     pgPool: { end: closeDb },
   });
 }

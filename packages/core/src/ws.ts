@@ -144,7 +144,18 @@ async function handleMessage(
       const events = (message.events as Record<string, string[]>) ?? {};
       for (const [source, types] of Object.entries(events)) {
         for (const type of types) {
-          state.subscriptions.add(type === '*' ? `${source}.*` : `${source}.${type}`);
+          // '*' source + '*' type together means "every event, any platform" — the global
+          // wildcard broadcastEvent's own subscriptions.has('*') check below already looks for,
+          // but which nothing in this handler could previously ever produce: every other branch
+          // always prefixes with the literal source string (even '*' itself, producing an inert
+          // "*.*" that matches no real event's `${platform}.${type}` or `${platform}.*` key).
+          // Subscribing per-platform with type '*' (e.g. {twitch: ['*']}) is unaffected — that
+          // path still produces `${source}.*` exactly as before.
+          if (source === '*' && type === '*') {
+            state.subscriptions.add('*');
+          } else {
+            state.subscriptions.add(type === '*' ? `${source}.*` : `${source}.${type}`);
+          }
         }
       }
       socket.send(JSON.stringify({ status: 'ok', id }));
@@ -153,7 +164,13 @@ async function handleMessage(
     case 'Unsubscribe': {
       const events = (message.events as Record<string, string[]>) ?? {};
       for (const [source, types] of Object.entries(events)) {
-        for (const type of types) state.subscriptions.delete(`${source}.${type}`);
+        for (const type of types) {
+          if (source === '*' && type === '*') {
+            state.subscriptions.delete('*');
+          } else {
+            state.subscriptions.delete(`${source}.${type}`);
+          }
+        }
       }
       socket.send(JSON.stringify({ status: 'ok', id }));
       break;
