@@ -14,7 +14,7 @@ import { join } from 'node:path';
 // YouTube-only per spec regardless. Lives in @streamtool/shared, re-exported here, so core's
 // song.request action step (the !songrequest chat command) can run the exact same check before
 // ever queuing a request, instead of duplicating the regex.
-import { isValidYoutubeUrl } from '@streamtool/shared';
+import { isValidYoutubeUrl } from '@streamtool/shared/youtube-url';
 import { AUDIO_CACHE_DIR } from './audio.js';
 
 export { isValidYoutubeUrl };
