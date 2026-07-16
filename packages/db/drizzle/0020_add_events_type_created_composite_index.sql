@@ -1,0 +1,1 @@
+CREATE INDEX "events_type_created_idx" ON "events" USING btree ("type","created_at");

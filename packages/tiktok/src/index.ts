@@ -6,7 +6,7 @@ import {
   initOtel,
   type ReadinessCheck,
   registerGracefulShutdown,
-  STREAM_EVENTS_CHANNEL,
+  STREAM_EVENTS_STREAM,
 } from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { TikTokConnector } from './connector.js';
@@ -54,7 +54,7 @@ async function main() {
         JSON.stringify({
           service: 'tiktok',
           status: 'ok',
-          eventsChannel: STREAM_EVENTS_CHANNEL,
+          eventsStream: STREAM_EVENTS_STREAM,
           connected: connector.isLiveConnected(),
         }),
       );

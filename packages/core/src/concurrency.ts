@@ -1,16 +1,16 @@
 /**
- * Bounds how many inbound events are processed concurrently. ioredis keeps
- * delivering pub/sub messages regardless of how fast the previous one was
- * handled — an unbounded async handler on the event subscription means a
- * raid or gift-sub bomb opens unboundedly many concurrent DB connections and
- * action-step executions at once. This queues excess work instead of firing
- * it all at once; it does not drop events.
+ * Bounds how many inbound events are processed concurrently. Redis's consumer-group read loop
+ * (see @streamtool/shared's consumeEventsGroup) fetches entries faster than a slow downstream
+ * handler can drain them — an unbounded `onEvent` here would mean a raid or gift-sub bomb opens
+ * unboundedly many concurrent DB connections and action-step executions at once. This queues
+ * excess work instead of firing it all at once; it does not drop events.
  *
- * This is a stopgap, not the real fix: proper backpressure needs Redis
- * Streams (XREADGROUP) instead of pub/sub, which also gives durability
- * across a `core` restart — pub/sub silently drops events in flight today.
- * That's a larger, separate migration; this keeps one replica from falling
- * over in the meantime.
+ * This bounds CONCURRENCY, not backlog depth — the queue below can still grow arbitrarily large
+ * if events arrive faster than `limit` lets them drain. That's covered separately, one layer up:
+ * consumeEventsGroup's own `maxInFlight` option stops reading MORE entries off the stream once
+ * too many are already in flight (dispatched to this limiter but not yet resolved), so the
+ * backlog's upper bound is `maxInFlight`, not "however many events Redis delivered before anyone
+ * noticed" — and anything not yet read stays safely in the stream rather than in this queue.
  */
 export class ConcurrencyLimiter {
   private running = 0;

@@ -6,7 +6,7 @@ import {
   asyncHandler,
   createLogger,
   createReadinessHandler,
-  STREAM_EVENTS_CHANNEL,
+  STREAM_EVENTS_STREAM,
 } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
@@ -139,7 +139,7 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
   app.use(express.json());
 
   app.get('/health', (_req, res) =>
-    res.json({ service: 'overlays', status: 'ok', eventsChannel: STREAM_EVENTS_CHANNEL }),
+    res.json({ service: 'overlays', status: 'ok', eventsStream: STREAM_EVENTS_STREAM }),
   );
 
   // Dependency-aware: fails (503) if Postgres or Redis is unreachable, so k8s stops routing

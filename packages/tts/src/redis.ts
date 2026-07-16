@@ -4,12 +4,17 @@
  * docs/redis-streams-migration.md's Phase 0 (this file used to duplicate them locally, per the
  * note that used to live here about core not being a dependency of this service).
  */
-import { createRedisClients, publishCommand, TTS_QUEUE_CHANNEL } from '@streamtool/shared';
+import {
+  createRedisClient,
+  createRedisClients,
+  publishCommand,
+  TTS_QUEUE_CHANNEL,
+} from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import type { NowPlaying, QueueState } from './queue.js';
 
 export { COMMANDS_CHANNEL, TTS_QUEUE_CHANNEL } from '@streamtool/shared';
-export { createRedisClients, publishCommand };
+export { createRedisClient, createRedisClients, publishCommand };
 
 /** Lightweight live-view payload for TTS_QUEUE_CHANNEL — the full pending array (with each item's payload/text) is a GET /queue away and isn't worth pushing on every enqueue during a raid. */
 export interface QueueSummary {

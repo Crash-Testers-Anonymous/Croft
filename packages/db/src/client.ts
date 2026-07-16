@@ -1,4 +1,4 @@
-import { createLogger } from '@streamtool/shared';
+import { createLogger, intEnv } from '@streamtool/shared';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.js';
@@ -20,13 +20,6 @@ const DEFAULT_POOL_MAX = 5;
 // back) would otherwise hold a pool connection forever, slowly starving the pool down to zero.
 const DEFAULT_STATEMENT_TIMEOUT_MS = 30_000;
 const DEFAULT_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS = 30_000;
-
-function intEnv(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
 
 /** One pooled connection per process. Every service calls this once at startup. */
 export function createDb(connectionString = process.env.DATABASE_URL) {

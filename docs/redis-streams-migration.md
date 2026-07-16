@@ -1,11 +1,14 @@
 # Migrating `streamtool:events` off Redis pub/sub to Redis Streams
 
-Status: design note, not yet implemented. Scoped down from the full review
-recommendation (R1, principal-engineer review) — full Streams migration
-across every channel is a 1-2 week project; this document describes the
-current topology, what concretely breaks today, and a phased plan for the
-highest-value channel only. Do not treat this as a task list to execute in
-one pass.
+Status: **complete** — Phases 0 through 3 below have all shipped. `streamtool:events` is
+Streams-only now: every consumer (core, overlays, ai, tts's chat-TTS) reads
+`streamtool:events:stream` via its own dedicated Streams consumer group (`consumeEventsGroup` in
+`packages/shared/src/redis-bus.ts`), and the `streamtool:events` pub/sub channel /
+`subscribeToEvents` reader described throughout this document no longer exist in the codebase.
+The rest of this document is kept as-written for historical context (the reasoning behind each
+phase's design choices still applies to the code as it exists today) — treat any present-tense
+"nothing reads this yet" / "not yet implemented" language below as describing the state at the
+time each phase was written, not the current state.
 
 ## 1. Current topology
 
@@ -228,7 +231,7 @@ count check via `XPENDING`'s delivery counter, moving anything past N
 redeliveries to a `streamtool:events:dlq` stream rather than retrying
 forever and head-of-line-blocking the consumer group.
 
-**Phase 3 — drop the pub/sub write, lift the HPA guard.**
+**Phase 3 — drop the pub/sub write, lift the HPA guard.** ✅ Done, with one deviation noted below.
 Once Phase 2 has run in production long enough to trust it (recommend at
 least one full deploy cycle with zero missed-event incidents), migrate
 `packages/overlays/src/redis.ts`'s live-feed subscriber to also read the
@@ -240,6 +243,26 @@ whatever happened while the WS was down). Remove the `PUBLISH` call from
 `helm/streamtool/values.yaml` and the `fail` guard in `core-hpa.yaml` can
 be relaxed — each `core` pod registers as its own consumer name within the
 `core-consumers` group, and Redis Streams partitions delivery across them.
+
+**What actually shipped, and the one deviation from the plan above:**
+`overlays` (and `ai`, and `tts`'s chat-TTS, which the plan above didn't call
+out by name but were in the same boat) each got their own dedicated
+`consumeEventsGroup`-backed consumer group (`overlays-consumers`,
+`ai-consumers`, `tts-chat-consumers`) rather than `overlays` specifically
+using a groupless `XREAD` — simpler to keep every consumer on the exact
+same durable, redeliverable, dead-letterable path `consumeEventsGroup`
+already provides, rather than maintaining two different stream-consumption
+strategies (a full consumer group for core, a bare `XREAD` for everyone
+else) for a durability property (per-consumer PEL/redelivery) that costs
+nothing extra to give overlays/ai/tts too. `publishEvent`'s `PUBLISH` call
+is gone, per plan.
+**Deliberately NOT done as part of this pass:** `hpa.core.maxReplicas`'s
+guard in `helm/streamtool/values.yaml`/`core-hpa.yaml` is left in place.
+Streams consumer groups do solve the specific problem that guard exists
+for (duplicate action/trigger dispatch across replicas), but relaxing a
+production safety rail is a separate decision from finishing the transport
+migration — flip it in its own change once someone's deliberately decided
+to run `core` at more than one replica, not as a side effect of this one.
 
 **Out of scope for this document, left as-is:** `streamtool:commands` (used
 by six subscribers that all intentionally want every command addressed to

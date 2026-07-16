@@ -5,7 +5,7 @@
  * DATABASE_URL or REDIS_URL. Its only backend dependency is core's
  * authenticated internal REST API.
  */
-import { resolveServiceToken } from '@streamtool/shared';
+import { resolveServiceToken } from '@streamtool/shared/http-auth';
 
 function requireInProduction(value: string | undefined, name: string): string | undefined {
   if (!value && process.env.NODE_ENV === 'production') {
