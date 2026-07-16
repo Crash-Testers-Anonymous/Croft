@@ -1,0 +1,67 @@
+/**
+ * Stream sessions (referenced by chatMessages.sessionId; drives the Analytics recap page). Split
+ * out of what used to be one 924-line repo.ts — see this directory's own index.ts (repo.ts) for
+ * the split rationale.
+ *
+ * One open (endedAt IS NULL) session per platform at a time. stream.online opens a new one;
+ * stream.offline closes whichever is currently open for that platform. A stray/duplicate
+ * stream.online while one is already open for that platform is treated as a no-op rather than
+ * opening a second concurrent session — connectors can and do re-fire this on reconnect (see
+ * youtube's poller and twitch's EventSub resubscribe path).
+ */
+import { type Database, streamSessions } from '@streamtool/db';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+
+export async function getOpenSessionId(db: Database, platform: string): Promise<number | null> {
+  const [row] = await db
+    .select({ id: streamSessions.id })
+    .from(streamSessions)
+    .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)))
+    .orderBy(desc(streamSessions.startedAt))
+    .limit(1);
+  return row?.id ?? null;
+}
+
+/** For the !uptime chat command — when this platform has no open session, returns null (streamer
+ * is offline there, or session tracking just hasn't caught up yet). */
+export async function getOpenSessionStartedAt(
+  db: Database,
+  platform: string,
+): Promise<Date | null> {
+  const [row] = await db
+    .select({ startedAt: streamSessions.startedAt })
+    .from(streamSessions)
+    .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)))
+    .orderBy(desc(streamSessions.startedAt))
+    .limit(1);
+  return row?.startedAt ?? null;
+}
+
+/** Returns the (possibly newly created) open session id for this platform. */
+export async function startStreamSession(db: Database, platform: string): Promise<number> {
+  const existing = await getOpenSessionId(db, platform);
+  if (existing !== null) return existing;
+  const [row] = await db
+    .insert(streamSessions)
+    .values({ platform })
+    .returning({ id: streamSessions.id });
+  return row.id;
+}
+
+export async function endStreamSession(db: Database, platform: string): Promise<void> {
+  await db
+    .update(streamSessions)
+    .set({ endedAt: new Date() })
+    .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)));
+}
+
+export async function bumpSessionPeakViewers(
+  db: Database,
+  platform: string,
+  viewerCount: number,
+): Promise<void> {
+  await db
+    .update(streamSessions)
+    .set({ peakViewers: sql`GREATEST(${streamSessions.peakViewers}, ${viewerCount})` })
+    .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)));
+}
