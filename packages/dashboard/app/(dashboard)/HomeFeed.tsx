@@ -4,7 +4,12 @@ import { useEffect, useState } from 'react';
 import { clearHomeFeed, unclearHomeFeed, updateHomeFeedFilter } from '@/lib/home-feed-actions';
 import type { HomeFeedData } from '@/lib/home-feed-data';
 
-const POLL_INTERVAL_MS = 5000;
+// Falls back to polling if the SSE connection never establishes at all (EventSource's own retry
+// only fires after a connection that WAS open drops — a request that fails outright, e.g. a
+// reverse proxy stripping the connection, otherwise leaves the page stuck showing stale initial
+// data forever). Generous relative to the old 5s poll interval since this is a safety net, not
+// the primary refresh mechanism anymore.
+const FALLBACK_POLL_INTERVAL_MS = 30_000;
 
 /** Every event type packages/core/src/event-log.ts's LOGGED_EVENT_TYPES writes to the `events`
  * table gets a human label here — falls back to the raw type string for anything not in this
@@ -84,23 +89,65 @@ export function HomeFeed({ initialData }: { initialData: HomeFeedData }) {
 
   useEffect(() => {
     let cancelled = false;
-    const poll = async () => {
+    let fallbackPollId: ReturnType<typeof setInterval> | undefined;
+
+    // Safety-net poll — only actually fires if the SSE connection below never manages to
+    // establish (or the browser doesn't support EventSource at all, vanishingly rare but not
+    // worth a hard dependency on). While SSE is delivering real pushes, this interval still
+    // fires on its own schedule but has nothing new to add — see the SSE handler's own status
+    // tracking, which is what actually flips `live` for the UI's own connected/reconnecting
+    // indicator, so this fallback path staying silent while SSE is healthy doesn't fight it.
+    const fallbackPoll = async () => {
       try {
         const res = await fetch('/api/home-feed', { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const fresh = (await res.json()) as HomeFeedData;
-        if (!cancelled) {
-          setData(fresh);
-          setLive(true);
-        }
+        if (!cancelled) setData(fresh);
       } catch {
-        if (!cancelled) setLive(false);
+        // Swallowed — this is a background safety net, not the primary connectivity signal
+        // (that's the SSE connection's own onerror/status handling below).
       }
     };
-    const id = setInterval(poll, POLL_INTERVAL_MS);
+
+    const source = new EventSource('/api/home-feed/stream');
+    source.onopen = () => {
+      if (cancelled) return;
+      setLive(true);
+      if (fallbackPollId) {
+        clearInterval(fallbackPollId);
+        fallbackPollId = undefined;
+      }
+    };
+    source.onmessage = (event) => {
+      if (cancelled) return;
+      let payload: HomeFeedData | { status: 'connected' | 'disconnected' } | { error: string };
+      try {
+        payload = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if ('status' in payload) {
+        setLive(payload.status === 'connected');
+        return;
+      }
+      if ('error' in payload) {
+        return; // logged server-side; a transient fetch failure just means this push is skipped
+      }
+      setData(payload);
+    };
+    source.onerror = () => {
+      if (cancelled) return;
+      setLive(false);
+      // EventSource retries the SSE connection itself (browser-native reconnect-with-backoff) —
+      // this fallback poll is purely so "Recent activity" doesn't sit stale for however long
+      // that reconnect takes on a bad connection, not a replacement for the SSE reconnect itself.
+      if (!fallbackPollId) fallbackPollId = setInterval(fallbackPoll, FALLBACK_POLL_INTERVAL_MS);
+    };
+
     return () => {
       cancelled = true;
-      clearInterval(id);
+      source.close();
+      if (fallbackPollId) clearInterval(fallbackPollId);
     };
   }, []);
 

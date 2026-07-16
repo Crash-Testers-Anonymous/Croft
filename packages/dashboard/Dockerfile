@@ -23,6 +23,18 @@ EXPOSE 3000
 COPY --from=build --chown=streamtool:nodejs /repo/packages/dashboard/.next/standalone ./
 COPY --from=build --chown=streamtool:nodejs /repo/packages/dashboard/.next/static ./packages/dashboard/.next/static
 COPY --from=build --chown=streamtool:nodejs /repo/packages/dashboard/public ./packages/dashboard/public
+# `ws` (lib/core-ws-bridge.ts's server-side WS client to core, needed for the Overview page's
+# live-updating "Recent activity" feed) is one of Next's own file-tracer's known gaps: it's a
+# serverExternalPackage (next.config.ts) so Next correctly leaves it as a native `require` rather
+# than bundling it, but the tracer that decides what `output: 'standalone'` copies into this
+# image doesn't record `ws/index.js` itself (only the files IT requires) — see next.config.ts's
+# own doc comment for the full explanation and why outputFileTracingIncludes didn't recover it
+# either. Copying the whole package from the root workspace node_modules directly is the reliable
+# fix: `ws` has no native bindings and no transitive runtime deps beyond what's already vendored
+# in its own lib/ (confirmed via `npm ls ws`), so this one directory is genuinely everything it
+# needs.
+COPY --from=build --chown=streamtool:nodejs /repo/node_modules/ws ./node_modules/ws
+
 
 USER streamtool
 # Pre-generate the session-restart nonce (packages/dashboard/lib/session-secret.ts) BEFORE node
