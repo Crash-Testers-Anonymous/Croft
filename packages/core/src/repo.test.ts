@@ -10,7 +10,7 @@ import {
 } from './repo.js';
 
 /** Fake Database whose .delete(table).where(cond) resolves to a fixed rowCount — enough to
- * exercise pruneOldLogs' two sequential deletes without a real Postgres connection. */
+ * exercise pruneStaleActiveViewers' single delete without a real Postgres connection. */
 function fakeDeleteDb(rowCounts: number[]): Database {
   let call = 0;
   const builder = {
@@ -20,25 +20,42 @@ function fakeDeleteDb(rowCounts: number[]): Database {
   return builder as unknown as Database;
 }
 
+/** Fake Database whose .execute(sql`...`) resolves to a queued sequence of rowCounts — enough to
+ * exercise pruneOldLogs' batched-DELETE loop (see repo.ts's pruneInBatches) without a real
+ * Postgres connection. Each call consumes the next queued rowCount; running out mid-loop throws,
+ * same failure mode as the pre-existing DB mocks elsewhere in this suite, so a test that doesn't
+ * queue enough batches to reach termination fails loudly instead of hanging. */
+function fakeExecuteDb(rowCounts: number[]): Database {
+  let call = 0;
+  return {
+    execute: async () => {
+      if (call >= rowCounts.length) {
+        throw new Error('fakeExecuteDb: no queued rowCount for this call');
+      }
+      return { rowCount: rowCounts[call++] };
+    },
+  } as unknown as Database;
+}
+
 describe('pruneOldLogs', () => {
-  it('deletes from both chat_messages and events, and reports both counts', async () => {
-    const db = fakeDeleteDb([12, 34]);
+  it('deletes from both chat_messages and events in batches, and reports both totals', async () => {
+    // chat_messages: one batch under PRUNE_BATCH_SIZE (12 < 10_000) — loop stops immediately.
+    // events: a full batch (10_000) followed by a partial batch (34) — loop runs twice, total 10_034.
+    const db = fakeExecuteDb([12, 10_000, 34]);
     const result = await pruneOldLogs(db, 90);
-    expect(result).toEqual({ chatMessagesDeleted: 12, eventsDeleted: 34 });
+    expect(result).toEqual({ chatMessagesDeleted: 12, eventsDeleted: 10_034 });
   });
 
   it('reports zero deletions when nothing is older than the cutoff', async () => {
-    const db = fakeDeleteDb([0, 0]);
+    const db = fakeExecuteDb([0, 0]);
     const result = await pruneOldLogs(db, 90);
     expect(result).toEqual({ chatMessagesDeleted: 0, eventsDeleted: 0 });
   });
 
   it('falls back to 0 (not undefined/NaN) when the driver reports no rowCount', async () => {
-    const builder = {
-      delete: () => builder,
-      where: async () => ({ rowCount: undefined }),
-    };
-    const db = builder as unknown as Database;
+    const db = {
+      execute: async () => ({ rowCount: undefined }),
+    } as unknown as Database;
     const result = await pruneOldLogs(db, 30);
     expect(result).toEqual({ chatMessagesDeleted: 0, eventsDeleted: 0 });
   });

@@ -177,7 +177,21 @@ export const events = pgTable(
     data: jsonb('data').$type<Record<string, unknown>>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
-  (t) => [index('events_type_idx').on(t.type), index('events_created_idx').on(t.createdAt)],
+  (t) => [
+    index('events_type_idx').on(t.type),
+    index('events_created_idx').on(t.createdAt),
+    // The dashboard's home feed (packages/dashboard/lib/home-feed-data.ts) and overview stats
+    // both filter by a set of `type`s AND order/bound by `createdAt` in the same query — the two
+    // single-column indexes above each help one half of that but still leave the other half a
+    // full scan once `events` grows past a small table (see docs/retention — the events table is
+    // an append-only, high-volume firehose; TikTok `like`/`share` alone can be 10k+ rows/stream).
+    // A composite (type, createdAt) index lets Postgres satisfy "type IN (...) ORDER BY
+    // createdAt DESC LIMIT N" as a single index scan instead of a type-only lookup followed by
+    // a sort. Column order matters here: type first since every relevant query filters on it
+    // (an equality/IN predicate), createdAt second so its DESC ordering is usable directly by
+    // the planner without an extra sort step.
+    index('events_type_created_idx').on(t.type, t.createdAt),
+  ],
 );
 
 // --- Overlays (Phase 7) ---
