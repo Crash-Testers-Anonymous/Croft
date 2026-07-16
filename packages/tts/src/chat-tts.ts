@@ -1,14 +1,17 @@
 /**
  * Chat TTS — reads chat messages aloud, gated by min user level, a blocked
- * word list, and max message length (spec's "Chat TTS" feature). Subscribes
- * to STREAM_EVENTS_CHANNEL directly (same channel core consumes) rather than
- * going through COMMANDS_CHANNEL, since this is triggered by inbound chat,
- * not an action-step dispatch.
+ * word list, and max message length (spec's "Chat TTS" feature). Consumes
+ * the shared events stream (same stream core's own action engine reads,
+ * via its own separate consumer group — see startChatTtsConsumer's doc
+ * comment below) rather than going through COMMANDS_CHANNEL, since this is
+ * triggered by inbound chat, not an action-step dispatch.
  */
 import type { Database } from '@streamtool/db';
 import {
+  type ConsumeEventsGroupHandle,
+  consumeEventsGroup,
   createLogger,
-  STREAM_EVENTS_CHANNEL,
+  intEnv,
   type StreamEvent,
   type UserLevel,
 } from '@streamtool/shared';
@@ -28,29 +31,56 @@ const USER_LEVEL_RANK: Record<UserLevel, number> = {
   broadcaster: 5,
 };
 
-export function subscribeToChatMessages(
-  subscriber: Redis,
+/**
+ * Starts a dedicated Streams consumer-group loop for chat TTS, filtering to `chat.message`
+ * events. Own consumer group ('tts-chat-consumers' by default), separate from core's
+ * 'core-consumers' — Redis Streams consumer groups track delivery independently per group, so
+ * this gets every stream entry delivered to IT exactly once regardless of what core (a different
+ * group) has already read/acked. This is what makes chat TTS's consumption independent of core:
+ * core being down/slow/restarting has no effect on whether chat TTS keeps working, and vice
+ * versa — the previous pub/sub-based direct STREAM_EVENTS_CHANNEL subscription had no such
+ * isolation (a chat message published while this process wasn't running was simply lost, with no
+ * group/PEL/redelivery to recover it).
+ *
+ * `redis` must be a dedicated, non-pub/sub connection — see consumeEventsGroup's own doc comment
+ * in @streamtool/shared's redis-bus.ts for why (XREADGROUP's BLOCK occupies the connection).
+ */
+export function startChatTtsConsumer(
+  redis: Redis,
   db: Database,
   queue: PlaybackQueue,
-): void {
-  subscriber.subscribe(STREAM_EVENTS_CHANNEL, (err) => {
-    if (err) log.error('failed to subscribe to events channel', { error: err });
+): ConsumeEventsGroupHandle {
+  const groupName = process.env.TTS_CHAT_EVENTS_CONSUMER_GROUP ?? 'tts-chat-consumers';
+  const consumerName = `${process.env.HOSTNAME ?? 'tts'}-${process.pid}`;
+  const handle = consumeEventsGroup({
+    redis,
+    groupName,
+    consumerName,
+    logger: log,
+    blockMs: intEnv('TTS_CHAT_EVENTS_BLOCK_MS', 5000),
+    count: intEnv('TTS_CHAT_EVENTS_READ_COUNT', 32),
+    claimIdleMs: intEnv('TTS_CHAT_EVENTS_CLAIM_IDLE_MS', 30_000),
+    claimIntervalMs: intEnv('TTS_CHAT_EVENTS_CLAIM_INTERVAL_MS', 30_000),
+    claimBatchSize: intEnv('TTS_CHAT_EVENTS_CLAIM_BATCH', 50),
+    maxDeliveries: intEnv('TTS_CHAT_EVENTS_MAX_DELIVERIES', 5),
+    async onEvent(event) {
+      if (event.type !== 'chat.message') return;
+      // Caught (not rethrown) so this resolves either way — a failed chat-TTS enqueue is a
+      // "handled failure" per the same convention core's own onInboundEvent uses (see
+      // consumeEventsGroup's doc comment): still acked, not redelivered, since retrying a
+      // late chat-TTS line after the fact wouldn't be meaningful (the moment's already passed).
+      try {
+        await handleChatMessage(event, db, queue);
+      } catch (err) {
+        log.error('chat TTS handling failed', { eventId: event.id, error: err });
+      }
+    },
   });
-  subscriber.on('message', (channel, message) => {
-    if (channel !== STREAM_EVENTS_CHANNEL) return;
-    let event: StreamEvent;
-    try {
-      const parsed = JSON.parse(message);
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return;
-      event = parsed;
-    } catch {
-      return;
-    }
-    if (event.type !== 'chat.message') return;
-    void handleChatMessage(event, db, queue).catch((err) =>
-      log.error('chat TTS handling failed', { eventId: event.id, error: err }),
-    );
+  log.info('consuming streamtool:events:stream via consumer group (chat TTS)', {
+    group: groupName,
+    consumer: consumerName,
   });
+  return handle;
 }
 
 async function handleChatMessage(

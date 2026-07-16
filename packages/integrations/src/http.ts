@@ -8,7 +8,7 @@ import {
   asyncHandler,
   createLogger,
   createReadinessHandler,
-  STREAM_EVENTS_CHANNEL,
+  STREAM_EVENTS_STREAM,
 } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
@@ -43,7 +43,7 @@ export function createHttpApp(
     res.json({
       service: 'integrations',
       status: 'ok',
-      eventsChannel: STREAM_EVENTS_CHANNEL,
+      eventsStream: STREAM_EVENTS_STREAM,
       integrations: integrations.map((i) => ({ name: i.name, enabled: i.enabled })),
     });
   });

@@ -1,12 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import os from 'node:os';
 import { closeDb, createDb } from '@streamtool/db';
-import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/shared';
+import { createLogger, initOtel, intEnv, registerGracefulShutdown } from '@streamtool/shared';
 import { handleAiCommand } from './commands.js';
 import { loadEngineConfigFromEnv, resolveChatEngine } from './engines/index.js';
 import { handleStreamEvent } from './events.js';
 import { createHttpApp } from './http.js';
-import { createRedisClients, subscribeToCommands, subscribeToEvents } from './redis.js';
+import {
+  consumeEventsGroup,
+  createRedisClient,
+  createRedisClients,
+  subscribeToCommands,
+} from './redis.js';
 import type { RespondDeps } from './respond.js';
 
 const log = createLogger('ai');
@@ -15,10 +21,27 @@ const PORT = Number(process.env.PORT ?? 4006);
 // resets persona 'session' memory on every restart, which is close enough for now.
 const SESSION_ID = randomUUID();
 
+// Own consumer group, separate from core's 'core-consumers' — Redis Streams consumer groups
+// track delivery independently per group, so ai gets every stream entry delivered to IT exactly
+// once regardless of what core (a different group) has already read/acked. This is what makes
+// the two services' consumption independent: core being down/slow/restarting has no effect on
+// what ai receives, and vice versa — the previous pub/sub-based subscribeToEvents had no such
+// isolation (a message published while ai's process wasn't running was simply lost).
+const EVENTS_CONSUMER_GROUP = process.env.AI_EVENTS_CONSUMER_GROUP ?? 'ai-consumers';
+// Same hostname+pid pattern as core's EVENTS_CONSUMER_NAME — unique per pod/process so Redis can
+// track a separate pending-entries list per consumer within the group.
+const EVENTS_CONSUMER_NAME = `${os.hostname()}-${process.pid}`;
+
 async function main() {
   await initOtel('ai');
   const db = createDb();
   const { publisher, subscriber } = createRedisClients();
+  // Dedicated connection for the events consumer-group loop — XREADGROUP's BLOCK occupies
+  // whichever connection it's issued on for up to that loop's own blockMs at a time, so it can't
+  // share `subscriber` (already in pub/sub mode for subscribeToCommands, which ioredis restricts
+  // to (P)SUBSCRIBE/(P)UNSUBSCRIBE only) or `publisher` (used for outbound work elsewhere). Same
+  // reasoning as core's own eventsConsumerRedis in packages/core/src/index.ts.
+  const eventsConsumerRedis = createRedisClient();
 
   const engineConfig = loadEngineConfigFromEnv();
   const engine = resolveChatEngine(engineConfig);
@@ -60,11 +83,37 @@ async function main() {
   const app = createHttpApp(deps, getEngine);
   const server = createServer(app);
 
-  subscribeToEvents(subscriber, (event) => {
-    if (!engine) return;
-    handleStreamEvent(deps, event, SESSION_ID).catch((err) => {
-      log.error('error handling inbound event', { error: err });
-    });
+  const eventsGroup = consumeEventsGroup({
+    redis: eventsConsumerRedis,
+    groupName: EVENTS_CONSUMER_GROUP,
+    consumerName: EVENTS_CONSUMER_NAME,
+    logger: log,
+    blockMs: intEnv('AI_EVENTS_BLOCK_MS', 5000),
+    count: intEnv('AI_EVENTS_READ_COUNT', 32),
+    claimIdleMs: intEnv('AI_EVENTS_CLAIM_IDLE_MS', 30_000),
+    claimIntervalMs: intEnv('AI_EVENTS_CLAIM_INTERVAL_MS', 30_000),
+    claimBatchSize: intEnv('AI_EVENTS_CLAIM_BATCH', 50),
+    maxDeliveries: intEnv('AI_EVENTS_MAX_DELIVERIES', 5),
+    async onEvent(event) {
+      if (!engine) return;
+      // Caught (not rethrown) so this resolves either way — a failed persona response is a
+      // "handled failure" per the same convention core's own onInboundEvent uses (see
+      // consumeEventsGroup's doc comment in @streamtool/shared): still acked, not redelivered,
+      // since retrying a chat-commentary response after the fact wouldn't be meaningful anyway.
+      try {
+        await handleStreamEvent(deps, event, SESSION_ID);
+      } catch (err) {
+        log.error('error handling inbound event', { error: err });
+      }
+    },
+  });
+  log.info('consuming streamtool:events:stream via consumer group', {
+    group: EVENTS_CONSUMER_GROUP,
+    consumer: EVENTS_CONSUMER_NAME,
+  });
+  eventsGroup.done.catch((err) => {
+    log.error('events consumer group loop failed unrecoverably', { error: err });
+    process.exit(1);
   });
 
   subscribeToCommands(subscriber, (command) => {
@@ -90,8 +139,14 @@ async function main() {
   registerGracefulShutdown({
     serviceName: 'ai',
     server,
-    onStop: [() => subscriber.unsubscribe()],
-    redisClients: [publisher, subscriber],
+    onStop: [
+      () => subscriber.unsubscribe(),
+      async () => {
+        eventsGroup.stop();
+        await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected
+      },
+    ],
+    redisClients: [publisher, subscriber, eventsConsumerRedis],
     pgPool: { end: closeDb },
   });
 }

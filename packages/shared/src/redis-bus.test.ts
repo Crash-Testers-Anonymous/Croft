@@ -7,10 +7,8 @@ import {
   EVENTS_STREAM_MAXLEN,
   publishCommand,
   publishEvent,
-  STREAM_EVENTS_CHANNEL,
   STREAM_EVENTS_STREAM,
   subscribeToCommands,
-  subscribeToEvents,
 } from './redis-bus.js';
 import type { OutboundCommand, StreamEvent } from './types.js';
 
@@ -50,33 +48,13 @@ const sampleEvent: StreamEvent = {
 };
 
 describe('publishEvent', () => {
-  it('publishes to STREAM_EVENTS_CHANNEL with a stamped id/timestamp', async () => {
+  it('XADDs a stamped id/timestamp to the events stream, with approximate MAXLEN trimming', async () => {
     const redis = fakeRedis();
     const draft: Omit<StreamEvent, 'id' | 'timestamp'> = {
       platform: 'twitch',
       type: 'follow',
       source: { userId: '1', username: 'a', displayName: 'A' },
       data: {},
-    };
-
-    await publishEvent(redis as never, draft);
-
-    expect(redis.publish).toHaveBeenCalledTimes(1);
-    const [channel, payload] = redis.publish.mock.calls[0];
-    expect(channel).toBe(STREAM_EVENTS_CHANNEL);
-    const parsed = JSON.parse(payload as string);
-    expect(parsed).toMatchObject(draft);
-    expect(typeof parsed.id).toBe('string');
-    expect(typeof parsed.timestamp).toBe('string');
-  });
-
-  it('also XADDs the same payload to the events stream, with approximate MAXLEN trimming', async () => {
-    const redis = fakeRedis();
-    const draft: Omit<StreamEvent, 'id' | 'timestamp'> = {
-      platform: 'twitch',
-      type: 'cheer',
-      source: { userId: '2', username: 'b', displayName: 'B' },
-      data: { bits: 100 },
     };
 
     await publishEvent(redis as never, draft);
@@ -89,9 +67,11 @@ describe('publishEvent', () => {
     const [, , , , , , dataField] = redis.xadd.mock.calls[0];
     const parsed = JSON.parse(dataField as string);
     expect(parsed).toMatchObject(draft);
+    expect(typeof parsed.id).toBe('string');
+    expect(typeof parsed.timestamp).toBe('string');
   });
 
-  it('sends the identical JSON payload to both PUBLISH and XADD', async () => {
+  it('does not PUBLISH — Streams consumer groups are the only event transport (Phase 3)', async () => {
     const redis = fakeRedis();
     await publishEvent(redis as never, {
       platform: 'youtube',
@@ -100,50 +80,7 @@ describe('publishEvent', () => {
       data: { amount: 5 },
     });
 
-    const publishedPayload = redis.publish.mock.calls[0][1];
-    const xaddPayload = redis.xadd.mock.calls[0][6];
-    expect(xaddPayload).toBe(publishedPayload);
-  });
-});
-
-describe('subscribeToEvents', () => {
-  it('subscribes to STREAM_EVENTS_CHANNEL and forwards parsed events', () => {
-    const redis = fakeRedis();
-    const onEvent = vi.fn();
-    subscribeToEvents(redis as never, onEvent);
-
-    expect(redis.subscribe).toHaveBeenCalledWith(STREAM_EVENTS_CHANNEL, expect.any(Function));
-
-    const event: StreamEvent = {
-      id: 'x',
-      timestamp: 'now',
-      platform: 'twitch',
-      type: 'follow',
-      source: { userId: '1', username: 'a', displayName: 'A' },
-      data: {},
-    };
-    redis.emit('message', STREAM_EVENTS_CHANNEL, JSON.stringify(event));
-
-    expect(onEvent).toHaveBeenCalledWith(event);
-  });
-
-  it('ignores messages on other channels', () => {
-    const redis = fakeRedis();
-    const onEvent = vi.fn();
-    subscribeToEvents(redis as never, onEvent);
-
-    redis.emit('message', COMMANDS_CHANNEL, '{}');
-
-    expect(onEvent).not.toHaveBeenCalled();
-  });
-
-  it('swallows malformed JSON rather than throwing inside the event handler', () => {
-    const redis = fakeRedis();
-    const onEvent = vi.fn();
-    subscribeToEvents(redis as never, onEvent);
-
-    expect(() => redis.emit('message', STREAM_EVENTS_CHANNEL, 'not json')).not.toThrow();
-    expect(onEvent).not.toHaveBeenCalled();
+    expect(redis.publish).not.toHaveBeenCalled();
   });
 });
 
@@ -325,5 +262,51 @@ describe('consumeEventsGroup', () => {
     expect(redis.xclaim).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'g', 'c1', 30_000, 'ok-1');
     expect(onEvent).toHaveBeenCalledWith(sampleEvent); // the reclaimed entry got processed
     expect(redis.xack).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'g', 'ok-1'); // and acked on success
+  });
+
+  it('backpressure: pauses XREADGROUP once maxInFlight is reached, resumes once it drains', async () => {
+    const redis = fakeRedis();
+    // onEvent never resolves on its own — held open by `release()` below, so the dispatched
+    // entry stays in `inFlight` until the test explicitly lets it go.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const onEvent = vi.fn().mockImplementation(() => held);
+
+    const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+    let readCalls = 0;
+    redis.xreadgroup.mockImplementation(async () => {
+      readCalls++;
+      if (readCalls === 1) {
+        // One entry delivered, filling the (maxInFlight: 1) ceiling immediately.
+        return [[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]];
+      }
+      // Any read after the first would mean backpressure failed to pause the loop.
+      box.handle?.stop();
+      return null;
+    });
+
+    box.handle = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'g',
+      consumerName: 'c1',
+      onEvent,
+      logger: fakeLogger(),
+      maxInFlight: 1,
+      backpressurePollMs: 1,
+    });
+
+    // Give the loop a few ticks to read the one entry, hit the ceiling, and start polling —
+    // during which it must NOT issue a second XREADGROUP.
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(readCalls).toBe(1);
+    expect(onEvent).toHaveBeenCalledTimes(1);
+
+    // Draining the one in-flight entry should let the loop resume — it then reads once more
+    // (returning null) and stops, per the mock above.
+    release();
+    await box.handle.done;
+    expect(readCalls).toBe(2);
   });
 });
