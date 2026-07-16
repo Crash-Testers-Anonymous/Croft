@@ -5,7 +5,7 @@ import {
   createReadinessHandler,
   initOtel,
   registerGracefulShutdown,
-  STREAM_EVENTS_CHANNEL,
+  STREAM_EVENTS_STREAM,
 } from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { PORT } from './config.js';
@@ -44,7 +44,7 @@ async function main() {
         JSON.stringify({
           service: 'youtube',
           status: 'ok',
-          eventsChannel: STREAM_EVENTS_CHANNEL,
+          eventsStream: STREAM_EVENTS_STREAM,
           connected: connector.isConnected(),
           accountsConnected: connector.accountRoles,
           live: connector.isLive,

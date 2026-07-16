@@ -8,10 +8,12 @@ import { runMigrations } from '@streamtool/db/run-migrations';
 import {
   createLogger,
   initOtel,
+  intEnv,
   recordEventProcessing,
   registerGracefulShutdown,
   type StreamEvent,
   setEventBacklogSize,
+  startEventStreamMetricsPoller,
 } from '@streamtool/shared';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
@@ -45,17 +47,10 @@ const EVENT_BACKLOG_WARN_THRESHOLD = 200;
 const PLUGINS_DIR = process.env.PLUGINS_DIR ?? path.join(process.cwd(), 'plugins');
 
 // --- Redis Streams consumer-group tunables (docs/redis-streams-migration.md Phase 2) ---
-//
-// Same validate-and-fall-back-on-garbage-input convention as packages/db/src/client.ts's
-// intEnv (DB_POOL_MAX etc.) — a blank/non-numeric env var falls back to the default instead of
-// producing NaN and silently breaking the consumer loop (e.g. `BLOCK NaN` from a bad
-// CORE_EVENTS_BLOCK_MS would be a confusing way to find out).
-function intEnv(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
+// intEnv (from @streamtool/shared) is the shared validate-and-fall-back-on-garbage-input env
+// parser — a blank/non-numeric env var falls back to the default instead of producing NaN and
+// silently breaking the consumer loop (e.g. `BLOCK NaN` from a bad CORE_EVENTS_BLOCK_MS would be
+// a confusing way to find out).
 
 const EVENTS_CONSUMER_GROUP = process.env.CORE_EVENTS_CONSUMER_GROUP ?? 'core-consumers';
 // Unique per pod (or per local process): hostname is the pod name under k8s (stable for that
@@ -181,6 +176,12 @@ async function main() {
     claimIntervalMs: intEnv('CORE_EVENTS_CLAIM_INTERVAL_MS', 30_000),
     claimBatchSize: intEnv('CORE_EVENTS_CLAIM_BATCH', 50),
     maxDeliveries: intEnv('CORE_EVENTS_MAX_DELIVERIES', 5),
+    // Bounds how many stream entries this loop will let pile up dispatched-but-unresolved
+    // before it pauses XREADGROUP — see consumeEventsGroup's own `maxInFlight` doc comment in
+    // @streamtool/shared's redis-bus.ts. Defaults to 4x the read count, same as that function's
+    // own default; broken out as its own env var (rather than just relying on the default) since
+    // it's the actual backstop for MAX_CONCURRENT_EVENTS' own queue having no ceiling of its own.
+    maxInFlight: intEnv('CORE_EVENTS_MAX_IN_FLIGHT', intEnv('CORE_EVENTS_READ_COUNT', 32) * 4),
   });
   log.info('consuming streamtool:events:stream via consumer group', {
     group: EVENTS_CONSUMER_GROUP,
@@ -199,6 +200,18 @@ async function main() {
   const scheduledTriggerLoop = startScheduledTriggerLoop(deps);
   const watchTimeLoop = startWatchTimeLoop(deps);
   const retentionPruneLoop = startRetentionPruneLoop(deps);
+  // DLQ depth + per-group consumer lag, surfaced as OTel gauges (streamtool_events_dlq_depth,
+  // streamtool_events_consumer_lag/_pending — see @streamtool/shared's event-stream-metrics.ts)
+  // — a no-op when OTEL_ENABLED is unset, same as every other metric in this codebase. Reuses
+  // `publisher` rather than opening a fourth Redis connection: XLEN/XINFO are quick, non-blocking
+  // commands, so they can safely share a connection also used for other non-blocking work (unlike
+  // eventsConsumerRedis's dedicated XREADGROUP-blocking connection, or subscriber's pub/sub-only
+  // mode restriction).
+  const eventStreamMetricsPoller = startEventStreamMetricsPoller({
+    redis: publisher,
+    logger: log,
+    intervalMs: intEnv('CORE_EVENT_STREAM_METRICS_INTERVAL_MS', 30_000),
+  });
 
   server.listen(PORT, () => {
     log.info(`listening on :${PORT} (HTTP + WS at /ws)`, { port: PORT });
@@ -211,6 +224,7 @@ async function main() {
       () => clearInterval(scheduledTriggerLoop),
       () => clearInterval(watchTimeLoop),
       () => clearInterval(retentionPruneLoop),
+      () => eventStreamMetricsPoller.stop(),
       // Stop taking new inbound events before waiting for whatever's already running/queued to
       // finish — otherwise the subscriber could keep handing eventLimiter more work for the
       // whole length of the drain window below. subscriber.unsubscribe() still matters here too:

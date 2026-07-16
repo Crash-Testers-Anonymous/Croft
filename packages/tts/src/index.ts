@@ -8,12 +8,17 @@ import {
   setTtsQueueDepth,
 } from '@streamtool/shared';
 import { ensureAudioDirs, sweepOrphanedCacheFiles } from './audio.js';
-import { subscribeToChatMessages } from './chat-tts.js';
+import { startChatTtsConsumer } from './chat-tts.js';
 import { subscribeToCommands } from './commands.js';
 import { createHttpApp } from './http.js';
 import { createAudioResolver } from './playback.js';
 import { PlaybackQueue, type QueueState } from './queue.js';
-import { createRedisClients, publishQueueUpdate, toQueueSummary } from './redis.js';
+import {
+  createRedisClient,
+  createRedisClients,
+  publishQueueUpdate,
+  toQueueSummary,
+} from './redis.js';
 import { recordHistory } from './repo.js';
 
 const log = createLogger('tts');
@@ -65,6 +70,12 @@ async function main() {
 
   const db = createDb();
   const { publisher, subscriber } = createRedisClients();
+  // Dedicated connection for the chat-TTS events consumer-group loop — XREADGROUP's BLOCK
+  // occupies whichever connection it's issued on for up to that loop's own blockMs at a time, so
+  // it can't share `subscriber` (already in pub/sub mode for subscribeToCommands, which ioredis
+  // restricts to (P)SUBSCRIBE/(P)UNSUBSCRIBE only) or `publisher`. Same reasoning as core's own
+  // eventsConsumerRedis in packages/core/src/index.ts.
+  const chatTtsEventsRedis = createRedisClient();
 
   const throttledPublish = throttle((summary: ReturnType<typeof toQueueSummary>) => {
     void publishQueueUpdate(publisher, summary).catch((err) =>
@@ -101,7 +112,11 @@ async function main() {
   });
 
   subscribeToCommands(subscriber, queue);
-  subscribeToChatMessages(subscriber, db, queue);
+  const chatTtsConsumer = startChatTtsConsumer(chatTtsEventsRedis, db, queue);
+  chatTtsConsumer.done.catch((err) => {
+    log.error('chat TTS events consumer group loop failed unrecoverably', { error: err });
+    process.exit(1);
+  });
 
   const app = createHttpApp({ db, queue, redisPublisher: publisher });
   const server = createServer(app);
@@ -120,6 +135,11 @@ async function main() {
     // long on a busy raid.
     onStop: [
       () => subscriber.unsubscribe(),
+      async () => {
+        chatTtsConsumer.stop();
+        // already logged by the .catch() above if it rejected
+        await chatTtsConsumer.done.catch(() => {});
+      },
       () =>
         Promise.race([
           queue.waitForIdle(),
@@ -134,7 +154,7 @@ async function main() {
           }),
         ]),
     ],
-    redisClients: [publisher, subscriber],
+    redisClients: [publisher, subscriber, chatTtsEventsRedis],
     pgPool: { end: closeDb },
     deadlineMs: SHUTDOWN_DEADLINE_MS,
   });
