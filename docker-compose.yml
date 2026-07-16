@@ -302,6 +302,12 @@ services:
       <<: *common-env
       PORT: 3000
       CORE_URL: http://core:4000
+      # Bridges core's own /ws (packages/core/src/ws.ts) into a live push for the Overview page's
+      # "Recent activity" feed (see lib/core-ws-bridge.ts) — replaces that page's old 5s polling
+      # loop. Same token core itself requires; the dashboard's Next.js SERVER holds this (never
+      # sent to the browser — see core-ws-bridge.ts's own doc comment for why that boundary
+      # matters), same convention as SERVICE_TOKEN in common-env above.
+      CORE_WS_TOKEN: ${CORE_WS_TOKEN:?CORE_WS_TOKEN must be set — see .env.example}
       OVERLAYS_URL: http://overlays:4007
       OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:-}
       OVERLAYS_PUBLIC_URL: ${OVERLAYS_PUBLIC_URL:-}
