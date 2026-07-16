@@ -1,3 +1,7 @@
+### Version 0.1.19
+
+- Merge pull request 'Testing coverage, observability, and structural cleanup (review follow-up)' (#54) fromtesting-observability-hardening into main
+
 ### Version 0.1.18
 
 - Merge pull request 'StreamElements-style Overview stat cards' (#53) from claude/project-agent-breakdown-71db3e into main
