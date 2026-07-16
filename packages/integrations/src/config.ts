@@ -7,7 +7,7 @@
  * `webhooks[].url`) rather than a top-level string.
  */
 import { type Database, schema } from '@streamtool/db';
-import { decryptSecret, encryptSecret } from '@streamtool/shared';
+import { decryptSecret, encryptSecret } from '@streamtool/shared/crypto';
 import { eq } from 'drizzle-orm';
 
 export interface IntegrationRow {

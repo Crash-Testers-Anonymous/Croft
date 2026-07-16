@@ -1,6 +1,6 @@
 import type { Database } from '@streamtool/db';
 import { schema } from '@streamtool/db';
-import { decryptSecret } from '@streamtool/shared';
+import { decryptSecret } from '@streamtool/shared/crypto';
 import { and, eq } from 'drizzle-orm';
 
 export interface TikTokAccountConfig {
