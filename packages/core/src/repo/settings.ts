@@ -1,0 +1,97 @@
+/**
+ * Chat/event logging settings (opt-in) + currency label — both TTL-cached reads against the same
+ * `integrations` row. Plugin registry listing lives here too (tiny, read-only, no natural home
+ * elsewhere). Split out of what used to be one 924-line repo.ts — see this directory's own
+ * index.ts (repo.ts) for the split rationale.
+ */
+import { type Database, integrations, plugins } from '@streamtool/db';
+import { eq } from 'drizzle-orm';
+
+// --- Plugin registry listing (Phase 13 will own writes; core just reads for the Dashboard) ---
+
+export async function listPlugins(db: Database) {
+  return db.select().from(plugins);
+}
+
+// --- Chat/event logging settings (opt-in) ---
+//
+// Reuses the same `integrations` row (name = 'dashboard-settings') the Dashboard's Settings page
+// already reads/writes for chatLoggingEnabled (see packages/dashboard/lib/settings-actions.ts) —
+// there's no dedicated settings/config table in this schema, and `integrations` already exists
+// specifically to hold a JSON config blob per named subsystem, so this piggybacks on that rather
+// than inventing a new table. `variables` was the other candidate (see ENGINEERING_REVIEW's DB6
+// note) but that table is a streamer-facing key/value store consumed by variable.get/set action
+// steps — mixing operator-only settings into it would make both harder to reason about.
+const SETTINGS_ROW_NAME = 'dashboard-settings';
+
+// Unlike loadEnabledEventActions's cache (invalidated via a Redis broadcast on every write — see
+// redis.ts), the Dashboard writes this row directly against Postgres via its own drizzle client
+// (packages/dashboard/lib/settings-actions.ts), not through core's REST API — there is no write
+// path here for core to hook an invalidation into. A short TTL is the simplest correct fix: still
+// avoids a DB round trip on every single inbound event (the hottest path in the system), while
+// bounding how stale a toggle flip can be to one refresh interval instead of "until this core
+// process restarts."
+const LOGGING_SETTINGS_TTL_MS = 10_000;
+let cachedLoggingSettings: {
+  chatLoggingEnabled: boolean;
+  eventLoggingEnabled: boolean;
+  retentionDays: number | undefined;
+} | null = null;
+let cachedLoggingSettingsAt = 0;
+
+export async function getLoggingSettings(db: Database): Promise<{
+  chatLoggingEnabled: boolean;
+  eventLoggingEnabled: boolean;
+  retentionDays: number | undefined;
+}> {
+  if (cachedLoggingSettings && Date.now() - cachedLoggingSettingsAt < LOGGING_SETTINGS_TTL_MS) {
+    return cachedLoggingSettings;
+  }
+  const [row] = await db
+    .select()
+    .from(integrations)
+    .where(eq(integrations.name, SETTINGS_ROW_NAME))
+    .limit(1);
+  const config = row?.config ?? {};
+  const retentionDays =
+    typeof config.retentionDays === 'number' && config.retentionDays > 0
+      ? config.retentionDays
+      : undefined;
+  cachedLoggingSettings = {
+    chatLoggingEnabled: config.chatLoggingEnabled === true,
+    eventLoggingEnabled: config.eventLoggingEnabled === true,
+    retentionDays,
+  };
+  cachedLoggingSettingsAt = Date.now();
+  return cachedLoggingSettings;
+}
+
+// Same TTL-cached, same settings row — separate cache slot so a currency-label read doesn't
+// force-refresh (or get force-refreshed by) the logging-settings cache above; they're written
+// independently on the Settings page and have no reason to share a staleness window.
+let cachedCurrencyLabel: string | null = null;
+let cachedCurrencyLabelAt = 0;
+
+/** Display name for the points/currency system (default "points") — read by every points.*
+ * chat command (points.balance/give/leaderboard) so a streamer can rename their currency once on
+ * the Settings page instead of it being hardcoded everywhere the balance gets mentioned in chat. */
+export async function getCurrencyLabel(db: Database): Promise<string> {
+  if (
+    cachedCurrencyLabel !== null &&
+    Date.now() - cachedCurrencyLabelAt < LOGGING_SETTINGS_TTL_MS
+  ) {
+    return cachedCurrencyLabel;
+  }
+  const [row] = await db
+    .select()
+    .from(integrations)
+    .where(eq(integrations.name, SETTINGS_ROW_NAME))
+    .limit(1);
+  const config = row?.config ?? {};
+  cachedCurrencyLabel =
+    typeof config.currencyLabel === 'string' && config.currencyLabel.trim()
+      ? config.currencyLabel.trim()
+      : 'points';
+  cachedCurrencyLabelAt = Date.now();
+  return cachedCurrencyLabel;
+}
