@@ -6,7 +6,10 @@ import { db } from '@/lib/db';
 import { saveGeneralSettings } from '@/lib/settings-actions';
 import { RotateTokenButton } from './RotateTokenButton';
 
-const DEFAULT_RETENTION_DAYS = 90;
+// Mirrors packages/core/src/scheduler.ts's DEFAULT_RETENTION_DAYS — duplicated rather than
+// imported since core isn't a dependency of the dashboard package (see that file's own comment
+// for why 14, not the old 90). Keep both in sync if this value ever changes.
+const DEFAULT_RETENTION_DAYS = 14;
 
 export default async function SettingsPage() {
   let config: Record<string, unknown> = {};
