@@ -1,3 +1,7 @@
+### Version 0.1.18
+
+- Merge pull request 'StreamElements-style Overview stat cards' (#53) from claude/project-agent-breakdown-71db3e into main
+
 ### Version 0.1.17
 
 - Merge pull request 'Live-polling home feed with full event-type coverage' (#52) from claude/project-agent-breakdown-71db3e into main
