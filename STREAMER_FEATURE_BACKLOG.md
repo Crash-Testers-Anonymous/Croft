@@ -1,0 +1,336 @@
+# Feature backlog — handoff doc, updated 2026-08-06
+
+This file is the up-to-date remaining-work list plus everything a fresh
+agent needs to pick up where this session left off, without re-deriving
+context by re-reading the whole codebase. Read this whole file before
+starting.
+
+**Repo**: `git.example.com/zoe/streamerbots` (Forgejo, private). Working copy
+lives at `/Users/zoe/Documents/code/streamingbot` (main checkout) — recent
+sessions have worked in a git worktree at
+`/Users/zoe/Documents/code/streamingbot/.claude/worktrees/project-agent-breakdown-71db3e`
+on branch `claude/project-agent-breakdown-71db3e`, but **new branches should
+use a `feature/...` prefix, not `claude/...`** (explicit user preference).
+Docker Compose stack (`postgres`, `redis`, `core`, `twitch`, `youtube`,
+`tiktok`, `integrations`, `tts`, `ai`, `overlays`, `public-api`, `dashboard`)
+runs locally via `docker compose up -d` from the repo root — **run builds
+from whichever worktree/branch you're actually working on**, since
+`docker compose build` uses whatever's on disk in its build context; a
+build run from the wrong directory silently picks up the wrong branch's
+code (this bit a session earlier — verify with `git branch --show-current`
+in the same shell before building).
+
+All of Tier 1 and almost all of Tier 2 is done (see the "Done this cycle"
+list at the bottom for what shipped and where — worth skimming for
+established patterns before building something new, since several items
+below reuse them). What's left is listed below, organized the same
+tiered way as the original dump.
+
+---
+
+## Tier 1 remaining
+
+**None.** The one item still listed in earlier versions of this doc
+("Ollama endpoint → OpenAI-compatible") turned out to already be done —
+verified live: `packages/ai/src/engines/index.ts` already supports
+`AI_PROVIDER=openai` + `AI_BASE_URL` pointed at any OpenAI-compatible
+endpoint (a separate `openai-compatible.ts` engine already exists
+alongside `ollama.ts`), and it's already documented in `docs/SETUP.md`
+§8. Don't rebuild this — if `AI_PROVIDER=openai` doesn't work as
+expected, that's a bug in the existing implementation, not a missing
+feature.
+
+## Tier 2 remaining
+
+Numbers match the task-tracker IDs (same numbering shown in-session via
+the TaskList tool) so a reference to "#28" means the same thing in both
+places.
+
+- **#27** 🔲 **More integrations**: DonorDrive, Crowd Control, TreatStream,
+  T.I.T.S., Voicemod. (Patreon/Ko-fi/PayPal/StreamElements/Throne/OBS/VTube
+  Studio/OSC/MIDI already exist — see `packages/integrations/src/
+  integrations/`.) Each needs its own quick feasibility check like PayPal
+  got (real API? webhook-only? nothing public, needs a generic-WS/HTTP-poll
+  workaround?) before building — don't assume they all have clean APIs.
+  **Start here**: `packages/integrations/src/integrations/paypal.ts` +
+  its section in `docs/SETUP.md` (§7) is the reference for "no clean
+  webhook secret, had to figure out a verification workaround" — read it
+  before assuming any of these four have a normal webhook-with-secret
+  flow. Every integration registers itself the same way — grep
+  `commandTypes:` across `packages/integrations/src/integrations/*.ts`
+  (seen in `discord.ts`) for the registration pattern to copy. Do the
+  feasibility check (does a public API/webhook exist at all?) BEFORE
+  writing any code, same as the PayPal/Venmo/CashApp investigation did —
+  don't start implementing before confirming the integration is even
+  possible.
+- **#28** 🔲 **Discord: use bot token to actually respond in Discord**, plus
+  channel selection per purpose (clips channel, live-notifications
+  channel, etc.) instead of one flat webhook list. Today's Discord
+  integration (`packages/integrations/src/integrations/discord.ts`,
+  `discord.send` dispatch step) is webhook-post-only, one-way. This needs
+  a real bot connection (gateway/websocket) to read+respond, and a config
+  UI for mapping purposes to channel IDs.
+  **Start here**: `packages/integrations/src/integrations/discord.ts` is
+  further along than the summary suggests — a bot-token gateway
+  connection ALREADY EXISTS and already normalizes inbound Discord
+  messages into `chat.command`/`chat.message` StreamEvents (confirmed:
+  `client.login(config.botToken)`, message-to-StreamEvent mapping around
+  line 60). What's actually missing: (1) no way for the bot to reply —
+  `discord.send` (the only outbound path) posts via a named **webhook**,
+  a different identity than the bot connection, not a bot-authenticated
+  channel send; (2) no channel-to-purpose config (clips channel,
+  live-notifications channel, etc.) — today `discord.send` picks a
+  webhook by name from a flat list (`config.webhooks`), there's no
+  concept of "purpose" anywhere in the schema or config shape. Both are
+  real gaps, not already covered by existing code — read the whole file
+  (~135 lines) before starting, it's short.
+- **#30** 🔲 **Local dashboard users with permission levels** (mod/editor/other) —
+  real auth/authz feature. Today it's single-owner only
+  (`packages/dashboard/lib/auth/*`'s `findOrLinkUserByIdentity`/
+  `findOrLinkKeycloakUser`/`createFirstAdmin` all enforce a "single-owner
+  invariant" — read those three files and their `.test.ts` siblings first,
+  they're the existing auth model to extend, not replace). Multi-user +
+  roles is a genuine schema + authz-middleware change: needs a `role`
+  column (or a separate roles table) on `users`, middleware to check it on
+  every dashboard server action / API route, and a UI to invite/manage
+  other users. Scope itself is clear, just not small.
+  **Start here**: read `packages/dashboard/lib/auth/local.ts`'s
+  `createFirstAdmin` (and its `.test.ts`) first — it's the literal
+  "single-owner invariant" enforcement point (`throw`s if any account
+  already exists). All three auth methods
+  (`local.ts`/`keycloak.ts`/`platform-oauth-login.ts`) funnel through
+  this same one-owner assumption; check `packages/db/src/schema.ts`'s
+  `users` table for its current columns before deciding whether a role
+  lives there or in a new join table. No existing authz middleware to
+  extend — every dashboard server action currently assumes "logged in ==
+  full access," so the gating logic is new, not a tweak to something
+  existing.
+- **#31** 🔲 **Standard chat games — duel, votekick, bingo** (8ball/roulette/raid
+  already done). These genuinely need product input before building: wager
+  amounts/accept-flow for duel, vote threshold/duration for votekick, board
+  size/win condition for bingo. Don't build without checking in on the
+  design questions first — flagged as needing input, not just "figure it
+  out." When it's time to build: `game.8ball`/`game.roulette`/`game.raid`
+  in `packages/core/src/plugins/builtin.ts` are the existing pattern for
+  a chat-game action step; `points.redeem`'s balance-touching logic
+  (same file) is the pattern to copy for duel's wager.
+- **#32** ✅ **First-time-chatter overlay** — done. When someone chats for
+  the first time this stream session (across Twitch/YouTube/TikTok, all
+  feeding one overlay), fires a banner with their name on screen.
+  "First time" = first message this stream session, not first-time-ever;
+  resets on `stream.online` from any platform.
+  **Important architecture correction vs. the original plan below**:
+  don't compute this in `packages/core`'s `onInboundEvent` — that pipeline
+  only affects what `core` itself sees. `overlays`/`ai`/`tts` each read
+  the raw Redis stream independently via their own consumer group, so
+  anything that needs to be visible to overlays must be stamped in
+  `publishEvent` (`packages/shared/src/redis-bus.ts`), the one choke
+  point every connector (twitch/youtube/tiktok — three separate
+  processes) calls before XADD. Tracking state also has to live in Redis
+  (not an in-process `Set`), since the three connectors are separate
+  processes. Implementation: `packages/shared/src/first-time-chatters.ts`
+  (`markChatterSeen`/`resetFirstTimeChatters`, Redis `SADD`/`DEL` against
+  key `streamtool:seen-chatters`, member `${platform}:${userId}` so
+  identical user IDs across platforms don't collide) — `publishEvent`
+  stamps `data.isFirstTimeChatter` on `chat.message`/`chat.command`;
+  `core`'s `onInboundEvent` just calls `resetFirstTimeChatters` on
+  `stream.online`. New overlay at
+  `packages/overlays/public/overlays/first-time-chatter/`, modeled on
+  `alert-box` (`?duration=`/`?bg=`/`?text=` query params). Verify via raw
+  `redis-cli XADD` does NOT work for this — it bypasses `publishEvent`
+  entirely, so the flag never gets stamped; you have to actually invoke
+  `publishEvent()` from inside a connector container (or via real
+  platform traffic) to get a true test.
+
+## Tier 3 — needs a design pass or explicit input before code makes sense
+
+None of these have changed since the original dump — still all blocked on
+a design conversation, not on available dev time. Don't start building
+without checking in first. Numbered **D1–D8** ("design-blocked") — a
+separate range from the #-numbered tasks above since these aren't in the
+task tracker (nothing to build yet, just to decide on).
+
+- **D1** 🔲 **Cross-stream raffle overlay** + **cross-stream poll overlay** —
+  open questions: what counts as "entry" syntax per platform, how
+  weighting stacks (multiplier? extra entries?) for sub/member status,
+  fixed duration or manual start/stop, where past results live.
+- **D2** 🔲 **Contests** — undefined. Could mean a structured
+  competition-with-voting, something raffle/poll-like but longer-running,
+  clip contests, or something else — needs the actual definition before it
+  can even be scoped.
+- **D3** 🔲 **Auto-moderation** (links/colors/symbols/forbidden words +
+  OpenAI-assisted evasion/spam detection, fully configurable) — a real
+  subsystem: rule engine, moderation-action pipeline (warn/timeout/delete
+  per rule), config UI, an AI-assisted layer needing its own
+  false-positive/latency/cost tradeoffs. **Note**: this session shipped a
+  narrow, deliberately-scoped slice of this already — `chat.link_guard`
+  (see "Done this cycle" below) handles bare-URL detection only, as part
+  of the `!permit` feature. Don't confuse that with this full item; this
+  one is the general rule engine, still fully open.
+- **D4** 🔲 **Game queue system** — join queue, dashboard view, bring-in-next +
+  remove-user commands, on-screen overlay. Needs a data model (new
+  entity), a command set, an overlay, a dashboard panel. Open question:
+  one global queue, or per-session, and does position persist across
+  stream sessions?
+- **D5** 🔲 **Clips overlay** (random clip during BRB) — needs a decision: pull
+  from Twitch's own Clips API (real, fetchable, Twitch-only — YouTube/
+  TikTok have no equivalent public clips API), a locally uploaded set, or
+  both.
+- **D6** 🔲 **End credits overlay** (ranked chatters/subs/etc.) — needs "ranked"
+  defined (most messages? points? something else) and a data window
+  (session? all-time?) before the data source is even clear.
+- **D7** 🔲 **Timers section** — "an easy spot for timers to run... over the
+  actions but have it able to call the actions if wanted." Sounds like a
+  new first-class entity (like Commands got) rather than folding into
+  existing triggers — check how it should relate to the existing
+  timer/scheduled-trigger system already on Actions (`triggerType:
+  'timer'`, see `packages/core/src/scheduler.ts`) before building a
+  parallel one.
+- **D8** 🔲 **Chat overlay redesign**: per-message platform badge, a horizontal
+  layout option, 7TV/BTTV/FFZ emote rendering (target shape referenced:
+  github.com/izzy/stream-chat). Platform badge + horizontal layout are
+  contained; the third-party emote services are the real scope-driver
+  (each is its own API + caching + rate limits) — confirm whether all
+  three are wanted or just one before building.
+
+---
+
+## For whoever/whatever picks this up next
+
+**Workflow for every item**: implement → `npx biome check .` (fix
+anything it flags — the Woodpecker CI pipeline enforces this, and CI has
+also shown real flakiness under load, see the vitest timeout note below)
+→ `npm run typecheck` (runs `tsc --build` across all backend packages;
+the dashboard has its own `tsc --noEmit` under `packages/dashboard` not
+covered by the root typecheck command, run it separately) → `npm run
+test` → rebuild the specific docker-compose services you touched
+(`docker compose build <service>` then `docker compose up -d <service>`,
+from the correct worktree — see repo/branch note above) → live-verify
+against the real running stack (curl the REST API directly, simulate
+StreamEvents via `docker exec streamtool-redis-1 redis-cli XADD
+streamtool:events:stream MAXLEN '~' 10000 '*' data '<json>'` for chat
+commands/other events, connect a real WS client for overlay pushes,
+screenshot the Browser pane for visual overlay changes) → commit
+(Conventional Commits format: `type(scope): description` — a pre-commit
+hook enforces this on both this repo and the wiki repo) → push → open a
+PR → merge (the litellm Forgejo MCP tool's `merge_pull_request` reliably
+returns a JSON-parse error even on success — always follow up with
+`get_pull_request` to confirm `merged: true` before treating the error as
+real).
+
+**Docs**: after finishing each item, update BOTH:
+1. `docs/SETUP.md` in this repo (if it's user-facing setup/usage) — has a
+   "Built-in chat commands" section (§11) listing every auto-seeded
+   command; keep it current when adding new ones.
+2. The Forgejo wiki — **a separate git repo**, not a folder in this repo
+   (neither GitHub nor Forgejo can render an in-repo folder as the Wiki
+   tab; this was confirmed, not assumed). Clone
+   `ssh://git@git.example.com/zoe/streamerbots.wiki.git`, edit the relevant
+   `.md` page(s) (see `_Sidebar.md`/`Home.md` for the page list — likely
+   candidates: `Built-in-Chat-Commands.md`, `Action-Steps-Reference.md`,
+   `Overlays.md`, `Rewards-and-Loyalty.md`), commit (Conventional Commits
+   — same pre-commit hook applies here), push to `main`. Don't use
+   BookStack for this project's docs — a past session mixed this up;
+   BookStack is a different tool entirely, unrelated to this repo's wiki.
+
+**CI has a known flakiness pattern to watch for**: `packages/dashboard/lib/
+auth/*.test.ts` (keycloak, local, platform-oauth-login) can fail with
+"Test timed out in 5000ms" cascading into a sibling test file's mocked db
+throwing "no queued response for query #N" — this is CPU contention on
+Woodpecker's limited CI container (bcryptjs hashing is single-threaded,
+no native binding), not a real bug; already mitigated twice (lowering
+`BCRYPT_COST` in tests, then raising `vitest.config.ts`'s `testTimeout`
+to 20s) but could recur again if the suite keeps growing and CI stays
+resource-constrained. If you see this exact failure shape, it's almost
+certainly this, not your change — verify by running just those 3 files
+locally (`npx vitest run packages/dashboard/lib/auth/`), they run in
+under a second each normally.
+
+**The `STARTER_COMMANDS` pattern** — the mechanism behind every built-in
+`!command`: a single source of truth in
+`packages/shared/src/starter-commands.ts` (`{command, stepType, label,
+minLevel?}`), consumed by (a) a hand-written Drizzle "custom" migration
+under `packages/db/drizzle/00NN_seed_*.sql` that auto-seeds it as a real
+actions/triggers/action_steps row on every boot (guarded per-command by
+`WHERE name = '!<command>'`, safe to re-run), and (b) the Commands page's
+one-click "Starter commands" section
+(`packages/dashboard/lib/actions-core.ts`'s `createStarterCommand`).
+Adding a new built-in command: register the action step in
+`packages/core/src/plugins/builtin.ts`, add an entry to
+`STARTER_COMMANDS`, then `cd packages/db && npx drizzle-kit generate
+--custom --name=seed_<whatever>` and hand-write the seed SQL following
+the most recent migration in that series (`0019_seed_command_manage.sql`
+as of this writing) as a template. A command that isn't
+everyone-permission by default (like `!skipsong`, mod-only) is
+deliberately left **out** of `STARTER_COMMANDS` — the one-click flow
+always defaults to everyone-permission; wire mod-only commands via their
+own migration with a `userLevel` clause in the condition tree instead
+(see `0016_seed_alerts_permit_commands.sql` or `0019` for the pattern).
+
+**Managing simple commands from chat**: `!command add|edit|remove|
+cooldown|permission|enable|disable` (mod-only) exists now
+(`command.manage` action step, `packages/core/src/plugins/builtin.ts`) —
+it operates directly on `actions`/`triggers`/`action_steps` tables (not
+through `repo.ts` wrappers) since it runs in-process inside `core`, same
+as `http.ts`'s REST routes. It's deliberately restricted to commands with
+exactly one `chat.send` step — refuses to touch anything more complex.
+Useful reference for any future feature that needs to read/write the
+condition-tree shape.
+
+**`event.data.userLevel` gating** (the `userLevel` condition clause, used
+for mod-only triggers) works for Twitch and YouTube chat events — each
+connector maps its own concept of mod/vip/sub/broadcaster into
+`UserLevel` (`packages/twitch/src/chat.ts`'s `resolveUserLevel`,
+`packages/youtube/src/events.ts`'s equivalent). If a future platform
+connector is added, it needs the same mapping or "moderator only"
+triggers will silently never fire for anyone on that platform — this was
+a real, previously-undiscovered gap that got fixed this session, not a
+hypothetical.
+
+**`repo.setVariable` is explicit update-then-insert, not
+`onConflictDoUpdate`** — intentionally, because Postgres treats every
+NULL `user_id` as distinct for uniqueness, so a naive upsert against a
+global-scope (NULL `user_id`) row never conflicts with itself and
+silently inserts a duplicate row on every write instead of updating.
+Don't "simplify" this back to `onConflictDoUpdate` without re-reading the
+comment on that function — this was a real live bug, found via `!alerts`
+toggling and confirmed by inspecting the DB directly (two rows after one
+on/off cycle). The `counters`/`counter_values` tables added this session
+use `onConflictDoUpdate` safely instead, specifically because
+`counter_values.scope_key` is `NOT NULL DEFAULT 'global'`, never actually
+null — that's the distinguishing factor, not "avoid onConflictDoUpdate
+everywhere."
+
+**Two media-playback mechanisms that look redundant, but aren't**:
+`dispatch.ts`'s `media.play` step (target: `tts`) and the media-request
+overlay's `overlay.trigger` path are *one* deliberately-coordinated
+system, not two competing ones — TTS's `resolveMedia`
+(`packages/tts/src/playback.ts`) downloads audio for its own sequenced
+playback queue **and** simultaneously fires the overlay trigger so the
+video also renders visually in OBS. Don't consolidate/delete either side
+without reading that function's comment first.
+
+**Game-aware / current-game tracking**: `stream.category_change` (a new
+StreamEvent type, Twitch-only — YouTube/TikTok have no game/category
+concept) is populated via Twitch's `channel.update` EventSub subscription
+(`packages/twitch/src/eventsub.ts`, `normalize.ts`'s `channelUpdate()`),
+and consumed in `packages/core/src/index.ts`'s `onInboundEvent` to update
+a `current_game` global variable. Any future feature that wants to know
+"what game is being played right now" should read that variable
+(`repo.getVariable(db, 'global', 'current_game')`), not re-derive it —
+this is exactly how the `counters` feature's `resetOnGameChange` scoping
+works, see `repo.ts`'s `counterScopeKey`.
+
+**Query-param overlay customization** — the established pattern for
+"tweak an overlay without editing files": read `new
+URLSearchParams(location.search)` at the top of the overlay's `script.js`
+IIFE, apply values as either plain JS config or (for colors) CSS custom
+properties set via `document.documentElement.style.setProperty(...)`
+onto variables the stylesheet already reads from. Already implemented on
+`chat-box` (`?platforms=`/`?fade=`), `emote-wall`
+(`?density=`/`?size=`/`?style=`), `heart-rate` (`?danger=`), `counter`
+(`?id=`, required — selects which counter to display), and `alert-box`
+(`?duration=`/`?bg=`/`?text=`, added this session). Grep each overlay's
+`script.js` for `URLSearchParams` to see the exact pattern before adding
+params to a new overlay — `sub-train` and `media-request` don't have any
+yet and are reasonable next candidates if this comes up again.
