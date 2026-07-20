@@ -29,16 +29,10 @@
  * instance before this should be considered production-solid.
  */
 
-import type { Platform } from '@streamtool/shared';
 import { createLogger } from '@streamtool/shared';
 import { WebSocket } from 'ws';
+import { syntheticUserId } from '../identity.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
-
-// 'tits' isn't in @streamtool/shared's Platform union yet — this integration
-// can't add it (types.ts is out of scope for this change), so it's cast
-// here. Add `| 'tits'` to Platform in packages/shared/src/types.ts to drop
-// this cast — see the accompanying report for the exact snippet.
-const TITS_PLATFORM = 'tits' as Platform;
 
 const log = createLogger('integrations');
 
@@ -118,9 +112,9 @@ function create(deps: IntegrationDeps): RunningIntegration {
     const message = pickString(data.message, data.text, msg.message);
 
     void deps.publish({
-      platform: TITS_PLATFORM,
+      platform: 'tits',
       type: 'donation',
-      source: { userId: name, username: name, displayName: name },
+      source: { userId: syntheticUserId(name), username: name, displayName: name },
       data: { amount, message },
       raw: msg,
     });
