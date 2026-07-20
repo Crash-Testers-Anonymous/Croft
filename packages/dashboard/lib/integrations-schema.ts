@@ -59,6 +59,21 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     fields: [{ key: 'accessToken', label: 'Access Token', type: 'password', secret: true }],
   },
   {
+    name: 'crowdcontrol',
+    label: 'Crowd Control',
+    hint: 'Read-only — reports viewer effect purchases as events. Find your Crowd Control User ID (ccUID) via the desktop app or your Interact Link (the same ID you already share with viewers, not a secret).',
+    helpUrl: 'https://developer.crowdcontrol.live/sockets/index.html',
+    helpLabel: 'Crowd Control PubSub docs',
+    fields: [
+      {
+        key: 'ccUID',
+        label: 'Crowd Control User ID (ccUID)',
+        type: 'text',
+        placeholder: 'ccuid-01gyb4k468pg3zn56ve3hx3qbg',
+      },
+    ],
+  },
+  {
     name: 'kofi',
     label: 'Ko-fi',
     helpUrl: 'https://ko-fi.com/manage/webhooks',
