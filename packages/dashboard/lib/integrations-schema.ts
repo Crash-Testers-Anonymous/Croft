@@ -155,7 +155,8 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
       { key: 'commandPrefix', label: 'Command Prefix', type: 'text', placeholder: '!' },
       {
         key: 'botToken',
-        label: 'Bot Token (optional — for inbound commands)',
+        label:
+          'Bot Token (optional — for inbound commands, or bot-authenticated replies via channels below)',
         type: 'password',
         secret: true,
       },
@@ -165,6 +166,12 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
         type: 'json',
         placeholder: '[{"name":"alerts","url":"https://discord.com/api/webhooks/..."}]',
         secretArrayField: 'url',
+      },
+      {
+        key: 'channels',
+        label: 'Channels (purpose → channel ID, requires a bot token — posts as the bot itself)',
+        type: 'json',
+        placeholder: '[{"purpose":"clips","channelId":"123456789012345678"}]',
       },
     ],
   },
