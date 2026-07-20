@@ -144,6 +144,16 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     ],
   },
   {
+    name: 'tits',
+    label: 'T.I.T.S.',
+    hint: "Tipping Interactive Text-to-Speech — local WebSocket API. Port/protocol are community-documented, not officially published; verify against your own running instance if it doesn't connect.",
+    helpUrl: 'https://ko-fi.com/anlan',
+    helpLabel: 'T.I.T.S. (community info)',
+    fields: [
+      { key: 'url', label: 'WebSocket URL', type: 'text', placeholder: 'ws://localhost:24051' },
+    ],
+  },
+  {
     name: 'osc',
     label: 'OSC',
     hint: 'Bidirectional UDP. Listen address defaults to loopback — widening it accepts unauthenticated OSC from anyone on the network.',

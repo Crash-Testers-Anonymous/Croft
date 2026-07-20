@@ -19,6 +19,7 @@ export type Platform =
   | 'osc'
   | 'midi'
   | 'discord'
+  | 'tits'
   | 'websocket-client'
   | 'http-poll'
   | 'donordrive'
