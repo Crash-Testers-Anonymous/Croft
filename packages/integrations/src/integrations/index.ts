@@ -21,6 +21,7 @@ import { pulsoidModule } from './pulsoid.js';
 import { streamElementsModule } from './streamelements.js';
 import { throneModule } from './throne.js';
 import { titsModule } from './tits.js';
+import { voicemodModule } from './voicemod.js';
 import { vtubeStudioModule } from './vtubestudio.js';
 import { websocketClientModule } from './websocket-client.js';
 
@@ -35,6 +36,7 @@ export const MODULES: IntegrationModule[] = [
   obsModule,
   vtubeStudioModule,
   titsModule,
+  voicemodModule,
   oscModule,
   midiModule,
   discordModule,

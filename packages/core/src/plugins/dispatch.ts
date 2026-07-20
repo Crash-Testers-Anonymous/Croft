@@ -39,6 +39,11 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
     description: 'VTube Studio command (hotkey/model/param)',
   },
   {
+    type: 'voicemod.command',
+    target: 'integrations',
+    description: 'Voicemod command (select/unload voice, toggle changer, soundboard trigger)',
+  },
+  {
     type: 'osc.send',
     target: 'integrations',
     description: 'Send an OSC message to a configured target',
