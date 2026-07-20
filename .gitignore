@@ -18,3 +18,4 @@ plugins/*
 !plugins/.gitkeep
 packages/overlays/user/*
 !packages/overlays/user/.gitkeep
+.worktrees/
