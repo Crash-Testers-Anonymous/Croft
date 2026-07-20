@@ -1,3 +1,7 @@
+### Version 0.1.21
+
+- Merge pull request 'docs(backlog): mark #27 done' (#61) from docs/backlog-27-done into main
+
 ### Version 0.1.20
 
 - Merge pull request 'Discord bot-authenticated replies + channel-purpose mapping (#28)' (#56) from feature/discord-bot-replies-and-channels into main
