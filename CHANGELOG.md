@@ -1,3 +1,7 @@
+### Version 0.1.20
+
+- Merge pull request 'Discord bot-authenticated replies + channel-purpose mapping (#28)' (#56) from feature/discord-bot-replies-and-channels into main
+
 ### Version 0.1.19
 
 - Merge pull request 'Testing coverage, observability, and structural cleanup (review follow-up)' (#54) fromtesting-observability-hardening into main
