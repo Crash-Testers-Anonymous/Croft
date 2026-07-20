@@ -1,9 +1,11 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { requireExactRoles } from '@/lib/authz';
 import { core } from '@/lib/core';
 
 export async function adjustBalance(formData: FormData) {
+  await requireExactRoles(['owner', 'editor', 'mod']);
   const platform = String(formData.get('platform') ?? '').trim();
   const userId = String(formData.get('userId') ?? '').trim();
   const username = String(formData.get('username') ?? userId).trim();

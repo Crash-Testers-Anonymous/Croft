@@ -3,6 +3,7 @@
 import { STARTER_COMMANDS } from '@streamtool/shared';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { requireExactRoles, requireRole } from '@/lib/authz';
 import { core } from '@/lib/core';
 
 /** Every platform a chat command's `platform` condition clause can target — kept here (not
@@ -12,6 +13,7 @@ import { core } from '@/lib/core';
 const ALL_PLATFORMS = ['twitch', 'youtube', 'tiktok'];
 
 export async function createAction(formData: FormData) {
+  await requireRole('editor');
   const name = String(formData.get('name') ?? '').trim();
   if (!name) return;
   const created = await core.post<{ id: number }>('/actions', { name, enabled: true });
@@ -20,12 +22,14 @@ export async function createAction(formData: FormData) {
 }
 
 export async function toggleAction(id: number, on: boolean) {
+  await requireRole('editor');
   await core.post(`/actions/${id}`, { enabled: on });
   revalidatePath('/actions');
   revalidatePath(`/actions/${id}`);
 }
 
 export async function renameAction(id: number, formData: FormData) {
+  await requireRole('editor');
   const name = String(formData.get('name') ?? '').trim();
   if (!name) return;
   await core.post(`/actions/${id}`, { name });
@@ -35,6 +39,7 @@ export async function renameAction(id: number, formData: FormData) {
 
 /** Plain text only — no markdown/rich-text editor for this field, see packages/db/src/schema.ts. */
 export async function updateActionDescription(id: number, formData: FormData) {
+  await requireRole('editor');
   const description = String(formData.get('description') ?? '').trim();
   await core.post(`/actions/${id}`, { description: description || null });
   revalidatePath('/actions');
@@ -43,12 +48,14 @@ export async function updateActionDescription(id: number, formData: FormData) {
 }
 
 export async function deleteAction(id: number) {
+  await requireRole('editor');
   await core.del(`/actions/${id}`);
   revalidatePath('/actions');
   redirect('/actions');
 }
 
 export async function saveTrigger(id: number, formData: FormData) {
+  await requireRole('editor');
   const triggerType = String(formData.get('triggerType') ?? 'event');
   const conditionTreeRaw = String(formData.get('conditionTree') ?? '');
   const cooldownMs = Number(formData.get('cooldownMs') ?? 0);
@@ -88,6 +95,7 @@ export async function saveTrigger(id: number, formData: FormData) {
  * already knowing that shape — this is that place.
  */
 export async function saveChatCommandTrigger(id: number, formData: FormData) {
+  await requireExactRoles(['owner', 'editor', 'mod']);
   const command = String(formData.get('command') ?? '')
     .trim()
     .replace(/^!/, ''); // the leading "!" is chat-platform convention, not part of the stored command name — see packages/twitch/src/chat.ts's parsing
@@ -129,6 +137,7 @@ export async function saveChatCommandTrigger(id: number, formData: FormData) {
  * action here is chosen live via a <select>, so it has to travel inside formData instead.
  */
 export async function linkCommandToAction(formData: FormData) {
+  await requireExactRoles(['owner', 'editor', 'mod']);
   const actionId = Number(formData.get('actionId'));
   if (!actionId) throw new Error('Pick an action to link this command to.');
   await saveChatCommandTrigger(actionId, formData);
@@ -143,6 +152,7 @@ export async function linkCommandToAction(formData: FormData) {
  * streamer already built on the Actions page.
  */
 export async function createSimpleReplyCommand(formData: FormData) {
+  await requireExactRoles(['owner', 'editor', 'mod']);
   const command = String(formData.get('command') ?? '')
     .trim()
     .replace(/^!/, '');
@@ -172,6 +182,7 @@ export async function createSimpleReplyCommand(formData: FormData) {
  * command created through this page.
  */
 export async function createStarterCommand(key: string) {
+  await requireExactRoles(['owner', 'editor', 'mod']);
   const preset = STARTER_COMMANDS[key];
   if (!preset) throw new Error(`Unknown starter command "${key}"`);
 
@@ -193,6 +204,7 @@ export async function createStarterCommand(key: string) {
 }
 
 export async function saveSteps(id: number, formData: FormData) {
+  await requireRole('editor');
   const stepsRaw = String(formData.get('steps') ?? '[]');
   let steps: Array<{ stepType: string; params: Record<string, unknown> }>;
   try {
@@ -205,5 +217,6 @@ export async function saveSteps(id: number, formData: FormData) {
 }
 
 export async function testFireAction(id: number) {
+  await requireRole('editor');
   return core.post<{ ok: boolean; error?: string }>(`/actions/${id}/test-fire`, {});
 }

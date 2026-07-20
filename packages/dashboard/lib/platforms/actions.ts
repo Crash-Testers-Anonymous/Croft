@@ -4,6 +4,7 @@ import { schema } from '@streamtool/db';
 import { encryptSecret } from '@streamtool/shared';
 import { and, eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
+import { requireRole } from '@/lib/authz';
 import { db } from '@/lib/db';
 
 async function upsertAccount(
@@ -35,6 +36,7 @@ export async function saveOAuthApp(
   role: 'streamer' | 'bot',
   formData: FormData,
 ) {
+  await requireRole('editor');
   const clientId = String(formData.get('clientId') ?? '').trim();
   const clientSecret = String(formData.get('clientSecret') ?? '').trim();
   const botUsername = formData.get('botUsername') ? String(formData.get('botUsername')) : undefined;
@@ -49,6 +51,7 @@ export async function saveOAuthApp(
 }
 
 export async function saveTikTokAccount(formData: FormData) {
+  await requireRole('editor');
   const username = String(formData.get('username') ?? '').trim();
   const sessionId = String(formData.get('sessionId') ?? '').trim();
   if (!username) throw new Error('Username is required');
@@ -62,6 +65,7 @@ export async function saveTikTokAccount(formData: FormData) {
 }
 
 export async function disconnectAccount(platform: string, role: 'streamer' | 'bot') {
+  await requireRole('editor');
   await db()
     .update(schema.platformAccounts)
     .set({ accessToken: null, refreshToken: null, connectedAt: null, updatedAt: new Date() })
@@ -77,6 +81,7 @@ export async function disconnectAccount(platform: string, role: 'streamer' | 'bo
  * so a disabled account is treated exactly like "not connected" and needs no re-auth to resume.
  */
 export async function setAccountEnabled(id: number, enabled: boolean) {
+  await requireRole('editor');
   await db()
     .update(schema.platformAccounts)
     .set({ enabled, updatedAt: new Date() })

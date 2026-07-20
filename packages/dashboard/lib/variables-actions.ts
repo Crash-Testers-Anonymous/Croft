@@ -1,11 +1,13 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { requireRole } from '@/lib/authz';
 import { core } from '@/lib/core';
 
 const PATH = '/variables';
 
 export async function setVariable(formData: FormData) {
+  await requireRole('editor');
   const scope = String(formData.get('scope') ?? 'global');
   const key = String(formData.get('key') ?? '').trim();
   const userId = String(formData.get('userId') ?? '').trim() || undefined;
@@ -24,6 +26,7 @@ export async function setVariable(formData: FormData) {
 }
 
 export async function deleteVariable(id: number) {
+  await requireRole('editor');
   await core.del(`/variables/${id}`);
   revalidatePath(PATH);
 }
