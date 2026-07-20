@@ -1,0 +1,231 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type DonorDriveDonation, findNewDonations } from './donordrive.js';
+
+// assertPublicUrl does a real DNS lookup to guard against SSRF — mock it so these tests never
+// touch the network, same reasoning as mocking global.fetch below.
+vi.mock('@streamtool/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@streamtool/shared')>();
+  return { ...actual, assertPublicUrl: vi.fn().mockResolvedValue(undefined) };
+});
+
+function makeDonation(overrides: Partial<DonorDriveDonation> = {}): DonorDriveDonation {
+  return {
+    donationID: 'D1',
+    displayName: 'Friendly Donor',
+    donorID: 'DONOR1',
+    amount: 10,
+    message: null,
+    isRegFee: false,
+    createdDateUTC: '2024-01-01T00:00:00.000+0000',
+    ...overrides,
+  };
+}
+
+describe('findNewDonations (DonorDrive newest-first donations diff)', () => {
+  it('returns nothing on the very first poll (no prior baseline) to avoid replaying history', () => {
+    const donations = [makeDonation({ donationID: 'D3' }), makeDonation({ donationID: 'D2' })];
+    expect(findNewDonations(donations, null)).toEqual([]);
+  });
+
+  it('returns donations newer than the last seen id, oldest-first', () => {
+    const donations = [
+      makeDonation({ donationID: 'D3', amount: 30 }),
+      makeDonation({ donationID: 'D2', amount: 20 }),
+      makeDonation({ donationID: 'D1', amount: 10 }),
+    ];
+    const result = findNewDonations(donations, 'D1');
+    expect(result.map((d) => d.donationID)).toEqual(['D2', 'D3']);
+  });
+
+  it('returns an empty array when the last seen donation is still the newest', () => {
+    const donations = [makeDonation({ donationID: 'D1' })];
+    expect(findNewDonations(donations, 'D1')).toEqual([]);
+  });
+
+  it('returns every donation in the page when the last seen id has scrolled off (page cap hit)', () => {
+    const donations = [
+      makeDonation({ donationID: 'D5' }),
+      makeDonation({ donationID: 'D4' }),
+      makeDonation({ donationID: 'D3' }),
+    ];
+    // "D1" isn't present anywhere in this page — treat everything present as new rather than
+    // silently dropping donations because the baseline aged out of the page window.
+    const result = findNewDonations(donations, 'D1');
+    expect(result.map((d) => d.donationID)).toEqual(['D3', 'D4', 'D5']);
+  });
+
+  it('filters out registration fees even when they are newer than the last seen donation', () => {
+    const donations = [
+      makeDonation({ donationID: 'D3', isRegFee: true }),
+      makeDonation({ donationID: 'D2', isRegFee: false }),
+      makeDonation({ donationID: 'D1' }),
+    ];
+    const result = findNewDonations(donations, 'D1');
+    expect(result.map((d) => d.donationID)).toEqual(['D2']);
+  });
+});
+
+describe('donordrive poll() integration behavior', () => {
+  const originalFetch = global.fetch;
+  const FAKE_DOMAIN = 'testdrive.donordrive.com';
+  const FAKE_PARTICIPANT_ID = '19265';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    global.fetch = vi.fn();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    vi.useRealTimers();
+  });
+
+  async function loadModule() {
+    const { donorDriveModule } = await import('./donordrive.js');
+    return donorDriveModule;
+  }
+
+  function fakeDeps() {
+    const publish = vi.fn();
+    const redisStore = new Map<string, string>();
+    const redis = {
+      get: vi.fn(async (key: string) => redisStore.get(key) ?? null),
+      set: vi.fn(async (key: string, value: string) => {
+        redisStore.set(key, value);
+        return 'OK' as const;
+      }),
+    };
+    return {
+      deps: {
+        db: {} as never,
+        config: { domain: FAKE_DOMAIN, participantId: FAKE_PARTICIPANT_ID, pollIntervalMs: 15_000 },
+        publish,
+        redis: redis as never,
+      },
+      publish,
+      redis,
+    };
+  }
+
+  it('on first enable, establishes a baseline without publishing any donations', async () => {
+    const donorDriveModule = await loadModule();
+    const { deps, publish, redis } = fakeDeps();
+    vi.mocked(global.fetch).mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          makeDonation({ donationID: 'D2', amount: 20 }),
+          makeDonation({ donationID: 'D1', amount: 10 }),
+        ]),
+        { status: 200 },
+      ),
+    );
+
+    const instance = donorDriveModule.create(deps);
+    await instance.enable(deps.config);
+    await vi.waitFor(() => expect(redis.set).toHaveBeenCalled());
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(redis.set).toHaveBeenCalledWith(expect.stringContaining(FAKE_PARTICIPANT_ID), 'D2');
+    await instance.disable();
+  });
+
+  it('publishes a donation StreamEvent for each new donation found on a later poll', async () => {
+    const donorDriveModule = await loadModule();
+    const { deps, publish, redis } = fakeDeps();
+    // Seed as if a previous poll already saw up through D1.
+    await redis.set(`integrations:donordrive:lastDonationId:${FAKE_PARTICIPANT_ID}`, 'D1');
+
+    vi.mocked(global.fetch).mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          makeDonation({ donationID: 'D2', amount: 25, displayName: 'Jane Donor', donorID: 'ABC' }),
+          makeDonation({ donationID: 'D1', amount: 10 }),
+        ]),
+        { status: 200 },
+      ),
+    );
+
+    const instance = donorDriveModule.create(deps);
+    await instance.enable(deps.config);
+    await vi.waitFor(() => expect(publish).toHaveBeenCalled());
+
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        platform: 'donordrive',
+        type: 'donation',
+        source: expect.objectContaining({
+          userId: 'donordrive:ABC',
+          displayName: 'Jane Donor',
+        }),
+        data: expect.objectContaining({ amount: 25, donationId: 'D2' }),
+      }),
+    );
+    await instance.disable();
+  });
+
+  it('falls back to a synthetic userId when the donation has no donorID (anonymous donor)', async () => {
+    const donorDriveModule = await loadModule();
+    const { deps, publish, redis } = fakeDeps();
+    await redis.set(`integrations:donordrive:lastDonationId:${FAKE_PARTICIPANT_ID}`, 'D1');
+    vi.mocked(global.fetch).mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          makeDonation({ donationID: 'D2', donorID: undefined, displayName: undefined }),
+          makeDonation({ donationID: 'D1' }),
+        ]),
+        { status: 200 },
+      ),
+    );
+
+    const instance = donorDriveModule.create(deps);
+    await instance.enable(deps.config);
+    await vi.waitFor(() => expect(publish).toHaveBeenCalled());
+
+    const [event] = publish.mock.calls[0];
+    expect(event.source.userId).toMatch(/^anon:/);
+    expect(event.source.displayName).toBe('Anonymous Donor');
+    await instance.disable();
+  });
+
+  it('does not publish anything when the poll request fails', async () => {
+    const donorDriveModule = await loadModule();
+    const { deps, publish } = fakeDeps();
+    vi.mocked(global.fetch).mockResolvedValue(new Response('', { status: 500 }));
+
+    const instance = donorDriveModule.create(deps);
+    await instance.enable(deps.config);
+    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled());
+
+    expect(publish).not.toHaveBeenCalled();
+    await instance.disable();
+  });
+
+  it('stops polling after disable() is called', async () => {
+    const donorDriveModule = await loadModule();
+    const { deps } = fakeDeps();
+    vi.mocked(global.fetch).mockResolvedValue(new Response('[]', { status: 200 }));
+
+    const instance = donorDriveModule.create(deps);
+    await instance.enable(deps.config);
+    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+    await instance.disable();
+
+    vi.mocked(global.fetch).mockClear();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('reports isConnected() correctly across enable/disable', async () => {
+    const donorDriveModule = await loadModule();
+    const { deps } = fakeDeps();
+    vi.mocked(global.fetch).mockResolvedValue(new Response('[]', { status: 200 }));
+
+    const instance = donorDriveModule.create(deps);
+    expect(instance.isConnected()).toBe(false);
+    await instance.enable(deps.config);
+    expect(instance.isConnected()).toBe(true);
+    await instance.disable();
+    expect(instance.isConnected()).toBe(false);
+  });
+});
