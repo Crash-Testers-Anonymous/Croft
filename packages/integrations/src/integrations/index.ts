@@ -8,6 +8,7 @@
 
 import type { IntegrationModule } from '../types.js';
 import { discordModule } from './discord.js';
+import { donorDriveModule } from './donordrive.js';
 import { httpPollModule } from './http-poll.js';
 import { kofiModule } from './kofi.js';
 import { midiModule } from './midi.js';
@@ -27,6 +28,7 @@ export const MODULES: IntegrationModule[] = [
   patreonModule,
   paypalModule,
   throneModule,
+  donorDriveModule,
   pulsoidModule,
   obsModule,
   vtubeStudioModule,

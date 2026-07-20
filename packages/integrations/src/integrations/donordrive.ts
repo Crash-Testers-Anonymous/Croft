@@ -37,7 +37,6 @@
  * varies for non-US DonorDrive deployments before this integration is used for one.
  */
 
-import type { StreamEvent } from '@streamtool/shared';
 import { assertPublicUrl, createLogger } from '@streamtool/shared';
 import { syntheticUserId } from '../identity.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
@@ -126,9 +125,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
           ? `donordrive:${donation.donorID}`
           : syntheticUserId(displayName);
         await deps.publish({
-          // Cast needed until 'donordrive' is added to @streamtool/shared's Platform union —
-          // see this repo's PR/commit notes for the exact addition required in types.ts.
-          platform: 'donordrive' as StreamEvent['platform'],
+          platform: 'donordrive',
           type: 'donation',
           source: { userId, username: displayName, displayName },
           data: {

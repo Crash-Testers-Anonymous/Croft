@@ -90,6 +90,18 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     fields: [{ key: 'secret', label: 'Webhook Secret', type: 'password', secret: true }],
   },
   {
+    name: 'donordrive',
+    label: 'DonorDrive (Extra Life, etc.)',
+    hint: 'No secret needed — campaign donation data is public. Find domain and participantId on your Fundraising Page URL.',
+    helpUrl: 'https://github.com/DonorDrive/PublicAPI',
+    helpLabel: 'DonorDrive Public API docs',
+    fields: [
+      { key: 'domain', label: 'Domain', type: 'text', placeholder: 'testdrive.donordrive.com' },
+      { key: 'participantId', label: 'Participant ID', type: 'text', placeholder: '19265' },
+      { key: 'pollIntervalMs', label: 'Poll Interval (ms)', type: 'number', placeholder: '30000' },
+    ],
+  },
+  {
     name: 'obs',
     label: 'OBS',
     hint: 'OBS WebSocket (v5) — Tools → WebSocket Server Settings in OBS.',
