@@ -10,6 +10,7 @@
 import { schema } from '@streamtool/db';
 import { decryptSecret } from '@streamtool/shared';
 import { and, eq } from 'drizzle-orm';
+import { getDashboardSettings } from '@/lib/dashboard-settings';
 import { db } from '@/lib/db';
 
 export type LoginProvider = 'twitch' | 'youtube';
@@ -129,16 +130,12 @@ export async function completeLoginCallback(
 }
 
 /**
- * Verifies `identity` is the streamer account connected to this installation
- * before it is ever allowed to sign in. Without this check, ANY Twitch or
- * YouTube account that completes OAuth would be treated as a legitimate
- * dashboard login — the platform login flow only proves "this person owns
- * some Twitch/YouTube account," not "this person is the streamer running
- * this install." Only the identity whose id matches platform_accounts'
- * `external_user_id` (role='streamer') — i.e. the identity that was used to
- * actually connect that platform account on the Platforms page — is
- * authorized. There is no invite/second-identity flow yet, so this is a
- * hard allow/deny, not a role check.
+ * Verifies `identity` is the streamer account connected to this installation. Only enforced for
+ * the bootstrap case (no owner exists yet) — the very first account this install ever creates
+ * should be the connected streamer, not an arbitrary Twitch/YouTube login. Once an owner exists,
+ * this check no longer applies to subsequent logins: any Twitch/YouTube identity may create a
+ * new (noaccess-by-default) account, gated instead by the allowNew*Logins toggle below — see the
+ * design doc for why this replaced the old "every login must be the streamer" hard gate.
  */
 async function assertIdentityIsStreamer(
   provider: LoginProvider,
@@ -150,6 +147,19 @@ async function assertIdentityIsStreamer(
   }
 }
 
+const TOGGLE_KEY: Record<LoginProvider, string> = {
+  twitch: 'allowNewTwitchLogins',
+  youtube: 'allowNewYoutubeLogins',
+};
+
+async function newLoginsAllowed(provider: LoginProvider): Promise<boolean> {
+  const settings = await getDashboardSettings();
+  const value = settings[TOGGLE_KEY[provider]];
+  // Defaults to allowed — an owner who never visits the Users page to turn this off shouldn't
+  // suddenly find Twitch/YouTube sign-in silently broken for a co-streamer/mod they invited.
+  return value !== false;
+}
+
 export async function findOrLinkUserByIdentity(
   provider: LoginProvider,
   identity: { id: string; username: string },
@@ -158,31 +168,32 @@ export async function findOrLinkUserByIdentity(
   const [existing] = await db().select().from(schema.users).where(eq(column, identity.id));
   if (existing) return existing;
 
-  // No user is linked to this identity yet — before provisioning or linking
-  // anything, confirm the identity is actually the connected streamer
-  // account, not an arbitrary external Twitch/YouTube user.
-  await assertIdentityIsStreamer(provider, identity);
+  const [anyUser] = await db().select({ id: schema.users.id }).from(schema.users).limit(1);
 
-  // Single-owner invariant: this installation has at most one dashboard
-  // owner. If one already exists (however it was created — local bootstrap,
-  // another SSO provider, ...), the verified streamer identity links onto
-  // that existing account rather than silently minting a second owner row.
-  const [owner] = await db().select().from(schema.users).limit(1);
-  if (owner) {
-    const [linked] = await db()
-      .update(schema.users)
-      .set(provider === 'twitch' ? { twitchUserId: identity.id } : { youtubeUserId: identity.id })
-      .where(eq(schema.users.id, owner.id))
-      .returning();
-    return linked;
+  if (!anyUser) {
+    // No account exists at all yet: this must be the connected streamer identity — it
+    // bootstraps the first, 'owner'-role account.
+    await assertIdentityIsStreamer(provider, identity);
+    const values =
+      provider === 'twitch'
+        ? { username: identity.username, twitchUserId: identity.id, role: 'owner' as const }
+        : { username: identity.username, youtubeUserId: identity.id, role: 'owner' as const };
+    const [created] = await db().insert(schema.users).values(values).returning();
+    return created;
   }
 
-  // No account exists at all yet: this verified streamer identity bootstraps
-  // the first (and, going forward, only) owner account.
+  // An owner (or other user) already exists — this is a brand-new, never-seen identity trying
+  // to create an ADDITIONAL account, gated by the per-provider toggle rather than the
+  // streamer-identity check above (that check only ever applied to the bootstrap case).
+  if (!(await newLoginsAllowed(provider))) {
+    throw new Error(
+      `New account creation via ${provider === 'twitch' ? 'Twitch' : 'YouTube'} sign-in is currently disabled for this installation — ask an owner to enable it on the Users page, or to create you a local account.`,
+    );
+  }
   const values =
     provider === 'twitch'
-      ? { username: identity.username, twitchUserId: identity.id }
-      : { username: identity.username, youtubeUserId: identity.id };
+      ? { username: identity.username, twitchUserId: identity.id, role: 'noaccess' as const }
+      : { username: identity.username, youtubeUserId: identity.id, role: 'noaccess' as const };
   const [created] = await db().insert(schema.users).values(values).returning();
   return created;
 }

@@ -52,10 +52,12 @@ export async function completeKeycloakCallback(
  * Keycloak is a self-hosted IdP the admin controls directly, so (unlike the
  * Twitch/YouTube login flow) any identity that successfully completes OIDC
  * against it is already trusted — there is no separate "connected streamer
- * account" to check it against. What still needs enforcing is the
- * single-owner invariant: this installation has at most one dashboard
- * owner, so a first-time Keycloak login links onto the existing owner
- * account (however it was created) instead of silently minting a second one.
+ * account" to check it against, and no new-login toggle either (the admin's
+ * own Keycloak client/realm configuration is already the access control for
+ * this provider). A first-time Keycloak login bootstraps the 'owner' account
+ * if none exists yet, otherwise creates an additional 'noaccess' account —
+ * same non-linking behavior as the Twitch/YouTube path, see
+ * platform-oauth-login.ts's findOrLinkUserByIdentity for the parallel logic.
  */
 export async function findOrLinkKeycloakUser(identity: { sub: string; username: string }) {
   const [existing] = await db()
@@ -64,19 +66,12 @@ export async function findOrLinkKeycloakUser(identity: { sub: string; username: 
     .where(eq(schema.users.keycloakSub, identity.sub));
   if (existing) return existing;
 
-  const [owner] = await db().select().from(schema.users).limit(1);
-  if (owner) {
-    const [linked] = await db()
-      .update(schema.users)
-      .set({ keycloakSub: identity.sub })
-      .where(eq(schema.users.id, owner.id))
-      .returning();
-    return linked;
-  }
+  const [anyUser] = await db().select({ id: schema.users.id }).from(schema.users).limit(1);
+  const role = anyUser ? 'noaccess' : 'owner';
 
   const [created] = await db()
     .insert(schema.users)
-    .values({ username: identity.username, keycloakSub: identity.sub })
+    .values({ username: identity.username, keycloakSub: identity.sub, role })
     .returning();
   return created;
 }
