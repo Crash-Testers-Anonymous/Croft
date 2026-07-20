@@ -46,7 +46,8 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
   {
     type: 'discord.send',
     target: 'integrations',
-    description: 'Post a message via Discord webhook/bot',
+    description:
+      'Post a Discord message — via webhook (payload.webhook), a purpose-mapped channel (payload.purpose), or an explicit channelId; the latter two send bot-authenticated instead of via webhook',
   },
   {
     type: 'websocket.client.send',
