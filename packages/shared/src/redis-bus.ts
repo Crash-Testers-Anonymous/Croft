@@ -26,6 +26,7 @@
  * publish/subscribe commands, the Streams consumer-group loop) live here.
  */
 import { Redis } from 'ioredis';
+import { markChatterSeen } from './first-time-chatters.js';
 import type { Logger } from './logger.js';
 import {
   COMMANDS_CHANNEL,
@@ -82,6 +83,13 @@ export async function publishCommand(publisher: Redis, command: OutboundCommand)
  * consumers kept working while core switched over first. That PUBLISH — and the
  * `streamtool:events` channel/`subscribeToEvents` reader it fed — is gone now that every
  * consumer has migrated to a Streams consumer group (Phase 3).
+ *
+ * Also where `chat.message`/`chat.command` events get their `data.isFirstTimeChatter` flag
+ * stamped on (see first-time-chatters.ts's own doc comment for the full "why here, not in core"
+ * reasoning) — this is the one function every connector (twitch/youtube/tiktok, three separate
+ * processes) calls before an event becomes durable, so it's the only place a cross-platform,
+ * cross-process "have we seen this chatter yet this stream" check can live without needing the
+ * three connectors to coordinate with each other directly.
  */
 export async function publishEvent(
   publisher: Redis,
@@ -92,6 +100,13 @@ export async function publishEvent(
     id: crypto.randomUUID(),
     timestamp: new Date().toISOString(),
   };
+  if (full.type === 'chat.message' || full.type === 'chat.command') {
+    (full.data as Record<string, unknown>).isFirstTimeChatter = await markChatterSeen(
+      publisher,
+      full.platform,
+      full.source.userId,
+    );
+  }
   const payload = JSON.stringify(full);
   await publisher.xadd(
     STREAM_EVENTS_STREAM,

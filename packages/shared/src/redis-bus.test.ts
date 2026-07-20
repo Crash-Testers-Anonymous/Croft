@@ -27,6 +27,11 @@ function fakeRedis() {
     xpending: vi.fn().mockResolvedValue([]),
     xclaim: vi.fn().mockResolvedValue([]),
     xrange: vi.fn().mockResolvedValue([]),
+    // publishEvent's first-time-chatter stamp (see first-time-chatters.ts) — default to "always
+    // first" (sadd returns 1) so existing tests in this file that don't care about the flag see
+    // a stable, truthy default rather than an undefined mock return value.
+    sadd: vi.fn().mockResolvedValue(1),
+    del: vi.fn().mockResolvedValue(1),
   });
 }
 
@@ -81,6 +86,56 @@ describe('publishEvent', () => {
     });
 
     expect(redis.publish).not.toHaveBeenCalled();
+  });
+
+  it('stamps chat.message events with data.isFirstTimeChatter via SADD against the shared key', async () => {
+    const redis = fakeRedis();
+    redis.sadd.mockResolvedValueOnce(1); // newly added — first time
+
+    await publishEvent(redis as never, {
+      platform: 'twitch',
+      type: 'chat.message',
+      source: { userId: 'u1', username: 'a', displayName: 'A' },
+      data: {},
+    });
+
+    expect(redis.sadd).toHaveBeenCalledWith('streamtool:seen-chatters', 'twitch:u1');
+    const [, , , , , , dataField] = redis.xadd.mock.calls[0];
+    const parsed = JSON.parse(dataField as string);
+    expect(parsed.data.isFirstTimeChatter).toBe(true);
+  });
+
+  it('stamps chat.command events with data.isFirstTimeChatter=false for an already-seen chatter', async () => {
+    const redis = fakeRedis();
+    redis.sadd.mockResolvedValueOnce(0); // already a member — not first time
+
+    await publishEvent(redis as never, {
+      platform: 'tiktok',
+      type: 'chat.command',
+      source: { userId: 'u2', username: 'b', displayName: 'B' },
+      data: { command: 'help', args: [] },
+    });
+
+    const [, , , , , , dataField] = redis.xadd.mock.calls[0];
+    const parsed = JSON.parse(dataField as string);
+    expect(parsed.data.isFirstTimeChatter).toBe(false);
+    expect(parsed.data.command).toBe('help'); // existing data fields untouched
+  });
+
+  it('does not touch SADD or add isFirstTimeChatter for a non-chat event type', async () => {
+    const redis = fakeRedis();
+
+    await publishEvent(redis as never, {
+      platform: 'twitch',
+      type: 'follow',
+      source: { userId: 'u3', username: 'c', displayName: 'C' },
+      data: {},
+    });
+
+    expect(redis.sadd).not.toHaveBeenCalled();
+    const [, , , , , , dataField] = redis.xadd.mock.calls[0];
+    const parsed = JSON.parse(dataField as string);
+    expect(parsed.data).not.toHaveProperty('isFirstTimeChatter');
   });
 });
 

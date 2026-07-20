@@ -33,6 +33,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
     'host',
   ],
   'chat-box': ['chat.message', 'chat.command'],
+  'first-time-chatter': ['chat.message', 'chat.command'],
   'media-request': [], // driven entirely by overlay.trigger commands, not StreamEvents
   counter: [], // same — driven by counter.increment/decrement/reset action steps' overlay.trigger
   'heart-rate': ['heartrate.update'],
@@ -66,6 +67,10 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
   {
     'alert-box': { type: 'follow', data: {} },
     'chat-box': { type: 'chat.message', data: { text: 'This is a test chat message!' } },
+    'first-time-chatter': {
+      type: 'chat.message',
+      data: { message: 'hi!', isFirstTimeChatter: true },
+    },
     'sub-train': {
       type: 'hypetrain.begin',
       data: {

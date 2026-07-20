@@ -1,0 +1,56 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: "Segoe UI", Arial, sans-serif;
+  /* Overridable via ?text=<hex> and ?bg=<hex>, same convention as alert-box's own
+     --alert-text/--alert-bg — see script.js's applyQueryCustomization(). */
+  --ftc-text: #fff;
+  --ftc-bg: rgba(20, 20, 30, 0.85);
+  color: var(--ftc-text);
+}
+
+.ftc-box {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.85);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 36px;
+  border-radius: 16px;
+  background: var(--ftc-bg);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
+}
+
+.ftc-box.visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.ftc-box.hidden {
+  display: flex;
+}
+
+.ftc-icon {
+  font-size: 48px;
+  line-height: 1;
+}
+
+.ftc-title {
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.ftc-message {
+  font-size: 18px;
+  opacity: 0.85;
+  margin-top: 4px;
+}
