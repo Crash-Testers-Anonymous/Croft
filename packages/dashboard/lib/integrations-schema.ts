@@ -154,6 +154,17 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     ],
   },
   {
+    name: 'voicemod',
+    label: 'Voicemod',
+    hint: 'Get your Client Key from Voicemod → Settings → Voicemod SDK / Websocket API.',
+    helpUrl: 'https://control.voicemod.net/',
+    helpLabel: 'Voicemod app settings',
+    fields: [
+      { key: 'url', label: 'WebSocket URL', type: 'text', placeholder: 'ws://localhost:59129/v1' },
+      { key: 'clientKey', label: 'Client Key', type: 'password', secret: true },
+    ],
+  },
+  {
     name: 'osc',
     label: 'OSC',
     hint: 'Bidirectional UDP. Listen address defaults to loopback — widening it accepts unauthenticated OSC from anyone on the network.',
