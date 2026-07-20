@@ -22,6 +22,7 @@ export type Platform =
   | 'websocket-client'
   | 'http-poll'
   | 'donordrive'
+  | 'crowdcontrol'
   | 'internal';
 
 export type EventType =
@@ -93,7 +94,8 @@ export type EventType =
   // since these two cover an open set of third-party services the fixed
   // EventType union can't enumerate in advance.
   | 'websocket.client.message'
-  | 'http.poll.change';
+  | 'http.poll.change'
+  | 'crowdcontrol.effect';
 
 export interface StreamEventSource {
   userId: string;

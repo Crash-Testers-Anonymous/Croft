@@ -7,6 +7,7 @@
  */
 
 import type { IntegrationModule } from '../types.js';
+import { crowdcontrolModule } from './crowdcontrol.js';
 import { discordModule } from './discord.js';
 import { donorDriveModule } from './donordrive.js';
 import { httpPollModule } from './http-poll.js';
@@ -35,6 +36,7 @@ export const MODULES: IntegrationModule[] = [
   oscModule,
   midiModule,
   discordModule,
+  crowdcontrolModule,
   websocketClientModule,
   httpPollModule,
 ];
