@@ -983,3 +983,38 @@ describe('command.manage', () => {
     expect(lastChatMessage()).toMatch(/^Usage: !command/);
   });
 });
+
+describe('discord.reply', () => {
+  const step = actionStepRegistry.get('discord.reply')!;
+
+  it("publishes a discord.send command with the triggering event's channelId", async () => {
+    const result = await step.execute(
+      makeContext(makeEvent({ platform: 'discord', data: { command: 'hi', channelId: '555' } })),
+      { message: 'hey there' },
+    );
+    expect(result.ok).toBe(true);
+    const command = lastPublishedCommand();
+    expect(command).toEqual({
+      target: 'integrations',
+      type: 'discord.send',
+      payload: { message: 'hey there', channelId: '555' },
+    });
+  });
+
+  it('errors when the triggering Discord event has no channelId', async () => {
+    const result = await step.execute(
+      makeContext(makeEvent({ platform: 'discord', data: { command: 'hi' } })),
+      { message: 'hey there' },
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/no channelId/);
+  });
+
+  it('no-ops (does not publish) when the triggering event is not from Discord', async () => {
+    const result = await step.execute(makeContext(makeEvent({ platform: 'twitch', data: {} })), {
+      message: 'hey there',
+    });
+    expect(result.ok).toBe(true);
+    expect(publish).not.toHaveBeenCalled();
+  });
+});

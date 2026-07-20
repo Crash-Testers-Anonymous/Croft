@@ -72,6 +72,29 @@ export function registerChatSteps(deps: BuiltinStepDeps): void {
     },
   });
 
+  // Bot-authenticated reply to whichever Discord channel triggered this action — distinct from
+  // discord.send (which needs an explicit channelId/purpose/webhook param) because the whole
+  // point here is "reply where the command came from" with zero params to fill in. Only makes
+  // sense on an event that actually came from Discord's bot connection, since channelId is
+  // captured there (see discord.ts's message-to-StreamEvent mapping) and nowhere else. No-ops
+  // (rather than erroring) on a non-Discord trigger so this can sit in a shared action alongside
+  // chat.send without an extra conditionTree branch per platform.
+  registerActionStep(manifest('discord.reply'), {
+    type: 'discord.reply',
+    schema: { type: 'object', properties: { message: { type: 'string' } } },
+    async execute(context: ActionStepContext, params) {
+      if (context.event.platform !== 'discord') return { ok: true };
+      const channelId = (context.event.data as { channelId?: unknown } | undefined)?.channelId;
+      if (!channelId) return { ok: false, error: 'triggering Discord event has no channelId' };
+      await publishCommand(publisher, {
+        target: 'integrations',
+        type: 'discord.send',
+        payload: { message: String(params.message ?? ''), channelId: String(channelId) },
+      });
+      return { ok: true };
+    },
+  });
+
   // Built-in listing companion to chat.send: a streamer wires this up themselves (trigger =
   // chat.command "help" or similar, step = chat.help) the same way as any other action — this
   // just registers the step type, it doesn't create the action for them. Reuses the same

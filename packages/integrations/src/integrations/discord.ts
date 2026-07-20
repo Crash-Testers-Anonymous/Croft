@@ -1,11 +1,13 @@
 /**
- * Discord integration. Outbound is webhook-based message posting (no bot
- * required) — discord.send picks a configured webhook by name and posts to
- * it. Inbound bot mode is optional: if a bot token is configured, a
- * discord.js client normalizes messages/commands to the same
- * chat.message/chat.command EventTypes the platform connectors use, with
- * platform: 'discord', so the trigger/action system doesn't need to know
- * Discord is different.
+ * Discord integration. Outbound has two modes: webhook-based posting (no bot
+ * required — discord.send picks a configured webhook by name and posts to
+ * it) and bot-authenticated sends (posts as the bot's own identity via the
+ * discord.js client, required for a bot to actually reply/react as itself
+ * rather than through a decoupled webhook). Inbound bot mode is optional: if
+ * a bot token is configured, the same discord.js client normalizes
+ * messages/commands to the chat.message/chat.command EventTypes the
+ * platform connectors use, with platform: 'discord', so the trigger/action
+ * system doesn't need to know Discord is different.
  */
 import { Client, Events, GatewayIntentBits } from 'discord.js';
 import type {
@@ -20,8 +22,17 @@ interface DiscordWebhook {
   url: string;
 }
 
+/** Named channel-to-purpose mapping (e.g. "clips", "live-notifications") — lets an action target
+ * a channel by what it's for instead of a raw channel ID, and lets discord.send bot-post to it
+ * without a separately-configured webhook. */
+interface DiscordChannelMapping {
+  purpose: string;
+  channelId: string;
+}
+
 interface DiscordConfig {
   webhooks?: DiscordWebhook[];
+  channels?: DiscordChannelMapping[];
   botToken?: string;
   commandPrefix?: string;
 }
@@ -84,6 +95,46 @@ function create(deps: IntegrationDeps): RunningIntegration {
       return botConnected;
     },
     async handleCommand(_type, payload): Promise<ActionStepResult> {
+      const message = String(payload.message ?? '');
+
+      // Resolution precedence: explicit channelId > purpose (looked up in config.channels) >
+      // webhook (original, still-supported behavior). The first of these present wins — an
+      // action that only ever set `webhook` keeps working unchanged; channelId/purpose route
+      // through the bot's own identity instead of a webhook, which is required for the bot to
+      // actually reply/react as itself (a webhook is a separate, decoupled identity that can't).
+      let channelId = payload.channelId ? String(payload.channelId) : undefined;
+      if (!channelId && payload.purpose) {
+        const mapping = (config.channels ?? []).find((c) => c.purpose === String(payload.purpose));
+        if (!mapping)
+          return {
+            ok: false,
+            error: `no Discord channel configured for purpose "${payload.purpose}"`,
+          };
+        channelId = mapping.channelId;
+      }
+
+      if (channelId) {
+        if (!client || !botConnected)
+          return {
+            ok: false,
+            error: 'Discord bot is not connected — configure a botToken to send as the bot',
+          };
+        try {
+          const channel = await client.channels.fetch(channelId);
+          if (!channel?.isSendable())
+            return { ok: false, error: `Discord channel "${channelId}" is not sendable` };
+          await channel.send({
+            content: message,
+            // Same opt-in-only mention policy as the webhook path below — a bot-authenticated
+            // send has the same risk of an interpolated message pinging @everyone/a role.
+            allowedMentions: payload.allowMentions ? undefined : { parse: [] },
+          });
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: (err as Error).message };
+        }
+      }
+
       const webhookName = String(payload.webhook ?? '');
       const webhook = (config.webhooks ?? []).find((w) => w.name === webhookName);
       if (!webhook)
@@ -93,7 +144,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            content: String(payload.message ?? ''),
+            content: message,
             username: payload.username ? String(payload.username) : undefined,
             avatar_url: payload.avatarUrl ? String(payload.avatarUrl) : undefined,
             // An action whose message interpolates chat input (e.g. a
@@ -128,6 +179,13 @@ export const discordModule: IntegrationModule = {
           properties: { name: { type: 'string' }, url: { type: 'string' } },
         },
       },
+      channels: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { purpose: { type: 'string' }, channelId: { type: 'string' } },
+        },
+      },
       botToken: { type: 'string' },
       commandPrefix: { type: 'string' },
     },
@@ -135,7 +193,8 @@ export const discordModule: IntegrationModule = {
   commandTypes: ['discord.send'],
   // webhooks[].url is bearer-equivalent (anyone with the URL can post as the
   // configured Discord webhook) — encrypted the same as botToken via
-  // config.ts's array-path secret support.
+  // config.ts's array-path secret support. channelId values in `channels`
+  // aren't secret — a channel ID alone is useless without the bot token.
   secretFields: ['botToken', 'webhooks[].url'],
   create,
 };
