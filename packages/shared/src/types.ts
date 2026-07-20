@@ -21,6 +21,7 @@ export type Platform =
   | 'discord'
   | 'websocket-client'
   | 'http-poll'
+  | 'donordrive'
   | 'internal';
 
 export type EventType =
