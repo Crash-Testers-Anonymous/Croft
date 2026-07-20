@@ -63,27 +63,27 @@ places.
   writing any code, same as the PayPal/Venmo/CashApp investigation did —
   don't start implementing before confirming the integration is even
   possible.
-- **#28** 🔲 **Discord: use bot token to actually respond in Discord**, plus
-  channel selection per purpose (clips channel, live-notifications
-  channel, etc.) instead of one flat webhook list. Today's Discord
-  integration (`packages/integrations/src/integrations/discord.ts`,
-  `discord.send` dispatch step) is webhook-post-only, one-way. This needs
-  a real bot connection (gateway/websocket) to read+respond, and a config
-  UI for mapping purposes to channel IDs.
-  **Start here**: `packages/integrations/src/integrations/discord.ts` is
-  further along than the summary suggests — a bot-token gateway
-  connection ALREADY EXISTS and already normalizes inbound Discord
-  messages into `chat.command`/`chat.message` StreamEvents (confirmed:
-  `client.login(config.botToken)`, message-to-StreamEvent mapping around
-  line 60). What's actually missing: (1) no way for the bot to reply —
-  `discord.send` (the only outbound path) posts via a named **webhook**,
-  a different identity than the bot connection, not a bot-authenticated
-  channel send; (2) no channel-to-purpose config (clips channel,
-  live-notifications channel, etc.) — today `discord.send` picks a
-  webhook by name from a flat list (`config.webhooks`), there's no
-  concept of "purpose" anywhere in the schema or config shape. Both are
-  real gaps, not already covered by existing code — read the whole file
-  (~135 lines) before starting, it's short.
+- **#28** ✅ **Discord: use bot token to actually respond in Discord**, plus
+  channel selection per purpose — done.
+  `discord.send` (`packages/integrations/src/integrations/discord.ts`) now
+  accepts an explicit `channelId` or a `purpose` (resolved against a new
+  `config.channels: {purpose, channelId}[]` mapping) — either routes
+  through the bot's own discord.js client (`client.channels.fetch(...).send(...)`)
+  instead of the webhook path, which is required for the bot to actually
+  reply/react as itself (a webhook is a separate, decoupled identity).
+  Resolution precedence: `channelId` > `purpose` > `webhook` (original,
+  unchanged behavior) — an existing action using only `webhook` still
+  works. Also added a new core action step, `discord.reply`
+  (`packages/core/src/plugins/builtin/chat.ts`), which needs zero params:
+  it pulls `channelId` straight off the triggering event's `data`
+  (already captured by the bot connection on every inbound
+  `chat.message`/`chat.command`) and dispatches `discord.send` under the
+  hood — this is "reply where the command came from," distinct from
+  purpose-based one-way sends like a clips/live-notifications post.
+  No-ops on a non-Discord trigger so it can sit in a shared action
+  without a per-platform conditionTree branch. Dashboard's Discord
+  integration card got a matching `channels` JSON field alongside the
+  existing `webhooks` field.
 - **#30** 🔲 **Local dashboard users with permission levels** (mod/editor/other) —
   real auth/authz feature. Today it's single-owner only
   (`packages/dashboard/lib/auth/*`'s `findOrLinkUserByIdentity`/
