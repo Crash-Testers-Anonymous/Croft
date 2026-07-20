@@ -46,23 +46,51 @@ Numbers match the task-tracker IDs (same numbering shown in-session via
 the TaskList tool) so a reference to "#28" means the same thing in both
 places.
 
-- **#27** 🔲 **More integrations**: DonorDrive, Crowd Control, TreatStream,
-  T.I.T.S., Voicemod. (Patreon/Ko-fi/PayPal/StreamElements/Throne/OBS/VTube
-  Studio/OSC/MIDI already exist — see `packages/integrations/src/
-  integrations/`.) Each needs its own quick feasibility check like PayPal
-  got (real API? webhook-only? nothing public, needs a generic-WS/HTTP-poll
-  workaround?) before building — don't assume they all have clean APIs.
-  **Start here**: `packages/integrations/src/integrations/paypal.ts` +
-  its section in `docs/SETUP.md` (§7) is the reference for "no clean
-  webhook secret, had to figure out a verification workaround" — read it
-  before assuming any of these four have a normal webhook-with-secret
-  flow. Every integration registers itself the same way — grep
-  `commandTypes:` across `packages/integrations/src/integrations/*.ts`
-  (seen in `discord.ts`) for the registration pattern to copy. Do the
-  feasibility check (does a public API/webhook exist at all?) BEFORE
-  writing any code, same as the PayPal/Venmo/CashApp investigation did —
-  don't start implementing before confirming the integration is even
-  possible.
+- **#27** ✅ **More integrations** — done, 4 of 5.
+  - **DonorDrive** (Extra Life, etc.) — real public REST API, poll-only
+    (no webhook), unauthenticated (public campaign data). New module
+    `packages/integrations/src/integrations/donordrive.ts` polls a
+    participant's donation feed, tracks last-seen donation ID in Redis.
+  - **Crowd Control** — real public PubSub WebSocket
+    (`wss://pubsub.crowdcontrol.live/`), explicitly documented as
+    third-party-tool-usable, unauthenticated for the read-only "report an
+    effect was triggered" use case this needs. New module
+    `packages/integrations/src/integrations/crowdcontrol.ts`.
+  - **TreatStream** — ❌ not feasible, no code written. `treatstream.io`
+    doesn't resolve in DNS at all as of this investigation — no site, no
+    docs, nothing to build against. If it (or a successor under a
+    different domain) resurfaces with a documented webhook, `kofi.ts`'s
+    shape (per-account verification token in the payload) is the closest
+    template. Don't re-attempt this without first confirming the service
+    is actually reachable again.
+  - **T.I.T.S.** — ⚠️ built, but best-effort/unverified. Local-websocket
+    integration (same category as `obs.ts`/`vtubestudio.ts`), but
+    T.I.T.S.'s API is community-documented, not officially published, and
+    there was no running instance to confirm the wire protocol against.
+    New module `packages/integrations/src/integrations/tits.ts` — flagged
+    clearly in its own doc comment: default port `24051`, whether an auth
+    handshake is required, and the exact donation-event JSON shape all
+    need verification against a real instance before this is
+    production-solid.
+  - **Voicemod** — ⚠️ built, wire-protocol details need verification.
+    Command-dispatch only (no inbound events, same shape as
+    `obs.command`/`vtubestudio.command`) — Voicemod does have a real,
+    officially-documented local WebSocket API (unlike T.I.T.S., not just
+    community-inferred), but exact action/method names
+    (`registerClient`/`loadVoice`/`toggleVoiceChanger`/`playMeme`) and the
+    response envelope weren't captured from a live instance. New module
+    `packages/integrations/src/integrations/voicemod.ts`.
+
+  This was built by parallelizing 5 subagents, each in its own `git
+  worktree` (`.worktrees/<name>`, now gitignored) to avoid collisions on
+  shared files (`packages/shared/src/types.ts`'s Platform/EventType
+  unions, `packages/integrations/src/integrations/index.ts`'s MODULES
+  array, `packages/dashboard/lib/integrations-schema.ts`) — each subagent
+  built only its own new file(s) and reported back the exact snippets
+  needed for the shared files, which got applied serially afterward, one
+  cherry-pick + merge at a time, to avoid multi-agent edit conflicts.
+  Worth reusing this pattern for the next batch of similarly-independent,
+  self-contained work.
 - **#28** ✅ **Discord: use bot token to actually respond in Discord**, plus
   channel selection per purpose — done.
   `discord.send` (`packages/integrations/src/integrations/discord.ts`) now
