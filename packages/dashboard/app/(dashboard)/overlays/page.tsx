@@ -211,6 +211,29 @@ export default async function OverlaysPage() {
           </div>
         ) : null}
 
+        {overlays.some((o) => o.name === 'first-time-chatter') ? (
+          <div className="section">
+            <div className="section-head">
+              <h2>First-time chatter — customization</h2>
+              <span className="meta">
+                fires a &quot;hi&quot; banner the first time someone chats this stream session,
+                across Twitch/YouTube/TikTok
+              </span>
+            </div>
+            <p className="hint">
+              &quot;First time&quot; resets every stream (on the first platform to go live), not
+              first-time-ever. <code>?duration=8</code> — how long the banner stays up, in seconds
+              (default 5). <code>&amp;bg=1a1a2e</code> — card background color, hex without{' '}
+              <code>#</code>. <code>&amp;text=ffcc00</code> — text color, hex without <code>#</code>
+              . Combine with <code>&amp;</code>, e.g.{' '}
+              <code className="mono">
+                {overlayPublicUrl('/overlays/first-time-chatter')}
+                ?duration=8&amp;bg=1a1a2e&amp;text=ffcc00
+              </code>
+            </p>
+          </div>
+        ) : null}
+
         <div className="section">
           <div className="section-head">
             <h2>New custom overlay</h2>

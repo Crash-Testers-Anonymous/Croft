@@ -11,6 +11,7 @@ import {
   intEnv,
   recordEventProcessing,
   registerGracefulShutdown,
+  resetFirstTimeChatters,
   type StreamEvent,
   setEventBacklogSize,
   startEventStreamMetricsPoller,
@@ -117,6 +118,20 @@ async function main() {
         command: (event.data as { command?: unknown } | undefined)?.command,
         username: event.source.username,
       });
+    }
+    if (event.type === 'stream.online') {
+      // Clears the first-time-chatter overlay's (#32) shared "who's chatted this session" set —
+      // see @streamtool/shared's first-time-chatters.ts for why this lives in Redis (shared
+      // across the three separate connector processes that each stamp the flag at publish time)
+      // rather than here. Any platform going live counts as "a new stream started": this
+      // deployment targets one streamer running every connected platform as a single broadcast,
+      // not independently-scheduled per-platform streams, so there's no need to track
+      // per-platform session boundaries separately. Best-effort/fire-and-forget, same treatment
+      // as current_game below — a missed reset just means a few chatters who'd already spoken
+      // last stream don't get a repeat "first time" banner this stream, not a correctness issue.
+      void resetFirstTimeChatters(publisher).catch((err) =>
+        log.error('failed to reset first-time-chatter tracking', { error: err }),
+      );
     }
     if (event.type === 'stream.category_change') {
       // Backs game-aware counters (counter.increment/decrement's resetOnGameChange scoping,

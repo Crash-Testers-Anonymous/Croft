@@ -11,6 +11,7 @@
     "./crypto": "./dist/crypto.js",
     "./env": "./dist/env.js",
     "./event-stream-metrics": "./dist/event-stream-metrics.js",
+    "./first-time-chatters": "./dist/first-time-chatters.js",
     "./format-duration": "./dist/format-duration.js",
     "./http-auth": "./dist/http-auth.js",
     "./logger": "./dist/logger.js",
