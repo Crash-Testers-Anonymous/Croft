@@ -112,27 +112,32 @@ places.
   without a per-platform conditionTree branch. Dashboard's Discord
   integration card got a matching `channels` JSON field alongside the
   existing `webhooks` field.
-- **#30** 🔲 **Local dashboard users with permission levels** (mod/editor/other) —
-  real auth/authz feature. Today it's single-owner only
-  (`packages/dashboard/lib/auth/*`'s `findOrLinkUserByIdentity`/
-  `findOrLinkKeycloakUser`/`createFirstAdmin` all enforce a "single-owner
-  invariant" — read those three files and their `.test.ts` siblings first,
-  they're the existing auth model to extend, not replace). Multi-user +
-  roles is a genuine schema + authz-middleware change: needs a `role`
-  column (or a separate roles table) on `users`, middleware to check it on
-  every dashboard server action / API route, and a UI to invite/manage
-  other users. Scope itself is clear, just not small.
-  **Start here**: read `packages/dashboard/lib/auth/local.ts`'s
-  `createFirstAdmin` (and its `.test.ts`) first — it's the literal
-  "single-owner invariant" enforcement point (`throw`s if any account
-  already exists). All three auth methods
-  (`local.ts`/`keycloak.ts`/`platform-oauth-login.ts`) funnel through
-  this same one-owner assumption; check `packages/db/src/schema.ts`'s
-  `users` table for its current columns before deciding whether a role
-  lives there or in a new join table. No existing authz middleware to
-  extend — every dashboard server action currently assumes "logged in ==
-  full access," so the gating logic is new, not a tweak to something
-  existing.
+- **#30** ✅ **Local dashboard users with permission levels** — done.
+  Design spec: https://git.example.com/books/specs-CdD/page/spec-2026-08-06-dashboard-users-with-permission-levels.
+  Five roles (`owner`/`editor`/`mod`/`viewer`/`noaccess`, in `users.role`
+  — plain `varchar`, matching this codebase's existing enum-as-varchar
+  convention, not a real Postgres enum). Exactly one `owner` is enforced
+  at the DB level via a partial unique index
+  (`users_single_owner_idx ON users ((role = 'owner')) WHERE role = 'owner'`),
+  not just app logic — confirmed live: a raw `INSERT ... role='owner'`
+  against an install that already has one gets rejected with a real
+  Postgres constraint violation. The old single-owner invariant (every
+  login path linking onto the one existing account) is gone — a second
+  identity via ANY method (local/Twitch/YouTube/Keycloak) now creates its
+  own new account, defaulting to `noaccess` until an owner promotes them
+  on the new `/users` page. Twitch/YouTube each have a per-provider
+  "allow new accounts via this login" toggle on that page (default on);
+  Keycloak deliberately has no such toggle since it's a trusted
+  self-hosted IdP the admin already gates separately. New
+  `packages/dashboard/lib/authz.ts` (`requireRole`/`requireExactRoles`)
+  is the enforcement layer every one of the 14 pre-existing
+  `*-actions.ts` files now calls as the first line of every mutating
+  function — before this, ZERO server actions checked anything beyond
+  "is there a session at all" (confirmed by grepping for
+  `requireUserId()` callers before starting: there were none). Page-level
+  redirects in Server Components are a UX nicety on top, not the real
+  gate, since Next.js Server Actions are directly POST-invocable
+  regardless of what UI renders them.
 - **#31** 🔲 **Standard chat games — duel, votekick, bingo** (8ball/roulette/raid
   already done). These genuinely need product input before building: wager
   amounts/accept-flow for duel, vote threshold/duration for votekick, board

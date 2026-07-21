@@ -1,9 +1,10 @@
 /**
- * Regression coverage for S1 (dashboard SSO auth bypass): the Twitch/YouTube
- * login flow used to auto-provision a dashboard account for ANY identity
- * that completed OAuth, regardless of whether it was the streamer this
- * install is actually configured for. See findOrLinkUserByIdentity in
- * platform-oauth-login.ts for the fix.
+ * Coverage for the Twitch/YouTube login flow. The streamer-identity check (S1's original fix)
+ * only applies to the bootstrap case — the very first account this install ever creates must be
+ * the connected streamer, not an arbitrary Twitch/YouTube login. Once an owner exists, a
+ * never-seen identity creates its own new 'noaccess' account instead of linking onto (or being
+ * blocked as an impersonator of) the existing owner — gated instead by the allowNew*Logins
+ * per-provider toggle. See findOrLinkUserByIdentity in platform-oauth-login.ts.
  *
  * db() is faked with an ordered response queue rather than a real drizzle
  * instance — each test asserts the exact sequence of queries the
@@ -58,8 +59,12 @@ function fakeDb(queue: Row[][]) {
   };
 }
 
-const { dbMock } = vi.hoisted(() => ({ dbMock: vi.fn() }));
+const { dbMock, dashboardSettingsMock } = vi.hoisted(() => ({
+  dbMock: vi.fn(),
+  dashboardSettingsMock: vi.fn(),
+}));
 vi.mock('@/lib/db', () => ({ db: dbMock }));
+vi.mock('@/lib/dashboard-settings', () => ({ getDashboardSettings: dashboardSettingsMock }));
 
 const STREAMER_TWITCH_ID = 'streamer-twitch-id';
 
@@ -76,6 +81,7 @@ function streamerAccountRow(overrides: Row = {}): Row {
 describe('findOrLinkUserByIdentity', () => {
   beforeEach(() => {
     dbMock.mockReset();
+    dashboardSettingsMock.mockReset().mockResolvedValue({});
   });
 
   it('lets the legitimate streamer identity in and bootstraps the first owner', async () => {
@@ -83,9 +89,9 @@ describe('findOrLinkUserByIdentity', () => {
     dbMock.mockReturnValue(
       fakeDb([
         [], // existing user lookup by twitchUserId -> none
+        [], // any-user lookup -> no existing account at all
         [streamerAccountRow()], // getStreamerAccount -> matches identity
-        [], // owner lookup -> no existing owner
-        [{ id: 1, username: 'streamer', twitchUserId: STREAMER_TWITCH_ID }], // insert
+        [{ id: 1, username: 'streamer', twitchUserId: STREAMER_TWITCH_ID, role: 'owner' }], // insert
       ]),
     );
 
@@ -94,14 +100,20 @@ describe('findOrLinkUserByIdentity', () => {
       username: 'streamer',
     });
 
-    expect(user).toMatchObject({ id: 1, username: 'streamer', twitchUserId: STREAMER_TWITCH_ID });
+    expect(user).toMatchObject({
+      id: 1,
+      username: 'streamer',
+      twitchUserId: STREAMER_TWITCH_ID,
+      role: 'owner',
+    });
   });
 
-  it('rejects an identity that is not the connected streamer account', async () => {
+  it('rejects an identity that is not the connected streamer account, on bootstrap', async () => {
     const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
     dbMock.mockReturnValue(
       fakeDb([
         [], // existing user lookup -> none
+        [], // any-user lookup -> no existing account at all (bootstrap case)
         [streamerAccountRow()], // getStreamerAccount -> configured, but for a different id
       ]),
     );
@@ -111,11 +123,12 @@ describe('findOrLinkUserByIdentity', () => {
     ).rejects.toThrow('not authorized for this installation');
   });
 
-  it('rejects any identity when no streamer account is connected yet', async () => {
+  it('rejects any identity when no streamer account is connected yet, on bootstrap', async () => {
     const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
     dbMock.mockReturnValue(
       fakeDb([
         [], // existing user lookup -> none
+        [], // any-user lookup -> no existing account at all (bootstrap case)
         [], // getStreamerAccount -> not configured at all
       ]),
     );
@@ -125,24 +138,37 @@ describe('findOrLinkUserByIdentity', () => {
     ).rejects.toThrow('not authorized for this installation');
   });
 
-  it('bootstrap only creates a new owner once — a second identity links onto the existing owner instead', async () => {
+  it('creates a new noaccess account for a never-seen identity once an owner already exists — no longer requires being the streamer', async () => {
     const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
     dbMock.mockReturnValue(
       fakeDb([
         [], // existing user lookup by twitchUserId -> none (this identity not linked yet)
-        [streamerAccountRow()], // getStreamerAccount -> matches
-        [{ id: 1, username: 'existing-owner' }], // owner lookup -> an owner already exists
-        [{ id: 1, username: 'existing-owner', twitchUserId: STREAMER_TWITCH_ID }], // update, not insert
+        [{ id: 1, username: 'existing-owner' }], // any-user lookup -> an owner already exists
+        [{ id: 2, username: 'a-mod', twitchUserId: 'mod-twitch-id', role: 'noaccess' }], // insert, not update
       ]),
     );
 
     const user = await findOrLinkUserByIdentity('twitch', {
-      id: STREAMER_TWITCH_ID,
-      username: 'streamer',
+      id: 'mod-twitch-id',
+      username: 'a-mod',
     });
 
-    // Linked onto the pre-existing owner (id 1), not a freshly minted row.
-    expect(user).toMatchObject({ id: 1, twitchUserId: STREAMER_TWITCH_ID });
+    expect(user).toMatchObject({ id: 2, twitchUserId: 'mod-twitch-id', role: 'noaccess' });
+  });
+
+  it('rejects a new identity when the allowNewTwitchLogins toggle is off', async () => {
+    const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
+    dashboardSettingsMock.mockResolvedValue({ allowNewTwitchLogins: false });
+    dbMock.mockReturnValue(
+      fakeDb([
+        [], // existing user lookup -> none
+        [{ id: 1, username: 'existing-owner' }], // any-user lookup -> an owner already exists
+      ]),
+    );
+
+    await expect(
+      findOrLinkUserByIdentity('twitch', { id: 'mod-twitch-id', username: 'a-mod' }),
+    ).rejects.toThrow('currently disabled for this installation');
   });
 
   it('returns the already-linked user without re-checking streamer identity', async () => {

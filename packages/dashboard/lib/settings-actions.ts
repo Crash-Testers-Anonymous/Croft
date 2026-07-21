@@ -5,6 +5,7 @@ import { schema } from '@streamtool/db';
 import { encryptSecret } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
+import { requireExactRoles } from '@/lib/authz';
 import { db } from '@/lib/db';
 
 const PATH = '/settings';
@@ -31,6 +32,7 @@ async function upsertConfig(patch: Record<string, unknown>) {
 }
 
 export async function saveGeneralSettings(formData: FormData) {
+  await requireExactRoles(['owner']);
   const retentionDaysRaw = String(formData.get('retentionDays') ?? '').trim();
   const retentionDays = retentionDaysRaw ? Number(retentionDaysRaw) : undefined;
   const currencyLabel = String(formData.get('currencyLabel') ?? '').trim();
@@ -53,6 +55,7 @@ export async function saveGeneralSettings(formData: FormData) {
 }
 
 export async function rotatePublicApiToken() {
+  await requireExactRoles(['owner']);
   const token = randomBytes(32).toString('base64');
   await upsertConfig({ publicApiServiceToken: encryptSecret(token) });
   revalidatePath(PATH);

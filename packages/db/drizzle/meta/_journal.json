@@ -148,6 +148,13 @@
       "when": 1786035674325,
       "tag": "0020_add_events_type_created_composite_index",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1786055302423,
+      "tag": "0021_add_user_roles",
+      "breakpoints": true
     }
   ]
 }
