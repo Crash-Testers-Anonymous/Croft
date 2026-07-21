@@ -1,13 +1,16 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { requireRole } from '@/lib/authz';
 import { overlaysApi } from '@/lib/overlays';
 
 export async function testFireOverlay(name: string) {
+  await requireRole('editor');
   return overlaysApi.post<{ ok: boolean; delivered: number }>(`/overlays/${name}/test`, {});
 }
 
 export async function saveTipCupConfig(formData: FormData) {
+  await requireRole('editor');
   await overlaysApi.post('/overlays/tip-cup/config', {
     resetPeriod: String(formData.get('resetPeriod') ?? 'session'),
     timezone: String(formData.get('timezone') ?? 'UTC'),
@@ -19,6 +22,7 @@ export async function saveTipCupConfig(formData: FormData) {
 }
 
 export async function resetTipCup() {
+  await requireRole('editor');
   await overlaysApi.post('/overlays/tip-cup/reset', {});
   revalidatePath('/overlays');
 }
@@ -26,6 +30,7 @@ export async function resetTipCup() {
 const NAME_RE = /^[a-zA-Z0-9_-]+$/;
 
 export async function createOverlayFromHtml(formData: FormData) {
+  await requireRole('editor');
   const name = String(formData.get('name') ?? '').trim();
   if (!NAME_RE.test(name)) {
     throw new Error('Overlay name may only contain letters, numbers, "_", and "-".');
@@ -37,6 +42,7 @@ export async function createOverlayFromHtml(formData: FormData) {
 }
 
 export async function uploadOverlayFiles(formData: FormData) {
+  await requireRole('editor');
   const name = String(formData.get('name') ?? '').trim();
   if (!NAME_RE.test(name)) {
     throw new Error('Overlay name may only contain letters, numbers, "_", and "-".');
@@ -53,6 +59,7 @@ export async function uploadOverlayFiles(formData: FormData) {
 }
 
 export async function deleteUserOverlay(name: string) {
+  await requireRole('editor');
   await overlaysApi.del(`/overlays/user/${name}`);
   revalidatePath('/overlays');
 }

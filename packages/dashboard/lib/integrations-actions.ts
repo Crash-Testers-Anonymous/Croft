@@ -4,12 +4,14 @@ import { schema } from '@streamtool/db';
 import { encryptSecret } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
+import { requireRole } from '@/lib/authz';
 import { db } from '@/lib/db';
 import { schemaFor } from '@/lib/integrations-schema';
 
 const PATH = '/integrations';
 
 export async function createIntegration(formData: FormData) {
+  await requireRole('editor');
   const name = String(formData.get('name') ?? '').trim();
   if (!name) return;
   await db().insert(schema.integrations).values({ name, enabled: false, config: {} });
@@ -17,6 +19,7 @@ export async function createIntegration(formData: FormData) {
 }
 
 export async function saveIntegrationConfig(id: number, formData: FormData) {
+  await requireRole('editor');
   const raw = String(formData.get('config') ?? '{}');
   let config: Record<string, unknown>;
   try {
@@ -55,6 +58,7 @@ export async function saveIntegrationConfig(id: number, formData: FormData) {
  * always means "encrypt and store this as the new value".
  */
 export async function saveIntegrationCard(name: string, formData: FormData) {
+  await requireRole('editor');
   const typeSchema = schemaFor(name);
   if (!typeSchema) throw new Error(`Unknown integration type "${name}"`);
 
@@ -130,11 +134,13 @@ export async function saveIntegrationCard(name: string, formData: FormData) {
 }
 
 export async function deleteIntegration(id: number) {
+  await requireRole('editor');
   await db().delete(schema.integrations).where(eq(schema.integrations.id, id));
   revalidatePath(PATH);
 }
 
 export async function toggleWsInstance(id: number, on: boolean) {
+  await requireRole('editor');
   await db()
     .update(schema.websocketClientInstances)
     .set({ enabled: on, updatedAt: new Date() })
@@ -143,6 +149,7 @@ export async function toggleWsInstance(id: number, on: boolean) {
 }
 
 export async function createWsInstance(formData: FormData) {
+  await requireRole('editor');
   const name = String(formData.get('name') ?? '').trim();
   const url = String(formData.get('url') ?? '').trim();
   if (!name || !url) return;
@@ -151,6 +158,7 @@ export async function createWsInstance(formData: FormData) {
 }
 
 export async function deleteWsInstance(id: number) {
+  await requireRole('editor');
   await db()
     .delete(schema.websocketClientInstances)
     .where(eq(schema.websocketClientInstances.id, id));
@@ -158,6 +166,7 @@ export async function deleteWsInstance(id: number) {
 }
 
 export async function toggleHttpPollInstance(id: number, on: boolean) {
+  await requireRole('editor');
   await db()
     .update(schema.httpPollInstances)
     .set({ enabled: on, updatedAt: new Date() })
@@ -166,6 +175,7 @@ export async function toggleHttpPollInstance(id: number, on: boolean) {
 }
 
 export async function createHttpPollInstance(formData: FormData) {
+  await requireRole('editor');
   const name = String(formData.get('name') ?? '').trim();
   const url = String(formData.get('url') ?? '').trim();
   const jsonPath = String(formData.get('jsonPath') ?? '').trim();
@@ -178,6 +188,7 @@ export async function createHttpPollInstance(formData: FormData) {
 }
 
 export async function deleteHttpPollInstance(id: number) {
+  await requireRole('editor');
   await db().delete(schema.httpPollInstances).where(eq(schema.httpPollInstances.id, id));
   revalidatePath(PATH);
 }

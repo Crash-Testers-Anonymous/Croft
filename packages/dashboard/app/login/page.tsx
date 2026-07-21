@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import { keycloakEnabled } from '@/lib/auth/keycloak';
-import { createFirstAdmin, hasAnyUser } from '@/lib/auth/local';
+import { createFirstOwner, hasAnyUser } from '@/lib/auth/local';
 import { loginProviderAvailable } from '@/lib/auth/platform-oauth-login';
 import { getSession } from '@/lib/session';
 
@@ -32,7 +32,7 @@ export default async function LoginPage({
     'use server';
     const username = String(formData.get('username') ?? '');
     const password = String(formData.get('password') ?? '');
-    const user = await createFirstAdmin(username, password);
+    const user = await createFirstOwner(username, password);
     const s = await getSession();
     s.userId = user.id;
     s.username = user.username;
