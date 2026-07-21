@@ -1,7 +1,9 @@
 import { schema } from '@streamtool/db';
 import { eq } from 'drizzle-orm';
+import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import { keycloakEnabled } from '@/lib/auth/keycloak';
+import { getCurrentUserRole } from '@/lib/authz';
 import { db } from '@/lib/db';
 import { saveGeneralSettings } from '@/lib/settings-actions';
 import { RotateTokenButton } from './RotateTokenButton';
@@ -12,6 +14,13 @@ import { RotateTokenButton } from './RotateTokenButton';
 const DEFAULT_RETENTION_DAYS = 14;
 
 export default async function SettingsPage() {
+  // Page-level gate is a UX nicety, not the real one — every action in settings-actions.ts
+  // independently re-checks role via requireExactRoles(['owner']) regardless of what rendered.
+  // (Pre-existing gap from #30 — this page never got the same page-level redirect the Users
+  // page did — fixed here while touching this page for #31's votekick settings fields.)
+  const current = await getCurrentUserRole();
+  if (current?.role !== 'owner') redirect('/');
+
   let config: Record<string, unknown> = {};
   let error: string | null = null;
   try {
@@ -98,6 +107,47 @@ export default async function SettingsPage() {
                 currency by name — e.g. set this to "Gems" for "You have 40 Gems." Defaults to
                 "points" if left blank.
               </div>
+            </div>
+            <div className="field-row">
+              <div className="field">
+                <label htmlFor="f0_votekickThreshold">!votekick — votes needed</label>
+                <input
+                  id="f0_votekickThreshold"
+                  name="votekickThreshold"
+                  type="number"
+                  min={1}
+                  defaultValue={String(config.votekickThreshold ?? 5)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="f0_votekickWindowSeconds">Vote window (seconds)</label>
+                <input
+                  id="f0_votekickWindowSeconds"
+                  name="votekickWindowSeconds"
+                  type="number"
+                  min={1}
+                  defaultValue={String(
+                    typeof config.votekickWindowMs === 'number'
+                      ? Math.round(config.votekickWindowMs / 1000)
+                      : 60,
+                  )}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="f0_votekickTimeoutSeconds">Resulting timeout (seconds)</label>
+                <input
+                  id="f0_votekickTimeoutSeconds"
+                  name="votekickTimeoutSeconds"
+                  type="number"
+                  min={1}
+                  defaultValue={String(config.votekickTimeoutSeconds ?? 600)}
+                />
+              </div>
+            </div>
+            <div className="hint">
+              How many !votekick votes are needed to pass, how long voting stays open before it
+              resets, and how long the resulting real platform timeout lasts. Defaults: 5 votes /
+              60s window / 600s (10 min) timeout.
             </div>
             <div className="field">
               <label htmlFor="f1_Ollama">Ollama URL</label>
