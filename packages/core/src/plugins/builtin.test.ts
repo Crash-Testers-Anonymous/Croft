@@ -8,7 +8,36 @@ import { actionStepRegistry } from './registry.js';
 
 const fakeDb = {} as Database;
 const publish = vi.fn().mockResolvedValue(1);
-const fakePublisher = { publish } as unknown as Redis;
+
+// game.duel/game.duel_accept/game.duel_decline/game.votekick (see games.ts) talk directly to
+// Redis via game-state.ts — SET NX / GET / DEL / SADD / EXPIRE / SCARD — rather than only ever
+// publishing OutboundCommands, so the fake publisher needs to actually back those commands with
+// real Map/Set semantics, not just a stub `publish`. Reset in beforeEach below so game-state
+// tests don't leak state between tests.
+const redisStrings = new Map<string, string>();
+const redisSets = new Map<string, Set<string>>();
+const fakePublisher = {
+  publish,
+  set: vi.fn(async (key: string, value: string, _ex: 'EX', _seconds: number, nx?: 'NX') => {
+    if (nx === 'NX' && redisStrings.has(key)) return null;
+    redisStrings.set(key, value);
+    return 'OK';
+  }),
+  get: vi.fn(async (key: string) => redisStrings.get(key) ?? null),
+  del: vi.fn(async (key: string) => {
+    const had = redisStrings.delete(key) || redisSets.delete(key);
+    return had ? 1 : 0;
+  }),
+  sadd: vi.fn(async (key: string, member: string) => {
+    const set = redisSets.get(key) ?? new Set<string>();
+    const isNew = !set.has(member);
+    set.add(member);
+    redisSets.set(key, set);
+    return isNew ? 1 : 0;
+  }),
+  expire: vi.fn(async () => 1),
+  scard: vi.fn(async (key: string) => redisSets.get(key)?.size ?? 0),
+} as unknown as Redis;
 
 registerBuiltinSteps({ db: fakeDb, publisher: fakePublisher, wsBroadcast: vi.fn() });
 
@@ -58,6 +87,8 @@ function lastPublishedCommand(): {
 
 beforeEach(() => {
   publish.mockClear();
+  redisStrings.clear();
+  redisSets.clear();
   vi.restoreAllMocks();
 });
 
@@ -1016,5 +1047,363 @@ describe('discord.reply', () => {
     });
     expect(result.ok).toBe(true);
     expect(publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('game.duel / game.duel_accept / game.duel_decline', () => {
+  const duel = actionStepRegistry.get('game.duel')!;
+  const accept = actionStepRegistry.get('game.duel_accept')!;
+  const decline = actionStepRegistry.get('game.duel_decline')!;
+
+  it('rejects malformed usage', async () => {
+    await duel.execute(makeContext(makeEvent({ data: { args: ['@friend'] } })), {});
+    expect(lastChatMessage()).toBe('Usage: !duel <user> <amount>');
+  });
+
+  it('refuses to let someone duel themselves', async () => {
+    await duel.execute(makeContext(makeEvent({ data: { args: ['someviewer', '10'] } })), {});
+    expect(lastChatMessage()).toBe("You can't duel yourself.");
+  });
+
+  it("rejects a challenge the challenger can't cover", async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'getLoyaltyBalance').mockResolvedValue(5);
+    await duel.execute(makeContext(makeEvent({ data: { args: ['target', '50'] } })), {});
+    expect(lastChatMessage()).toBe('You only have 5 points.');
+  });
+
+  it("reports when the target hasn't chatted yet", async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'getLoyaltyBalance').mockResolvedValue(100);
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue(null);
+    await duel.execute(makeContext(makeEvent({ data: { args: ['ghost', '50'] } })), {});
+    expect(lastChatMessage()).toBe("ghost hasn't chatted yet — can't duel them.");
+  });
+
+  it('issues a challenge and lets the target accept it, transferring the wager to the winner', async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'getLoyaltyBalance').mockResolvedValue(100);
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue({
+      id: 2,
+      platform: 'tiktok',
+      userId: 'target-id',
+      username: 'target',
+      balance: 100,
+      updatedAt: new Date(),
+    });
+
+    await duel.execute(
+      makeContext(
+        makeEvent({
+          source: { userId: 'u1', username: 'challenger', displayName: 'Challenger' },
+          data: { args: ['target', '50'] },
+        }),
+      ),
+      {},
+    );
+    expect(lastChatMessage()).toMatch(/^⚔️ challenger challenges target to a duel for 50 points!/);
+
+    const transferSpy = vi
+      .spyOn(repo, 'transferLoyaltyPoints')
+      .mockResolvedValue({ fromBalance: 50, toBalance: 150 });
+    vi.spyOn(Math, 'random').mockReturnValue(0.1); // challenger wins
+
+    // Target (userId: target-id) resolves the challenge with !accept.
+    await accept.execute(
+      makeContext(
+        makeEvent({ source: { userId: 'target-id', username: 'target', displayName: 'Target' } }),
+      ),
+      {},
+    );
+    expect(transferSpy).toHaveBeenCalledWith(
+      fakeDb,
+      'tiktok',
+      { userId: 'target-id', username: 'target' },
+      { userId: 'u1', username: 'challenger' },
+      50,
+    );
+    expect(lastChatMessage()).toMatch(
+      /^⚔️ challenger wins the duel and takes 50 points from target!$/,
+    );
+  });
+
+  it('lets the target decline without transferring anything', async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'getLoyaltyBalance').mockResolvedValue(100);
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue({
+      id: 2,
+      platform: 'tiktok',
+      userId: 'target-id',
+      username: 'target',
+      balance: 100,
+      updatedAt: new Date(),
+    });
+    await duel.execute(
+      makeContext(
+        makeEvent({
+          source: { userId: 'u1', username: 'challenger', displayName: 'Challenger' },
+          data: { args: ['target', '50'] },
+        }),
+      ),
+      {},
+    );
+
+    const transferSpy = vi.spyOn(repo, 'transferLoyaltyPoints');
+    await decline.execute(
+      makeContext(
+        makeEvent({ source: { userId: 'target-id', username: 'target', displayName: 'Target' } }),
+      ),
+      {},
+    );
+    expect(transferSpy).not.toHaveBeenCalled();
+    expect(lastChatMessage()).toBe('target declined the duel.');
+  });
+
+  it("reports when there's no pending challenge to accept/decline", async () => {
+    await accept.execute(
+      makeContext(
+        makeEvent({ source: { userId: 'nobody', username: 'nobody', displayName: 'Nobody' } }),
+      ),
+      {},
+    );
+    expect(lastChatMessage()).toBe("You don't have a pending duel challenge.");
+  });
+
+  it('refuses a second challenge against a target that already has one pending', async () => {
+    vi.spyOn(repo, 'getCurrencyLabel').mockResolvedValue('points');
+    vi.spyOn(repo, 'getLoyaltyBalance').mockResolvedValue(100);
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue({
+      id: 2,
+      platform: 'tiktok',
+      userId: 'target-id',
+      username: 'target',
+      balance: 100,
+      updatedAt: new Date(),
+    });
+    await duel.execute(
+      makeContext(
+        makeEvent({
+          source: { userId: 'u1', username: 'challenger', displayName: 'Challenger' },
+          data: { args: ['target', '50'] },
+        }),
+      ),
+      {},
+    );
+    await duel.execute(
+      makeContext(
+        makeEvent({
+          source: { userId: 'u3', username: 'someone-else', displayName: 'Someone Else' },
+          data: { args: ['target', '75'] },
+        }),
+      ),
+      {},
+    );
+    expect(lastChatMessage()).toBe('target already has a pending duel — try again in a bit.');
+  });
+});
+
+describe('game.votekick', () => {
+  const step = actionStepRegistry.get('game.votekick')!;
+
+  it('rejects malformed usage', async () => {
+    await step.execute(makeContext(makeEvent({ data: { args: [] } })), {});
+    expect(lastChatMessage()).toBe('Usage: !votekick <user>');
+  });
+
+  it('refuses to let someone votekick themselves', async () => {
+    await step.execute(makeContext(makeEvent({ data: { args: ['someviewer'] } })), {});
+    expect(lastChatMessage()).toBe("You can't votekick yourself.");
+  });
+
+  it('refuses a votekick against the connected streamer', async () => {
+    vi.spyOn(repo, 'getStreamerUsername').mockResolvedValue('thestreamer');
+    await step.execute(makeContext(makeEvent({ data: { args: ['thestreamer'] } })), {});
+    expect(lastChatMessage()).toBe("Can't votekick the streamer.");
+  });
+
+  it("reports when the target hasn't chatted yet", async () => {
+    vi.spyOn(repo, 'getStreamerUsername').mockResolvedValue(null);
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue(null);
+    await step.execute(makeContext(makeEvent({ data: { args: ['ghost'] } })), {});
+    expect(lastChatMessage()).toBe("ghost hasn't chatted yet — can't votekick them.");
+  });
+
+  it('reports the running vote count while under threshold', async () => {
+    vi.spyOn(repo, 'getStreamerUsername').mockResolvedValue(null);
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue({
+      id: 2,
+      platform: 'tiktok',
+      userId: 'target-id',
+      username: 'target',
+      balance: 0,
+      updatedAt: new Date(),
+    });
+    vi.spyOn(repo, 'getVotekickSettings').mockResolvedValue({
+      threshold: 3,
+      windowSeconds: 60,
+      timeoutSeconds: 600,
+    });
+    await step.execute(
+      makeContext(
+        makeEvent({
+          source: { userId: 'v1', username: 'voter1', displayName: 'V1' },
+          data: { args: ['target'] },
+        }),
+      ),
+      {},
+    );
+    expect(lastChatMessage()).toBe('Votekick against target: 1/3 votes.');
+  });
+
+  it('dispatches mod.timeout once the threshold is reached', async () => {
+    vi.spyOn(repo, 'getStreamerUsername').mockResolvedValue(null);
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue({
+      id: 2,
+      platform: 'tiktok',
+      userId: 'target-id',
+      username: 'target',
+      balance: 0,
+      updatedAt: new Date(),
+    });
+    vi.spyOn(repo, 'getVotekickSettings').mockResolvedValue({
+      threshold: 1,
+      windowSeconds: 60,
+      timeoutSeconds: 600,
+    });
+    await step.execute(
+      makeContext(
+        makeEvent({
+          source: { userId: 'v1', username: 'voter1', displayName: 'V1' },
+          data: { args: ['target'] },
+        }),
+      ),
+      {},
+    );
+    // mod.timeout is dispatched before the chat.send reply — check the second-to-last publish
+    // call, not the last (lastPublishedCommand()/lastChatMessage() both only see the final one).
+    const timeoutCall = publish.mock.calls.at(-2);
+    expect(timeoutCall).toBeDefined();
+    const command = JSON.parse(timeoutCall![1] as string);
+    expect(command).toMatchObject({
+      type: 'mod.timeout',
+      payload: { userId: 'target-id', durationSeconds: 600, reason: 'votekick' },
+    });
+    expect(lastChatMessage()).toBe('🗳️ Votekick against target passed! Timed out.');
+  });
+
+  it('does not double-count a repeat vote from the same voter', async () => {
+    vi.spyOn(repo, 'getStreamerUsername').mockResolvedValue(null);
+    vi.spyOn(repo, 'findLoyaltyAccountByUsername').mockResolvedValue({
+      id: 2,
+      platform: 'tiktok',
+      userId: 'target-id',
+      username: 'target',
+      balance: 0,
+      updatedAt: new Date(),
+    });
+    vi.spyOn(repo, 'getVotekickSettings').mockResolvedValue({
+      threshold: 5,
+      windowSeconds: 60,
+      timeoutSeconds: 600,
+    });
+    const event = makeEvent({
+      source: { userId: 'v1', username: 'voter1', displayName: 'V1' },
+      data: { args: ['target'] },
+    });
+    await step.execute(makeContext(event), {});
+    await step.execute(makeContext(event), {});
+    expect(lastChatMessage()).toBe('Votekick against target: 1/5 votes.');
+  });
+});
+
+describe('game.bingo_new / game.bingo_mark', () => {
+  const bingoNew = actionStepRegistry.get('game.bingo_new')!;
+  const bingoMark = actionStepRegistry.get('game.bingo_mark')!;
+
+  it('game.bingo_new refuses a non-mod', async () => {
+    await bingoNew.execute(makeContext(makeEvent({ data: {} })), {});
+    expect(lastChatMessage()).toBe('Only mods can start a new bingo board.');
+  });
+
+  it('game.bingo_new reports when the phrase pool is too small', async () => {
+    vi.spyOn(repo, 'drawBingoBoard').mockResolvedValue(null);
+    await bingoNew.execute(makeContext(makeEvent({ data: { userLevel: 'moderator' } })), {});
+    expect(lastChatMessage()).toBe(
+      'Not enough bingo phrases configured — add some on the dashboard first.',
+    );
+  });
+
+  it('game.bingo_new draws a fresh board', async () => {
+    vi.spyOn(repo, 'drawBingoBoard').mockResolvedValue([{ text: 'a', marked: false }]);
+    await bingoNew.execute(makeContext(makeEvent({ data: { userLevel: 'broadcaster' } })), {});
+    expect(lastChatMessage()).toBe('🎉 New bingo board! Use !bingo <n> to mark a square.');
+  });
+
+  it('game.bingo_mark refuses a non-mod', async () => {
+    await bingoMark.execute(makeContext(makeEvent({ data: { args: ['1'] } })), {});
+    expect(lastChatMessage()).toBe('Only mods can mark the bingo board.');
+  });
+
+  it('game.bingo_mark rejects an out-of-range square', async () => {
+    await bingoMark.execute(
+      makeContext(makeEvent({ data: { userLevel: 'moderator', args: ['99'] } })),
+      {},
+    );
+    expect(lastChatMessage()).toBe('Usage: !bingo <1-25>');
+  });
+
+  it('game.bingo_mark refuses to mark the free center square', async () => {
+    await bingoMark.execute(
+      makeContext(makeEvent({ data: { userLevel: 'moderator', args: ['13'] } })),
+      {},
+    );
+    expect(lastChatMessage()).toBe('That square is already free.');
+  });
+
+  it('game.bingo_mark reports when there is no active board', async () => {
+    vi.spyOn(repo, 'markBingoSquare').mockResolvedValue(null);
+    await bingoMark.execute(
+      makeContext(makeEvent({ data: { userLevel: 'moderator', args: ['1'] } })),
+      {},
+    );
+    expect(lastChatMessage()).toBe('No active bingo board — start one with !bingonew.');
+  });
+
+  it('game.bingo_mark marks a square without announcing a win when no line is complete', async () => {
+    const squares = Array.from({ length: 25 }, (_, i) =>
+      i === 12 ? null : { text: `phrase-${i}`, marked: false },
+    );
+    squares[0] = { text: 'phrase-0', marked: true };
+    vi.spyOn(repo, 'markBingoSquare').mockResolvedValue(squares as never);
+    await bingoMark.execute(
+      makeContext(makeEvent({ data: { userLevel: 'moderator', args: ['1'] } })),
+      {},
+    );
+    expect(lastChatMessage()).toBe('Marked square 1.');
+  });
+
+  it('game.bingo_mark announces a win and fires overlay.trigger when a row completes', async () => {
+    // Row 0 (indices 0-4) all marked/free — a completed line.
+    const squares = Array.from({ length: 25 }, (_, i) =>
+      i === 12 ? null : { text: `phrase-${i}`, marked: i < 5 },
+    );
+    vi.spyOn(repo, 'markBingoSquare').mockResolvedValue(squares as never);
+    await bingoMark.execute(
+      makeContext(makeEvent({ data: { userLevel: 'moderator', args: ['5'] } })),
+      {},
+    );
+    // The chat reply happens before the overlay.trigger dispatch, so it's the second-to-last
+    // publish call, not the last (lastChatMessage() only sees the final one).
+    const chatCall = publish.mock.calls.at(-2);
+    expect(chatCall).toBeDefined();
+    const chatCommand = JSON.parse(chatCall![1] as string);
+    expect(chatCommand.payload.message).toBe('🎉 BINGO! We have a winner!');
+
+    const overlayCommand = lastPublishedCommand();
+    expect(overlayCommand).toMatchObject({
+      target: 'overlays',
+      type: 'overlay.trigger',
+      payload: { name: 'bingo', event: 'bingo.win' },
+    });
   });
 });
