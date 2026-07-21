@@ -4,8 +4,8 @@
  * elsewhere). Split out of what used to be one 924-line repo.ts — see this directory's own
  * index.ts (repo.ts) for the split rationale.
  */
-import { type Database, integrations, plugins } from '@streamtool/db';
-import { eq } from 'drizzle-orm';
+import { type Database, integrations, platformAccounts, plugins } from '@streamtool/db';
+import { and, eq } from 'drizzle-orm';
 
 // --- Plugin registry listing (Phase 13 will own writes; core just reads for the Dashboard) ---
 
@@ -94,4 +94,57 @@ export async function getCurrencyLabel(db: Database): Promise<string> {
       : 'points';
   cachedCurrencyLabelAt = Date.now();
   return cachedCurrencyLabel;
+}
+
+// Same TTL-cached, same settings row — game.votekick's tunables. Defaults (5 votes / 60s window
+// / 600s timeout) match #31's design doc, chosen so votekick works sensibly out of the box
+// without a streamer needing to configure anything first.
+let cachedVotekickSettings: {
+  threshold: number;
+  windowSeconds: number;
+  timeoutSeconds: number;
+} | null = null;
+let cachedVotekickSettingsAt = 0;
+
+export async function getVotekickSettings(db: Database): Promise<{
+  threshold: number;
+  windowSeconds: number;
+  timeoutSeconds: number;
+}> {
+  if (cachedVotekickSettings && Date.now() - cachedVotekickSettingsAt < LOGGING_SETTINGS_TTL_MS) {
+    return cachedVotekickSettings;
+  }
+  const [row] = await db
+    .select()
+    .from(integrations)
+    .where(eq(integrations.name, SETTINGS_ROW_NAME))
+    .limit(1);
+  const config = row?.config ?? {};
+  const threshold =
+    typeof config.votekickThreshold === 'number' && config.votekickThreshold > 0
+      ? config.votekickThreshold
+      : 5;
+  const windowSeconds =
+    typeof config.votekickWindowMs === 'number' && config.votekickWindowMs > 0
+      ? Math.round(config.votekickWindowMs / 1000)
+      : 60;
+  const timeoutSeconds =
+    typeof config.votekickTimeoutSeconds === 'number' && config.votekickTimeoutSeconds > 0
+      ? config.votekickTimeoutSeconds
+      : 600;
+  cachedVotekickSettings = { threshold, windowSeconds, timeoutSeconds };
+  cachedVotekickSettingsAt = Date.now();
+  return cachedVotekickSettings;
+}
+
+/** The connected streamer's own username for a platform (platform_accounts, role='streamer') —
+ * used by game.votekick to refuse a vote against the broadcaster. There's no persisted per-viewer
+ * moderator list in this schema (userLevel is only known live, on that user's own chat event), so
+ * this is the one DB-backed protection actually available; see games.ts's game.votekick comment. */
+export async function getStreamerUsername(db: Database, platform: string): Promise<string | null> {
+  const [row] = await db
+    .select({ username: platformAccounts.username })
+    .from(platformAccounts)
+    .where(and(eq(platformAccounts.platform, platform), eq(platformAccounts.role, 'streamer')));
+  return row?.username ?? null;
 }
