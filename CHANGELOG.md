@@ -1,3 +1,7 @@
+### Version 0.1.22
+
+- Merge pull request 'Dashboard users with permission levels (#30)' (#62) from feature/dashboard-user-roles into main
+
 ### Version 0.1.21
 
 - Merge pull request 'docs(backlog): mark #27 done' (#61) from docs/backlog-27-done into main
