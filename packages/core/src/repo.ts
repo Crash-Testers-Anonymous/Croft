@@ -12,6 +12,7 @@
  * internal organization, not a change to any call site's `repo.xyz(...)` shape.
  */
 export * from './repo/actions.js';
+export * from './repo/bingo.js';
 export * from './repo/counters.js';
 export * from './repo/logs.js';
 export * from './repo/loyalty.js';
