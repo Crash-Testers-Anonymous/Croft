@@ -155,6 +155,20 @@
       "when": 1786055302423,
       "tag": "0021_add_user_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1786057374950,
+      "tag": "0022_add_bingo_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1786058143005,
+      "tag": "0023_seed_chat_games",
+      "breakpoints": true
     }
   ]
 }
