@@ -148,3 +148,37 @@ export async function getStreamerUsername(db: Database, platform: string): Promi
     .where(and(eq(platformAccounts.platform, platform), eq(platformAccounts.role, 'streamer')));
   return row?.username ?? null;
 }
+
+// --- Raffle + poll alias config (Tier 3 D1) ---
+
+let cachedRafflePollSettings: {
+  raffleEnterAliases: string[];
+  pollVoteAliases: string[];
+} | null = null;
+let cachedRafflePollSettingsAt = 0;
+
+export async function getRafflePollSettings(db: Database): Promise<{
+  raffleEnterAliases: string[];
+  pollVoteAliases: string[];
+}> {
+  if (
+    cachedRafflePollSettings &&
+    Date.now() - cachedRafflePollSettingsAt < LOGGING_SETTINGS_TTL_MS
+  ) {
+    return cachedRafflePollSettings;
+  }
+  const [row] = await db
+    .select()
+    .from(integrations)
+    .where(eq(integrations.name, SETTINGS_ROW_NAME))
+    .limit(1);
+  const config = row?.config ?? {};
+  const rawRaffle = config.raffleEnterAliases;
+  const rawPoll = config.pollVoteAliases;
+  cachedRafflePollSettings = {
+    raffleEnterAliases: Array.isArray(rawRaffle) ? rawRaffle.map(String) : ['enter'],
+    pollVoteAliases: Array.isArray(rawPoll) ? rawPoll.map(String) : ['vote'],
+  };
+  cachedRafflePollSettingsAt = Date.now();
+  return cachedRafflePollSettings;
+}
