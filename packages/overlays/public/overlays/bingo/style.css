@@ -1,0 +1,77 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: "Segoe UI", Arial, sans-serif;
+  color: #fff;
+}
+
+.bingo-board {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  display: grid;
+  grid-template-columns: repeat(5, 90px);
+  grid-template-rows: repeat(5, 90px);
+  gap: 4px;
+}
+
+.bingo-square {
+  background: rgba(20, 20, 30, 0.75);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  word-break: break-word;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  transition:
+    background 0.2s ease,
+    transform 0.2s ease;
+}
+
+.bingo-square.marked {
+  background: rgba(76, 217, 100, 0.85);
+  border-color: rgba(76, 217, 100, 1);
+  transform: scale(1.03);
+}
+
+.bingo-square.free {
+  background: rgba(255, 204, 0, 0.75);
+  border-color: rgba(255, 204, 0, 1);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.bingo-win {
+  display: none;
+  position: fixed;
+  top: 20px;
+  left: 500px;
+  font-size: 56px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #ffcc00;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+  animation: bingo-pulse 0.8s ease-in-out infinite alternate;
+}
+
+.bingo-win.showing {
+  display: block;
+}
+
+@keyframes bingo-pulse {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.12);
+  }
+}
