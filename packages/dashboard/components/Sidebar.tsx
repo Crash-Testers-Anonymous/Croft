@@ -70,6 +70,12 @@ const ICONS = {
     </>
   ),
   loyalty: <path d="M4 20V10M12 20V4M20 20v-7" />,
+  bingo: (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+    </>
+  ),
   chatlog: (
     <>
       <path d="M21 12a8 8 0 1 1-3.4-6.5" />

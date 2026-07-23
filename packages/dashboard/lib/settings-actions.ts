@@ -36,6 +36,16 @@ export async function saveGeneralSettings(formData: FormData) {
   const retentionDaysRaw = String(formData.get('retentionDays') ?? '').trim();
   const retentionDays = retentionDaysRaw ? Number(retentionDaysRaw) : undefined;
   const currencyLabel = String(formData.get('currencyLabel') ?? '').trim();
+  const votekickThresholdRaw = String(formData.get('votekickThreshold') ?? '').trim();
+  const votekickThreshold = votekickThresholdRaw ? Number(votekickThresholdRaw) : undefined;
+  const votekickWindowSecondsRaw = String(formData.get('votekickWindowSeconds') ?? '').trim();
+  const votekickWindowSeconds = votekickWindowSecondsRaw
+    ? Number(votekickWindowSecondsRaw)
+    : undefined;
+  const votekickTimeoutSecondsRaw = String(formData.get('votekickTimeoutSeconds') ?? '').trim();
+  const votekickTimeoutSeconds = votekickTimeoutSecondsRaw
+    ? Number(votekickTimeoutSecondsRaw)
+    : undefined;
   await upsertConfig({
     chatLoggingEnabled: formData.get('chatLoggingEnabled') === 'on',
     eventLoggingEnabled: formData.get('eventLoggingEnabled') === 'on',
@@ -48,6 +58,23 @@ export async function saveGeneralSettings(formData: FormData) {
     // Empty falls back to core's getCurrencyLabel default ('points') the same way — never
     // persist a blank label that'd render as "You have 40 ." in every points.* chat command.
     ...(currencyLabel ? { currencyLabel } : {}),
+    // Same "empty/invalid falls back to core's own default" convention as retentionDays above —
+    // see repo/settings.ts's getVotekickSettings for the actual defaults (5 votes / 60s / 600s).
+    ...(votekickThreshold !== undefined &&
+    Number.isFinite(votekickThreshold) &&
+    votekickThreshold > 0
+      ? { votekickThreshold }
+      : {}),
+    ...(votekickWindowSeconds !== undefined &&
+    Number.isFinite(votekickWindowSeconds) &&
+    votekickWindowSeconds > 0
+      ? { votekickWindowMs: votekickWindowSeconds * 1000 }
+      : {}),
+    ...(votekickTimeoutSeconds !== undefined &&
+    Number.isFinite(votekickTimeoutSeconds) &&
+    votekickTimeoutSeconds > 0
+      ? { votekickTimeoutSeconds }
+      : {}),
     ollamaUrl: String(formData.get('ollamaUrl') ?? ''),
     publicApiBaseUrl: String(formData.get('publicApiBaseUrl') ?? ''),
   });

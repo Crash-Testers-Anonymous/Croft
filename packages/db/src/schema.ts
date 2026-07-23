@@ -562,3 +562,25 @@ export const quotes = pgTable('quotes', {
   addedBy: varchar('added_by', { length: 255 }),
   addedAt: timestamp('added_at').defaultNow().notNull(),
 });
+
+// --- Chat games: bingo (#31) ---
+
+/** Streamer-authored pool of possible board squares — same authoring shape as quotes above. A
+ * board (see bingoBoard below) draws 24 of these at random (plus the fixed free center) each new
+ * game; deleting/editing a phrase here never retroactively changes a board already in play, since
+ * the board snapshots the drawn text at draw time rather than referencing this table live. */
+export const bingoPhrases = pgTable('bingo_phrases', {
+  id: serial('id').primaryKey(),
+  text: varchar('text', { length: 255 }).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+/** Singleton — one active board per install, same convention as tip_cup_totals. A fresh
+ * `!bingo new` overwrites this row's `squares` rather than inserting a new one. Index 12 (the
+ * center of a 5x5 grid) is always `null` — the free square, unmarkable and always "hit" for
+ * line-completion purposes. */
+export const bingoBoard = pgTable('bingo_board', {
+  id: serial('id').primaryKey(),
+  squares: jsonb('squares').$type<Array<{ text: string; marked: boolean } | null>>().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

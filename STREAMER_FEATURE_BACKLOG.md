@@ -20,11 +20,11 @@ build run from the wrong directory silently picks up the wrong branch's
 code (this bit a session earlier — verify with `git branch --show-current`
 in the same shell before building).
 
-All of Tier 1 and almost all of Tier 2 is done (see the "Done this cycle"
-list at the bottom for what shipped and where — worth skimming for
+All of Tier 1 and Tier 2 is done as of this update (see the "Done this
+cycle" list at the bottom for what shipped and where — worth skimming for
 established patterns before building something new, since several items
-below reuse them). What's left is listed below, organized the same
-tiered way as the original dump.
+below reuse them). What's left is Tier 3 — design-blocked, needs a
+conversation first, not a dev-time gap.
 
 ---
 
@@ -138,15 +138,28 @@ places.
   redirects in Server Components are a UX nicety on top, not the real
   gate, since Next.js Server Actions are directly POST-invocable
   regardless of what UI renders them.
-- **#31** 🔲 **Standard chat games — duel, votekick, bingo** (8ball/roulette/raid
-  already done). These genuinely need product input before building: wager
-  amounts/accept-flow for duel, vote threshold/duration for votekick, board
-  size/win condition for bingo. Don't build without checking in on the
-  design questions first — flagged as needing input, not just "figure it
-  out." When it's time to build: `game.8ball`/`game.roulette`/`game.raid`
-  in `packages/core/src/plugins/builtin.ts` are the existing pattern for
-  a chat-game action step; `points.redeem`'s balance-touching logic
-  (same file) is the pattern to copy for duel's wager.
+- **#31** ✅ **Standard chat games — duel, votekick, bingo** — done.
+  Design spec: https://wiki.ctz.fyi/books/specs-CdD/page/spec-2026-08-06-standard-chat-games-duel-votekick-bingo.
+  `!duel <user> <amount>` — challenger sets the wager, target has 60s to
+  `!accept`/`!decline` (Redis `SET NX`-backed pending state, one per
+  target, `packages/core/src/game-state.ts`), 50/50 coin flip on accept,
+  winner takes both stakes via `repo.transferLoyaltyPoints` — same
+  no-house-edge model as `game.roulette`. `!votekick <user>` — everyone
+  can start/vote (vote count is the gate, not a permission level),
+  dashboard-configurable threshold/window/timeout (Settings page —
+  defaults 5 votes/60s/600s), passing dispatches a real `mod.timeout`.
+  Can't votekick the connected streamer (no persisted per-viewer
+  moderator list exists in this schema to check the TARGET's level
+  against, so that's the one DB-backed protection actually available).
+  Bingo — `!bingonew`/`!bingo <n>` (mod-only), shared 5x5 board with a
+  free center square, phrases drawn from a streamer-authored pool (new
+  `/bingo` dashboard page), win = any completed row/column/diagonal,
+  fires `overlay.trigger`. New DB tables `bingo_phrases`/`bingo_board`
+  (singleton). All 6 new commands seeded as starter commands
+  (`packages/db/drizzle/0023_seed_chat_games.sql`). Live-verified
+  end-to-end against the real running stack: real balance transfer on
+  a duel win, real `mod.timeout` OutboundCommand on a passed votekick,
+  real bingo win detection + `overlay.trigger` dispatch.
 - **#32** ✅ **First-time-chatter overlay** — done. When someone chats for
   the first time this stream session (across Twitch/YouTube/TikTok, all
   feeding one overlay), fires a banner with their name on screen.
