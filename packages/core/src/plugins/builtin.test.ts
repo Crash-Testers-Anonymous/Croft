@@ -1403,7 +1403,7 @@ describe('game.bingo_new / game.bingo_mark', () => {
     expect(overlayCommand).toMatchObject({
       target: 'overlays',
       type: 'overlay.trigger',
-      payload: { name: 'bingo', event: 'bingo.win' },
+      payload: { overlay: 'bingo', type: 'bingo.win' },
     });
   });
 });
