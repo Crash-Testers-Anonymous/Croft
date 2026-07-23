@@ -9,7 +9,13 @@ import { BUILTIN_EVENT_TYPES, DEFAULT_TEST_EVENTS } from './registry.js';
 // like media-request), but unlike media-request a test-fire is harmless (no real playback), so it
 // gets a DEFAULT_TEST_EVENTS entry here instead of falling back to the generic test.event.
 // bingo.mark is the same shape as counter.update — bingo's own eventTypes is also [].
-const SYNTHETIC_PUSH_TYPES = new Set(['tip-cup.update', 'counter.update', 'bingo.mark']);
+const SYNTHETIC_PUSH_TYPES = new Set([
+  'tip-cup.update',
+  'counter.update',
+  'bingo.mark',
+  'raffle.open',
+  'poll.open',
+]);
 
 describe('DEFAULT_TEST_EVENTS', () => {
   it('only fires an event type each overlay actually listens for', () => {

@@ -17,6 +17,7 @@ export * from './repo/counters.js';
 export * from './repo/logs.js';
 export * from './repo/loyalty.js';
 export * from './repo/quotes.js';
+export * from './repo/raffles.js';
 export * from './repo/sessions.js';
 export * from './repo/settings.js';
 export * from './repo/variables.js';

@@ -15,6 +15,7 @@ import { getBingoBoardSnapshot } from './bingo.js';
 import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } from './config.js';
 import { getCounterSnapshot } from './counters.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
+import { getPollSnapshot, getRaffleSnapshot } from './raffles.js';
 import {
   BUILTIN_EVENT_TYPES,
   BUILTIN_OVERLAY_NAMES,
@@ -211,6 +212,26 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     const snapshot = await getBingoBoardSnapshot(db);
     if (!snapshot) {
       res.status(404).json({ error: 'No active bingo board.' });
+      return;
+    }
+    res.json(snapshot);
+  });
+
+  // --- Raffle + poll overlays (initial snapshots only — live updates arrive via overlay.trigger pushes) ---
+
+  app.get('/overlays/raffle/state', async (_req, res) => {
+    const snapshot = await getRaffleSnapshot(db);
+    if (!snapshot) {
+      res.status(404).json({ error: 'No open raffle.' });
+      return;
+    }
+    res.json(snapshot);
+  });
+
+  app.get('/overlays/poll/state', async (_req, res) => {
+    const snapshot = await getPollSnapshot(db);
+    if (!snapshot) {
+      res.status(404).json({ error: 'No open poll.' });
       return;
     }
     res.json(snapshot);

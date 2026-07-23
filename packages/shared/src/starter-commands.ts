@@ -134,4 +134,50 @@ export const STARTER_COMMANDS: Record<
       '!command add|edit|remove|cooldown|permission|enable|disable — mod-only, manage simple text-reply commands from chat',
     minLevel: 'moderator',
   },
+  rafflenew: {
+    command: 'rafflenew',
+    stepType: 'raffle.create',
+    label: '!rafflenew — mod-only, opens a new raffle',
+    minLevel: 'moderator',
+  },
+  raffleend: {
+    command: 'raffleend',
+    stepType: 'raffle.close',
+    label: '!raffleend — mod-only, draws winners and closes the current raffle',
+    minLevel: 'moderator',
+  },
+  rafflecancel: {
+    command: 'rafflecancel',
+    stepType: 'raffle.cancel',
+    label: '!rafflecancel — mod-only, cancels the current raffle',
+    minLevel: 'moderator',
+  },
+  enter: {
+    command: 'enter',
+    stepType: 'raffle.enter',
+    label: '!enter — enter the current raffle',
+  },
+  pollnew: {
+    command: 'pollnew',
+    stepType: 'poll.create',
+    label: '!pollnew — mod-only, opens a new poll',
+    minLevel: 'moderator',
+  },
+  pollend: {
+    command: 'pollend',
+    stepType: 'poll.close',
+    label: '!pollend — mod-only, closes the current poll and announces results',
+    minLevel: 'moderator',
+  },
+  pollcancel: {
+    command: 'pollcancel',
+    stepType: 'poll.cancel',
+    label: '!pollcancel — mod-only, cancels the current poll',
+    minLevel: 'moderator',
+  },
+  vote: {
+    command: 'vote',
+    stepType: 'poll.vote',
+    label: '!vote <number> — vote in the current poll',
+  },
 };
