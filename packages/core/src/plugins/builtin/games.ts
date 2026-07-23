@@ -391,6 +391,11 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
         await reply('Not enough bingo phrases configured — add some on the dashboard first.');
         return { ok: true };
       }
+      await publishCommand(publisher, {
+        target: 'overlays',
+        type: 'overlay.trigger',
+        payload: { overlay: 'bingo', type: 'bingo.new', data: { squares: board } },
+      });
       await reply('🎉 New bingo board! Use !bingo <n> to mark a square.');
       return { ok: true, output: { squares: board } };
     },
@@ -433,10 +438,15 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
         await publishCommand(publisher, {
           target: 'overlays',
           type: 'overlay.trigger',
-          payload: { overlay: 'bingo', type: 'bingo.win', data: {} },
+          payload: { overlay: 'bingo', type: 'bingo.win', data: { squares } },
         });
         return { ok: true, output: { squares, bingo: true } };
       }
+      await publishCommand(publisher, {
+        target: 'overlays',
+        type: 'overlay.trigger',
+        payload: { overlay: 'bingo', type: 'bingo.mark', data: { squares } },
+      });
       await reply(`Marked square ${n}.`);
       return { ok: true, output: { squares, bingo: false } };
     },

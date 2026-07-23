@@ -36,6 +36,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'first-time-chatter': ['chat.message', 'chat.command'],
   'media-request': [], // driven entirely by overlay.trigger commands, not StreamEvents
   counter: [], // same — driven by counter.increment/decrement/reset action steps' overlay.trigger
+  bingo: [], // same — driven entirely by game.bingo_mark/game.bingo_new's overlay.trigger pushes
   'heart-rate': ['heartrate.update'],
   'sub-train': [
     'hypetrain.begin',
@@ -84,6 +85,14 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     'heart-rate': { type: 'heartrate.update', data: { bpm: 92 } },
     'tip-cup': { type: 'tip-cup.update', data: { total: 42, goal: 100, unitLabel: '$' } },
     counter: { type: 'counter.update', data: { counterId: 0, name: 'Deaths', value: 7 } },
+    bingo: {
+      type: 'bingo.mark',
+      data: {
+        squares: Array.from({ length: 25 }, (_, i) =>
+          i === 12 ? null : { text: `Test phrase ${i + 1}`, marked: i < 5 },
+        ),
+      },
+    },
     // Shows off the example overlay's alert-banner handling out of the box, rather than the
     // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
     custom: { type: 'follow', data: {} },

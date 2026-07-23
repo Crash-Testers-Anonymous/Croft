@@ -11,6 +11,7 @@ import {
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
 import multer, { MulterError } from 'multer';
+import { getBingoBoardSnapshot } from './bingo.js';
 import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } from './config.js';
 import { getCounterSnapshot } from './counters.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
@@ -199,6 +200,17 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     const snapshot = await getCounterSnapshot(db, id);
     if (!snapshot) {
       res.status(404).json({ error: 'Counter not found.' });
+      return;
+    }
+    res.json(snapshot);
+  });
+
+  // --- Bingo overlay (initial snapshot only — live updates arrive via bingo.mark/bingo.win pushes) ---
+
+  app.get('/overlays/bingo/board', async (_req, res) => {
+    const snapshot = await getBingoBoardSnapshot(db);
+    if (!snapshot) {
+      res.status(404).json({ error: 'No active bingo board.' });
       return;
     }
     res.json(snapshot);
