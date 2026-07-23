@@ -23,7 +23,7 @@ export function registerMediaSteps(deps: BuiltinStepDeps): void {
     async execute(context) {
       const args = commandArgs(context.event);
       const reply = (message: string) =>
-        sendChatMessage(publisher, undefined, context.event.platform, message);
+        sendChatMessage(publisher, undefined, context.event, message);
 
       const query = args.join(' ').trim();
       if (!query) {
@@ -67,7 +67,7 @@ export function registerMediaSteps(deps: BuiltinStepDeps): void {
     schema: { type: 'object', properties: {} },
     async execute(context) {
       await publishCommand(publisher, { target: 'tts', type: 'queue.skip', payload: {} });
-      await sendChatMessage(publisher, undefined, context.event.platform, 'Skipped.');
+      await sendChatMessage(publisher, undefined, context.event, 'Skipped.');
       return { ok: true };
     },
   });

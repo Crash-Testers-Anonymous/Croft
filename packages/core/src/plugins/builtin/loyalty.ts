@@ -81,7 +81,7 @@ export function registerLoyaltySteps(deps: BuiltinStepDeps): void {
         sendChatMessage(
           publisher,
           params.platform as Platform | 'all' | undefined,
-          context.event.platform,
+          context.event,
           message,
         );
 
@@ -138,7 +138,7 @@ export function registerLoyaltySteps(deps: BuiltinStepDeps): void {
       await sendChatMessage(
         publisher,
         params.platform as Platform | 'all' | undefined,
-        context.event.platform,
+        context.event,
         `${context.event.source.displayName || context.event.source.username}: ${balance} ${label}`,
       );
       return { ok: true, output: { balance } };
@@ -154,7 +154,7 @@ export function registerLoyaltySteps(deps: BuiltinStepDeps): void {
         sendChatMessage(
           publisher,
           params.platform as Platform | 'all' | undefined,
-          context.event.platform,
+          context.event,
           message,
         );
       const targetUsername = (args[0] ?? '').replace(/^@/, '');
@@ -210,7 +210,7 @@ export function registerLoyaltySteps(deps: BuiltinStepDeps): void {
       await sendChatMessage(
         publisher,
         params.platform as Platform | 'all' | undefined,
-        context.event.platform,
+        context.event,
         message,
       );
       return { ok: true, output: { rows } };

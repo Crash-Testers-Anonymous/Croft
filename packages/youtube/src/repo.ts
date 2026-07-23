@@ -1,5 +1,5 @@
 import type { Database } from '@streamtool/db';
-import { platformAccounts, youtubeTimedBans } from '@streamtool/db';
+import { platformAccounts, schema, youtubeTimedBans } from '@streamtool/db';
 import { and, eq, isNull } from 'drizzle-orm';
 
 export type PlatformAccountRow = typeof platformAccounts.$inferSelect;
@@ -60,4 +60,36 @@ export async function markTimedBanLifted(db: Database, id: number): Promise<void
     .update(youtubeTimedBans)
     .set({ liftedAt: new Date() })
     .where(eq(youtubeTimedBans.id, id));
+}
+
+const DASHBOARD_SETTINGS_ROW = 'dashboard-settings';
+
+export async function getDashboardSettingsRow(db: Database): Promise<Record<string, unknown>> {
+  const [row] = await db
+    .select()
+    .from(schema.integrations)
+    .where(eq(schema.integrations.name, DASHBOARD_SETTINGS_ROW));
+  return row?.config ?? {};
+}
+
+export async function updateActiveBroadcastsInSettings(
+  db: Database,
+  activeBroadcasts: Array<{ id: string; liveChatId: string; title?: string }>,
+): Promise<void> {
+  const [row] = await db
+    .select()
+    .from(schema.integrations)
+    .where(eq(schema.integrations.name, DASHBOARD_SETTINGS_ROW));
+  const currentConfig = row?.config ?? {};
+  const patch = { ...currentConfig, youtubeActiveBroadcasts: activeBroadcasts };
+  if (row) {
+    await db
+      .update(schema.integrations)
+      .set({ config: patch, updatedAt: new Date() })
+      .where(eq(schema.integrations.id, row.id));
+  } else {
+    await db
+      .insert(schema.integrations)
+      .values({ name: DASHBOARD_SETTINGS_ROW, enabled: true, config: patch });
+  }
 }

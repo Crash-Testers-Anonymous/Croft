@@ -29,7 +29,7 @@ export function registerStreamInfoSteps(deps: BuiltinStepDeps): void {
       await sendChatMessage(
         publisher,
         params.platform as Platform | 'all' | undefined,
-        context.event.platform,
+        context.event,
         message,
       );
       return { ok: true, output: { startedAt } };
@@ -49,7 +49,7 @@ export function registerStreamInfoSteps(deps: BuiltinStepDeps): void {
         await sendChatMessage(
           publisher,
           undefined,
-          context.event.platform,
+          context.event,
           'Followage is only available on Twitch right now.',
         );
         return { ok: true };
@@ -78,7 +78,7 @@ export function registerStreamInfoSteps(deps: BuiltinStepDeps): void {
         await sendChatMessage(
           publisher,
           undefined,
-          platform,
+          context.event,
           'Account age is only available on Twitch and YouTube right now.',
         );
         return { ok: true };
@@ -112,19 +112,14 @@ export function registerStreamInfoSteps(deps: BuiltinStepDeps): void {
     async execute(context) {
       const mode = (commandArgs(context.event)[0] ?? '').toLowerCase();
       if (mode !== 'on' && mode !== 'off') {
-        await sendChatMessage(
-          publisher,
-          undefined,
-          context.event.platform,
-          'Usage: !alerts on|off',
-        );
+        await sendChatMessage(publisher, undefined, context.event, 'Usage: !alerts on|off');
         return { ok: true };
       }
       await repo.setVariable(db, 'global', 'alerts_enabled', mode === 'on');
       await sendChatMessage(
         publisher,
         undefined,
-        context.event.platform,
+        context.event,
         `Alerts & FX are now ${mode === 'on' ? 'enabled' : 'disabled'}.`,
       );
       return { ok: true, output: { enabled: mode === 'on' } };

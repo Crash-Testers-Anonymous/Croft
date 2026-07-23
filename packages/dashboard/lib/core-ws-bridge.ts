@@ -29,7 +29,7 @@ import WebSocket from 'ws';
 
 const log = createLogger('dashboard');
 
-const CORE_WS_URL = (process.env.CORE_URL ?? 'http://core:4000').replace(/^http/, 'ws') + '/ws';
+const CORE_WS_URL = `${(process.env.CORE_URL ?? 'http://core:4000').replace(/^http/, 'ws')}/ws`;
 const CORE_WS_TOKEN = process.env.CORE_WS_TOKEN;
 
 /** Backoff schedule for reconnecting to core after a dropped connection — capped, not unbounded,
