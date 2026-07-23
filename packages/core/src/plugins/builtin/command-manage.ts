@@ -39,7 +39,7 @@ export function registerCommandManageStep(deps: BuiltinStepDeps): void {
     async execute(context) {
       const args = commandArgs(context.event);
       const reply = (message: string) =>
-        sendChatMessage(publisher, undefined, context.event.platform, message);
+        sendChatMessage(publisher, undefined, context.event, message);
       const sub = (args[0] ?? '').toLowerCase();
       const usage =
         'Usage: !command add <name> <reply> | edit <name> <reply> | remove <name> | ' +

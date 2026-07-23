@@ -19,7 +19,7 @@ export function registerQuoteSteps(deps: BuiltinStepDeps): void {
         sendChatMessage(
           publisher,
           params.platform as Platform | 'all' | undefined,
-          context.event.platform,
+          context.event,
           message,
         );
 

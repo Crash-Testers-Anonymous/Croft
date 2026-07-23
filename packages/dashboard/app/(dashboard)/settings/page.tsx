@@ -5,7 +5,7 @@ import { ActionForm } from '@/components/ActionForm';
 import { keycloakEnabled } from '@/lib/auth/keycloak';
 import { getCurrentUserRole } from '@/lib/authz';
 import { db } from '@/lib/db';
-import { saveGeneralSettings } from '@/lib/settings-actions';
+import { saveGeneralSettings, saveYoutubeShortsSetting } from '@/lib/settings-actions';
 import { RotateTokenButton } from './RotateTokenButton';
 
 // Mirrors packages/core/src/scheduler.ts's DEFAULT_RETENTION_DAYS — duplicated rather than
@@ -172,6 +172,40 @@ export default async function SettingsPage() {
             </div>
             <button type="submit" className="btn primary">
               Save
+            </button>
+          </ActionForm>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>YouTube Multi-Broadcast &amp; Shorts</h2>
+          </div>
+          <ActionForm action={saveYoutubeShortsSetting} className="form-card">
+            <div className="field">
+              <label htmlFor="f_youtubeShortsBroadcastId">Designated Shorts Live Broadcast</label>
+              <select
+                id="f_youtubeShortsBroadcastId"
+                name="youtubeShortsBroadcastId"
+                defaultValue={String(config.youtubeShortsBroadcastId ?? '')}
+              >
+                <option value="">None (all streams treated as regular)</option>
+                {Array.isArray(config.youtubeActiveBroadcasts) &&
+                  config.youtubeActiveBroadcasts.map(
+                    (b: { id: string; liveChatId: string; title?: string }) => (
+                      <option key={b.id} value={b.id}>
+                        {b.title ? `${b.title} (${b.id})` : b.id}
+                      </option>
+                    ),
+                  )}
+              </select>
+              <div className="hint">
+                When running dual streams (Regular + Shorts), select which live broadcast is the
+                Shorts stream. Title updates via !title will append &quot; [Shorts]&quot; to this
+                broadcast.
+              </div>
+            </div>
+            <button type="submit" className="btn primary">
+              Save Shorts Broadcast
             </button>
           </ActionForm>
         </div>

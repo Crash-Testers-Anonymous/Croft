@@ -3,11 +3,13 @@
  * service owns every direct YouTube API call, inbound and outbound — core
  * never talks to YouTube directly.
  */
+import type { Database } from '@streamtool/db';
 import { createLogger, formatDuration, type OutboundCommand } from '@streamtool/shared';
 import type { BanManager } from './ban-manager.js';
 import type { GoogleAccountAuth } from './google-auth.js';
 import type { YoutubeChatPoller } from './poller.js';
 import type { ChatSendLimiter } from './rate-limiter.js';
+import { getDashboardSettingsRow } from './repo.js';
 import {
   deleteLiveChatMessage,
   getChannelCreationDate,
@@ -24,6 +26,7 @@ export interface CommandHandlerDeps {
   botAuth: GoogleAccountAuth | null;
   sendLimiter: ChatSendLimiter;
   banManager: BanManager;
+  db?: Database;
 }
 
 export function createCommandHandler(
@@ -37,28 +40,41 @@ export function createCommandHandler(
 
     switch (command.type) {
       case 'chat.send': {
-        const liveChatId = deps.poller.currentLiveChatId;
+        const payloadChatId = command.payload.liveChatId
+          ? String(command.payload.liveChatId)
+          : null;
+        const activeIds = deps.poller.currentLiveChatIds;
+        const targetChatIds =
+          payloadChatId && activeIds.includes(payloadChatId)
+            ? [payloadChatId]
+            : activeIds.length > 0
+              ? activeIds
+              : [];
         const message = String(command.payload.message ?? '');
-        if (!liveChatId || !message) {
+        if (targetChatIds.length === 0 || !message) {
           log.warn('chat.send dropped — no active live chat or empty message');
           return;
         }
-        deps.sendLimiter.enqueue(() =>
-          insertLiveChatMessage(senderAuth.youtube, liveChatId, message),
-        );
+        for (const chatId of targetChatIds) {
+          deps.sendLimiter.enqueue(() =>
+            insertLiveChatMessage(senderAuth.youtube, chatId, message),
+          );
+        }
         return;
       }
 
       case 'mod.ban': {
-        const liveChatId = deps.poller.currentLiveChatId;
+        const activeChatIds = deps.poller.currentLiveChatIds;
         const userId = String(command.payload.userId ?? '');
-        if (!liveChatId || !userId) {
-          log.warn('mod.ban dropped — missing liveChatId or userId');
+        if (activeChatIds.length === 0 || !userId) {
+          log.warn('mod.ban dropped — missing active liveChatId or userId');
           return;
         }
-        await insertLiveChatBan(deps.streamerAuth.youtube, liveChatId, userId, {
-          type: 'permanent',
-        });
+        for (const chatId of activeChatIds) {
+          await insertLiveChatBan(deps.streamerAuth.youtube, chatId, userId, {
+            type: 'permanent',
+          });
+        }
         return;
       }
 
@@ -76,21 +92,23 @@ export function createCommandHandler(
       }
 
       case 'mod.timeout': {
-        const liveChatId = deps.poller.currentLiveChatId;
+        const activeChatIds = deps.poller.currentLiveChatIds;
         const userId = String(command.payload.userId ?? '');
         const username = String(command.payload.username ?? userId);
         const durationSec = Number(command.payload.durationSec ?? 300);
-        if (!liveChatId || !userId) {
-          log.warn('mod.timeout dropped — missing liveChatId or userId');
+        if (activeChatIds.length === 0 || !userId) {
+          log.warn('mod.timeout dropped — missing active liveChatId or userId');
           return;
         }
-        await deps.banManager.timeoutUser(
-          deps.streamerAuth,
-          liveChatId,
-          userId,
-          username,
-          durationSec,
-        );
+        for (const chatId of activeChatIds) {
+          await deps.banManager.timeoutUser(
+            deps.streamerAuth,
+            chatId,
+            userId,
+            username,
+            durationSec,
+          );
+        }
         return;
       }
 
@@ -105,14 +123,17 @@ export function createCommandHandler(
       }
 
       case 'youtube.accountage': {
-        // Self-only for now — unlike Twitch's getUserByName, resolving a mentioned display name
-        // to a channelId needs a separate (quota-costlier) search.list call; source.userId is
-        // already the channelId (see events.ts's normalizeChat), so the caller checking their
-        // own account needs no extra lookup at all.
-        const liveChatId = deps.poller.currentLiveChatId;
+        const payloadChatId = command.payload.liveChatId
+          ? String(command.payload.liveChatId)
+          : null;
+        const activeIds = deps.poller.currentLiveChatIds;
+        const targetChatId =
+          payloadChatId && activeIds.includes(payloadChatId)
+            ? payloadChatId
+            : deps.poller.currentLiveChatId;
         const userId = String(command.payload.userId ?? '');
         const username = String(command.payload.username ?? userId);
-        if (!liveChatId || !userId) {
+        if (!targetChatId || !userId) {
           log.warn('youtube.accountage dropped — no active live chat or missing userId');
           return;
         }
@@ -124,7 +145,7 @@ export function createCommandHandler(
           deps.sendLimiter.enqueue(() =>
             insertLiveChatMessage(
               senderAuth.youtube,
-              liveChatId,
+              targetChatId,
               "Couldn't check account age right now — try again in a bit.",
             ),
           );
@@ -134,22 +155,47 @@ export function createCommandHandler(
           ? `${username}'s account is ${formatDuration(Date.now() - created.getTime())} old.`
           : `Could not look up ${username}'s account.`;
         deps.sendLimiter.enqueue(() =>
-          insertLiveChatMessage(senderAuth.youtube, liveChatId, message),
+          insertLiveChatMessage(senderAuth.youtube, targetChatId, message),
         );
         return;
       }
 
       case 'stream.update_info': {
-        const broadcastId = deps.poller.currentBroadcastId;
-        if (!broadcastId) {
+        const broadcastIds = deps.poller.currentBroadcastIds;
+        if (broadcastIds.length === 0) {
           log.warn('stream.update_info dropped — no active broadcast detected');
           return;
         }
-        await updateStreamInfo(deps.streamerAuth.youtube, broadcastId, {
-          title: command.payload.title as string | undefined,
-          description: command.payload.description as string | undefined,
-          categoryId: command.payload.categoryId as string | undefined,
-        });
+
+        let shortsBroadcastId: string | null = null;
+        if (deps.db) {
+          try {
+            const settings = await getDashboardSettingsRow(deps.db);
+            if (typeof settings.youtubeShortsBroadcastId === 'string') {
+              shortsBroadcastId = settings.youtubeShortsBroadcastId;
+            }
+          } catch (err) {
+            log.error('stream.update_info: failed to fetch dashboard settings', { error: err });
+          }
+        }
+
+        const baseTitle = command.payload.title as string | undefined;
+        const description = command.payload.description as string | undefined;
+        const categoryId = command.payload.categoryId as string | undefined;
+
+        for (const bId of broadcastIds) {
+          let title = baseTitle;
+          if (title !== undefined && shortsBroadcastId && bId === shortsBroadcastId) {
+            if (!title.endsWith(' [Shorts]')) {
+              title = `${title} [Shorts]`;
+            }
+          }
+          await updateStreamInfo(deps.streamerAuth.youtube, bId, {
+            title,
+            description,
+            categoryId,
+          });
+        }
         return;
       }
 
