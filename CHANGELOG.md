@@ -1,3 +1,7 @@
+### Version 0.1.24
+
+- fix: removed Streamer backlog
+
 ### Version 0.1.23
 
 - Merge pull request 'Standard chat games — duel, votekick, bingo (#31)' (#63) from feature/chat-games-duel-votekick-bingo into main
