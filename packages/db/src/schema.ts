@@ -563,6 +563,91 @@ export const quotes = pgTable('quotes', {
   addedAt: timestamp('added_at').defaultNow().notNull(),
 });
 
+// --- Raffles and polls (Tier 3 D1) ---
+
+/**
+ * Contests are intentionally not implemented yet (D2 remains undefined). Raffles and polls are
+ * separate systems from each other, with their own tables, overlays, and action steps. Both use
+ * platform+userId identity for deduplication; one entry/vote per viewer per raffle/poll.
+ */
+
+export const raffles = pgTable('raffles', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull(),
+  /** 'open' | 'closed' | 'cancelled' */
+  status: varchar('status', { length: 16 }).notNull(),
+  /** How many distinct winners to draw when the raffle closes. */
+  winnerCount: integer('winner_count').default(1).notNull(),
+  /** Multiplier applied to a subscriber/member-tier viewer's entry weight. 1 = no benefit. */
+  subMultiplier: real('sub_multiplier').default(1).notNull(),
+  /** Optional loyalty-point cost to enter; null = free. */
+  entryCost: integer('entry_cost'),
+  /** Optional auto-close duration from start; null = manual close only. */
+  durationSeconds: integer('duration_seconds'),
+  /** Computed from durationSeconds at create time; null when no auto-close. */
+  endsAt: timestamp('ends_at'),
+  startedAt: timestamp('started_at').defaultNow().notNull(),
+  endedAt: timestamp('ended_at'),
+  /** Template used for the chat + overlay winner announcement. */
+  winnerMessage: text('winner_message'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const raffleEntries = pgTable(
+  'raffle_entries',
+  {
+    id: serial('id').primaryKey(),
+    raffleId: integer('raffle_id')
+      .references(() => raffles.id, { onDelete: 'cascade' })
+      .notNull(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }),
+    /** Effective weight for this entry after sub/multiplier is applied. */
+    weight: real('weight').default(1).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('raffle_entries_raffle_user_idx').on(t.raffleId, t.platform, t.userId)],
+);
+
+export const polls = pgTable('polls', {
+  id: serial('id').primaryKey(),
+  question: text('question').notNull(),
+  /** 'open' | 'closed' | 'cancelled' */
+  status: varchar('status', { length: 16 }).notNull(),
+  /** Ordered list of answer choices. */
+  options: jsonb('options').$type<string[]>().notNull(),
+  /** Whether viewers may select more than one option; false for the MVP. */
+  allowMultiple: boolean('allow_multiple').default(false).notNull(),
+  /** Multiplier applied to a subscriber/member-tier viewer's vote weight. */
+  subMultiplier: real('sub_multiplier').default(1).notNull(),
+  durationSeconds: integer('duration_seconds'),
+  endsAt: timestamp('ends_at'),
+  startedAt: timestamp('started_at').defaultNow().notNull(),
+  endedAt: timestamp('ended_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const pollVotes = pgTable(
+  'poll_votes',
+  {
+    id: serial('id').primaryKey(),
+    pollId: integer('poll_id')
+      .references(() => polls.id, { onDelete: 'cascade' })
+      .notNull(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }),
+    /** Index into polls.options. */
+    optionIndex: integer('option_index').notNull(),
+    weight: real('weight').default(1).notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('poll_votes_poll_user_idx').on(t.pollId, t.platform, t.userId)],
+);
+
 // --- Chat games: bingo (#31) ---
 
 /** Streamer-authored pool of possible board squares — same authoring shape as quotes above. A
