@@ -6,7 +6,11 @@ import { keycloakEnabled } from '@/lib/auth/keycloak';
 import { getCurrentUserRole } from '@/lib/authz';
 import { db } from '@/lib/db';
 import { saveGeneralSettings, saveYoutubeShortsSetting } from '@/lib/settings-actions';
+import { RafflePollAliasForm } from './RafflePollAliasForm';
 import { RotateTokenButton } from './RotateTokenButton';
+
+const DEFAULT_RAFFLE_ENTER_ALIASES = ['enter'];
+const DEFAULT_POLL_VOTE_ALIASES = ['vote'];
 
 // Mirrors packages/core/src/scheduler.ts's DEFAULT_RETENTION_DAYS — duplicated rather than
 // imported since core isn't a dependency of the dashboard package (see that file's own comment
@@ -208,6 +212,24 @@ export default async function SettingsPage() {
               Save Shorts Broadcast
             </button>
           </ActionForm>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>Raffle &amp; Poll Aliases</h2>
+          </div>
+          <RafflePollAliasForm
+            raffleEnterAliases={
+              Array.isArray(config.raffleEnterAliases)
+                ? config.raffleEnterAliases.map(String)
+                : DEFAULT_RAFFLE_ENTER_ALIASES
+            }
+            pollVoteAliases={
+              Array.isArray(config.pollVoteAliases)
+                ? config.pollVoteAliases.map(String)
+                : DEFAULT_POLL_VOTE_ALIASES
+            }
+          />
         </div>
 
         <div className="section">

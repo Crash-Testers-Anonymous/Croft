@@ -97,3 +97,21 @@ export async function saveYoutubeShortsSetting(formData: FormData) {
   });
   revalidatePath(PATH);
 }
+
+function parseAliases(raw: string): string[] {
+  return raw
+    .split(/[,\s]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export async function saveRafflePollAliases(formData: FormData) {
+  await requireExactRoles(['owner']);
+  const raffleEnterAliases = parseAliases(String(formData.get('raffleEnterAliases') ?? ''));
+  const pollVoteAliases = parseAliases(String(formData.get('pollVoteAliases') ?? ''));
+  await upsertConfig({
+    raffleEnterAliases: raffleEnterAliases.length > 0 ? raffleEnterAliases : ['enter'],
+    pollVoteAliases: pollVoteAliases.length > 0 ? pollVoteAliases : ['vote'],
+  });
+  revalidatePath(PATH);
+}

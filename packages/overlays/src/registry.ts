@@ -37,6 +37,8 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'media-request': [], // driven entirely by overlay.trigger commands, not StreamEvents
   counter: [], // same — driven by counter.increment/decrement/reset action steps' overlay.trigger
   bingo: [], // same — driven entirely by game.bingo_mark/game.bingo_new's overlay.trigger pushes
+  raffle: [], // driven by raffle.create/enter/close/cancel action steps' overlay.trigger pushes
+  poll: [], // driven by poll.create/vote/close/cancel action steps' overlay.trigger pushes
   'heart-rate': ['heartrate.update'],
   'sub-train': [
     'hypetrain.begin',
@@ -91,6 +93,24 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         squares: Array.from({ length: 25 }, (_, i) =>
           i === 12 ? null : { text: `Test phrase ${i + 1}`, marked: i < 5 },
         ),
+      },
+    },
+    raffle: {
+      type: 'raffle.open',
+      data: {
+        name: 'Test Raffle',
+        winnerCount: 1,
+        entryCost: null,
+        endsAt: null,
+        entryCount: 12,
+      },
+    },
+    poll: {
+      type: 'poll.open',
+      data: {
+        question: 'What should we play?',
+        options: ['Game A', 'Game B', 'Game C'],
+        votes: [5, 2, 8],
       },
     },
     // Shows off the example overlay's alert-banner handling out of the box, rather than the
