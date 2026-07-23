@@ -5,7 +5,7 @@
  * first-party step implementations.
  */
 import type { Database } from '@streamtool/db';
-import type { Platform, UserLevel } from '@streamtool/shared';
+import type { Platform, StreamEvent, UserLevel } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import type { ConditionNode } from '../../conditions.js';
 import { publishCommand } from '../../redis.js';
@@ -104,15 +104,23 @@ export function withUpdatedPermission(tree: unknown, minLevel: UserLevel): Condi
 export async function sendChatMessage(
   publisher: Redis,
   targetPlatform: Platform | 'all' | undefined,
-  contextPlatform: Platform,
+  contextEvent: StreamEvent,
   message: string,
 ): Promise<void> {
-  const resolved = targetPlatform ?? contextPlatform;
+  const resolved = targetPlatform ?? contextEvent.platform;
   const platforms =
     resolved === 'all' ? (['twitch', 'youtube', 'tiktok'] as const) : ([resolved] as const);
   for (const platform of platforms) {
     const target = CONNECTOR_BY_PLATFORM[platform];
     if (!target) continue;
-    await publishCommand(publisher, { target, type: 'chat.send', payload: { message } });
+    const eventData = (contextEvent.data as { liveChatId?: string; broadcastId?: string }) ?? {};
+    const payload: Record<string, unknown> = { message };
+    if (platform === 'youtube' && eventData.liveChatId) {
+      payload.liveChatId = eventData.liveChatId;
+    }
+    if (platform === 'youtube' && eventData.broadcastId) {
+      payload.broadcastId = eventData.broadcastId;
+    }
+    await publishCommand(publisher, { target, type: 'chat.send', payload });
   }
 }

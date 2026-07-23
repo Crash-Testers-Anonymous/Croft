@@ -12,8 +12,14 @@ function fakeDeps(opts: {
     channels: { list: channelsList },
     liveChatMessages: { insert },
   };
+  const liveChatId = 'liveChatId' in opts ? opts.liveChatId : 'chat1';
   const deps: CommandHandlerDeps = {
-    poller: { currentLiveChatId: 'liveChatId' in opts ? opts.liveChatId : 'chat1' } as never,
+    poller: {
+      currentLiveChatId: liveChatId,
+      currentLiveChatIds: liveChatId ? [liveChatId] : [],
+      currentBroadcastId: liveChatId ? 'b1' : null,
+      currentBroadcastIds: liveChatId ? ['b1'] : [],
+    } as never,
     streamerAuth: { youtube } as never,
     botAuth: null,
     // Runs the job immediately instead of through the real token-bucket queue — the rate

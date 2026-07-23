@@ -67,7 +67,7 @@ export function registerChatSteps(deps: BuiltinStepDeps): void {
     async execute(context: ActionStepContext, params) {
       const message = String(params.message ?? '');
       const targetPlatform = params.platform as Platform | 'all' | undefined;
-      await sendChatMessage(publisher, targetPlatform, context.event.platform, message);
+      await sendChatMessage(publisher, targetPlatform, context.event, message);
       return { ok: true };
     },
   });
@@ -110,7 +110,7 @@ export function registerChatSteps(deps: BuiltinStepDeps): void {
       const commands = await listCommands(db);
       const message = formatCommandsMessage(commands);
       const targetPlatform = params.platform as Platform | 'all' | undefined;
-      await sendChatMessage(publisher, targetPlatform, context.event.platform, message);
+      await sendChatMessage(publisher, targetPlatform, context.event, message);
       return { ok: true, output: { message } };
     },
   });
@@ -124,7 +124,7 @@ export function registerChatSteps(deps: BuiltinStepDeps): void {
     schema: { type: 'object', properties: {} },
     async execute(context) {
       const reply = (message: string) =>
-        sendChatMessage(publisher, undefined, context.event.platform, message);
+        sendChatMessage(publisher, undefined, context.event, message);
       const targetUsername = (commandArgs(context.event)[0] ?? '').replace(/^@/, '');
       if (!targetUsername) {
         await reply('Usage: !permit <user>');
@@ -177,7 +177,7 @@ export function registerChatSteps(deps: BuiltinStepDeps): void {
       await sendChatMessage(
         publisher,
         undefined,
-        event.platform,
+        event,
         `${event.source.username}, links aren't allowed. A mod can !permit you to post one.`,
       );
       return { ok: true, output: { blocked: true } };

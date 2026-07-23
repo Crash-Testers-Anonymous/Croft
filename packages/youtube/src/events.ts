@@ -46,10 +46,17 @@ function resolveUserLevel(author: LiveChatMessageItem['authorDetails']): UserLev
 }
 
 /** Returns null for message types this connector intentionally doesn't emit as StreamEvents. */
-export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): UnpublishedEvent | null {
+export function mapLiveChatMessageToEvent(
+  item: LiveChatMessageItem,
+  context?: { liveChatId?: string; broadcastId?: string },
+): UnpublishedEvent | null {
   const snippet = item.snippet;
   if (!snippet?.type) return null;
   const source = sourceFrom(item);
+  const ctx = {
+    ...(context?.liveChatId ? { liveChatId: context.liveChatId } : {}),
+    ...(context?.broadcastId ? { broadcastId: context.broadcastId } : {}),
+  };
 
   switch (snippet.type) {
     case 'textMessageEvent': {
@@ -61,7 +68,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
           platform: 'youtube',
           type: 'chat.message',
           source,
-          data: { message: text, messageId: item.id, userLevel },
+          data: { message: text, messageId: item.id, userLevel, ...ctx },
           raw: item,
         };
       }
@@ -76,6 +83,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
           args: parts.slice(1),
           messageId: item.id,
           userLevel,
+          ...ctx,
         },
         raw: item,
       };
@@ -95,6 +103,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
           tier: details?.tier,
           comment: details?.userComment,
           messageId: item.id,
+          ...ctx,
         },
         raw: item,
       };
@@ -114,6 +123,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
           tier: details?.tier,
           stickerId: details?.superStickerMetadata?.stickerId,
           messageId: item.id,
+          ...ctx,
         },
         raw: item,
       };
@@ -129,6 +139,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
           memberLevel: details?.memberLevelName,
           isUpgrade: details?.isUpgrade,
           messageId: item.id,
+          ...ctx,
         },
         raw: item,
       };
@@ -145,6 +156,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
           memberMonths: details?.memberMonth,
           message: details?.userComment,
           messageId: item.id,
+          ...ctx,
         },
         raw: item,
       };
@@ -160,6 +172,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
           giftCount: details?.giftMembershipsCount,
           memberLevel: details?.giftMembershipsLevelName,
           messageId: item.id,
+          ...ctx,
         },
         raw: item,
       };
@@ -175,6 +188,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
           memberLevel: details?.memberLevelName,
           gifterChannelId: details?.gifterChannelId,
           messageId: item.id,
+          ...ctx,
         },
         raw: item,
       };
@@ -185,7 +199,7 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
         platform: 'youtube',
         type: 'message.delete',
         source,
-        data: { deletedMessageId: snippet.messageDeletedDetails?.deletedMessageId },
+        data: { deletedMessageId: snippet.messageDeletedDetails?.deletedMessageId, ...ctx },
         raw: item,
       };
     }
@@ -201,7 +215,11 @@ export function mapLiveChatMessageToEvent(item: LiveChatMessageItem): Unpublishe
           username: banned?.channelId ?? source.username,
           displayName: banned?.displayName ?? source.displayName,
         },
-        data: { banType: details?.banType, banDurationSeconds: details?.banDurationSeconds },
+        data: {
+          banType: details?.banType,
+          banDurationSeconds: details?.banDurationSeconds,
+          ...ctx,
+        },
         raw: item,
       };
     }

@@ -135,7 +135,7 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
     const banManager = new BanManager(db);
     this.banManager = banManager;
     const sendLimiter = new ChatSendLimiter();
-    this.poller = new YoutubeChatPoller(streamerAuth, publish);
+    this.poller = new YoutubeChatPoller(streamerAuth, publish, db);
 
     await banManager.recoverPending(streamerAuth);
     await this.poller.start();
@@ -146,6 +146,7 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
       botAuth,
       sendLimiter,
       banManager,
+      db,
     });
 
     this.commandsSubscriber.subscribe(COMMANDS_CHANNEL, (err) => {

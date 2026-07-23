@@ -50,7 +50,7 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
       await sendChatMessage(
         publisher,
         params.platform as Platform | 'all' | undefined,
-        context.event.platform,
+        context.event,
         `🎱 ${response}`,
       );
       return { ok: true, output: { response } };
@@ -69,7 +69,7 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
         sendChatMessage(
           publisher,
           params.platform as Platform | 'all' | undefined,
-          context.event.platform,
+          context.event,
           message,
         );
       const amount = Number(args[0]);
@@ -120,7 +120,7 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
       await sendChatMessage(
         publisher,
         params.platform as Platform | 'all' | undefined,
-        context.event.platform,
+        context.event,
         message,
       );
       return { ok: true };
@@ -140,7 +140,7 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
         sendChatMessage(
           publisher,
           params.platform as Platform | 'all' | undefined,
-          context.event.platform,
+          context.event,
           message,
         );
       const args = commandArgs(context.event);
@@ -198,7 +198,7 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
       sendChatMessage(
         publisher,
         params.platform as Platform | 'all' | undefined,
-        context.event.platform,
+        context.event,
         message,
       );
     const challenge = await takeDuelChallenge(
@@ -289,7 +289,7 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
         sendChatMessage(
           publisher,
           params.platform as Platform | 'all' | undefined,
-          context.event.platform,
+          context.event,
           message,
         );
       const args = commandArgs(context.event);
@@ -378,7 +378,7 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
         sendChatMessage(
           publisher,
           params.platform as Platform | 'all' | undefined,
-          context.event.platform,
+          context.event,
           message,
         );
       const level = (context.event.data as { userLevel?: string } | undefined)?.userLevel;
@@ -409,7 +409,7 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
         sendChatMessage(
           publisher,
           params.platform as Platform | 'all' | undefined,
-          context.event.platform,
+          context.event,
           message,
         );
       const level = (context.event.data as { userLevel?: string } | undefined)?.userLevel;

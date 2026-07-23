@@ -30,21 +30,31 @@ export function isChatEndedError(err: unknown): boolean {
 export interface ActiveBroadcast {
   id: string;
   liveChatId: string;
+  title?: string;
 }
 
-/** Finds the authenticated (streamer) channel's currently-live broadcast, if any. */
-export async function findActiveBroadcast(
+/** Finds the authenticated (streamer) channel's currently-live broadcasts (up to 10). */
+export async function findActiveBroadcasts(
   youtube: youtube_v3.Youtube,
-): Promise<ActiveBroadcast | null> {
+): Promise<ActiveBroadcast[]> {
   const res = await youtube.liveBroadcasts.list({
     part: ['snippet'],
     broadcastStatus: 'active',
     broadcastType: 'all',
-    maxResults: 1,
+    maxResults: 10,
   });
-  const item = res.data.items?.[0];
-  if (!item?.id || !item.snippet?.liveChatId) return null;
-  return { id: item.id, liveChatId: item.snippet.liveChatId };
+  const items = res.data.items ?? [];
+  const broadcasts: ActiveBroadcast[] = [];
+  for (const item of items) {
+    if (item.id && item.snippet?.liveChatId) {
+      broadcasts.push({
+        id: item.id,
+        liveChatId: item.snippet.liveChatId,
+        title: item.snippet.title ?? undefined,
+      });
+    }
+  }
+  return broadcasts;
 }
 
 // --- Live Chat messages ---
