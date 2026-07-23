@@ -50,6 +50,40 @@ export const STARTER_COMMANDS: Record<
     stepType: 'game.raid',
     label: '!raid — hype-message-only, chat-initiated',
   },
+  duel: {
+    command: 'duel',
+    stepType: 'game.duel',
+    label:
+      '!duel <user> <amount> — wager against another viewer; they have 60s to !accept/!decline',
+  },
+  accept: {
+    command: 'accept',
+    stepType: 'game.duel_accept',
+    label: '!accept — accept a pending !duel challenge against you',
+  },
+  decline: {
+    command: 'decline',
+    stepType: 'game.duel_decline',
+    label: '!decline — decline a pending !duel challenge against you',
+  },
+  votekick: {
+    command: 'votekick',
+    stepType: 'game.votekick',
+    label:
+      '!votekick <user> — everyone can vote; passing times the target out (threshold/window configurable on Settings)',
+  },
+  bingo: {
+    command: 'bingo',
+    stepType: 'game.bingo_mark',
+    label: '!bingo <n> — mod-only, marks square <n> on the shared bingo board',
+    minLevel: 'moderator',
+  },
+  bingonew: {
+    command: 'bingonew',
+    stepType: 'game.bingo_new',
+    label: '!bingonew — mod-only, draws a fresh bingo board from your configured phrase pool',
+    minLevel: 'moderator',
+  },
   uptime: {
     command: 'uptime',
     stepType: 'stream.uptime',
