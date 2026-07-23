@@ -1,3 +1,7 @@
+### Version 0.1.23
+
+- Merge pull request 'Standard chat games — duel, votekick, bingo (#31)' (#63) from feature/chat-games-duel-votekick-bingo into main
+
 ### Version 0.1.22
 
 - Merge pull request 'Dashboard users with permission levels (#30)' (#62) from feature/dashboard-user-roles into main
