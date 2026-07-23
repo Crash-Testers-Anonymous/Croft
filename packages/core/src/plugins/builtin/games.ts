@@ -433,7 +433,7 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
         await publishCommand(publisher, {
           target: 'overlays',
           type: 'overlay.trigger',
-          payload: { name: 'bingo', event: 'bingo.win' },
+          payload: { overlay: 'bingo', type: 'bingo.win', data: {} },
         });
         return { ok: true, output: { squares, bingo: true } };
       }
