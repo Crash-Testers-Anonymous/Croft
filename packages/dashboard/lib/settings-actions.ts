@@ -88,3 +88,12 @@ export async function rotatePublicApiToken() {
   revalidatePath(PATH);
   return token;
 }
+
+export async function saveYoutubeShortsSetting(formData: FormData) {
+  await requireExactRoles(['owner']);
+  const youtubeShortsBroadcastId = String(formData.get('youtubeShortsBroadcastId') ?? '').trim();
+  await upsertConfig({
+    youtubeShortsBroadcastId: youtubeShortsBroadcastId || null,
+  });
+  revalidatePath(PATH);
+}

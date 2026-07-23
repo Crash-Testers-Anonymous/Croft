@@ -38,12 +38,7 @@ export function registerCounterSteps(deps: BuiltinStepDeps): void {
       const result = await repo.adjustCounter(db, counterId, amount);
       if (!result) return { ok: true };
       await notifyCounterOverlay(counterId, result.name, result.value);
-      await sendChatMessage(
-        publisher,
-        undefined,
-        context.event.platform,
-        `${result.name}: ${result.value}`,
-      );
+      await sendChatMessage(publisher, undefined, context.event, `${result.name}: ${result.value}`);
       return { ok: true, output: result };
     },
   });
@@ -60,12 +55,7 @@ export function registerCounterSteps(deps: BuiltinStepDeps): void {
       const result = await repo.adjustCounter(db, counterId, -amount);
       if (!result) return { ok: true };
       await notifyCounterOverlay(counterId, result.name, result.value);
-      await sendChatMessage(
-        publisher,
-        undefined,
-        context.event.platform,
-        `${result.name}: ${result.value}`,
-      );
+      await sendChatMessage(publisher, undefined, context.event, `${result.name}: ${result.value}`);
       return { ok: true, output: result };
     },
   });
@@ -78,12 +68,7 @@ export function registerCounterSteps(deps: BuiltinStepDeps): void {
       const result = await repo.resetCounter(db, counterId);
       if (!result) return { ok: true };
       await notifyCounterOverlay(counterId, result.name, result.value);
-      await sendChatMessage(
-        publisher,
-        undefined,
-        context.event.platform,
-        `${result.name} reset to 0.`,
-      );
+      await sendChatMessage(publisher, undefined, context.event, `${result.name} reset to 0.`);
       return { ok: true, output: result };
     },
   });
@@ -96,7 +81,7 @@ export function registerCounterSteps(deps: BuiltinStepDeps): void {
       const counter = await repo.getCounter(db, counterId);
       const name = counter?.name ?? 'Counter';
       const value = await repo.getCounterValue(db, counterId);
-      await sendChatMessage(publisher, undefined, context.event.platform, `${name}: ${value}`);
+      await sendChatMessage(publisher, undefined, context.event, `${name}: ${value}`);
       return { ok: true, output: { name, value } };
     },
   });
