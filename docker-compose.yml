@@ -239,6 +239,10 @@ services:
       <<: *common-env
       PORT: 4007
       OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:-}
+      # Reached to merge Twitch's own clips into the clips-overlay pool (D5) — SERVICE_TOKEN
+      # (already in common-env) is the shared bearer token every service's HTTP API requires, see
+      # packages/overlays/src/twitch-client.ts.
+      TWITCH_URL: ${TWITCH_URL:-http://twitch:4001}
     ports:
       - "127.0.0.1:4007:4007"
     depends_on:
@@ -248,6 +252,7 @@ services:
         condition: service_healthy
     volumes:
       - ./packages/overlays/user:/repo/packages/overlays/user
+      - clips-data:/repo/packages/overlays/clips
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:4007/ready || exit 1"]
       interval: 10s
@@ -330,3 +335,4 @@ volumes:
   postgres-data:
   redis-data:
   sfx-data:
+  clips-data:
