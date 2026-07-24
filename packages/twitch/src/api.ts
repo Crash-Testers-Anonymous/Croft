@@ -120,6 +120,43 @@ export async function createClip(api: ApiClient, broadcasterId: string): Promise
   return { id };
 }
 
+export interface TopClip {
+  id: string;
+  url: string;
+  embedUrl: string;
+  title: string;
+  creatorDisplayName: string;
+  views: number;
+  createdAt: string;
+  thumbnailUrl: string;
+  durationSeconds: number;
+}
+
+/** Powers the clips-overlay's Twitch half (see packages/overlays/src/clips.ts) — Twitch's own
+ * Clips API is the source of truth here, nothing gets persisted locally (unlike the overlay's
+ * OTHER half, locally-uploaded clip_uploads rows), so this is a live fetch on every overlay
+ * load/refresh rather than a cached table. Twitch clips have no orientation metadata of their own
+ * (they're always cut from the broadcaster's own landscape stream) — the overlay's
+ * `?orientation=vertical` filter only ever narrows the locally-uploaded pool, never this one. */
+export async function getTopClips(
+  api: ApiClient,
+  broadcasterId: string,
+  limit: number,
+): Promise<TopClip[]> {
+  const result = await api.clips.getClipsForBroadcaster(broadcasterId, { limit });
+  return result.data.map((clip) => ({
+    id: clip.id,
+    url: clip.url,
+    embedUrl: clip.embedUrl,
+    title: clip.title,
+    creatorDisplayName: clip.creatorDisplayName,
+    views: clip.views,
+    createdAt: clip.creationDate.toISOString(),
+    thumbnailUrl: clip.thumbnailUrl,
+    durationSeconds: clip.duration,
+  }));
+}
+
 // --- Predictions / Polls (broadcaster-scoped) ---
 
 export async function createPrediction(
