@@ -108,6 +108,8 @@ persistence:
     size: 2Gi
   plugins:
     size: 512Mi
+  clips:
+    size: 5Gi
 
 # --- Per-service config ---
 # port/dockerfile are fixed by the app, not meant to be overridden; the
