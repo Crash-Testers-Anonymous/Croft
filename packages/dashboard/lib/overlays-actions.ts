@@ -27,6 +27,17 @@ export async function resetTipCup() {
   revalidatePath('/overlays');
 }
 
+export async function saveCreditsConfig(formData: FormData) {
+  await requireRole('editor');
+  await overlaysApi.post('/overlays/credits/config', {
+    topPointsCount: Number(formData.get('topPointsCount') ?? 10),
+    topChattersCount: Number(formData.get('topChattersCount') ?? 10),
+    recentSupportersCount: Number(formData.get('recentSupportersCount') ?? 15),
+    scrollSpeedPxPerSec: Number(formData.get('scrollSpeedPxPerSec') ?? 40),
+  });
+  revalidatePath('/overlays');
+}
+
 const NAME_RE = /^[a-zA-Z0-9_-]+$/;
 
 export async function createOverlayFromHtml(formData: FormData) {
