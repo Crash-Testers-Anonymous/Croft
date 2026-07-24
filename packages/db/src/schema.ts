@@ -669,3 +669,45 @@ export const bingoBoard = pgTable('bingo_board', {
   squares: jsonb('squares').$type<Array<{ text: string; marked: boolean } | null>>().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// --- Clips overlay (Tier 3 D5) ---
+
+/**
+ * Locally-uploaded clip files for the BRB/clips-filler overlay, alongside (not instead of) live
+ * Twitch clips fetched on demand from Helix (see packages/twitch/src/api.ts's getTopClips) —
+ * Twitch clips are never persisted here, only local uploads are, since Twitch's own API is
+ * already the source of truth for those and re-storing them would just be a stale cache.
+ *
+ * `orientation` is streamer-tagged at upload time, not probed from the file — this repo has no
+ * video-dimension-probing dependency (music-metadata, the one A/V lib already here, is audio-only)
+ * and pulling in ffmpeg/ffprobe just for this one field would be a heavy new native dependency for
+ * a fact the uploader already knows when they pick the file (a vertical phone-recorded highlight
+ * vs. a landscape OBS clip). The clips overlay's client-side script renders either orientation
+ * correctly regardless (object-fit: contain, centered) — this field is purely a *filter*, letting
+ * a streamer running separate horizontal/vertical OBS scenes pull only the matching pool via the
+ * overlay's `?orientation=` query param, not a rendering-correctness requirement.
+ */
+export const clipUploads = pgTable('clip_uploads', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull(),
+  filePath: text('file_path').notNull(), // filename under CLIPS_DIR — see packages/overlays/src/clips.ts
+  orientation: varchar('orientation', { length: 16 }).default('horizontal').notNull(), // 'horizontal' | 'vertical'
+  durationMs: integer('duration_ms'),
+  uploadedAt: timestamp('uploaded_at').defaultNow().notNull(),
+});
+
+// --- End-credits overlay (Tier 3 D6) ---
+
+/** Singleton config (id 1) for the end-credits overlay's tunable section sizes and scroll speed —
+ * same "id=1 singleton row" convention as tip_cup_config/bingo_board. Everything the credits
+ * overlay actually renders (all-time points leaderboard, per-session top chatters, per-session
+ * recent subs/gifts/cheers/donations) is computed live from loyalty_points/chat_messages/events
+ * at snapshot time (see packages/overlays/src/credits.ts) — this table only holds the "how many of
+ * each" / "how fast" knobs, not the credited data itself. */
+export const creditsConfig = pgTable('credits_config', {
+  id: serial('id').primaryKey(),
+  topPointsCount: integer('top_points_count').default(10).notNull(),
+  topChattersCount: integer('top_chatters_count').default(10).notNull(),
+  recentSupportersCount: integer('recent_supporters_count').default(15).notNull(),
+  scrollSpeedPxPerSec: integer('scroll_speed_px_per_sec').default(40).notNull(),
+});
