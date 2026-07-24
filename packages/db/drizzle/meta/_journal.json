@@ -1,188 +1,195 @@
 {
-	"version": "7",
-	"dialect": "postgresql",
-	"entries": [
-		{
-			"idx": 0,
-			"version": "7",
-			"when": 1785519023582,
-			"tag": "0000_swift_toad",
-			"breakpoints": true
-		},
-		{
-			"idx": 1,
-			"version": "7",
-			"when": 1785524838960,
-			"tag": "0001_next_starfox",
-			"breakpoints": true
-		},
-		{
-			"idx": 2,
-			"version": "7",
-			"when": 1785537099082,
-			"tag": "0002_green_arachne",
-			"breakpoints": true
-		},
-		{
-			"idx": 3,
-			"version": "7",
-			"when": 1785815788788,
-			"tag": "0003_fat_silhouette",
-			"breakpoints": true
-		},
-		{
-			"idx": 4,
-			"version": "7",
-			"when": 1785817303392,
-			"tag": "0004_bright_cargill",
-			"breakpoints": true
-		},
-		{
-			"idx": 5,
-			"version": "7",
-			"when": 1785817488889,
-			"tag": "0005_mute_raider",
-			"breakpoints": true
-		},
-		{
-			"idx": 6,
-			"version": "7",
-			"when": 1785817732446,
-			"tag": "0006_left_rage",
-			"breakpoints": true
-		},
-		{
-			"idx": 7,
-			"version": "7",
-			"when": 1785858825844,
-			"tag": "0007_bored_starhawk",
-			"breakpoints": true
-		},
-		{
-			"idx": 8,
-			"version": "7",
-			"when": 1785879913561,
-			"tag": "0008_broad_jack_power",
-			"breakpoints": true
-		},
-		{
-			"idx": 9,
-			"version": "7",
-			"when": 1785897468563,
-			"tag": "0009_careful_white_queen",
-			"breakpoints": true
-		},
-		{
-			"idx": 10,
-			"version": "7",
-			"when": 1785963292022,
-			"tag": "0010_furry_tyger_tiger",
-			"breakpoints": true
-		},
-		{
-			"idx": 11,
-			"version": "7",
-			"when": 1785965295223,
-			"tag": "0011_stormy_vance_astro",
-			"breakpoints": true
-		},
-		{
-			"idx": 12,
-			"version": "7",
-			"when": 1785967779695,
-			"tag": "0012_seed_starter_commands",
-			"breakpoints": true
-		},
-		{
-			"idx": 13,
-			"version": "7",
-			"when": 1785978579108,
-			"tag": "0013_seed_followage_accountage",
-			"breakpoints": true
-		},
-		{
-			"idx": 14,
-			"version": "7",
-			"when": 1785979602515,
-			"tag": "0014_seed_redeem_command",
-			"breakpoints": true
-		},
-		{
-			"idx": 15,
-			"version": "7",
-			"when": 1785980608931,
-			"tag": "0015_seed_songrequest_command",
-			"breakpoints": true
-		},
-		{
-			"idx": 16,
-			"version": "7",
-			"when": 1785981913902,
-			"tag": "0016_seed_alerts_permit_commands",
-			"breakpoints": true
-		},
-		{
-			"idx": 17,
-			"version": "7",
-			"when": 1785982254291,
-			"tag": "0017_dedupe_global_variables",
-			"breakpoints": true
-		},
-		{
-			"idx": 18,
-			"version": "7",
-			"when": 1786027948421,
-			"tag": "0018_add_counters",
-			"breakpoints": true
-		},
-		{
-			"idx": 19,
-			"version": "7",
-			"when": 1786029152155,
-			"tag": "0019_seed_command_manage",
-			"breakpoints": true
-		},
-		{
-			"idx": 20,
-			"version": "7",
-			"when": 1786035674325,
-			"tag": "0020_add_events_type_created_composite_index",
-			"breakpoints": true
-		},
-		{
-			"idx": 21,
-			"version": "7",
-			"when": 1786055302423,
-			"tag": "0021_add_user_roles",
-			"breakpoints": true
-		},
-		{
-			"idx": 22,
-			"version": "7",
-			"when": 1786057374950,
-			"tag": "0022_add_bingo_tables",
-			"breakpoints": true
-		},
-		{
-			"idx": 23,
-			"version": "7",
-			"when": 1786058143005,
-			"tag": "0023_seed_chat_games",
-			"breakpoints": true
-		},
-		{
-			"idx": 24,
-			"version": "7",
-			"when": 1786072609505,
-			"tag": "0024_add_raffle_poll_tables",
-			"breakpoints": true
-		},
-		{
-			"idx": 25,
-			"version": "7",
-			"when": 1786072643821,
-			"tag": "0025_seed_raffle_poll_commands",
-			"breakpoints": true
-		}
-	]
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1785519023582,
+      "tag": "0000_swift_toad",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1785524838960,
+      "tag": "0001_next_starfox",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1785537099082,
+      "tag": "0002_green_arachne",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1785815788788,
+      "tag": "0003_fat_silhouette",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1785817303392,
+      "tag": "0004_bright_cargill",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1785817488889,
+      "tag": "0005_mute_raider",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1785817732446,
+      "tag": "0006_left_rage",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1785858825844,
+      "tag": "0007_bored_starhawk",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1785879913561,
+      "tag": "0008_broad_jack_power",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1785897468563,
+      "tag": "0009_careful_white_queen",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1785963292022,
+      "tag": "0010_furry_tyger_tiger",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1785965295223,
+      "tag": "0011_stormy_vance_astro",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1785967779695,
+      "tag": "0012_seed_starter_commands",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1785978579108,
+      "tag": "0013_seed_followage_accountage",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1785979602515,
+      "tag": "0014_seed_redeem_command",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1785980608931,
+      "tag": "0015_seed_songrequest_command",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1785981913902,
+      "tag": "0016_seed_alerts_permit_commands",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1785982254291,
+      "tag": "0017_dedupe_global_variables",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1786027948421,
+      "tag": "0018_add_counters",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1786029152155,
+      "tag": "0019_seed_command_manage",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1786035674325,
+      "tag": "0020_add_events_type_created_composite_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1786055302423,
+      "tag": "0021_add_user_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1786057374950,
+      "tag": "0022_add_bingo_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1786058143005,
+      "tag": "0023_seed_chat_games",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1786072609505,
+      "tag": "0024_add_raffle_poll_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1786072643821,
+      "tag": "0025_seed_raffle_poll_commands",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1786121469693,
+      "tag": "0026_add_clips_and_credits_tables",
+      "breakpoints": true
+    }
+  ]
 }
