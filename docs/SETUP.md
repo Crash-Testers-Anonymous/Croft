@@ -20,6 +20,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [9. Run it — Kubernetes / Helm](#9-run-it--kubernetes--helm)
 - [10. Database migrations](#10-database-migrations)
 - [11. Built-in chat commands](#11-built-in-chat-commands)
+- [12. Clips & end-credits overlays](#12-clips--end-credits-overlays)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -436,6 +437,47 @@ A few things worth knowing:
   moderator by the connector**, not just a Twitch/YouTube badge existing in
   the abstract — this is read from the same chat event that carries the
   message, no extra API call.
+
+## 12. Clips & end-credits overlays
+
+Two content overlays, both browser-source (no chat command triggers them —
+add them as OBS/whatever Browser Sources like any other overlay from the
+Dashboard's Overlays page).
+
+**Clips (`/overlays/clips`)** — BRB filler that plays a random clip, then
+advances to another when it ends. Draws from two merged sources: your own
+Twitch clips (fetched live via Helix — nothing's stored locally for these)
+plus anything you upload yourself on the Dashboard's **Clips** page.
+Uploads support `.mp4`/`.webm`/`.mov`, up to 200MB each.
+
+Built to work for both a landscape and a vertical/Shorts-style scene without
+needing two separate overlay builds — the player always letterboxes/
+pillarboxes (never crops or stretches) regardless of the source video's
+aspect ratio. If you run separate scenes for each, tag each upload's
+orientation (horizontal/vertical) on the Clips page and point each scene's
+Browser Source at the matching filtered URL instead of the plain one:
+
+- `/overlays/clips?orientation=horizontal` — landscape uploads + all Twitch
+  clips (Twitch clips are always landscape, so they're included here but
+  never in a vertical-filtered request)
+- `/overlays/clips?orientation=vertical` — vertical-tagged uploads only
+- `/overlays/clips` (no param) — everything, regardless of orientation
+
+**End credits (`/overlays/credits`)** — a scrolling roll (SogeBot's own
+credits overlay was the reference this was modeled on) with three sections:
+an all-time points leaderboard, this stream's top chatters, and this
+stream's recent subs/gifts/cheers/donations/follows. Section sizes and
+scroll speed are configurable from the Overlays page's **End credits roll**
+section (also overridable per-Browser-Source with `?speed=<px/sec>`). The
+per-session sections need chat/event logging enabled (Settings page) to have
+anything to show — the all-time points leaderboard works regardless, since
+it reads the loyalty-points table directly rather than the opt-in chat/event
+log.
+
+Neither overlay needs any extra environment variables beyond what's already
+required for Twitch (clips) — `TWITCH_URL` defaults correctly for Docker
+Compose (`http://twitch:4001`) and only needs overriding for a non-default
+Kubernetes/Helm service name.
 
 ## Troubleshooting
 
