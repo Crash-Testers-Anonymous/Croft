@@ -9,6 +9,7 @@ import {
   registerGracefulShutdown,
 } from '@streamtool/shared';
 import { startAlertsGatePolling } from './alerts-gate.js';
+import { ensureClipsDir } from './clips.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
 import { createHttpApp } from './http.js';
@@ -83,6 +84,7 @@ async function main() {
 
   markSessionStart();
   await startUserOverlayDiscovery(db);
+  await ensureClipsDir();
   const alertsGateTimer = startAlertsGatePolling(db);
 
   const app = createHttpApp(db, eventsConsumerRedis);
