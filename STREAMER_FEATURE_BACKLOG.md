@@ -278,10 +278,22 @@ without checking in first. Numbered **D1–D8** ("design-blocked") — a
 separate range from the #-numbered tasks above since these aren't in the
 task tracker (nothing to build yet, just to decide on).
 
-- **D1** 🔲 **Cross-stream raffle overlay** + **cross-stream poll overlay** —
-  open questions: what counts as "entry" syntax per platform, how
-  weighting stacks (multiplier? extra entries?) for sub/member status,
-  fixed duration or manual start/stop, where past results live.
+- ~~**D1** Cross-stream raffle overlay + cross-stream poll overlay~~ — ✅
+  **done** (already shipped, this doc just never got updated to reflect
+  it — commit `80e4122 feat(raffles,polls): add cross-stream raffle + poll
+  overlays with dashboard UI`, same feature as item **#31**'s raffle/poll
+  half in the Tier 2 "Done this cycle" list above). All four open
+  questions resolved: entry syntax is `!enter`/`!vote <n>` (both
+  dashboard-configurable aliases, see Settings' Raffle & Poll Aliases
+  section), weighting is a per-raffle/poll sub-multiplier applied to
+  entrants with subscriber/broadcaster userLevel, duration is
+  dashboard-configurable (fixed countdown via `durationSeconds`, or manual
+  `raffle.close`/`poll.close`), and past results live on their own
+  dedicated `/raffle-poll-history` dashboard page. If picking this up
+  again for any reason, don't re-scope it — check the existing
+  implementation first (`packages/core/src/plugins/builtin/raffles.ts`,
+  `packages/overlays/src/raffles.ts`, `packages/overlays/public/overlays/
+  {raffle,poll}/`) since it's a real, live, full-stack feature already.
 - **D2** 🔲 **Contests** — undefined. Could mean a structured
   competition-with-voting, something raffle/poll-like but longer-running,
   clip contests, or something else — needs the actual definition before it
