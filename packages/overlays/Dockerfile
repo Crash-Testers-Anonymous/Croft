@@ -42,5 +42,13 @@ COPY --from=build --chown=streamtool:nodejs /repo/packages/overlays/public ./pac
 COPY --from=build --chown=streamtool:nodejs /repo/packages/overlays/user ./packages/overlays/user
 COPY --from=build --chown=streamtool:nodejs /repo/packages/overlays/package.json ./packages/overlays/
 
+# Pre-created + chowned before the clips-data named volume mounts over it — same fix
+# packages/tts/Dockerfile already applies to its sfx/audio dirs. Without this, the volume's
+# initial mountpoint is root-owned, and this container's own ensureClipsDir() mkdir call (running
+# as the unprivileged `streamtool` user below) can't write into it, let alone the clip-upload
+# route itself.
+RUN mkdir -p /repo/packages/overlays/clips \
+    && chown -R streamtool:nodejs /repo/packages/overlays/clips
+
 USER streamtool
 CMD ["node", "packages/overlays/dist/index.js"]

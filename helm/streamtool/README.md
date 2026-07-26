@@ -102,6 +102,7 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | migrationJob.resources.requests.memory | string | `"128Mi"` |  |
 | namespace | string | `"streamtool"` |  |
 | ollama.url | string | `"http://ollama:11434"` |  |
+| persistence.clips.size | string | `"5Gi"` |  |
 | persistence.overlayUser.size | string | `"1Gi"` |  |
 | persistence.plugins.size | string | `"512Mi"` |  |
 | persistence.sfx.size | string | `"2Gi"` |  |

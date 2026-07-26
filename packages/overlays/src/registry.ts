@@ -39,6 +39,8 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   bingo: [], // same — driven entirely by game.bingo_mark/game.bingo_new's overlay.trigger pushes
   raffle: [], // driven by raffle.create/enter/close/cancel action steps' overlay.trigger pushes
   poll: [], // driven by poll.create/vote/close/cancel action steps' overlay.trigger pushes
+  clips: [], // BRB filler (D5) — fetches its own pool via /overlays/clips/pool, advances client-side
+  credits: [], // end-credits roll (D6) — fetches its own snapshot via /overlays/credits/snapshot
   'heart-rate': ['heartrate.update'],
   'sub-train': [
     'hypetrain.begin',
@@ -113,6 +115,9 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         votes: [5, 2, 8],
       },
     },
+    // clips/credits have no meaningful WS test event — both overlays fetch their own state via
+    // REST on load (see clips/script.js and credits/script.js), not via a pushed StreamEvent, so
+    // test-fire just falls through to the generic test.event fallback for these two.
     // Shows off the example overlay's alert-banner handling out of the box, rather than the
     // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
     custom: { type: 'follow', data: {} },

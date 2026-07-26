@@ -12,8 +12,19 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import type { Redis } from 'ioredis';
 import multer, { MulterError } from 'multer';
 import { getBingoBoardSnapshot } from './bingo.js';
+import {
+  ALLOWED_CLIP_EXTENSIONS,
+  CLIPS_DIR,
+  clipUploadFilename,
+  createClipUpload,
+  deleteClipUpload,
+  isValidOrientation,
+  listClipUploads,
+} from './clips.js';
+import { getClipPool } from './clips-snapshot.js';
 import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } from './config.js';
 import { getCounterSnapshot } from './counters.js';
+import { getCreditsSnapshot, updateCreditsConfig } from './credits.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
 import { getPollSnapshot, getRaffleSnapshot } from './raffles.js';
 import {
@@ -130,6 +141,31 @@ const upload = multer({
     const ext = extname(file.originalname).toLowerCase();
     if (!ALLOWED_OVERLAY_EXTENSIONS.has(ext)) {
       cb(new UnsupportedOverlayFileError(`unsupported file type "${ext || '(none)'}"`));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+class UnsupportedClipFileError extends Error {}
+
+// Clips run considerably larger than a typical overlay asset (a 30-90s video clip vs. a PNG/JS
+// file), so this gets a much higher size ceiling than `upload` above — 200MB comfortably covers a
+// couple minutes of 1080p footage without inviting an accidental multi-GB upload.
+const uploadClip = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, CLIPS_DIR),
+    filename: (_req, file, cb) => cb(null, clipUploadFilename(file.originalname)),
+  }),
+  limits: { fileSize: 200 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    const ext = extname(file.originalname).toLowerCase();
+    if (!ALLOWED_CLIP_EXTENSIONS.has(ext)) {
+      cb(
+        new UnsupportedClipFileError(
+          `unsupported file type "${ext || '(none)'}" — allowed: mp4, webm, mov`,
+        ),
+      );
       return;
     }
     cb(null, true);
@@ -284,6 +320,89 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     res.json({ ok: true });
   });
 
+  // --- Clips overlay (D5) — BRB filler drawing from Twitch's own clips + locally-uploaded files ---
+
+  // `?orientation=horizontal|vertical` lets a streamer running separate landscape/vertical(Shorts)
+  // OBS scenes point each scene's browser source at only the matching upload pool — see
+  // clips-snapshot.ts's getClipPool for why Twitch clips are excluded entirely from a
+  // vertical-filtered request rather than included-but-tagged-unknown.
+  app.get('/overlays/clips/pool', async (req, res) => {
+    const orientationRaw = req.query.orientation;
+    const orientation = isValidOrientation(orientationRaw) ? orientationRaw : undefined;
+    if (orientationRaw !== undefined && !orientation) {
+      res.status(400).json({ error: 'orientation must be "horizontal" or "vertical"' });
+      return;
+    }
+    res.json(await getClipPool(db, orientation));
+  });
+
+  app.get('/overlays/clips/uploads', async (_req, res) => {
+    res.json(await listClipUploads(db));
+  });
+
+  app.post(
+    '/overlays/clips/uploads',
+    requireToken,
+    uploadClip.single('file'),
+    asyncHandler(async (req, res) => {
+      const file = req.file;
+      if (!file) {
+        res.status(400).json({ error: 'a "file" upload is required' });
+        return;
+      }
+      const orientation = isValidOrientation(req.body?.orientation) ? req.body.orientation : null;
+      if (!orientation) {
+        rmSync(join(CLIPS_DIR, file.filename), { force: true });
+        res.status(400).json({ error: 'orientation must be "horizontal" or "vertical"' });
+        return;
+      }
+      const name = String(req.body?.name ?? file.originalname).trim() || file.originalname;
+      const row = await createClipUpload(db, {
+        name,
+        filePath: file.filename,
+        orientation,
+        durationMs: null, // not probed — see schema.ts's clipUploads comment
+      });
+      res.status(201).json(row);
+    }),
+  );
+
+  app.delete(
+    '/overlays/clips/uploads/:id',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id)) {
+        res.status(400).json({ error: 'id must be an integer' });
+        return;
+      }
+      const deleted = await deleteClipUpload(db, id);
+      if (!deleted) return res.status(404).json({ error: 'not found' });
+      res.status(204).end();
+    }),
+  );
+
+  // --- End-credits overlay (D6) — all-time points leaderboard + per-session recap ---
+
+  app.get('/overlays/credits/snapshot', async (_req, res) => {
+    res.json(await getCreditsSnapshot(db));
+  });
+
+  app.post('/overlays/credits/config', requireToken, async (req, res) => {
+    const body = req.body ?? {};
+    const patch: Record<string, number> = {};
+    for (const key of [
+      'topPointsCount',
+      'topChattersCount',
+      'recentSupportersCount',
+      'scrollSpeedPxPerSec',
+    ] as const) {
+      const value = Number(body[key]);
+      if (Number.isFinite(value) && value > 0) patch[key] = Math.floor(value);
+    }
+    res.json(await updateCreditsConfig(db, patch));
+  });
+
   // --- User overlays: /overlays/user/<name>[/<asset>] ---
   // Discovery (discovery.ts) owns every write to the `overlays` table's user rows —
   // this route only ever reads the in-memory registry it maintains.
@@ -391,17 +510,39 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     });
   });
 
+  // Static-serves locally-uploaded clip video files — public (no requireToken), same rationale as
+  // tts's /audio/ and /sfx-files/ routes: whatever renders this (the clips overlay's own <video>
+  // element, in a browser source with no way to attach a Bearer header) fetches it directly.
+  // Filenames are server-generated UUIDs (see clips.ts's clipUploadFilename), not user input, but
+  // this still rejects a path-traversal attempt defensively rather than trusting that invariant.
+  app.get('/overlays/clips/files/:filename', (req, res) => {
+    const { filename } = req.params;
+    if (!/^[a-zA-Z0-9_.-]+$/.test(filename) || filename.includes('..')) {
+      return res.status(400).send('invalid filename');
+    }
+    res.sendFile(join(CLIPS_DIR, filename), (err) => {
+      if (err) res.status(404).send('clip not found');
+    });
+  });
+
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled
   // rejection from any route above would terminate the process (see packages/twitch/src/http.ts).
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof InvalidOverlayNameError) {
       return res.status(400).json({ error: err.message });
     }
     if (err instanceof UnsupportedOverlayFileError) {
       return res.status(415).json({ error: err.message });
     }
+    if (err instanceof UnsupportedClipFileError) {
+      return res.status(415).json({ error: err.message });
+    }
     if (err instanceof MulterError && err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(413).json({ error: 'a file exceeds the 10MB overlay upload limit' });
+      return res.status(413).json({
+        error: req.path?.startsWith('/overlays/clips/')
+          ? 'a file exceeds the 200MB clip upload limit'
+          : 'a file exceeds the 10MB overlay upload limit',
+      });
     }
     log.error('http request failed', { error: err });
     if (!res.headersSent) {

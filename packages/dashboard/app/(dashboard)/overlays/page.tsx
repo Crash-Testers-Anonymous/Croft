@@ -4,6 +4,7 @@ import {
   createOverlayFromHtml,
   deleteUserOverlay,
   resetTipCup,
+  saveCreditsConfig,
   saveTipCupConfig,
   uploadOverlayFiles,
 } from '@/lib/overlays-actions';
@@ -28,11 +29,18 @@ interface TipCupTotal {
   unitLabel: string;
   periodKey: string;
 }
+interface CreditsConfig {
+  topPointsCount: number;
+  topChattersCount: number;
+  recentSupportersCount: number;
+  scrollSpeedPxPerSec: number;
+}
 
 export default async function OverlaysPage() {
   let overlays: OverlayEntry[] = [];
   let tipCupConfig: TipCupConfig | null = null;
   let tipCupTotal: TipCupTotal | null = null;
+  let creditsConfig: CreditsConfig | null = null;
   let error: string | null = null;
 
   try {
@@ -41,6 +49,10 @@ export default async function OverlaysPage() {
       overlaysApi.get<TipCupConfig>('/overlays/tip-cup/config'),
       overlaysApi.get<TipCupTotal>('/overlays/tip-cup/total'),
     ]);
+    const creditsSnapshot = await overlaysApi.get<{ config: CreditsConfig }>(
+      '/overlays/credits/snapshot',
+    );
+    creditsConfig = creditsSnapshot.config;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Could not reach the overlays service.';
   }
@@ -394,6 +406,68 @@ export default async function OverlaysPage() {
                 <div className="hint">
                   e.g. {'{"bits": 0.01, "superchat": 1}'} — units converted to unitLabel before
                   adding to the total
+                </div>
+              </div>
+              <button type="submit" className="btn primary">
+                Save
+              </button>
+            </ActionForm>
+          ) : null}
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>End credits roll</h2>
+          </div>
+          <p className="hint" style={{ marginBottom: 12 }}>
+            All-time points leaderboard, top chatters this stream, and recent
+            subs/gifts/cheers/donations/follows — see the <code>/overlays/credits</code> browser
+            source. Add clip files under Clips (BRB) if you want a filler video too.
+          </p>
+          {creditsConfig ? (
+            <ActionForm action={saveCreditsConfig} className="form-card">
+              <div className="field-row">
+                <div className="field">
+                  <label htmlFor="f6_TopPoints">All-time points shown</label>
+                  <input
+                    id="f6_TopPoints"
+                    name="topPointsCount"
+                    type="number"
+                    min={1}
+                    defaultValue={creditsConfig.topPointsCount}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="f7_TopChatters">Top chatters shown</label>
+                  <input
+                    id="f7_TopChatters"
+                    name="topChattersCount"
+                    type="number"
+                    min={1}
+                    defaultValue={creditsConfig.topChattersCount}
+                  />
+                </div>
+              </div>
+              <div className="field-row">
+                <div className="field">
+                  <label htmlFor="f8_RecentSupporters">Recent supporters shown</label>
+                  <input
+                    id="f8_RecentSupporters"
+                    name="recentSupportersCount"
+                    type="number"
+                    min={1}
+                    defaultValue={creditsConfig.recentSupportersCount}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="f9_ScrollSpeed">Scroll speed (px/sec)</label>
+                  <input
+                    id="f9_ScrollSpeed"
+                    name="scrollSpeedPxPerSec"
+                    type="number"
+                    min={1}
+                    defaultValue={creditsConfig.scrollSpeedPxPerSec}
+                  />
                 </div>
               </div>
               <button type="submit" className="btn primary">
