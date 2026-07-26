@@ -38,6 +38,21 @@ export function createHttpApp(deps: HttpDeps): Express {
   // functional against Postgres, same as the "HTTP API still serving" behavior in index.ts.
   app.get('/ready', createReadinessHandler([{ name: 'postgres', check: () => pingDb() }]));
 
+  // Consumed by the overlays service (see packages/overlays/src/clips.ts) to merge Twitch's own
+  // clips into the BRB clips-overlay pool alongside locally-uploaded files. No orientation filter
+  // here — Twitch clips are always cut from the broadcaster's own landscape stream, so there's
+  // nothing to filter; the overlay-side orientation filter only ever applies to the uploaded half.
+  app.get(
+    '/clips',
+    asyncHandler(async (req, res) => {
+      if (!deps.api) return res.status(409).json({ error: 'streamer account not connected' });
+      const limitRaw = Number(req.query.limit);
+      const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 100) : 20;
+      const clips = await api.getTopClips(deps.api, deps.broadcasterId, limit);
+      res.json(clips);
+    }),
+  );
+
   app.get(
     '/rewards',
     asyncHandler(async (_req, res) => {
