@@ -106,6 +106,7 @@ const getNavGroupsUncached = async (): Promise<NavGroup[]> => {
         { href: '/raffles', label: 'Raffles', icon: 'rewards' },
         { href: '/polls', label: 'Polls', icon: 'analytics' },
         { href: '/raffle-poll-history', label: 'Raffle / Poll History', icon: 'chatlog' },
+        { href: '/automod', label: 'Auto-Moderation', icon: 'settings' },
         { href: '/chatlog', label: 'Chat Log', icon: 'chatlog' },
         { href: '/analytics', label: 'Analytics / Recap', icon: 'analytics' },
       ],

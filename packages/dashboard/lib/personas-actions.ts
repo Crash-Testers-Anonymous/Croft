@@ -17,6 +17,21 @@ function parseJsonField(raw: string | null, fallback: Record<string, unknown> = 
   }
 }
 
+/** The moderationAssist checkbox is a dedicated, deliberate control on top of the raw
+ * triggerConfig JSON textarea (not a replacement for it) — a real automod feature ("let an LLM
+ * decide whether to flag/delete/timeout a viewer's message") deserves a clear on/off switch a
+ * streamer can see and toggle without editing JSON, even though the underlying persisted shape is
+ * still just `triggerConfig.moderationAssist: boolean` (see packages/ai/src/triggers.ts's
+ * isModerationAssistEnabled). The checkbox always wins over whatever the textarea itself
+ * contains for this one key — same "the explicit form field is the source of truth" precedent as
+ * every other typed field on this form overriding what a hand-edited JSON blob might also claim. */
+function withModerationAssist(
+  config: Record<string, unknown>,
+  formData: FormData,
+): Record<string, unknown> {
+  return { ...config, moderationAssist: formData.get('moderationAssist') === 'on' };
+}
+
 export async function createPersona(formData: FormData) {
   await requireRole('editor');
   const name = String(formData.get('name') ?? '').trim();
@@ -34,7 +49,10 @@ export async function createPersona(formData: FormData) {
       avatarUrl: String(formData.get('avatarUrl') ?? '').trim() || null,
       memoryScope: String(formData.get('memoryScope') ?? 'session'),
       cooldownMs: Number(formData.get('cooldownMs') ?? 0),
-      triggerConfig: parseJsonField(String(formData.get('triggerConfig') ?? '')),
+      triggerConfig: withModerationAssist(
+        parseJsonField(String(formData.get('triggerConfig') ?? '')),
+        formData,
+      ),
       moodModifiers: parseJsonField(String(formData.get('moodModifiers') ?? '')),
       enabled: true,
     });
@@ -52,7 +70,10 @@ export async function updatePersona(id: number, formData: FormData) {
       avatarUrl: String(formData.get('avatarUrl') ?? '').trim() || null,
       memoryScope: String(formData.get('memoryScope') ?? 'session'),
       cooldownMs: Number(formData.get('cooldownMs') ?? 0),
-      triggerConfig: parseJsonField(String(formData.get('triggerConfig') ?? '')),
+      triggerConfig: withModerationAssist(
+        parseJsonField(String(formData.get('triggerConfig') ?? '')),
+        formData,
+      ),
       moodModifiers: parseJsonField(String(formData.get('moodModifiers') ?? '')),
       updatedAt: new Date(),
     })

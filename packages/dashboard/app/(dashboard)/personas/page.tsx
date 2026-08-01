@@ -101,6 +101,15 @@ export default async function PersonasPage() {
                 />
               </div>
             </div>
+            <div className="field" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input id="f9_ModAssist" name="moderationAssist" type="checkbox" />
+              <label htmlFor="f9_ModAssist" style={{ marginBottom: 0 }}>
+                AI-assisted moderation — run this persona as a chat-message classifier that flags
+                rule-breaking messages (see Auto-Moderation page for what happens with a flag). Off
+                by default; only enable for a persona you&apos;ve written a real moderation-policy
+                system prompt for.
+              </label>
+            </div>
             <button type="submit" className="btn primary">
               Create
             </button>
@@ -206,6 +215,20 @@ export default async function PersonasPage() {
                       className="mono"
                       defaultValue={JSON.stringify(p.moodModifiers ?? {})}
                     />
+                  </div>
+                  <div className="field" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      id={`f16_ModAssist_${p.id}`}
+                      name="moderationAssist"
+                      type="checkbox"
+                      defaultChecked={
+                        (p.triggerConfig as { moderationAssist?: boolean } | null)
+                          ?.moderationAssist === true
+                      }
+                    />
+                    <label htmlFor={`f16_ModAssist_${p.id}`} style={{ marginBottom: 0 }}>
+                      AI-assisted moderation (flags rule-breaking chat messages)
+                    </label>
                   </div>
                   <button type="submit" className="btn">
                     Save
