@@ -711,3 +711,41 @@ export const creditsConfig = pgTable('credits_config', {
   recentSupportersCount: integer('recent_supporters_count').default(15).notNull(),
   scrollSpeedPxPerSec: integer('scroll_speed_px_per_sec').default(40).notNull(),
 });
+
+// --- Auto-moderation rule engine (Tier 3 D3) ---
+
+/**
+ * The general rule engine on top of `chat.link_guard` (bare-URL detection only, seeded via
+ * migration 0016 as part of `!permit` — kept separate, not folded into this table, since it fires
+ * unconditionally on every chat.message rather than being one row here a streamer can disable).
+ * Every enabled row is evaluated against every chat.message by `automod.check` (see
+ * packages/core/src/plugins/builtin/automod.ts) — one table for every rule *type* rather than a
+ * table-per-type (word list, symbol-spam, color-spam) since all three share the exact same
+ * shape (a pattern/threshold, an action, an exemption level, enabled/disabled) and a streamer
+ * managing them (dashboard page + `!automod` chat commands, per the 2026-08-06 design Q&A) wants
+ * one unified list, not three separate CRUD surfaces.
+ */
+export const automodRules = pgTable('automod_rules', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull(),
+  ruleType: varchar('rule_type', { length: 32 }).notNull(), // 'word' | 'symbol_spam' | 'color_spam'
+  // 'word': a literal word/phrase to match (case-insensitive substring). 'symbol_spam'/
+  // 'color_spam': unused — those two rule types read `threshold` instead; pattern is null.
+  pattern: text('pattern'),
+  // 'symbol_spam': max fraction (0-1) of non-alphanumeric characters allowed before a message
+  // trips the rule. 'color_spam': max fraction of the message that may be a Twitch color-code
+  // control sequence / cheermote-style repeated character run. Unused ('null') for 'word' rules.
+  threshold: real('threshold'),
+  action: varchar('action', { length: 16 }).default('warn').notNull(), // 'warn' | 'delete' | 'timeout'
+  // Only meaningful when action = 'timeout' — mirrors game.votekick's own timeoutSeconds config
+  // field naming (repo/settings.ts's getVotekickSettings) for consistency across this codebase's
+  // two mod.timeout-dispatching features.
+  timeoutSeconds: integer('timeout_seconds').default(600).notNull(),
+  // Below this UserLevel, a rule doesn't apply — 'everyone' means it applies to all non-mod/
+  // broadcaster chatters (same floor chat.link_guard already uses), 'subscriber' means subs/VIPs/
+  // mods/broadcaster are all exempt, etc. Stored as UserLevel's string values directly (varchar,
+  // matching this codebase's existing enum-as-varchar convention — see users.role's own comment).
+  exemptAtLevel: varchar('exempt_at_level', { length: 16 }).default('moderator').notNull(),
+  enabled: boolean('enabled').default(true).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
