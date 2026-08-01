@@ -289,11 +289,21 @@ places.
 
 ## Tier 3 — needs a design pass or explicit input before code makes sense
 
-None of these have changed since the original dump — still all blocked on
-a design conversation, not on available dev time. Don't start building
-without checking in first. Numbered **D1–D8** ("design-blocked") — a
-separate range from the #-numbered tasks above since these aren't in the
-task tracker (nothing to build yet, just to decide on).
+**Correction, 2026-08-07**: the line below ("none of these have changed...
+still all blocked") was WRONG and stayed wrong for a while — a separate
+opencode session on 2026-08-06 (titled "Principal Engineer Review of
+Streaming Platform," session id `ses_028107c45ffecStBFQ2qTdygfv`, recovered
+from opencode's local SQLite session store since it was never exported to
+BookStack or back to this file) actually ran a full Q&A pass on every
+D1–D8 item and got real answers for all of them except D2. Those answers
+just never made it into this file or into a BookStack spec before that
+session ended — so a fresh read of this doc looked like nothing had been
+decided, when in fact D3/D4/D7/D8's answers below have been sitting
+unused since 2026-08-06. D1/D5/D6 have since been built (see above) —
+D2/D3/D4/D7/D8 are still open, but **already scoped, not still needing a
+conversation** — go straight to writing a BookStack spec (or building
+directly, for D7 which needs no new backend) instead of re-running the
+Q&A.
 
 - ~~**D1** Cross-stream raffle overlay + cross-stream poll overlay~~ — ✅
   **done** (already shipped, this doc just never got updated to reflect
@@ -314,21 +324,52 @@ task tracker (nothing to build yet, just to decide on).
 - **D2** 🔲 **Contests** — undefined. Could mean a structured
   competition-with-voting, something raffle/poll-like but longer-running,
   clip contests, or something else — needs the actual definition before it
-  can even be scoped.
-- **D3** 🔲 **Auto-moderation** (links/colors/symbols/forbidden words +
-  OpenAI-assisted evasion/spam detection, fully configurable) — a real
-  subsystem: rule engine, moderation-action pipeline (warn/timeout/delete
-  per rule), config UI, an AI-assisted layer needing its own
-  false-positive/latency/cost tradeoffs. **Note**: this session shipped a
-  narrow, deliberately-scoped slice of this already — `chat.link_guard`
-  (see "Done this cycle" below) handles bare-URL detection only, as part
-  of the `!permit` feature. Don't confuse that with this full item; this
-  one is the general rule engine, still fully open.
-- **D4** 🔲 **Game queue system** — join queue, dashboard view, bring-in-next +
-  remove-user commands, on-screen overlay. Needs a data model (new
-  entity), a command set, an overlay, a dashboard panel. Open question:
-  one global queue, or per-session, and does position persist across
-  stream sessions?
+  can even be scoped. Confirmed still parked as of the 2026-08-06 Q&A
+  session (session title "Principal Engineer Review of Streaming
+  Platform") — user explicitly said they'd forgotten their own original
+  intent for this one, so it stays undefined; not blocking anything else.
+- **D3** 🔲 **Auto-moderation** — **already fully scoped via Q&A on
+  2026-08-06**, just never written up as a design doc or acted on before
+  this doc was updated (2026-08-07) — the answers below were sitting only
+  in that session's transcript, not here, which is why this item looked
+  "still fully open" to a fresh read of this file. Don't re-ask these
+  questions; write the BookStack spec from what's already decided, or
+  build directly if the shape below is unambiguous enough to skip that
+  step:
+  - Rule-based at launch: forbidden words, symbol/color spam, on top of
+    the bare-URL detection `chat.link_guard` already provides (see #3
+    below — don't confuse the two).
+  - AI-assisted evasion detection is a real, in-scope feature, not a
+    someday-maybe — build the hook now, **default OFF** (a config toggle,
+    not a stub).
+  - Per-rule configurable action: warn / delete / timeout (not a single
+    fixed action for every rule).
+  - Exemption is by permission tier — mod / VIP / subscriber / everyone,
+    richer than a flat "mods are exempt, everyone else isn't."
+  - Configuration surface is **both** a new dashboard page **and** chat
+    commands — chat-command management is mod-only, same pattern as the
+    existing `!command` add/edit/remove system.
+  - The permission-tier logic governs two separate things, not one: who's
+    *exempt* from a rule, and who's allowed to *configure* auto-mod at
+    all (i.e. run the mod-only chat commands) — confirm both angles are
+    covered when this gets built, not just the exemption half.
+- **D4** 🔲 **Game queue system** — **already fully scoped via Q&A on
+  2026-08-06**, same "never written up" gap as D3 above:
+  - This is a **viewer** queue (e.g. "who's up next to play with the
+    streamer" / a co-op queue), not a media/media-request queue — don't
+    confuse it with the existing song-request queue.
+  - **Persistent by default** across stream sessions (position survives a
+    restart/reconnect), **with a manual clear button** available (owner/
+    editor/mod, matching this repo's usual authz split) for when the
+    streamer wants to wipe it and start fresh.
+  - Join via `!queue`/`!join` in chat.
+  - Max queue size is **configurable, not uncapped**.
+  - Add a `!position` chat command so a viewer can check their own spot
+    without asking in chat.
+  - Still needs: a data model (new entity — `game_queue`/`game_queue_entries`-shaped,
+    following the raffle/poll table pattern), a dashboard panel
+    (view/reorder/remove/bring-in-next, matching the raffles page's
+    shape), and an overlay (on-screen "up next" display).
 - ~~**D5** Clips overlay~~ — ✅ **done** (see "Also shipped 2026-08-07,
   session 2" above). Decision made: both sources merged (Twitch's own
   Clips API + a locally-uploaded set), plus horizontal/vertical support
@@ -336,25 +377,70 @@ task tracker (nothing to build yet, just to decide on).
   anticipated needing until asked directly — worth noting for future D-items
   here: check whether an item has an unstated "does this need to work for
   both landscape and vertical/Shorts streaming" dimension before building.
+  **Discrepancy worth knowing about**: this same item was ALSO scoped via
+  Q&A on 2026-08-06 (a separate, earlier session), and that transcript's
+  answer was more specific than what got built — it ties the vertical/
+  horizontal split to *two separate overlay variants*, and connects
+  "vertical" to the YouTube multi-broadcast Shorts concept specifically
+  (spec id 530), not just "a portrait video happens to exist." What
+  actually shipped is *one* overlay with a single `?orientation=` query
+  param instead of two separate overlay builds — functionally covers the
+  same need (a streamer can still point separate landscape/vertical
+  scenes at different filtered URLs), but isn't literally what was
+  scoped on 2026-08-06. Not urgent to redo — flagging so a future session
+  doesn't get confused finding two different-sounding decisions for the
+  same item.
 - ~~**D6** End credits overlay~~ — ✅ **done** (see "Also shipped
   2026-08-07, session 2" above). Decision made: "ranked" = both points
   (all-time) and per-session activity (top chatters + recent
   subs/gifts/cheers/donations/follows), not an either/or — modeled
   directly on SogeBot's own credits overlay shape rather than inventing a
   new one.
-- **D7** 🔲 **Timers section** — "an easy spot for timers to run... over the
-  actions but have it able to call the actions if wanted." Sounds like a
-  new first-class entity (like Commands got) rather than folding into
-  existing triggers — check how it should relate to the existing
-  timer/scheduled-trigger system already on Actions (`triggerType:
-  'timer'`, see `packages/core/src/scheduler.ts`) before building a
-  parallel one.
-- **D8** 🔲 **Chat overlay redesign**: per-message platform badge, a horizontal
-  layout option, 7TV/BTTV/FFZ emote rendering (target shape referenced:
-  github.com/izzy/stream-chat). Platform badge + horizontal layout are
-  contained; the third-party emote services are the real scope-driver
-  (each is its own API + caching + rate limits) — confirm whether all
-  three are wanted or just one before building.
+  **Discrepancy worth knowing about, same as D5 above**: the 2026-08-06
+  session scoped this differently and more narrowly — *exactly two*
+  sections (Top 10 all-time points, Top 10 this-session chatters by
+  message count — no recent-supporters section at all), explicitly
+  "combined across all connected platforms/broadcasts" per that session's
+  multi-broadcast framing. What shipped 2026-08-07 has three sections
+  (added recent subs/gifts/cheers/donations/follows) based on a fresh,
+  separate confirmation that the fuller SogeBot-style shape was wanted —
+  a legitimate scope change, not an error, but worth knowing the original
+  2026-08-06 answer was narrower if this ever needs reconciling.
+- **D7** 🔲 **Timers section** — **already fully scoped via Q&A on
+  2026-08-06**, same "never written up" gap as D3/D4 above. Confirmed via
+  actual code read that the mechanism already exists — this is **UI-only
+  work, no new backend**:
+  - A "timer trigger" already exists (`triggerType: 'timer'`,
+    `intervalMs`/`cronExpr`, backed by `scheduledTriggers`,
+    `packages/core/src/scheduler.ts`, wired via `packages/core/src/http.ts`)
+    — it's just buried as one dropdown field inside each Action's own
+    edit form (`packages/dashboard/app/(dashboard)/actions/[id]/page.tsx`),
+    with no dedicated place to see every timer across every action at a
+    glance.
+  - The actual ask: a new dedicated **Timers** dashboard page listing
+    every timer-triggered action across the whole install in one place —
+    same underlying `scheduledTriggers` mechanism, genuinely just a
+    better surface for something that already works. Don't build a
+    parallel timer system; this is a read/manage view over the existing
+    one (plus maybe create/edit convenience, TBD at implementation time).
+- **D8** 🔲 **Chat overlay redesign** — **already fully scoped via Q&A on
+  2026-08-06**, same "never written up" gap as D3/D4/D7 above:
+  - Per-message platform badge (small icon per message) — confirmed,
+    contained, no open questions.
+  - **All three** emote services — 7TV **and** BTTV **and** FFZ, not
+    "pick one." This is the real scope-driver (each is its own API +
+    caching + rate limits, per the original framing) — confirmed as
+    wanted in full, not narrowed down.
+  - Horizontal layout is a **new, separate overlay** — not a toggle/query
+    param on the existing `chat-box` overlay. A streamer switches between
+    the two by using a different Browser Source URL, same pattern as
+    picking `?orientation=` on the new clips overlay but as two distinct
+    overlay names instead of one overlay with a param (worth noting since
+    D5 went the "one overlay, query param" route instead — these two
+    items ended up with different shapes for a similar-sounding "pick a
+    layout variant" need; not necessarily wrong for either, just
+    inconsistent, worth a conscious choice next time rather than
+    defaulting to whichever pattern was built most recently).
 
 ---
 
