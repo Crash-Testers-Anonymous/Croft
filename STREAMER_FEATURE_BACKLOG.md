@@ -92,6 +92,15 @@ are now removed from it). Branch `feature/clips-and-credits-overlays`.
   `REST-API-Reference.md` / `Environment-Variables.md` /
   `Helm-Values-Reference.md`.
 
+**Also shipped 2026-08-07, session 3 — D3 (auto-moderation)**: full detail
+in the Tier 3 D3 entry below (now crossed off) — rule engine
+(`automod_rules` table, `automod.check`/`automod.manage` action steps,
+new `/automod` dashboard page, `!automod` chat command) plus surfacing
+the AI-assisted moderation toggle that already existed but had no
+dashboard UI. Docs: `docs/SETUP.md` new §13, Forgejo wiki's new
+`Auto-Moderation.md` page (linked from `Built-in-Chat-Commands.md` and
+`AI-Personas.md`).
+
 **Also shipped 2026-08-07, session 1** — YouTube connector multi-broadcast support
 (BookStack spec: Specs book, page id 530). Branch `feature/youtube-multi-broadcast`,
 commit `b9c1b18`. Summary: `YoutubeChatPoller` now manages a
@@ -328,31 +337,44 @@ Q&A.
   session (session title "Principal Engineer Review of Streaming
   Platform") — user explicitly said they'd forgotten their own original
   intent for this one, so it stays undefined; not blocking anything else.
-- **D3** 🔲 **Auto-moderation** — **already fully scoped via Q&A on
-  2026-08-06**, just never written up as a design doc or acted on before
-  this doc was updated (2026-08-07) — the answers below were sitting only
-  in that session's transcript, not here, which is why this item looked
-  "still fully open" to a fresh read of this file. Don't re-ask these
-  questions; write the BookStack spec from what's already decided, or
-  build directly if the shape below is unambiguous enough to skip that
-  step:
-  - Rule-based at launch: forbidden words, symbol/color spam, on top of
-    the bare-URL detection `chat.link_guard` already provides (see #3
-    below — don't confuse the two).
-  - AI-assisted evasion detection is a real, in-scope feature, not a
-    someday-maybe — build the hook now, **default OFF** (a config toggle,
-    not a stub).
-  - Per-rule configurable action: warn / delete / timeout (not a single
-    fixed action for every rule).
-  - Exemption is by permission tier — mod / VIP / subscriber / everyone,
-    richer than a flat "mods are exempt, everyone else isn't."
-  - Configuration surface is **both** a new dashboard page **and** chat
-    commands — chat-command management is mod-only, same pattern as the
-    existing `!command` add/edit/remove system.
-  - The permission-tier logic governs two separate things, not one: who's
-    *exempt* from a rule, and who's allowed to *configure* auto-mod at
-    all (i.e. run the mod-only chat commands) — confirm both angles are
-    covered when this gets built, not just the exemption half.
+- ~~**D3** Auto-moderation~~ — ✅ **done** as of 2026-08-07. Built exactly
+  to the 2026-08-06 Q&A scope below, no re-scoping needed:
+  - Rule engine: one table (`automod_rules`) covers all three rule types
+    (word/symbol_spam/color_spam) — see `packages/db/src/schema.ts`'s own
+    comment for why one table, not three. Per-rule action
+    (warn/delete/timeout), per-rule exemption tier (everyone through
+    moderator — broadcaster is unconditionally exempt regardless of a
+    rule's own setting), evaluated first-match-wins in creation order.
+    New `packages/core/src/plugins/builtin/automod.ts` (`automod.check`,
+    fires on every `chat.message`, seeded via migration same as
+    `chat.link_guard`) + `packages/core/src/repo/automod.ts` (CRUD + a
+    short-TTL enabled-rules cache, since this runs on the hottest event
+    type in the system).
+  - Chat-command management: `!automod add|remove|list|enable|disable`
+    (mod-only) — `automod.manage`, same shape as `command.manage.ts`.
+  - Dashboard management: new `/automod` page (create/list/toggle/delete),
+    same CRUD-table pattern as Rewards/Bingo.
+  - AI-assisted evasion detection — **already existed before this work**
+    (`packages/ai/src/moderation.ts`'s `runModerationAssist`, per-persona
+    `triggerConfig.moderationAssist` toggle, default off, publishes
+    `moderation.flag` for a streamer's own Action to act on) — this item's
+    real gap was that the toggle had **no dashboard UI** at all, only
+    reachable by hand-editing a persona's raw `triggerConfig` JSON. Fixed:
+    a dedicated checkbox added to the Personas page
+    (`packages/dashboard/lib/personas-actions.ts`'s `withModerationAssist`),
+    which always wins over whatever the JSON textarea itself claims for
+    that one key.
+  - Live-verified end-to-end against the real running stack: inserted a
+    real `timeout`-action word rule, published a real `chat.message`
+    through Redis containing the forbidden word, confirmed `core`
+    dispatched real `mod.delete_message` + `mod.timeout` + `chat.send`
+    OutboundCommands to `twitch` in the correct order with the correct
+    payloads (Twitch's API correctly 404/400'd on the fake test message/
+    user IDs used — proves the dispatch path is real and correct, not
+    that the fake IDs happened to exist). Also verified: a moderator
+    posting the same forbidden word triggers nothing (exemption works),
+    and `!automod add` via a real chat.command event actually persists a
+    new row to `automod_rules`.
 - **D4** 🔲 **Game queue system** — **already fully scoped via Q&A on
   2026-08-06**, same "never written up" gap as D3 above:
   - This is a **viewer** queue (e.g. "who's up next to play with the
