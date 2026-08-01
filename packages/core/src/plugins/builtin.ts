@@ -14,6 +14,7 @@
  * change to the public shape of `registerBuiltinSteps({ db, publisher, wsBroadcast })`.
  */
 
+import { registerAutomodSteps } from './builtin/automod.js';
 import { formatCommandsMessage, registerChatSteps } from './builtin/chat.js';
 import { registerCommandManageStep } from './builtin/command-manage.js';
 import { registerCounterSteps } from './builtin/counters.js';
@@ -35,6 +36,7 @@ export { formatCommandsMessage };
 
 export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerChatSteps(deps);
+  registerAutomodSteps(deps);
   registerVariableSteps(deps);
   registerCounterSteps(deps);
   registerLoyaltySteps(deps);

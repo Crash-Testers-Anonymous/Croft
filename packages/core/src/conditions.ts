@@ -27,7 +27,11 @@ export type ConditionNode =
 
 const MAX_REGEX_INPUT_LENGTH = 300;
 
-const USER_LEVEL_RANK: Record<UserLevel, number> = {
+/** Exported for reuse outside condition-tree evaluation — e.g. automod.ts's exemption-tier check
+ * needs the exact same "is this UserLevel at least as privileged as X" comparison this file
+ * already implements for the `userLevel` clause, and duplicating the rank table would risk the
+ * two definitions drifting apart. */
+export const USER_LEVEL_RANK: Record<UserLevel, number> = {
   everyone: 0,
   follower: 1,
   subscriber: 2,
