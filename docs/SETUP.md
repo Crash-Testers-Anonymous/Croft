@@ -21,6 +21,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [10. Database migrations](#10-database-migrations)
 - [11. Built-in chat commands](#11-built-in-chat-commands)
 - [12. Clips & end-credits overlays](#12-clips--end-credits-overlays)
+- [13. Auto-moderation](#13-auto-moderation)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -408,6 +409,7 @@ the Commands page's **Starter commands** section.
 | `!skipsong` | **mod-only**, not auto-seeded | Skips whatever's currently playing (song, TTS line, or SFX) — add it yourself via the Actions/Commands page with a moderator-or-higher trigger, since every one-click starter command defaults to everyone-permission |
 | `!alerts on` / `!alerts off` | **mod-only** | Mutes/unmutes the alert-box overlay's popups & FX on the fly, without disconnecting the overlay |
 | `!permit <user>` | **mod-only** | Grants that viewer a one-time exemption from the link filter below |
+| `!automod add\|remove\|list\|enable\|disable` | **mod-only** | Manages auto-moderation rules from chat — see §13 |
 
 **Link filter** (not a `!command` — it fires on every chat message, seeded as
 its own action named "Link filter (!permit enforcement)"): any message
@@ -478,6 +480,53 @@ Neither overlay needs any extra environment variables beyond what's already
 required for Twitch (clips) — `TWITCH_URL` defaults correctly for Docker
 Compose (`http://twitch:4001`) and only needs overriding for a non-default
 Kubernetes/Helm service name.
+
+## 13. Auto-moderation
+
+Two separate, independently-configurable moderation layers, both off unless
+you turn them on:
+
+**Rule engine** (Dashboard → Auto-Moderation page, or `!automod` in chat) —
+checked against every chat message from anyone below a rule's own exemption
+level (moderators and the broadcaster are always exempt, regardless of what
+you set). Three rule types:
+
+- **Forbidden word/phrase** — a case-insensitive substring match.
+- **Symbol spam** — trips once the fraction of non-alphanumeric characters
+  in the message reaches your configured threshold (0–1).
+- **Color/repeated-character spam** — trips on a run of 5+ identical
+  non-alphanumeric characters (`wooooooow`, `!!!!!!!!`) or a raw mIRC
+  color-control byte in the message.
+
+Each rule has its own action — **warn** (chat reply only), **delete**
+(message removed, where the platform supports it — Twitch and YouTube, not
+TikTok, same limitation as the link filter below), or **timeout** (delete +
+a configurable-duration timeout). Manage rules from the dashboard or from
+chat:
+
+```
+!automod add <name> <word|symbol_spam|color_spam> <pattern-or-threshold> [warn|delete|timeout]
+!automod remove <name>
+!automod list
+!automod enable <name>
+!automod disable <name>
+```
+
+This is separate from — and runs alongside — the bare-URL **link filter**
+(`!permit`, §11), which is deliberately narrow (URL detection only) and
+was never meant to be the general rule engine.
+
+**AI-assisted moderation** (AI Personas page) — a per-persona toggle,
+**off by default**. When enabled, that persona's own system prompt is used
+as a moderation policy: every chat message is run through it, and if the
+model flags a message, a `moderation.flag` StreamEvent fires with the
+model's suggested action (none/delete/timeout/ban) and reasoning. This
+service never acts on its own suggestion — build an Action triggered on
+`moderation.flag` with whatever `mod.*` steps you want (delete/timeout/ban,
+or nothing at all if you just want to review flags manually) to decide what
+actually happens. Only enable this for a persona whose system prompt is
+genuinely written as a moderation policy — a generic chat-bot persona
+given this toggle will produce nonsense verdicts.
 
 ## Troubleshooting
 
