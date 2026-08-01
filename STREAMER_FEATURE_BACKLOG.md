@@ -138,13 +138,30 @@ places.
     third-party-tool-usable, unauthenticated for the read-only "report an
     effect was triggered" use case this needs. New module
     `packages/integrations/src/integrations/crowdcontrol.ts`.
-  - **TreatStream** — ❌ not feasible, no code written. `treatstream.io`
-    doesn't resolve in DNS at all as of this investigation — no site, no
-    docs, nothing to build against. If it (or a successor under a
-    different domain) resurfaces with a documented webhook, `kofi.ts`'s
-    shape (per-account verification token in the payload) is the closest
-    template. Don't re-attempt this without first confirming the service
-    is actually reachable again.
+  - **TreatStream** — 🔲 **correction, 2026-08-07**: previously marked not
+    feasible — that was wrong, and the error is worth understanding so it
+    doesn't repeat. The original check looked up `treatstream.io`, which
+    genuinely doesn't resolve — but the real service is at
+    `treatstream.com` (`.com`, not `.io`), which is live and has a real,
+    documented API: OAuth2 code-flow auth
+    (`POST https://treatstream.com/Oauth2/Authorize/token`, 30-day access
+    tokens, 180-day refresh tokens), a REST poll endpoint
+    (`GET /api/getMonthTreats/{access_token}`, last 30 days of received
+    treats), and — the interesting part — a real-time push channel: trade
+    the access token for a `socket_token` via
+    `POST https://treatstream.com/Oauth2/Authorize/socketToken`, then open
+    a Socket.IO connection to `https://nodeapi.treatstream.com/` (query
+    param `token=<socket_token>`) and listen for a `realTimeTreat` event.
+    Docs are live at `https://treatstream.com/api/details`. Not yet built —
+    this is now a real, buildable integration, not a dead one. Closest
+    existing template is `donordrive.ts` (poll-based, tracks last-seen ID)
+    for the REST half, though the Socket.IO push means this could skip
+    polling entirely and work more like `crowdcontrol.ts`'s WebSocket
+    module instead — worth building against the real Socket.IO channel
+    rather than falling back to polling, since it's actually available
+    here. Needs a real TreatStream account to get OAuth client
+    credentials and verify the wire shape before shipping, same
+    unverified-until-tested caveat as `tits.ts`/`voicemod.ts` below.
   - **T.I.T.S.** — ⚠️ built, but best-effort/unverified. Local-websocket
     integration (same category as `obs.ts`/`vtubestudio.ts`), but
     T.I.T.S.'s API is community-documented, not officially published, and
