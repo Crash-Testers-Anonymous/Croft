@@ -1407,3 +1407,217 @@ describe('game.bingo_new / game.bingo_mark', () => {
     });
   });
 });
+
+describe('automod.check', () => {
+  const step = actionStepRegistry.get('automod.check')!;
+
+  function ruleRow(overrides: Partial<import('../repo/automod.js').AutomodRule> = {}) {
+    return {
+      id: 1,
+      name: 'no-spam-links',
+      ruleType: 'word' as const,
+      pattern: 'badword',
+      threshold: null,
+      action: 'warn' as const,
+      timeoutSeconds: 600,
+      exemptAtLevel: 'moderator' as const,
+      enabled: true,
+      ...overrides,
+    };
+  }
+
+  it('does nothing when no rules are configured', async () => {
+    vi.spyOn(repo, 'getEnabledAutomodRules').mockResolvedValue([]);
+    await step.execute(
+      makeContext(makeEvent({ type: 'chat.message', data: { text: 'badword here' } })),
+      {},
+    );
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('never applies rules to the broadcaster, regardless of a rule exemption level', async () => {
+    vi.spyOn(repo, 'getEnabledAutomodRules').mockResolvedValue([
+      ruleRow({ exemptAtLevel: 'everyone' }),
+    ]);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.message',
+          data: { text: 'badword', userLevel: 'broadcaster' },
+        }),
+      ),
+      {},
+    );
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('warns in chat on a warn-action word rule, without dispatching mod commands', async () => {
+    vi.spyOn(repo, 'getEnabledAutomodRules').mockResolvedValue([ruleRow({ action: 'warn' })]);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.message',
+          data: { text: 'contains badword', userLevel: 'everyone', messageId: 'm1' },
+        }),
+      ),
+      {},
+    );
+    const commands = publish.mock.calls.map((call) => JSON.parse(call[1] as string));
+    expect(commands.some((c) => c.type === 'mod.delete_message')).toBe(false);
+    expect(commands.some((c) => c.type === 'mod.timeout')).toBe(false);
+    expect(lastChatMessage()).toBe('someviewer, that message violated the "no-spam-links" rule.');
+  });
+
+  it('deletes the message on a delete-action rule', async () => {
+    vi.spyOn(repo, 'getEnabledAutomodRules').mockResolvedValue([ruleRow({ action: 'delete' })]);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.message',
+          data: { text: 'badword', userLevel: 'everyone', messageId: 'm2' },
+        }),
+      ),
+      {},
+    );
+    const commands = publish.mock.calls.map((call) => JSON.parse(call[1] as string));
+    expect(commands).toContainEqual({
+      target: 'tiktok',
+      type: 'mod.delete_message',
+      payload: { messageId: 'm2' },
+    });
+  });
+
+  it('deletes and times out on a timeout-action rule', async () => {
+    vi.spyOn(repo, 'getEnabledAutomodRules').mockResolvedValue([
+      ruleRow({ action: 'timeout', timeoutSeconds: 120 }),
+    ]);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.message',
+          data: { text: 'badword', userLevel: 'everyone', messageId: 'm3' },
+        }),
+      ),
+      {},
+    );
+    const commands = publish.mock.calls.map((call) => JSON.parse(call[1] as string));
+    expect(commands).toContainEqual({
+      target: 'tiktok',
+      type: 'mod.delete_message',
+      payload: { messageId: 'm3' },
+    });
+    expect(commands).toContainEqual({
+      target: 'tiktok',
+      type: 'mod.timeout',
+      payload: { userId: 'u1', durationSeconds: 120, reason: 'automod: no-spam-links' },
+    });
+  });
+
+  it("exempts a user at or above the rule's configured exemption level", async () => {
+    vi.spyOn(repo, 'getEnabledAutomodRules').mockResolvedValue([
+      ruleRow({ exemptAtLevel: 'subscriber' }),
+    ]);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.message',
+          data: { text: 'badword', userLevel: 'subscriber' },
+        }),
+      ),
+      {},
+    );
+    expect(publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('automod.manage', () => {
+  const step = actionStepRegistry.get('automod.manage')!;
+
+  it('!automod add creates a word rule', async () => {
+    vi.spyOn(repo, 'getAutomodRuleByName').mockResolvedValue(null);
+    const createSpy = vi.spyOn(repo, 'createAutomodRule').mockResolvedValue({} as never);
+    await step.execute(
+      makeContext(
+        makeEvent({ type: 'chat.command', data: { args: ['add', 'no-slurs', 'word', 'badword'] } }),
+      ),
+      {},
+    );
+    expect(createSpy).toHaveBeenCalledWith(fakeDb, {
+      name: 'no-slurs',
+      ruleType: 'word',
+      pattern: 'badword',
+      action: 'warn',
+    });
+    expect(lastChatMessage()).toBe('Added automod rule "no-slurs".');
+  });
+
+  it('!automod add refuses a duplicate name', async () => {
+    vi.spyOn(repo, 'getAutomodRuleByName').mockResolvedValue({ id: 1 } as never);
+    await step.execute(
+      makeContext(
+        makeEvent({ type: 'chat.command', data: { args: ['add', 'no-slurs', 'word', 'badword'] } }),
+      ),
+      {},
+    );
+    expect(lastChatMessage()).toBe('A rule named "no-slurs" already exists.');
+  });
+
+  it('!automod add rejects an out-of-range symbol_spam threshold', async () => {
+    vi.spyOn(repo, 'getAutomodRuleByName').mockResolvedValue(null);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.command',
+          data: { args: ['add', 'spam-check', 'symbol_spam', '1.5'] },
+        }),
+      ),
+      {},
+    );
+    expect(lastChatMessage()).toBe('Threshold for symbol_spam must be a number between 0 and 1.');
+  });
+
+  it('!automod remove deletes an existing rule by name', async () => {
+    vi.spyOn(repo, 'getAutomodRuleByName').mockResolvedValue({ id: 7 } as never);
+    const deleteSpy = vi.spyOn(repo, 'deleteAutomodRule').mockResolvedValue(true);
+    await step.execute(
+      makeContext(makeEvent({ type: 'chat.command', data: { args: ['remove', 'no-slurs'] } })),
+      {},
+    );
+    expect(deleteSpy).toHaveBeenCalledWith(fakeDb, 7);
+    expect(lastChatMessage()).toBe('Removed automod rule "no-slurs".');
+  });
+
+  it('!automod list summarizes every rule', async () => {
+    vi.spyOn(repo, 'listAutomodRules').mockResolvedValue([
+      {
+        id: 1,
+        name: 'no-slurs',
+        ruleType: 'word',
+        action: 'warn',
+        enabled: true,
+      } as never,
+      {
+        id: 2,
+        name: 'spam-check',
+        ruleType: 'symbol_spam',
+        action: 'delete',
+        enabled: false,
+      } as never,
+    ]);
+    await step.execute(
+      makeContext(makeEvent({ type: 'chat.command', data: { args: ['list'] } })),
+      {},
+    );
+    expect(lastChatMessage()).toBe(
+      'Automod rules: no-slurs(word/warn) spam-check(symbol_spam/delete,off)',
+    );
+  });
+
+  it('replies with usage on an unrecognized subcommand', async () => {
+    await step.execute(
+      makeContext(makeEvent({ type: 'chat.command', data: { args: ['bogus'] } })),
+      {},
+    );
+    expect(lastChatMessage()).toMatch(/^Usage: !automod/);
+  });
+});
