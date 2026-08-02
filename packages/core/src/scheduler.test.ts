@@ -121,14 +121,37 @@ describe('startWatchTimeLoop', () => {
     const accrueSpy = vi.spyOn(repo, 'accrueWatchTimePoints').mockResolvedValue(5);
 
     const deps = fakeDepsWithLock(true);
+    // testOverrideRate=1 skips the DB-driven repo.getWatchTimeRates read entirely (see
+    // startWatchTimeLoop's doc comment) and reproduces the old flat-rate-for-everyone behavior.
     const timer = startWatchTimeLoop(deps, 1);
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(pruneSpy).toHaveBeenCalledWith(expect.anything(), expect.any(Number));
-    expect(accrueSpy).toHaveBeenCalledWith(expect.anything(), 1);
+    expect(accrueSpy).toHaveBeenCalledWith(expect.anything(), {}, 1);
     // Prune runs first — an already-stale row shouldn't earn one more tick of points on its way out.
     expect(pruneSpy.mock.invocationCallOrder[0]).toBeLessThan(
       accrueSpy.mock.invocationCallOrder[0],
+    );
+    clearInterval(timer);
+  });
+
+  it('reads DB-configured per-platform rates when no test override is given', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(repo, 'pruneStaleActiveViewers').mockResolvedValue(0);
+    const ratesSpy = vi
+      .spyOn(repo, 'getWatchTimeRates')
+      .mockResolvedValue({ twitch: 2, tiktok: 3 });
+    const accrueSpy = vi.spyOn(repo, 'accrueWatchTimePoints').mockResolvedValue(0);
+
+    const deps = fakeDepsWithLock(true);
+    const timer = startWatchTimeLoop(deps);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(ratesSpy).toHaveBeenCalledWith(expect.anything());
+    expect(accrueSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      { twitch: 2, tiktok: 3 },
+      repo.DEFAULT_POINTS_PER_TICK,
     );
     clearInterval(timer);
   });
