@@ -25,6 +25,7 @@ export type Platform =
   | 'donordrive'
   | 'crowdcontrol'
   | 'minecraft'
+  | 'kick'
   | 'internal';
 
 export type EventType =
