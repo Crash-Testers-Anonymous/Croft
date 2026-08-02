@@ -4,6 +4,44 @@
   var container = document.getElementById('messages');
   var params = new URLSearchParams(window.location.search);
 
+  // ?channel=<twitchLogin> and/or ?twitchUserId=<id> feed emotes.js's third-party emote lookup
+  // (7TV + BTTV keyed by numeric id, FFZ keyed by login) — see emotes.js's own doc comment for
+  // why this overlay fetches these directly client-side rather than through a server-side proxy.
+  // Both are optional and independent: a streamer only running YouTube/TikTok can simply omit
+  // both and this overlay behaves exactly as it did before D8 (native Twitch emotes still work
+  // via renderTwitchText below, since those ride along on the StreamEvent itself, not a fetch).
+  var thirdPartyEmotesPromise = window.streamtoolEmotes
+    ? window.streamtoolEmotes.load({
+        channelLogin: params.get('channel'),
+        twitchUserId: params.get('twitchUserId'),
+      })
+    : Promise.resolve({});
+  var thirdPartyEmoteMap = {};
+  thirdPartyEmotesPromise.then((map) => {
+    thirdPartyEmoteMap = map || {};
+  });
+
+  // Small colored-dot + letter badge per platform — deliberately plain (matches this overlay's
+  // existing "functional, not heavily designed" look) rather than pulling in real brand SVGs,
+  // which would need per-platform licensing/attribution consideration this overlay doesn't
+  // otherwise carry. Falls back to a generic gray "?" badge for any platform not in this map
+  // instead of silently omitting the badge, so an unrecognized/future platform value still gets
+  // *a* visible marker rather than looking like the badge broke.
+  var PLATFORM_BADGES = {
+    twitch: { letter: 'T', className: 'badge-twitch' },
+    youtube: { letter: 'Y', className: 'badge-youtube' },
+    tiktok: { letter: 'K', className: 'badge-tiktok' },
+  };
+
+  function platformBadge(platform) {
+    var info = PLATFORM_BADGES[platform] || { letter: '?', className: 'badge-unknown' };
+    var badge = document.createElement('span');
+    badge.className = `platform-badge ${info.className}`;
+    badge.textContent = info.letter;
+    badge.title = platform || 'unknown';
+    return badge;
+  }
+
   // ?platforms=twitch,youtube filters which platform(s) this particular Browser Source shows —
   // absent/empty means "all" (the historical default). Lets one overlay cover every case (an
   // all-chat view, one Browser Source per platform, or any custom combo) instead of needing
@@ -74,17 +112,38 @@
     return nodes;
   }
 
+  /** Expands any plain-text DOM nodes in `nodes` for 7TV/BTTV/FFZ emote codes, leaving
+   * non-text nodes (Twitch's own native emote <img>s from renderTwitchText) untouched. Kept as a
+   * separate pass over renderTwitchText's output — rather than teaching renderTwitchText itself
+   * about third-party emotes — so Twitch's own emote-offset ranges (which are byte offsets into
+   * the ORIGINAL text) never have to account for a third-party <img> having already been spliced
+   * in partway through the string. */
+  function applyThirdPartyEmotes(nodes) {
+    if (!window.streamtoolEmotes || Object.keys(thirdPartyEmoteMap).length === 0) return nodes;
+    var out = [];
+    nodes.forEach((node) => {
+      if (node.nodeType !== Node.TEXT_NODE) {
+        out.push(node);
+        return;
+      }
+      window.streamtoolEmotes.render(node.textContent, thirdPartyEmoteMap).forEach((n) => {
+        out.push(n);
+      });
+    });
+    return out;
+  }
+
   /** Always returns an array of DOM nodes. */
   function messageNodes(event) {
     if (event.type === 'chat.command') {
       const commandText = `!${event.data.command || ''} ${(event.data.args || []).join(' ')}`;
-      return [document.createTextNode(commandText)];
+      return applyThirdPartyEmotes([document.createTextNode(commandText)]);
     }
     var text = event.data.text || event.data.message || '';
     if (event.platform === 'twitch' && event.data.emoteOffsets) {
-      return renderTwitchText(text, event.data.emoteOffsets);
+      return applyThirdPartyEmotes(renderTwitchText(text, event.data.emoteOffsets));
     }
-    return [document.createTextNode(text)];
+    return applyThirdPartyEmotes([document.createTextNode(text)]);
   }
 
   function addMessage(event) {
@@ -93,6 +152,8 @@
     var name = event.source?.displayName || 'unknown';
     var el = document.createElement('div');
     el.className = 'message';
+
+    el.appendChild(platformBadge(event.platform));
 
     if (event.source?.avatarUrl && isSafeImageUrl(event.source.avatarUrl)) {
       const avatar = document.createElement('img');
