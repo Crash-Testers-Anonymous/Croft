@@ -22,6 +22,7 @@ import { registerGameSteps } from './builtin/games.js';
 import { registerLoyaltySteps } from './builtin/loyalty.js';
 import { registerMediaSteps } from './builtin/media.js';
 import { registerMiscSteps } from './builtin/misc.js';
+import { registerQueueSteps } from './builtin/queue.js';
 import { registerQuoteSteps } from './builtin/quotes.js';
 import { registerRafflePollSteps } from './builtin/raffles.js';
 import type { BuiltinStepDeps } from './builtin/shared.js';
@@ -46,5 +47,6 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerStreamInfoSteps(deps);
   registerCommandManageStep(deps);
   registerRafflePollSteps(deps);
+  registerQueueSteps(deps);
   registerMiscSteps(deps);
 }
