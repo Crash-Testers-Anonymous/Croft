@@ -196,6 +196,13 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     res.sendFile(join(PUBLIC_DIR, 'streamtool.js'));
   });
 
+  // Shared 7TV/BTTV/FFZ emote-rendering helper (D8) — same "explicit route, not a generic
+  // PUBLIC_DIR static passthrough" convention as streamtool.js above. Both chat-box and
+  // chat-box-horizontal include this via <script src="/emotes.js">.
+  app.get('/emotes.js', (_req, res) => {
+    res.sendFile(join(PUBLIC_DIR, 'emotes.js'));
+  });
+
   // --- Dashboard integration ---
 
   app.get('/overlays', async (_req, res) => {
