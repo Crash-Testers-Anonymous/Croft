@@ -11,6 +11,7 @@ import { crowdcontrolModule } from './crowdcontrol.js';
 import { discordModule } from './discord.js';
 import { donorDriveModule } from './donordrive.js';
 import { httpPollModule } from './http-poll.js';
+import { kickModule } from './kick.js';
 import { kofiModule } from './kofi.js';
 import { midiModule } from './midi.js';
 import { minecraftModule } from './minecraft.js';
@@ -45,4 +46,5 @@ export const MODULES: IntegrationModule[] = [
   websocketClientModule,
   httpPollModule,
   minecraftModule,
+  kickModule,
 ];
