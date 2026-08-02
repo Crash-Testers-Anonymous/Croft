@@ -24,6 +24,7 @@ export type Platform =
   | 'http-poll'
   | 'donordrive'
   | 'crowdcontrol'
+  | 'minecraft'
   | 'internal';
 
 export type EventType =
