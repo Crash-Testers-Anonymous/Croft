@@ -1,3 +1,7 @@
+### Version 0.1.25
+
+- docs: mark D3 (auto-moderation) done in feature backlog
+
 ### Version 0.1.24
 
 - fix: removed Streamer backlog
