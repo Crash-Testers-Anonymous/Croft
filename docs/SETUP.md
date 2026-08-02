@@ -22,6 +22,9 @@ overview; this doc is the "how do I actually get this running" companion.
 - [11. Built-in chat commands](#11-built-in-chat-commands)
 - [12. Clips & end-credits overlays](#12-clips--end-credits-overlays)
 - [13. Auto-moderation](#13-auto-moderation)
+- [14. Timers](#14-timers)
+- [15. Game queue](#15-game-queue)
+- [16. Chat overlay: platform badges, third-party emotes, horizontal layout](#16-chat-overlay-platform-badges-third-party-emotes-horizontal-layout)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -410,6 +413,7 @@ the Commands page's **Starter commands** section.
 | `!alerts on` / `!alerts off` | **mod-only** | Mutes/unmutes the alert-box overlay's popups & FX on the fly, without disconnecting the overlay |
 | `!permit <user>` | **mod-only** | Grants that viewer a one-time exemption from the link filter below |
 | `!automod add\|remove\|list\|enable\|disable` | **mod-only** | Manages auto-moderation rules from chat — see §13 |
+| `!join` / `!position` / `!queue` | everyone (`!queue` sub-commands `next`/`remove`/`clear`/`max` are mod-only) | Viewer game queue — see §15 |
 
 **Link filter** (not a `!command` — it fires on every chat message, seeded as
 its own action named "Link filter (!permit enforcement)"): any message
@@ -527,6 +531,66 @@ or nothing at all if you just want to review flags manually) to decide what
 actually happens. Only enable this for a persona whose system prompt is
 genuinely written as a moderation policy — a generic chat-bot persona
 given this toggle will produce nonsense verdicts.
+
+## 14. Timers
+
+The **Timers** dashboard page is a dedicated overview of every
+timer-triggered Action across the whole install — not a new mechanism.
+Timer triggers (`triggerType: 'timer'`, an interval in ms or a cron
+expression) already existed as a field buried inside each Action's own
+edit form; this page just lists every one of them in one place (schedule,
+last run time, enabled toggle) so you don't have to open each Action
+individually to see what's scheduled. Create/edit a timer trigger the same
+way as always, from an Action's own edit page — this page is a read+toggle
+surface on top of that, not a separate place to author one.
+
+## 15. Game queue
+
+A **viewer** queue — "who's up next to play with the streamer" / a co-op
+sign-up list — separate from the song-request queue. Persistent by
+default: a viewer's position survives a restart or reconnect, and does
+**not** auto-clear when a new stream starts (clear it yourself from the
+Dashboard's Queue page or `!queue clear` when you want a fresh start).
+
+```
+!join                 join the queue (everyone)
+!position              check your own spot (everyone)
+!queue                 same as !position — shows your own status
+!queue list            list everyone currently queued, in order (everyone)
+!queue next            mod-only — pops the next person, announces who's up
+!queue remove <user>   mod-only — removes a specific viewer
+!queue clear           mod-only — wipes the whole queue
+!queue max <n>         mod-only — sets the queue size cap
+```
+
+The Dashboard's **Queue** page mirrors all of the mod actions above (pop
+next, remove, clear, set max size) plus a live list, and there's a
+matching `/overlays/queue` Browser Source showing the current queue
+on-screen with the next person up highlighted.
+
+## 16. Chat overlay: platform badges, third-party emotes, horizontal layout
+
+The existing `chat-box` overlay (`/overlays/chat-box`) now shows a small
+platform badge per message (twitch/youtube/tiktok) and renders 7TV, BTTV,
+and FFZ emotes inline — all three services, not just one. Emote lookups
+run entirely client-side in the browser (all three APIs allow
+cross-origin requests, confirmed directly, no API key needed) — if a
+service is slow or unreachable, its emotes just don't render for that
+session; the rest of chat still works normally.
+
+Emote lookups need to know which Twitch channel's emote sets to pull —
+pass both on the Browser Source URL, since the three services key off
+different identifiers: `?channel=<twitchLogin>` (FFZ, keyed by login) and
+`?twitchUserId=<numeric id>` (7TV + BTTV, keyed by numeric Twitch user
+ID). Missing either param just means that service's channel-specific
+emotes are skipped — BTTV's global set and message text still render
+fine either way.
+
+**Horizontal layout is a separate overlay**, `/overlays/chat-box-horizontal`
+— not a toggle on `chat-box`. If you want a horizontal ticker-style chat
+strip instead of (or alongside) the standard vertical chat-box, add it as
+its own Browser Source; both overlays get the same platform badges and
+emote rendering.
 
 ## Troubleshooting
 
