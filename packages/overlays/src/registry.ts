@@ -39,6 +39,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   bingo: [], // same — driven entirely by game.bingo_mark/game.bingo_new's overlay.trigger pushes
   raffle: [], // driven by raffle.create/enter/close/cancel action steps' overlay.trigger pushes
   poll: [], // driven by poll.create/vote/close/cancel action steps' overlay.trigger pushes
+  queue: [], // driven entirely by queue.join/manage action steps' overlay.trigger pushes (D4)
   clips: [], // BRB filler (D5) — fetches its own pool via /overlays/clips/pool, advances client-side
   credits: [], // end-credits roll (D6) — fetches its own snapshot via /overlays/credits/snapshot
   'heart-rate': ['heartrate.update'],
@@ -113,6 +114,15 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         question: 'What should we play?',
         options: ['Game A', 'Game B', 'Game C'],
         votes: [5, 2, 8],
+      },
+    },
+    queue: {
+      type: 'queue.update',
+      data: {
+        entries: [
+          { username: 'TestUser', position: 1 },
+          { username: 'AnotherViewer', position: 2 },
+        ],
       },
     },
     // clips/credits have no meaningful WS test event — both overlays fetch their own state via

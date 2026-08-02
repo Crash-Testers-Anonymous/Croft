@@ -26,6 +26,7 @@ import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } f
 import { getCounterSnapshot } from './counters.js';
 import { getCreditsSnapshot, updateCreditsConfig } from './credits.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
+import { getQueueSnapshot } from './queue.js';
 import { getPollSnapshot, getRaffleSnapshot } from './raffles.js';
 import {
   BUILTIN_EVENT_TYPES,
@@ -271,6 +272,10 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
       return;
     }
     res.json(snapshot);
+  });
+
+  app.get('/overlays/queue/state', async (_req, res) => {
+    res.json(await getQueueSnapshot(db));
   });
 
   // --- Tip-cup / support-meter ---
