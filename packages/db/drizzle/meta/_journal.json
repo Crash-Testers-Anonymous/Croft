@@ -218,6 +218,13 @@
       "when": 1786125921899,
       "tag": "0030_seed_queue_commands",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1786133283229,
+      "tag": "0031_add_automod_min_length",
+      "breakpoints": true
     }
   ]
 }
