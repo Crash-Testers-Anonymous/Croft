@@ -1,3 +1,7 @@
+### Version 0.1.26
+
+- docs: mark D4/D7/D8 done in feature backlog — only D2 (contests) remains open
+
 ### Version 0.1.25
 
 - docs: mark D3 (auto-moderation) done in feature backlog
