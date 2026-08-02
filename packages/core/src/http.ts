@@ -698,6 +698,61 @@ export function createHttpApp(deps: ExecutorDeps): Express {
     }),
   );
 
+  // --- Game queue dashboard API (Tier 3 D4) ---
+
+  app.get(
+    '/queue',
+    asyncHandler(async (_req, res) => {
+      const [entries, config] = await Promise.all([
+        repo.listQueue(deps.db),
+        repo.getQueueConfig(deps.db),
+      ]);
+      res.json({ entries, config });
+    }),
+  );
+
+  app.post(
+    '/queue/next',
+    asyncHandler(async (_req, res) => {
+      const next = await repo.popNextInQueue(deps.db);
+      res.json({ entry: next });
+    }),
+  );
+
+  app.post(
+    '/queue/remove',
+    asyncHandler(async (req, res) => {
+      const username = String((req.body as { username?: string }).username ?? '').trim();
+      if (!username) {
+        res.status(400).json({ error: 'username is required' });
+        return;
+      }
+      const removed = await repo.removeFromQueue(deps.db, username);
+      res.json({ removed });
+    }),
+  );
+
+  app.post(
+    '/queue/clear',
+    asyncHandler(async (_req, res) => {
+      const count = await repo.clearQueue(deps.db);
+      res.json({ count });
+    }),
+  );
+
+  app.post(
+    '/queue/config',
+    asyncHandler(async (req, res) => {
+      const maxSize = Number((req.body as { maxSize?: number }).maxSize);
+      if (!Number.isFinite(maxSize) || maxSize <= 0) {
+        res.status(400).json({ error: 'maxSize must be a positive number' });
+        return;
+      }
+      const config = await repo.updateQueueConfig(deps.db, { maxSize: Math.floor(maxSize) });
+      res.json(config);
+    }),
+  );
+
   app.get(
     '/plugins',
     asyncHandler(async (_req, res) => {
