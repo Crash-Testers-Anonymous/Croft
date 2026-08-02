@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { completeKeycloakCallback, findOrLinkKeycloakUser } from '@/lib/auth/keycloak';
+import { completeOidcCallback, findOrLinkOidcUser } from '@/lib/auth/oidc';
 import {
   completeLoginCallback,
   findOrLinkUserByIdentity,
@@ -34,11 +34,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ provider
     if (provider === 'twitch' || provider === 'youtube') {
       const identity = await completeLoginCallback(provider as LoginProvider, code, redirectUri);
       user = await findOrLinkUserByIdentity(provider as LoginProvider, identity);
-    } else if (provider === 'keycloak') {
+    } else if (provider === 'oidc') {
       const codeVerifier = jar.get('oauth_pkce_verifier')?.value;
       if (!codeVerifier) throw new Error('Missing PKCE verifier — try again.');
-      const identity = await completeKeycloakCallback(url, codeVerifier, state);
-      user = await findOrLinkKeycloakUser(identity);
+      const identity = await completeOidcCallback(url, codeVerifier, state);
+      user = await findOrLinkOidcUser(identity);
     } else {
       throw new Error(`Unknown provider ${provider}`);
     }

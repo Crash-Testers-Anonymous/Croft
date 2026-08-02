@@ -65,7 +65,7 @@ openssl rand -base64 32   # -> DASHBOARD_SESSION_SECRET
 ```
 
 Paste each into `.env`. Everything else in `.env.example` is optional or has
-a working default — leave it blank until you need it (AI provider, Keycloak
+a working default — leave it blank until you need it (AI provider, OIDC
 SSO, overlays token, public-api's viewer-facing secrets).
 
 `NODE_ENV=production` (the default) refuses to boot any service until
