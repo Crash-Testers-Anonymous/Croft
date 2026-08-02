@@ -75,7 +75,9 @@ auth:
   overlaysToken: ""
   dashboardSessionSecret: ""
   postgresPassword: ""
-  keycloak:
+  # Optional OIDC single sign-on (works with any standards-compliant provider — Keycloak,
+  # Authentik, Auth0, Okta, Zitadel, etc.). Leave realmUrl blank to disable.
+  oidc:
     realmUrl: ""
     clientId: ""
     clientSecret: ""

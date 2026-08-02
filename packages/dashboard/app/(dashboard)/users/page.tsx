@@ -70,7 +70,7 @@ export default async function UsersPage() {
                     user.passwordHash ? 'local' : null,
                     user.twitchUserId ? 'twitch' : null,
                     user.youtubeUserId ? 'youtube' : null,
-                    user.keycloakSub ? 'keycloak' : null,
+                    user.oidcSub ? 'oidc' : null,
                   ]
                     .filter(Boolean)
                     .join(', ');
@@ -160,8 +160,8 @@ export default async function UsersPage() {
             <h2>Platform sign-in</h2>
           </div>
           <p className="hint">
-            Keycloak isn&apos;t included here — it&apos;s a trusted, self-hosted IdP you already
-            control access to directly (client/realm registration in Keycloak itself), so gating it
+            OIDC/SSO isn&apos;t included here — it&apos;s a trusted, self-hosted IdP you already
+            control access to directly (client/realm registration in your IdP itself), so gating it
             a second time here would be redundant.
           </p>
           <ActionForm action={saveLoginToggles} className="form-card">

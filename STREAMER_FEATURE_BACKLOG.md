@@ -518,7 +518,7 @@ real).
    BookStack is a different tool entirely, unrelated to this repo's wiki.
 
 **CI has a known flakiness pattern to watch for**: `packages/dashboard/lib/
-auth/*.test.ts` (keycloak, local, platform-oauth-login) can fail with
+auth/*.test.ts` (oidc, local, platform-oauth-login) can fail with
 "Test timed out in 5000ms" cascading into a sibling test file's mocked db
 throwing "no queued response for query #N" — this is CPU contention on
 Woodpecker's limited CI container (bcryptjs hashing is single-threaded,

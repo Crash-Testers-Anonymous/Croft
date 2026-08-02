@@ -29,7 +29,7 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash'),
   twitchUserId: varchar('twitch_user_id', { length: 255 }).unique(),
   youtubeUserId: varchar('youtube_user_id', { length: 255 }).unique(),
-  keycloakSub: varchar('keycloak_sub', { length: 255 }).unique(),
+  oidcSub: varchar('oidc_sub', { length: 255 }).unique(),
   // 'owner' | 'editor' | 'mod' | 'viewer' | 'noaccess' — see packages/dashboard/lib/authz.ts for
   // the authoritative Role type and per-page enforcement. At most one 'owner' row is enforced by
   // a partial unique index (see the users_single_owner_idx migration), not just app logic.

@@ -2,7 +2,7 @@ import { schema } from '@streamtool/db';
 import { eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
-import { keycloakEnabled } from '@/lib/auth/keycloak';
+import { oidcEnabled } from '@/lib/auth/oidc';
 import { getCurrentUserRole } from '@/lib/authz';
 import { db } from '@/lib/db';
 import { saveGeneralSettings, saveYoutubeShortsSetting } from '@/lib/settings-actions';
@@ -282,9 +282,9 @@ export default async function SettingsPage() {
                 <tr>
                   <td>Single sign-on (OIDC)</td>
                   <td>
-                    <span className={`pill ${keycloakEnabled() ? 'live' : 'off'}`}>
-                      {keycloakEnabled() ? <span className="dot live" /> : null}
-                      {keycloakEnabled() ? 'enabled' : 'set REALM_URL / CLIENT_ID / CLIENT_SECRET'}
+                    <span className={`pill ${oidcEnabled() ? 'live' : 'off'}`}>
+                      {oidcEnabled() ? <span className="dot live" /> : null}
+                      {oidcEnabled() ? 'enabled' : 'set REALM_URL / CLIENT_ID / CLIENT_SECRET'}
                     </span>
                   </td>
                 </tr>

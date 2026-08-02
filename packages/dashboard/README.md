@@ -5,16 +5,17 @@ stack: actions, platform connections, integrations, overlays, rewards, loyalty, 
 analytics, and settings.
 
 Auth is local (username/password) plus three optional SSO methods, all simultaneous: Twitch and
-YouTube OAuth reuse whatever BYO OAuth app is already configured on the Platforms page; Keycloak
-OIDC is configured separately via `REALM_URL`/`CLIENT_ID`/`CLIENT_SECRET`.
+YouTube OAuth reuse whatever BYO OAuth app is already configured on the Platforms page; OIDC
+single sign-on (works with any standards-compliant provider — Keycloak, Authentik, Auth0, Okta,
+Zitadel, etc.) is configured separately via `REALM_URL`/`CLIENT_ID`/`CLIENT_SECRET`.
 The first successful login (any method) creates the initial dashboard owner account; every method
 after that links onto that same account rather than creating a second one — this is a
 single-owner install, not multi-tenant.
 
 Twitch/YouTube login only authenticates the specific identity connected as the `role='streamer'`
 platform account (matched against `platform_accounts.external_user_id`) — completing OAuth as
-some other Twitch/YouTube account is rejected, not auto-provisioned. Keycloak login trusts
-whatever identity your own Keycloak realm vouches for, since that realm is itself
+some other Twitch/YouTube account is rejected, not auto-provisioned. OIDC login trusts
+whatever identity your configured IdP vouches for, since that IdP is itself
 admin-controlled.
 
 Most pages talk to `core`'s REST API (`CORE_URL`); a few (Overlays, TTS/SFX) talk directly to
