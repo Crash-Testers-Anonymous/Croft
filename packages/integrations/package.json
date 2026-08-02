@@ -11,9 +11,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@streamtool/shared": "*",
-    "@streamtool/db": "*",
     "@julusian/midi": "^3.8.0",
+    "@streamtool/db": "*",
+    "@streamtool/shared": "*",
     "discord.js": "^14.16.3",
     "drizzle-orm": "^0.45.2",
     "express": "^4.21.1",
@@ -21,6 +21,7 @@
     "jsonpath-plus": "10.4.0",
     "obs-websocket-js": "^5.0.6",
     "osc": "^2.4.5",
+    "rcon-client": "^4.2.5",
     "ws": "^8.18.0"
   },
   "devDependencies": {

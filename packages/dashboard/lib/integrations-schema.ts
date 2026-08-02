@@ -165,6 +165,18 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     ],
   },
   {
+    name: 'minecraft',
+    label: 'Minecraft (RCON)',
+    hint: 'Run server commands from stream events — e.g. whitelist a channel-point redeemer, or announce a raid in-game. Requires enable-rcon=true and an rcon.password set in your server.properties.',
+    helpUrl: 'https://minecraft.wiki/w/Server.properties',
+    helpLabel: 'Minecraft server.properties (RCON settings)',
+    fields: [
+      { key: 'host', label: 'Host', type: 'text', placeholder: '127.0.0.1' },
+      { key: 'port', label: 'Port', type: 'number', placeholder: '25575' },
+      { key: 'password', label: 'RCON Password', type: 'password', secret: true },
+    ],
+  },
+  {
     name: 'osc',
     label: 'OSC',
     hint: 'Bidirectional UDP. Listen address defaults to loopback — widening it accepts unauthenticated OSC from anyone on the network.',
