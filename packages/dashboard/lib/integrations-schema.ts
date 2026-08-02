@@ -106,8 +106,8 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
   },
   {
     name: 'donordrive',
-    label: 'DonorDrive (Extra Life, etc.)',
-    hint: 'No secret needed — campaign donation data is public. Find domain and participantId on your Fundraising Page URL.',
+    label: 'DonorDrive (Extra Life, St Jude PLAY Live, etc.)',
+    hint: 'Powers Extra Life, St Jude PLAY Live, and any other DonorDrive-hosted charity platform — no secret needed, campaign donation data is public. Find domain and participantId on your Fundraising Page URL.',
     helpUrl: 'https://github.com/DonorDrive/PublicAPI',
     helpLabel: 'DonorDrive Public API docs',
     fields: [
