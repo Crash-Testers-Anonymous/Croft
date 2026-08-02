@@ -101,6 +101,26 @@ dashboard UI. Docs: `docs/SETUP.md` new §13, Forgejo wiki's new
 `Auto-Moderation.md` page (linked from `Built-in-Chat-Commands.md` and
 `AI-Personas.md`).
 
+**Also shipped 2026-08-07, session 4 — D4 (game queue), D7 (timers page),
+D8 (chat overlay redesign)**: full detail in each item's own Tier 3 entry
+below (all three now crossed off). Built in parallel via three git
+worktrees + subagents (`.worktrees/d7-timers`, `.worktrees/d4-queue`,
+`.worktrees/d8-chat-redesign`, on branches `feature/d7-timers-page`/
+`feature/d4-game-queue`/`feature/d8-chat-overlay-redesign`), each isolated
+to avoid collisions, then merged serially into `main` (all three merged
+clean — the only shared touched file across branches, `packages/overlays/
+src/registry.ts`, auto-merged with zero conflicts since D4 and D8 added
+entries at different points in the same file). Verification (biome/
+typecheck/tests, 539/539 passing across 57 files, up from 518/56) and
+Docker rebuild+live-verification happened AFTER merging, against the
+actual merged result, not per-branch — this caught one real integration
+bug (`/emotes.js`'s missing route, see D8's own note) that no single
+subagent's isolated verification could have caught, since the bug was
+about a shared static-file-serving convention neither branch owned in
+isolation. Worth remembering for future parallel-subagent batches: always
+re-verify (build, test, and — critically — live-deploy-and-poke) the
+MERGED result, not just each branch independently.
+
 **Also shipped 2026-08-07, session 1** — YouTube connector multi-broadcast support
 (BookStack spec: Specs book, page id 530). Branch `feature/youtube-multi-broadcast`,
 commit `b9c1b18`. Summary: `YoutubeChatPoller` now manages a
@@ -375,23 +395,24 @@ Q&A.
     posting the same forbidden word triggers nothing (exemption works),
     and `!automod add` via a real chat.command event actually persists a
     new row to `automod_rules`.
-- **D4** 🔲 **Game queue system** — **already fully scoped via Q&A on
-  2026-08-06**, same "never written up" gap as D3 above:
-  - This is a **viewer** queue (e.g. "who's up next to play with the
-    streamer" / a co-op queue), not a media/media-request queue — don't
-    confuse it with the existing song-request queue.
-  - **Persistent by default** across stream sessions (position survives a
-    restart/reconnect), **with a manual clear button** available (owner/
-    editor/mod, matching this repo's usual authz split) for when the
-    streamer wants to wipe it and start fresh.
-  - Join via `!queue`/`!join` in chat.
-  - Max queue size is **configurable, not uncapped**.
-  - Add a `!position` chat command so a viewer can check their own spot
-    without asking in chat.
-  - Still needs: a data model (new entity — `game_queue`/`game_queue_entries`-shaped,
-    following the raffle/poll table pattern), a dashboard panel
-    (view/reorder/remove/bring-in-next, matching the raffles page's
-    shape), and an overlay (on-screen "up next" display).
+- ~~**D4** Game queue system~~ — ✅ **done** as of 2026-08-07, session 4.
+  Built exactly to the 2026-08-06 Q&A scope — viewer queue (not the
+  song-request queue), persistent by default, configurable max size
+  (default 20), `!join`/`!position`/`!queue`. New `game_queue_entries` +
+  `game_queue_config` tables, `queue.join`/`queue.position`/`queue.manage`
+  action steps, `/queue` dashboard page, `/overlays/queue` browser source.
+  One deliberate resolution beyond the original scope: bare `!queue` (no
+  args) behaves like `!position` (shows your own status) rather than
+  "join" — `!join` is the dedicated join alias, so bare `!queue` needed
+  its own meaning; `!queue`'s mod-only sub-commands (`next`/`remove`/
+  `clear`/`max`) are gated inline inside `queue.manage`'s own execute()
+  against `event.data.userLevel`, not at the trigger level, since
+  `!queue`/`!queue list` need to stay everyone-permission. Live-verified
+  end-to-end: real `!join` chat.command events via Redis produced correct
+  position replies AND correct `overlay.trigger` pushes with the right
+  `{overlay, type, data}` shape (the exact shape a prior bingo-overlay bug
+  got wrong — double-checked deliberately this time); a non-mod attempting
+  `!queue clear` was correctly refused.
 - ~~**D5** Clips overlay~~ — ✅ **done** (see "Also shipped 2026-08-07,
   session 2" above). Decision made: both sources merged (Twitch's own
   Clips API + a locally-uploaded set), plus horizontal/vertical support
@@ -428,41 +449,33 @@ Q&A.
   separate confirmation that the fuller SogeBot-style shape was wanted —
   a legitimate scope change, not an error, but worth knowing the original
   2026-08-06 answer was narrower if this ever needs reconciling.
-- **D7** 🔲 **Timers section** — **already fully scoped via Q&A on
-  2026-08-06**, same "never written up" gap as D3/D4 above. Confirmed via
-  actual code read that the mechanism already exists — this is **UI-only
-  work, no new backend**:
-  - A "timer trigger" already exists (`triggerType: 'timer'`,
-    `intervalMs`/`cronExpr`, backed by `scheduledTriggers`,
-    `packages/core/src/scheduler.ts`, wired via `packages/core/src/http.ts`)
-    — it's just buried as one dropdown field inside each Action's own
-    edit form (`packages/dashboard/app/(dashboard)/actions/[id]/page.tsx`),
-    with no dedicated place to see every timer across every action at a
-    glance.
-  - The actual ask: a new dedicated **Timers** dashboard page listing
-    every timer-triggered action across the whole install in one place —
-    same underlying `scheduledTriggers` mechanism, genuinely just a
-    better surface for something that already works. Don't build a
-    parallel timer system; this is a read/manage view over the existing
-    one (plus maybe create/edit convenience, TBD at implementation time).
-- **D8** 🔲 **Chat overlay redesign** — **already fully scoped via Q&A on
-  2026-08-06**, same "never written up" gap as D3/D4/D7 above:
-  - Per-message platform badge (small icon per message) — confirmed,
-    contained, no open questions.
-  - **All three** emote services — 7TV **and** BTTV **and** FFZ, not
-    "pick one." This is the real scope-driver (each is its own API +
-    caching + rate limits, per the original framing) — confirmed as
-    wanted in full, not narrowed down.
-  - Horizontal layout is a **new, separate overlay** — not a toggle/query
-    param on the existing `chat-box` overlay. A streamer switches between
-    the two by using a different Browser Source URL, same pattern as
-    picking `?orientation=` on the new clips overlay but as two distinct
-    overlay names instead of one overlay with a param (worth noting since
-    D5 went the "one overlay, query param" route instead — these two
-    items ended up with different shapes for a similar-sounding "pick a
-    layout variant" need; not necessarily wrong for either, just
-    inconsistent, worth a conscious choice next time rather than
-    defaulting to whichever pattern was built most recently).
+- ~~**D7** Timers section~~ — ✅ **done** as of 2026-08-07, session 4.
+  Confirmed genuinely UI-only, as scoped — zero backend changes. New
+  `/timers` dashboard page lists every `triggerType: 'timer'` Action
+  across the whole install (schedule, last run time, enabled toggle),
+  reading/writing directly against `triggers`/`scheduledTriggers` via
+  Drizzle (matching this dashboard's established convention for listing
+  pages, not core's REST API). Full editing/creation of a timer trigger
+  still happens from that Action's own edit page — this page doesn't
+  duplicate that, just surfaces what already exists.
+- ~~**D8** Chat overlay redesign~~ — ✅ **done** as of 2026-08-07, session 4.
+  Built exactly to the 2026-08-06 Q&A scope: per-message platform badges
+  on `chat-box`, all three emote services (7TV + BTTV + FFZ, not just
+  one) via a new shared `/emotes.js` client-side module, and a genuinely
+  separate `chat-box-horizontal` overlay (not a query-param toggle) —
+  matching the original scope's explicit "two distinct overlay names, not
+  one overlay with a param" decision (unlike D5, which went the
+  single-overlay-plus-param route for its own landscape/vertical split —
+  see D5's note above about this inconsistency; D8 correctly followed its
+  own more specific 2026-08-06 answer instead of copying D5's later
+  pattern). Emote lookups are client-side (confirmed live: all three
+  services' APIs allow cross-origin browser requests, no key needed) via
+  `?channel=`/`?twitchUserId=` query params. One real integration bug
+  caught during live verification, not during the build itself: `/emotes.js`
+  initially 404'd — `streamtool.js` has its own explicit Express route
+  (no generic static-file passthrough exists for anything else dropped
+  into `public/`), and the new shared module needed the identical
+  treatment; fixed in a follow-up commit before anything shipped broken.
 
 ---
 
