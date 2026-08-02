@@ -24,6 +24,14 @@ export async function listPlugins(db: Database) {
 // steps — mixing operator-only settings into it would make both harder to reason about.
 const SETTINGS_ROW_NAME = 'dashboard-settings';
 
+// Flat rate every platform got before per-platform rates existed (scheduler.ts's watch-time
+// loop) — owned here rather than scheduler.ts since it's now a settings *default*, not a
+// scheduler constant, and settings.ts already can't import from scheduler.ts without an inverted
+// dependency (scheduler.ts imports repo.ts, which re-exports this file). Still re-exported under
+// its original name so index.ts/scheduler.ts/scheduler.test.ts don't all need updating to a new
+// import path just because the value moved homes.
+export const DEFAULT_POINTS_PER_TICK = 1;
+
 // Unlike loadEnabledEventActions's cache (invalidated via a Redis broadcast on every write — see
 // redis.ts), the Dashboard writes this row directly against Postgres via its own drizzle client
 // (packages/dashboard/lib/settings-actions.ts), not through core's REST API — there is no write
@@ -135,6 +143,37 @@ export async function getVotekickSettings(db: Database): Promise<{
   cachedVotekickSettings = { threshold, windowSeconds, timeoutSeconds };
   cachedVotekickSettingsAt = Date.now();
   return cachedVotekickSettings;
+}
+
+// Same TTL-cached, same settings row — per-platform watch-time accrual rates (points per
+// WATCHTIME_TICK_MS tick, see scheduler.ts's startWatchTimeLoop). Any platform not present in
+// the stored config falls back to DEFAULT_POINTS_PER_TICK, so an install that's never touched
+// this setting behaves exactly as it did before per-platform rates existed.
+let cachedWatchTimeRates: Record<string, number> | null = null;
+let cachedWatchTimeRatesAt = 0;
+
+export async function getWatchTimeRates(db: Database): Promise<Record<string, number>> {
+  if (cachedWatchTimeRates && Date.now() - cachedWatchTimeRatesAt < LOGGING_SETTINGS_TTL_MS) {
+    return cachedWatchTimeRates;
+  }
+  const [row] = await db
+    .select()
+    .from(integrations)
+    .where(eq(integrations.name, SETTINGS_ROW_NAME))
+    .limit(1);
+  const config = row?.config ?? {};
+  const raw = config.watchTimeRatesPerPlatform;
+  const rates: Record<string, number> = {};
+  if (raw && typeof raw === 'object') {
+    for (const [platform, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+        rates[platform] = value;
+      }
+    }
+  }
+  cachedWatchTimeRates = rates;
+  cachedWatchTimeRatesAt = Date.now();
+  return cachedWatchTimeRates;
 }
 
 /** The connected streamer's own username for a platform (platform_accounts, role='streamer') —
