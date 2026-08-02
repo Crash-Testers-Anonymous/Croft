@@ -33,6 +33,11 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
     'host',
   ],
   'chat-box': ['chat.message', 'chat.command'],
+  // Same StreamEvent feed as chat-box — a separate overlay entirely (not a `?layout=` query param
+  // on chat-box), so a streamer picks between the two by pointing OBS at two different Browser
+  // Source URLs, identical to picking between any other two built-in overlays. See its script.js
+  // top comment for the full rationale.
+  'chat-box-horizontal': ['chat.message', 'chat.command'],
   'first-time-chatter': ['chat.message', 'chat.command'],
   'media-request': [], // driven entirely by overlay.trigger commands, not StreamEvents
   counter: [], // same — driven by counter.increment/decrement/reset action steps' overlay.trigger
@@ -73,6 +78,10 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
   {
     'alert-box': { type: 'follow', data: {} },
     'chat-box': { type: 'chat.message', data: { text: 'This is a test chat message!' } },
+    'chat-box-horizontal': {
+      type: 'chat.message',
+      data: { text: 'This is a test chat message!' },
+    },
     'first-time-chatter': {
       type: 'chat.message',
       data: { message: 'hi!', isFirstTimeChatter: true },

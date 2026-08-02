@@ -55,3 +55,33 @@ body {
   vertical-align: middle;
   margin: 0 1px;
 }
+
+.platform-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  line-height: 1;
+}
+
+.badge-twitch {
+  background: #9147ff;
+}
+
+.badge-youtube {
+  background: #ff0000;
+}
+
+.badge-tiktok {
+  background: #010101;
+}
+
+.badge-unknown {
+  background: #666;
+}
