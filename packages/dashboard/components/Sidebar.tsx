@@ -27,6 +27,12 @@ const ICONS = {
     </>
   ),
   variables: <path d="M7 4 3 12l4 8M17 4l4 8-4 8M14 4l-4 16" />,
+  timers: (
+    <>
+      <circle cx="12" cy="13" r="8" />
+      <path d="M12 9v4l3 2M9 2h6" />
+    </>
+  ),
   platforms: (
     <>
       <circle cx="12" cy="12" r="9" />
