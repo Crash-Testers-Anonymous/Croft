@@ -749,3 +749,40 @@ export const automodRules = pgTable('automod_rules', {
   enabled: boolean('enabled').default(true).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// --- Game queue: "who's up next to play" viewer queue (Tier 3 D4) ---
+
+/**
+ * Singleton config row (id 1), same "id=1 singleton" convention as tip_cup_config/credits_config/
+ * bingo_board. maxSize defaults to 20 (a sane cap, not uncapped — per D4's spec a streamer always
+ * has *some* limit, even if they bump it way up) rather than null-meaning-uncapped, so a fresh
+ * install can't accidentally accept an unbounded queue before a streamer has visited the
+ * dashboard to configure it.
+ */
+export const gameQueueConfig = pgTable('game_queue_config', {
+  id: serial('id').primaryKey(),
+  maxSize: integer('max_size').default(20).notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+/**
+ * One row per queued viewer. No separate position column — position is derived from joinedAt
+ * order (repo/queue.ts's listQueue/getQueuePosition), same "derive order from a timestamp column"
+ * convention this schema already uses (raffle_entries, poll_votes) rather than maintaining a
+ * redundant integer that would need renumbering every time someone is removed/popped from the
+ * middle of the queue. Persistent by design (Tier 3 D4 spec) — nothing clears this table on a new
+ * stream session; only game.queue_manage's explicit `!queue clear` (or the dashboard's Clear
+ * button) empties it.
+ */
+export const gameQueueEntries = pgTable(
+  'game_queue_entries',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }),
+    joinedAt: timestamp('joined_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('game_queue_entries_platform_user_idx').on(t.platform, t.userId)],
+);
