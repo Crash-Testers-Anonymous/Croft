@@ -46,6 +46,10 @@ export async function saveGeneralSettings(formData: FormData) {
   const votekickTimeoutSeconds = votekickTimeoutSecondsRaw
     ? Number(votekickTimeoutSecondsRaw)
     : undefined;
+  const automodWarningsAllowedRaw = String(formData.get('automodWarningsAllowed') ?? '').trim();
+  const automodWarningsAllowed = automodWarningsAllowedRaw
+    ? Number(automodWarningsAllowedRaw)
+    : undefined;
   await upsertConfig({
     chatLoggingEnabled: formData.get('chatLoggingEnabled') === 'on',
     eventLoggingEnabled: formData.get('eventLoggingEnabled') === 'on',
@@ -74,6 +78,13 @@ export async function saveGeneralSettings(formData: FormData) {
     Number.isFinite(votekickTimeoutSeconds) &&
     votekickTimeoutSeconds > 0
       ? { votekickTimeoutSeconds }
+      : {}),
+    // Same "empty/invalid falls back to core's own default" convention — see
+    // repo/settings.ts's getAutomodWarningSettings (default 3).
+    ...(automodWarningsAllowed !== undefined &&
+    Number.isFinite(automodWarningsAllowed) &&
+    automodWarningsAllowed > 0
+      ? { automodWarningsAllowed }
       : {}),
     ollamaUrl: String(formData.get('ollamaUrl') ?? ''),
     publicApiBaseUrl: String(formData.get('publicApiBaseUrl') ?? ''),
