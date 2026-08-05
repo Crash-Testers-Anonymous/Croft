@@ -182,3 +182,36 @@ export async function getRafflePollSettings(db: Database): Promise<{
   cachedRafflePollSettingsAt = Date.now();
   return cachedRafflePollSettings;
 }
+
+// --- Automod warning threshold (Tier 3 D3 expansion) ---
+//
+// Same TTL-cached, same settings row — how many times a viewer can trip a delete/timeout automod
+// rule before the real action actually fires, vs. just getting a warning reply. Default 3, per
+// this feature's design; see repo/automod.ts's recordAutomodWarning/clearAutomodWarnings for the
+// Redis-backed per-user counter this threshold is compared against.
+let cachedAutomodWarningSettings: { warningsAllowed: number } | null = null;
+let cachedAutomodWarningSettingsAt = 0;
+
+export async function getAutomodWarningSettings(
+  db: Database,
+): Promise<{ warningsAllowed: number }> {
+  if (
+    cachedAutomodWarningSettings &&
+    Date.now() - cachedAutomodWarningSettingsAt < LOGGING_SETTINGS_TTL_MS
+  ) {
+    return cachedAutomodWarningSettings;
+  }
+  const [row] = await db
+    .select()
+    .from(integrations)
+    .where(eq(integrations.name, SETTINGS_ROW_NAME))
+    .limit(1);
+  const config = row?.config ?? {};
+  const warningsAllowed =
+    typeof config.automodWarningsAllowed === 'number' && config.automodWarningsAllowed > 0
+      ? config.automodWarningsAllowed
+      : 3;
+  cachedAutomodWarningSettings = { warningsAllowed };
+  cachedAutomodWarningSettingsAt = Date.now();
+  return cachedAutomodWarningSettings;
+}
