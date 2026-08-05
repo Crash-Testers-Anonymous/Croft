@@ -1,8 +1,8 @@
 /**
- * Coverage for the Keycloak login path: a first-time Keycloak identity bootstraps the sole
+ * Coverage for the OIDC login path: a first-time OIDC identity bootstraps the sole
  * 'owner' account if none exists yet, otherwise creates a new 'noaccess' account rather than
- * linking onto (or being blocked by) any existing user. See findOrLinkKeycloakUser in
- * keycloak.ts.
+ * linking onto (or being blocked by) any existing user. See findOrLinkOidcUser in
+ * oidc.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -49,46 +49,44 @@ const { dbMock } = vi.hoisted(() => ({ dbMock: vi.fn() }));
 vi.mock('@/lib/db', () => ({ db: dbMock }));
 vi.mock('openid-client', () => ({}));
 
-describe('findOrLinkKeycloakUser', () => {
+describe('findOrLinkOidcUser', () => {
   beforeEach(() => {
     dbMock.mockReset();
   });
 
   it('bootstraps the first owner when no account exists yet', async () => {
-    const { findOrLinkKeycloakUser } = await import('./keycloak');
+    const { findOrLinkOidcUser } = await import('./oidc');
     dbMock.mockReturnValue(
       fakeDb([
-        [], // existing lookup by keycloakSub -> none
+        [], // existing lookup by oidcSub -> none
         [], // any-user lookup -> no existing account at all
-        [{ id: 1, username: 'zoe', keycloakSub: 'sub-1', role: 'owner' }], // insert
+        [{ id: 1, username: 'zoe', oidcSub: 'sub-1', role: 'owner' }], // insert
       ]),
     );
 
-    const user = await findOrLinkKeycloakUser({ sub: 'sub-1', username: 'zoe' });
-    expect(user).toMatchObject({ id: 1, keycloakSub: 'sub-1', role: 'owner' });
+    const user = await findOrLinkOidcUser({ sub: 'sub-1', username: 'zoe' });
+    expect(user).toMatchObject({ id: 1, oidcSub: 'sub-1', role: 'owner' });
   });
 
   it('creates a new noaccess account for a never-seen identity when an owner already exists', async () => {
-    const { findOrLinkKeycloakUser } = await import('./keycloak');
+    const { findOrLinkOidcUser } = await import('./oidc');
     dbMock.mockReturnValue(
       fakeDb([
-        [], // existing lookup by keycloakSub -> none (not linked yet)
+        [], // existing lookup by oidcSub -> none (not linked yet)
         [{ id: 1, username: 'existing-owner' }], // any-user lookup -> already exists
-        [{ id: 2, username: 'zoe', keycloakSub: 'sub-1', role: 'noaccess' }], // insert, not update
+        [{ id: 2, username: 'zoe', oidcSub: 'sub-1', role: 'noaccess' }], // insert, not update
       ]),
     );
 
-    const user = await findOrLinkKeycloakUser({ sub: 'sub-1', username: 'zoe' });
-    expect(user).toMatchObject({ id: 2, keycloakSub: 'sub-1', role: 'noaccess' });
+    const user = await findOrLinkOidcUser({ sub: 'sub-1', username: 'zoe' });
+    expect(user).toMatchObject({ id: 2, oidcSub: 'sub-1', role: 'noaccess' });
   });
 
   it('returns the already-linked user directly on repeat logins', async () => {
-    const { findOrLinkKeycloakUser } = await import('./keycloak');
-    dbMock.mockReturnValue(
-      fakeDb([[{ id: 1, username: 'zoe', keycloakSub: 'sub-1', role: 'owner' }]]),
-    );
+    const { findOrLinkOidcUser } = await import('./oidc');
+    dbMock.mockReturnValue(fakeDb([[{ id: 1, username: 'zoe', oidcSub: 'sub-1', role: 'owner' }]]));
 
-    const user = await findOrLinkKeycloakUser({ sub: 'sub-1', username: 'zoe' });
-    expect(user).toMatchObject({ id: 1, keycloakSub: 'sub-1' });
+    const user = await findOrLinkOidcUser({ sub: 'sub-1', username: 'zoe' });
+    expect(user).toMatchObject({ id: 1, oidcSub: 'sub-1' });
   });
 });

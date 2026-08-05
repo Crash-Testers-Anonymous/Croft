@@ -37,6 +37,11 @@ first before guessing.
 
 ## 2. Rename "Keycloak" login to a generic OIDC label — ✅ FIXED
 _Login button now says "Single sign-on"; settings page row too. Env vars (KEYCLOAK_*) and routes unchanged — display copy only, per what was asked._
+_Follow-up (`feature/oidc-rename` branch): the display-only fix above was superseded by a full
+rename sweep — `lib/auth/keycloak.ts` → `lib/auth/oidc.ts`, the `/api/auth/keycloak/*` routes →
+`/api/auth/oidc/*`, and the `users.keycloak_sub` DB column → `users.oidc_sub` (new drizzle
+migration), since the underlying implementation was already generic OIDC (`openid-client`
+discovery/PKCE) and only the naming implied Keycloak-only support._
 
 "for the keycloak lets simplify the name and make it generic odic name so people
 dont think it is only keycloak" — cosmetic/copy change on the login page and

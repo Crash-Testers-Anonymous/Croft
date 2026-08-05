@@ -225,6 +225,13 @@
       "when": 1786133283229,
       "tag": "0031_add_automod_min_length",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1786132782716,
+      "tag": "0032_rename_keycloak_sub_to_oidc_sub",
+      "breakpoints": true
     }
   ]
 }
