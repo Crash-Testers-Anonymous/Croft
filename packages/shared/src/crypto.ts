@@ -35,10 +35,14 @@ export function encryptSecret(plaintext: string): string {
 
 export function decryptSecret(encrypted: string): string {
   const key = loadKey();
-  const [ivB64, authTagB64, ciphertextB64] = encrypted.split(':');
-  if (!ivB64 || !authTagB64 || !ciphertextB64) {
+  const parts = encrypted.split(':');
+  // Exactly 3 segments required, but the ciphertext segment (parts[2]) may legitimately be an
+  // empty string when encrypting an empty plaintext — so check segment *count*, not truthiness,
+  // or empty-string round-trips would be wrongly rejected as malformed.
+  if (parts.length !== 3 || !parts[0] || !parts[1]) {
     throw new Error('Malformed encrypted value — expected `<iv>:<authTag>:<ciphertext>`.');
   }
+  const [ivB64, authTagB64, ciphertextB64] = parts as [string, string, string];
   const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(ivB64, 'base64'));
   decipher.setAuthTag(Buffer.from(authTagB64, 'base64'));
   const plaintext = Buffer.concat([
