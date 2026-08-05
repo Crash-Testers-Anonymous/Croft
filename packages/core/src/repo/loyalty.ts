@@ -100,18 +100,27 @@ export async function transferLoyaltyPoints(
   amount: number,
 ): Promise<{ fromBalance: number; toBalance: number } | null> {
   return db.transaction(async (tx) => {
-    const [senderRow] = await tx
-      .select()
-      .from(loyaltyPoints)
-      .where(and(eq(loyaltyPoints.platform, platform), eq(loyaltyPoints.userId, from.userId)))
-      .limit(1);
-    if (!senderRow || senderRow.balance < amount) return null;
-
+    // Conditional UPDATE (`WHERE balance >= amount`), not a separate SELECT-then-UPDATE — same
+    // pattern as redeemStoreItem/addSongRequest below. Postgres locks the sender's row for the
+    // duration of this UPDATE, so two concurrent transfers against the same balance serialize:
+    // the second one's WHERE clause re-evaluates against the first's already-committed (lower)
+    // balance instead of both reading the same starting balance and both succeeding (a
+    // double-spend). A prior version of this function used a plain SELECT check followed by an
+    // unconditional UPDATE, which had exactly that race — see the C1 regression test in
+    // packages/core/test/loyalty.integration.test.ts for a concurrent-transfer reproduction.
     const [sender] = await tx
       .update(loyaltyPoints)
       .set({ balance: sql`${loyaltyPoints.balance} - ${amount}`, updatedAt: new Date() })
-      .where(and(eq(loyaltyPoints.platform, platform), eq(loyaltyPoints.userId, from.userId)))
+      .where(
+        and(
+          eq(loyaltyPoints.platform, platform),
+          eq(loyaltyPoints.userId, from.userId),
+          sql`${loyaltyPoints.balance} >= ${amount}`,
+        ),
+      )
       .returning({ balance: loyaltyPoints.balance });
+    if (!sender) return null;
+
     const [recipient] = await tx
       .insert(loyaltyPoints)
       .values({
