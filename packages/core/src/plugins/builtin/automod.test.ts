@@ -10,6 +10,7 @@ function rule(overrides: Partial<AutomodRule> = {}): AutomodRule {
     ruleType: 'word',
     pattern: null,
     threshold: null,
+    minLength: null,
     action: 'warn',
     timeoutSeconds: 600,
     exemptAtLevel: 'moderator',
@@ -34,9 +35,14 @@ describe('findTrippedRule', () => {
   });
 
   it('trips a symbol_spam rule once the non-alphanumeric fraction meets the threshold', () => {
-    const rules = [rule({ ruleType: 'symbol_spam', threshold: 0.5 })];
+    const rules = [rule({ ruleType: 'symbol_spam', threshold: 0.5, minLength: 5 })];
     expect(findTrippedRule('!!!!!!!!!!', rules, 'everyone')).toBe(rules[0]);
     expect(findTrippedRule('hello there friend', rules, 'everyone')).toBeNull();
+  });
+
+  it('does not evaluate a symbol_spam rule below its minLength', () => {
+    const rules = [rule({ ruleType: 'symbol_spam', threshold: 0.5, minLength: 15 })];
+    expect(findTrippedRule('!!!!!!!!!!', rules, 'everyone')).toBeNull();
   });
 
   it('trips a color_spam rule on a repeated-symbol run', () => {
@@ -75,5 +81,54 @@ describe('findTrippedRule', () => {
     for (const level of levels) {
       expect(findTrippedRule('x', rules, level)).toBeNull();
     }
+  });
+
+  it('trips a caps_spam rule once the uppercase-letter fraction meets the threshold', () => {
+    const rules = [rule({ ruleType: 'caps_spam', threshold: 0.5, minLength: 15 })];
+    expect(findTrippedRule('THIS IS ALL CAPS TEXT', rules, 'everyone')).toBe(rules[0]);
+    expect(findTrippedRule('this is all lowercase text', rules, 'everyone')).toBeNull();
+  });
+
+  it('does not evaluate a caps_spam rule below its minLength', () => {
+    const rules = [rule({ ruleType: 'caps_spam', threshold: 0.5, minLength: 15 })];
+    expect(findTrippedRule('YELL', rules, 'everyone')).toBeNull();
+  });
+
+  it('trips a longmessage rule once the character count exceeds the threshold', () => {
+    const rules = [rule({ ruleType: 'longmessage', threshold: 20 })];
+    expect(findTrippedRule('a'.repeat(21), rules, 'everyone')).toBe(rules[0]);
+    expect(findTrippedRule('a'.repeat(20), rules, 'everyone')).toBeNull();
+  });
+
+  it('trips a repeated_chars rule once a single character repeats threshold times in a row', () => {
+    const rules = [rule({ ruleType: 'repeated_chars', threshold: 10, minLength: 15 })];
+    expect(findTrippedRule(`hello ${'a'.repeat(10)}`, rules, 'everyone')).toBe(rules[0]);
+    expect(findTrippedRule(`hello ${'a'.repeat(9)} there`, rules, 'everyone')).toBeNull();
+  });
+
+  it('repeated_chars matches any character, not just non-alphanumeric like color_spam', () => {
+    const rules = [rule({ ruleType: 'repeated_chars', threshold: 5, minLength: 15 })];
+    expect(findTrippedRule('word: 1111122222 more text', rules, 'everyone')).toBe(rules[0]);
+  });
+
+  it('does not evaluate a repeated_chars rule below its minLength', () => {
+    const rules = [rule({ ruleType: 'repeated_chars', threshold: 10, minLength: 15 })];
+    expect(findTrippedRule('a'.repeat(10), rules, 'everyone')).toBeNull();
+  });
+
+  it('trips an emote_spam rule using real emoteOffsets data when present', () => {
+    const rules = [rule({ ruleType: 'emote_spam', threshold: 2 })];
+    const emoteOffsets = { emote1: ['0-4'], emote2: ['6-10'], emote3: ['12-16'] };
+    expect(findTrippedRule('a b c', rules, 'everyone', emoteOffsets)).toBe(rules[0]);
+    expect(findTrippedRule('a b', rules, 'everyone', { emote1: ['0-4'] })).toBeNull();
+  });
+
+  it('falls back to a rough emote-shape heuristic for emote_spam when no emoteOffsets are present', () => {
+    const rules = [rule({ ruleType: 'emote_spam', threshold: 2 })];
+    // 3 "emote-shaped" words (Kappa-style capitalized) with no real emote data supplied.
+    expect(findTrippedRule('Kappa PogChamp BibleThump plain text', rules, 'everyone')).toBe(
+      rules[0],
+    );
+    expect(findTrippedRule('just plain lowercase text', rules, 'everyone')).toBeNull();
   });
 });

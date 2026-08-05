@@ -29,7 +29,11 @@ export default async function AutomodPage() {
           set here. Manage the same rules from chat with{' '}
           <code>!automod add|remove|list|enable|disable</code> (mod-only). This is separate from the
           bare-URL link filter (<code>!permit</code>) and from AI-assisted moderation (configured
-          per-persona on the AI Personas page) — all three can run at once.
+          per-persona on the AI Personas page) — all three can run at once. A delete/timeout rule
+          warns first for a configurable number of trips (see the Settings page) before the real
+          action fires. Note: &quot;emote spam&quot; uses real Twitch emote data when available,
+          falling back to a rough approximation on other platforms — see this rule type&apos;s own
+          code comment for details.
         </p>
 
         {error ? (
@@ -56,6 +60,10 @@ export default async function AutomodPage() {
                   <option value="word">Forbidden word/phrase</option>
                   <option value="symbol_spam">Symbol spam</option>
                   <option value="color_spam">Color/repeated-character spam</option>
+                  <option value="caps_spam">Caps (ALL CAPS) spam</option>
+                  <option value="longmessage">Long message</option>
+                  <option value="repeated_chars">Repeated character spam</option>
+                  <option value="emote_spam">Emote spam</option>
                 </select>
               </div>
             </div>
@@ -66,17 +74,25 @@ export default async function AutomodPage() {
               </div>
               <div className="field">
                 <label htmlFor="f4_Threshold">
-                  Threshold 0–1 (for symbol/color spam — fraction of the message)
+                  Threshold (for everything except word) — 0–1 fraction for symbol/color/caps spam,
+                  a plain count for longmessage (max chars)/repeated_chars (max run
+                  length)/emote_spam (max emotes)
                 </label>
                 <input
                   id="f4_Threshold"
                   name="threshold"
                   type="number"
                   min={0.01}
-                  max={1}
                   step={0.01}
                   placeholder="0.5"
                 />
+              </div>
+              <div className="field">
+                <label htmlFor="f4b_MinLength">
+                  Minimum message length (symbol_spam / caps_spam / repeated_chars only — shorter
+                  messages skip the rule; default 15)
+                </label>
+                <input id="f4b_MinLength" name="minLength" type="number" min={1} placeholder="15" />
               </div>
             </div>
             <div className="field-row">
@@ -140,7 +156,13 @@ export default async function AutomodPage() {
                   <tr key={r.id}>
                     <td>{r.name}</td>
                     <td className="mono">{r.ruleType}</td>
-                    <td className="mono">{r.ruleType === 'word' ? r.pattern : r.threshold}</td>
+                    <td className="mono">
+                      {r.ruleType === 'word'
+                        ? r.pattern
+                        : r.minLength != null
+                          ? `${r.threshold} (min ${r.minLength} chars)`
+                          : r.threshold}
+                    </td>
                     <td className="mono">
                       {r.action}
                       {r.action === 'timeout' ? ` (${r.timeoutSeconds}s)` : ''}

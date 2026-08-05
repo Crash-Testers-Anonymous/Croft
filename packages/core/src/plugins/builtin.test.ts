@@ -1418,6 +1418,7 @@ describe('automod.check', () => {
       ruleType: 'word' as const,
       pattern: 'badword',
       threshold: null,
+      minLength: null,
       action: 'warn' as const,
       timeoutSeconds: 600,
       exemptAtLevel: 'moderator' as const,
@@ -1468,8 +1469,11 @@ describe('automod.check', () => {
     expect(lastChatMessage()).toBe('someviewer, that message violated the "no-spam-links" rule.');
   });
 
-  it('deletes the message on a delete-action rule', async () => {
+  it('deletes the message on a delete-action rule once the warning threshold is reached', async () => {
     vi.spyOn(repo, 'getEnabledAutomodRules').mockResolvedValue([ruleRow({ action: 'delete' })]);
+    vi.spyOn(repo, 'getAutomodWarningSettings').mockResolvedValue({ warningsAllowed: 3 });
+    vi.spyOn(repo, 'recordAutomodWarning').mockResolvedValue(3);
+    vi.spyOn(repo, 'clearAutomodWarnings').mockResolvedValue(undefined);
     await step.execute(
       makeContext(
         makeEvent({
@@ -1485,12 +1489,38 @@ describe('automod.check', () => {
       type: 'mod.delete_message',
       payload: { messageId: 'm2' },
     });
+    expect(repo.clearAutomodWarnings).toHaveBeenCalled();
   });
 
-  it('deletes and times out on a timeout-action rule', async () => {
+  it('warns instead of deleting when a delete-action rule trips below the warning threshold', async () => {
+    vi.spyOn(repo, 'getEnabledAutomodRules').mockResolvedValue([ruleRow({ action: 'delete' })]);
+    vi.spyOn(repo, 'getAutomodWarningSettings').mockResolvedValue({ warningsAllowed: 3 });
+    vi.spyOn(repo, 'recordAutomodWarning').mockResolvedValue(1);
+    const clearSpy = vi.spyOn(repo, 'clearAutomodWarnings').mockResolvedValue(undefined);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.message',
+          data: { text: 'badword', userLevel: 'everyone', messageId: 'm2b' },
+        }),
+      ),
+      {},
+    );
+    const commands = publish.mock.calls.map((call) => JSON.parse(call[1] as string));
+    expect(commands.some((c) => c.type === 'mod.delete_message')).toBe(false);
+    expect(lastChatMessage()).toBe(
+      'someviewer, warning 1/3: that message violated the "no-spam-links" rule.',
+    );
+    expect(clearSpy).not.toHaveBeenCalled();
+  });
+
+  it('deletes and times out on a timeout-action rule once the warning threshold is reached', async () => {
     vi.spyOn(repo, 'getEnabledAutomodRules').mockResolvedValue([
       ruleRow({ action: 'timeout', timeoutSeconds: 120 }),
     ]);
+    vi.spyOn(repo, 'getAutomodWarningSettings').mockResolvedValue({ warningsAllowed: 3 });
+    vi.spyOn(repo, 'recordAutomodWarning').mockResolvedValue(3);
+    vi.spyOn(repo, 'clearAutomodWarnings').mockResolvedValue(undefined);
     await step.execute(
       makeContext(
         makeEvent({
@@ -1574,6 +1604,65 @@ describe('automod.manage', () => {
       {},
     );
     expect(lastChatMessage()).toBe('Threshold for symbol_spam must be a number between 0 and 1.');
+  });
+
+  it('!automod add accepts a plain positive threshold for longmessage (not fraction-limited)', async () => {
+    vi.spyOn(repo, 'getAutomodRuleByName').mockResolvedValue(null);
+    const createSpy = vi.spyOn(repo, 'createAutomodRule').mockResolvedValue({} as never);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.command',
+          data: { args: ['add', 'long-msgs', 'longmessage', '300'] },
+        }),
+      ),
+      {},
+    );
+    expect(createSpy).toHaveBeenCalledWith(fakeDb, {
+      name: 'long-msgs',
+      ruleType: 'longmessage',
+      threshold: 300,
+      action: 'warn',
+    });
+    expect(lastChatMessage()).toBe('Added automod rule "long-msgs".');
+  });
+
+  it('!automod add parses a "minLength,threshold" pair for caps_spam', async () => {
+    vi.spyOn(repo, 'getAutomodRuleByName').mockResolvedValue(null);
+    const createSpy = vi.spyOn(repo, 'createAutomodRule').mockResolvedValue({} as never);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.command',
+          data: { args: ['add', 'no-caps', 'caps_spam', '15,0.5', 'timeout'] },
+        }),
+      ),
+      {},
+    );
+    expect(createSpy).toHaveBeenCalledWith(fakeDb, {
+      name: 'no-caps',
+      ruleType: 'caps_spam',
+      minLength: 15,
+      threshold: 0.5,
+      action: 'timeout',
+    });
+    expect(lastChatMessage()).toBe('Added automod rule "no-caps".');
+  });
+
+  it('!automod add rejects a malformed "minLength,threshold" pair for repeated_chars', async () => {
+    vi.spyOn(repo, 'getAutomodRuleByName').mockResolvedValue(null);
+    await step.execute(
+      makeContext(
+        makeEvent({
+          type: 'chat.command',
+          data: { args: ['add', 'no-spam', 'repeated_chars', 'notanumber'] },
+        }),
+      ),
+      {},
+    );
+    expect(lastChatMessage()).toBe(
+      'Value for repeated_chars must be "<minLength>,<threshold>" (e.g. "15,50").',
+    );
   });
 
   it('!automod remove deletes an existing rule by name', async () => {
