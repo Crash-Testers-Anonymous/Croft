@@ -1,3 +1,7 @@
+### Version 0.1.27
+
+- docs: add CODEMAP.md, brought fully current
+
 ### Version 0.1.26
 
 - docs: mark D4/D7/D8 done in feature backlog — only D2 (contests) remains open
