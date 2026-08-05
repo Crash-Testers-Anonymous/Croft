@@ -728,14 +728,24 @@ export const creditsConfig = pgTable('credits_config', {
 export const automodRules = pgTable('automod_rules', {
   id: serial('id').primaryKey(),
   name: varchar('name', { length: 255 }).notNull(),
-  ruleType: varchar('rule_type', { length: 32 }).notNull(), // 'word' | 'symbol_spam' | 'color_spam'
-  // 'word': a literal word/phrase to match (case-insensitive substring). 'symbol_spam'/
-  // 'color_spam': unused — those two rule types read `threshold` instead; pattern is null.
+  // 'word' | 'symbol_spam' | 'color_spam' | 'caps_spam' | 'longmessage' | 'repeated_chars' |
+  // 'emote_spam' — see packages/core/src/plugins/builtin/automod.ts's findTrippedRule for what
+  // each type actually checks.
+  ruleType: varchar('rule_type', { length: 32 }).notNull(),
+  // 'word': a literal word/phrase to match (case-insensitive substring). Every other rule type
+  // is unused here — they all read `threshold`/`minLength` instead; pattern is null for them.
   pattern: text('pattern'),
-  // 'symbol_spam': max fraction (0-1) of non-alphanumeric characters allowed before a message
-  // trips the rule. 'color_spam': max fraction of the message that may be a Twitch color-code
-  // control sequence / cheermote-style repeated character run. Unused ('null') for 'word' rules.
+  // 'symbol_spam'/'caps_spam': max fraction (0-1) of non-alphanumeric/uppercase characters
+  // allowed before a message trips the rule. 'color_spam': max fraction of the message that may
+  // be a Twitch color-code control sequence / cheermote-style repeated character run.
+  // 'longmessage': plain max character-count (not a fraction). 'repeated_chars': max consecutive
+  // repeats of any single character. 'emote_spam': max count of emote references. Unused
+  // ('null') for 'word' rules.
   threshold: real('threshold'),
+  // Only meaningful for 'symbol_spam', 'caps_spam', and 'repeated_chars' — the rule is skipped
+  // entirely for messages shorter than this, so e.g. a 3-character "!!!" doesn't trip
+  // symbol_spam just because it's 100% punctuation. Null for rule types that don't use it.
+  minLength: integer('min_length'),
   action: varchar('action', { length: 16 }).default('warn').notNull(), // 'warn' | 'delete' | 'timeout'
   // Only meaningful when action = 'timeout' — mirrors game.votekick's own timeoutSeconds config
   // field naming (repo/settings.ts's getVotekickSettings) for consistency across this codebase's

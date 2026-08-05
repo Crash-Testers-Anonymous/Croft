@@ -8,6 +8,13 @@ import { db } from '@/lib/db';
 
 const PATH = '/automod';
 
+// Rule types whose threshold is a 0-1 fraction of the message (vs. a plain count, like
+// 'longmessage''s char limit, 'repeated_chars''s run length, or 'emote_spam''s emote count) —
+// keep in sync with packages/core/src/plugins/builtin/automod.ts's own FRACTION_RULE_TYPES.
+const FRACTION_RULE_TYPES = new Set(['symbol_spam', 'color_spam', 'caps_spam']);
+// Rule types that read minLength — keep in sync with core's automod.ts findTrippedRule.
+const MIN_LENGTH_RULE_TYPES = new Set(['symbol_spam', 'caps_spam', 'repeated_chars']);
+
 export async function createAutomodRule(formData: FormData) {
   await requireExactRoles(['owner', 'editor', 'mod']);
   const name = String(formData.get('name') ?? '').trim();
@@ -25,6 +32,7 @@ export async function createAutomodRule(formData: FormData) {
     exemptAtLevel: string;
     pattern?: string | null;
     threshold?: number | null;
+    minLength?: number | null;
   } = { name, ruleType, action, timeoutSeconds, exemptAtLevel };
 
   if (ruleType === 'word') {
@@ -33,10 +41,24 @@ export async function createAutomodRule(formData: FormData) {
     patch.pattern = pattern;
   } else {
     const threshold = Number(formData.get('threshold') ?? 0.5);
-    if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) {
-      throw new Error('Threshold must be a number between 0 and 1');
+    const isFraction = FRACTION_RULE_TYPES.has(ruleType);
+    if (!Number.isFinite(threshold) || threshold <= 0 || (isFraction && threshold > 1)) {
+      throw new Error(
+        isFraction
+          ? 'Threshold must be a number between 0 and 1'
+          : 'Threshold must be a positive number',
+      );
     }
     patch.threshold = threshold;
+
+    if (MIN_LENGTH_RULE_TYPES.has(ruleType)) {
+      const minLengthRaw = formData.get('minLength');
+      const minLength = Number(minLengthRaw ?? 15);
+      if (!Number.isFinite(minLength) || minLength <= 0) {
+        throw new Error('Minimum message length must be a positive number');
+      }
+      patch.minLength = minLength;
+    }
   }
 
   await db().insert(schema.automodRules).values(patch);
