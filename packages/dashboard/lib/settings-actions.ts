@@ -10,6 +10,7 @@ import { db } from '@/lib/db';
 
 const PATH = '/settings';
 const ROW_NAME = 'dashboard-settings';
+const WATCH_TIME_PLATFORMS = ['twitch', 'youtube', 'tiktok'] as const;
 
 async function getRow() {
   const [row] = await db()
@@ -46,6 +47,22 @@ export async function saveGeneralSettings(formData: FormData) {
   const votekickTimeoutSeconds = votekickTimeoutSecondsRaw
     ? Number(votekickTimeoutSecondsRaw)
     : undefined;
+  // Per-platform watch-time accrual rates (points per minute — see packages/core/src/scheduler.ts's
+  // WATCHTIME_TICK_MS and repo/settings.ts's getWatchTimeRates). Only stored per-platform when
+  // it's a sane non-negative number; an empty/invalid field for a given platform is simply
+  // omitted from the map, falling back to core's DEFAULT_POINTS_PER_TICK (1) for that platform —
+  // same "don't persist garbage, let the DB-layer default win" convention as retentionDays/
+  // votekick above. 0 is intentionally allowed (a streamer disabling accrual for one platform
+  // without disabling the others), unlike retentionDays/votekick's `> 0` checks above.
+  const watchTimeRatesPerPlatform: Record<string, number> = {};
+  for (const platform of WATCH_TIME_PLATFORMS) {
+    const raw = String(formData.get(`watchTimeRate_${platform}`) ?? '').trim();
+    if (!raw) continue;
+    const value = Number(raw);
+    if (Number.isFinite(value) && value >= 0) {
+      watchTimeRatesPerPlatform[platform] = value;
+    }
+  }
   await upsertConfig({
     chatLoggingEnabled: formData.get('chatLoggingEnabled') === 'on',
     eventLoggingEnabled: formData.get('eventLoggingEnabled') === 'on',
@@ -75,6 +92,7 @@ export async function saveGeneralSettings(formData: FormData) {
     votekickTimeoutSeconds > 0
       ? { votekickTimeoutSeconds }
       : {}),
+    watchTimeRatesPerPlatform,
     ollamaUrl: String(formData.get('ollamaUrl') ?? ''),
     publicApiBaseUrl: String(formData.get('publicApiBaseUrl') ?? ''),
   });

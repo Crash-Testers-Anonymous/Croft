@@ -55,17 +55,35 @@ export async function listActiveViewers(db: Database) {
 }
 
 /**
- * Awards `pointsPerTick` to every currently active viewer in one statement
- * instead of one round-trip per viewer — the watch-time loop previously did
- * a sequential `adjustLoyaltyBalance` per row, which at 10k concurrent
- * viewers is 10k one-at-a-time round-trips every 60s.
+ * Awards a per-platform points-per-tick rate to every currently active viewer in one statement
+ * instead of one round-trip per viewer — the watch-time loop previously did a sequential
+ * `adjustLoyaltyBalance` per row, which at 10k concurrent viewers is 10k one-at-a-time
+ * round-trips every 60s. `ratesPerPlatform` maps platform -> rate (see repo/settings.ts's
+ * getWatchTimeRates); any platform not present in the map uses `defaultRate`. Still a single
+ * bulk INSERT...SELECT — the per-platform CASE lives inside the SELECT list rather than looping
+ * one query per platform, so this stays one round-trip no matter how many platforms are
+ * configured.
  */
-export async function accrueWatchTimePoints(db: Database, pointsPerTick: number): Promise<number> {
-  // Literal table/column identifiers here are our own schema (static, not user input) — only
-  // pointsPerTick is an interpolated runtime value, which drizzle's `sql` template parameterizes.
+export async function accrueWatchTimePoints(
+  db: Database,
+  ratesPerPlatform: Record<string, number>,
+  defaultRate: number,
+): Promise<number> {
+  // Literal table/column identifiers here are our own schema (static, not user input) — the rate
+  // values are the only interpolated runtime values, and each one goes through drizzle's `sql`
+  // template as its own parameter (not string-concatenated), same as the old single pointsPerTick
+  // value was. Build the CASE WHEN list dynamically from whatever platforms actually have a
+  // configured rate — everything else falls through to defaultRate in the final ELSE.
+  const platformCases = Object.entries(ratesPerPlatform).map(
+    ([platform, rate]) => sql`WHEN ${platform} THEN ${rate}`,
+  );
+  const rateExpr =
+    platformCases.length > 0
+      ? sql`CASE platform ${sql.join(platformCases, sql` `)} ELSE ${defaultRate} END`
+      : sql`${defaultRate}`;
   const result = await db.execute(sql`
     INSERT INTO loyalty_points (platform, user_id, username, balance, updated_at)
-    SELECT platform, user_id, username, ${pointsPerTick}, now()
+    SELECT platform, user_id, username, ${rateExpr}, now()
     FROM active_viewers
     ON CONFLICT (platform, user_id) DO UPDATE
     SET balance = loyalty_points.balance + excluded.balance,
