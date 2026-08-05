@@ -17,6 +17,12 @@ const DEFAULT_POLL_VOTE_ALIASES = ['vote'];
 // for why 14, not the old 90). Keep both in sync if this value ever changes.
 const DEFAULT_RETENTION_DAYS = 14;
 
+// Mirrors packages/core/src/repo/settings.ts's DEFAULT_POINTS_PER_TICK — same "core isn't a
+// dependency of the dashboard package" duplication as DEFAULT_RETENTION_DAYS above. This is the
+// per-tick (per-minute — see scheduler.ts's WATCHTIME_TICK_MS) rate any platform gets when its
+// field below is left blank.
+const DEFAULT_WATCH_TIME_RATE = 1;
+
 export default async function SettingsPage() {
   // Page-level gate is a UX nicety, not the real one — every action in settings-actions.ts
   // independently re-checks role via requireExactRoles(['owner']) regardless of what rendered.
@@ -152,6 +158,58 @@ export default async function SettingsPage() {
               How many !votekick votes are needed to pass, how long voting stays open before it
               resets, and how long the resulting real platform timeout lasts. Defaults: 5 votes /
               60s window / 600s (10 min) timeout.
+            </div>
+            <div className="field-row">
+              <div className="field">
+                <label htmlFor="f0_watchTimeRate_twitch">Twitch — points per minute</label>
+                <input
+                  id="f0_watchTimeRate_twitch"
+                  name="watchTimeRate_twitch"
+                  type="number"
+                  min={0}
+                  step="any"
+                  defaultValue={String(
+                    (config.watchTimeRatesPerPlatform as Record<string, unknown> | undefined)
+                      ?.twitch ?? DEFAULT_WATCH_TIME_RATE,
+                  )}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="f0_watchTimeRate_tiktok">TikTok — points per minute</label>
+                <input
+                  id="f0_watchTimeRate_tiktok"
+                  name="watchTimeRate_tiktok"
+                  type="number"
+                  min={0}
+                  step="any"
+                  defaultValue={String(
+                    (config.watchTimeRatesPerPlatform as Record<string, unknown> | undefined)
+                      ?.tiktok ?? DEFAULT_WATCH_TIME_RATE,
+                  )}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="f0_watchTimeRate_youtube">YouTube — points per minute</label>
+                <input
+                  id="f0_watchTimeRate_youtube"
+                  name="watchTimeRate_youtube"
+                  type="number"
+                  min={0}
+                  step="any"
+                  defaultValue={String(
+                    (config.watchTimeRatesPerPlatform as Record<string, unknown> | undefined)
+                      ?.youtube ?? DEFAULT_WATCH_TIME_RATE,
+                  )}
+                />
+              </div>
+            </div>
+            <div className="hint">
+              Loyalty points awarded per minute of active watch-time, per platform (viewers tracked
+              via join/leave presence — see the Chat Log page's active-viewer tracking). YouTube's
+              rate is best-effort: YouTube has no reliable per-viewer presence API (no join/leave
+              equivalent — same limitation as !followage, see docs/SETUP.md), so this rate only
+              applies if/when presence data becomes available for it. Defaults to{' '}
+              {DEFAULT_WATCH_TIME_RATE} point/minute for any platform left blank.
             </div>
             <div className="field">
               <label htmlFor="f1_Ollama">Ollama URL</label>

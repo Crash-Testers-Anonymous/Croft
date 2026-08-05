@@ -14,7 +14,6 @@ const log = createLogger('core').child({ module: 'scheduler' });
 
 const SCHEDULER_POLL_MS = 5000;
 const WATCHTIME_TICK_MS = 60_000;
-const DEFAULT_POINTS_PER_TICK = 1;
 // 5 ticks' grace before treating a viewer as gone — long enough to absorb a missed presence
 // signal or brief reconnect, short enough that someone who actually left stops earning points
 // within a few minutes. Matters most for TikTok, whose WebCast protocol never emits viewer.leave
@@ -110,11 +109,18 @@ export function startScheduledTriggerLoop(deps: ExecutorDeps): NodeJS.Timeout {
  * default; if a future connector starts populating active_viewers for
  * 'youtube' from chat activity as a best-effort proxy, this loop picks it
  * up automatically since it doesn't filter by platform.
+ *
+ * Rate is per-platform and DB-driven (repo.getWatchTimeRates — TTL-cached, see
+ * repo/settings.ts), not a fixed constant, so a streamer can set e.g. a higher
+ * TikTok rate than Twitch from the Settings page without a redeploy. Any
+ * platform not explicitly configured falls back to DEFAULT_POINTS_PER_TICK,
+ * so an install that's never touched this setting behaves exactly as it did
+ * before per-platform rates existed. `testOverrideRate`, if provided, skips
+ * the DB read entirely and uses that single flat rate for every platform —
+ * exists solely so scheduler.test.ts can exercise this loop without a real
+ * `getWatchTimeRates` call; production callers (index.ts) never pass it.
  */
-export function startWatchTimeLoop(
-  deps: ExecutorDeps,
-  pointsPerTick = DEFAULT_POINTS_PER_TICK,
-): NodeJS.Timeout {
+export function startWatchTimeLoop(deps: ExecutorDeps, testOverrideRate?: number): NodeJS.Timeout {
   let running = false;
   return setInterval(async () => {
     if (running) return;
@@ -125,9 +131,12 @@ export function startWatchTimeLoop(
         if (!(await tryAdvisoryLock(db, WATCH_TIME_LOCK_KEY))) return;
 
         await repo.pruneStaleActiveViewers(db, PRESENCE_STALE_MS);
+        const ratesPerPlatform =
+          testOverrideRate === undefined ? await repo.getWatchTimeRates(db) : {};
+        const defaultRate = testOverrideRate ?? repo.DEFAULT_POINTS_PER_TICK;
         // One statement for every active viewer instead of one sequential round-trip per viewer —
         // at 10k concurrent viewers the old loop was 10k one-at-a-time updates every 60s.
-        await repo.accrueWatchTimePoints(db, pointsPerTick);
+        await repo.accrueWatchTimePoints(db, ratesPerPlatform, defaultRate);
       });
     } catch (err) {
       log.error('error running watch-time accrual', { error: err });
