@@ -43,6 +43,16 @@ function commandLabel(cmd: CommandInfo): string {
   return '(no command filter — fires on any command)';
 }
 
+/** "5s / global" / "10s / per-user" / "—" — checked packages/shared/src/format-duration.ts's
+ * formatDuration first, but it rounds anything under a minute down to "less than a minute" (its
+ * only callers are !uptime/!followage, which never care about sub-minute precision) — useless
+ * for a cooldown field where every real value here is well under 60s, so this keeps the
+ * seconds-precision format the old Advanced-commands table already used instead. */
+function cooldownLabel(cmd: CommandInfo): string {
+  if (!cmd.cooldownMs) return '—';
+  return `${Math.round(cmd.cooldownMs / 1000)}s / ${cmd.cooldownScope}`;
+}
+
 // This page manages the "one action, one chat.command trigger" shape directly — everything
 // under Simple commands below round-trips through saveChatCommandTrigger, the same function the
 // Action detail page's own Quick Setup form uses, so an edit made here and one made there never
@@ -199,50 +209,85 @@ export default async function CommandsPage() {
             <h2>Simple commands</h2>
             <span className="meta">{simple.length} total</span>
           </div>
-          <div className="grid">
-            {simple.map((cmd) => (
-              <div className={`card ${cmd.enabled ? '' : 'off'}`} key={cmd.actionId}>
-                <div className="card-top">
-                  <div className="card-id">
-                    <div>
-                      <div className="card-name mono">!{cmd.command}</div>
-                      <div className="card-kind">
-                        <Link href={`/actions/${cmd.actionId}`}>{cmd.actionName}</Link>
-                      </div>
-                    </div>
-                  </div>
-                  <Toggle
-                    id={cmd.actionId}
-                    defaultOn={cmd.enabled}
-                    action={toggleAction}
-                    label={`Toggle !${cmd.command}`}
-                  />
-                </div>
-                <ActionForm action={saveChatCommandTrigger.bind(null, cmd.actionId)}>
-                  <CommandFields cmd={cmd} />
-                  <button type="submit" className="btn" style={{ marginTop: 4 }}>
-                    Save
-                  </button>
-                </ActionForm>
-                <ActionForm
-                  action={updateActionDescription.bind(null, cmd.actionId)}
-                  style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 10 }}
-                >
-                  <input
-                    name="description"
-                    defaultValue={cmd.description ?? ''}
-                    placeholder="What does this do? (shown here only)"
-                    style={{ flex: 1 }}
-                  />
-                  <button type="submit" className="btn" style={{ padding: '4px 10px' }}>
-                    Save
-                  </button>
-                </ActionForm>
-              </div>
-            ))}
-            {simple.length === 0 && !error ? (
-              <div className="empty-note">No simple commands yet — create one above.</div>
-            ) : null}
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>command</th>
+                  <th>description</th>
+                  <th>enabled</th>
+                  <th>platform</th>
+                  <th>cooldown</th>
+                  <th>permission</th>
+                  <th>connected action</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {simple.map((cmd) => (
+                  <tr key={cmd.actionId}>
+                    <td className="mono">{commandLabel(cmd)}</td>
+                    <td>
+                      <ActionForm
+                        action={updateActionDescription.bind(null, cmd.actionId)}
+                        style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                      >
+                        <input
+                          name="description"
+                          defaultValue={cmd.description ?? ''}
+                          placeholder="What does this do?"
+                          style={{ flex: 1, minWidth: 160 }}
+                        />
+                        <button type="submit" className="link-btn">
+                          Save
+                        </button>
+                      </ActionForm>
+                    </td>
+                    <td>
+                      <Toggle
+                        id={cmd.actionId}
+                        defaultOn={cmd.enabled}
+                        action={toggleAction}
+                        label={`Toggle !${cmd.command}`}
+                      />
+                    </td>
+                    <td className="mono">
+                      {cmd.platforms && cmd.platforms.length > 0 ? cmd.platforms.join(', ') : 'all'}
+                    </td>
+                    <td className="mono">{cooldownLabel(cmd)}</td>
+                    <td>{cmd.userLevel ?? 'everyone'}</td>
+                    <td>
+                      <Link href={`/actions/${cmd.actionId}`} style={{ fontWeight: 650 }}>
+                        {cmd.actionName}
+                      </Link>
+                    </td>
+                    <td>
+                      <details>
+                        <summary className="link-btn" style={{ cursor: 'pointer' }}>
+                          Edit
+                        </summary>
+                        <ActionForm
+                          action={saveChatCommandTrigger.bind(null, cmd.actionId)}
+                          style={{ marginTop: 10, minWidth: 320 }}
+                        >
+                          <CommandFields cmd={cmd} />
+                          <button type="submit" className="btn" style={{ marginTop: 4 }}>
+                            Save
+                          </button>
+                        </ActionForm>
+                      </details>
+                    </td>
+                  </tr>
+                ))}
+                {simple.length === 0 && !error ? (
+                  <tr>
+                    <td colSpan={8} className="empty-note">
+                      No simple commands yet — create one above.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -273,11 +318,7 @@ export default async function CommandsPage() {
                         {cmd.actionName}
                       </Link>
                     </td>
-                    <td className="mono">
-                      {cmd.cooldownMs
-                        ? `${Math.round(cmd.cooldownMs / 1000)}s (${cmd.cooldownScope})`
-                        : '—'}
-                    </td>
+                    <td className="mono">{cooldownLabel(cmd)}</td>
                     <td>{cmd.userLevel ?? 'everyone'}</td>
                     <td>{cmd.enabled ? 'enabled' : 'disabled'}</td>
                   </tr>
