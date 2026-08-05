@@ -154,6 +154,24 @@ export default async function SettingsPage() {
               60s window / 600s (10 min) timeout.
             </div>
             <div className="field">
+              <label htmlFor="f0_automodWarningsAllowed">
+                Automod — warnings before real action
+              </label>
+              <input
+                id="f0_automodWarningsAllowed"
+                name="automodWarningsAllowed"
+                type="number"
+                min={1}
+                defaultValue={String(config.automodWarningsAllowed ?? 3)}
+              />
+            </div>
+            <div className="hint">
+              How many times a viewer can trip a delete/timeout Auto-Moderation rule (see the
+              Auto-Moderation page) before the configured action actually fires — earlier trips just
+              get a chat warning instead. Resets after 1 hour of no new trips. Default: 3. A
+              &quot;warn&quot;-action rule always just warns, regardless of this setting.
+            </div>
+            <div className="field">
               <label htmlFor="f1_Ollama">Ollama URL</label>
               <input
                 id="f1_Ollama"
