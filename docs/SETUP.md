@@ -25,6 +25,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [14. Timers](#14-timers)
 - [15. Game queue](#15-game-queue)
 - [16. Chat overlay: platform badges, third-party emotes, horizontal layout](#16-chat-overlay-platform-badges-third-party-emotes-horizontal-layout)
+- [17. Watch-time loyalty accrual](#17-watch-time-loyalty-accrual)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -229,6 +230,12 @@ config fields right there. Each toggles independently.
 | `streamelements` | `secret` | SE's webhook signing secret: `/integrations/streamelements/webhook` |
 | `throne` | `secret` | `/integrations/throne/webhook` |
 | `pulsoid` | `accessToken` | Heart-rate overlay data, token from your Pulsoid account |
+| `donordrive` | `domain`, `participantId` | Powers **Extra Life**, **St Jude PLAY Live**, and any other DonorDrive-hosted charity platform — no secret needed, campaign donation data is public. Find `domain`/`participantId` on your own org's Fundraising Page URL |
+| `crowdcontrol` | `ccUID` | Crowd Control's public PubSub WebSocket — read-only, reports viewer effect purchases as events |
+| `tits` | `url`, `authToken` (if required) | T.I.T.S.'s local WebSocket — ⚠️ best-effort/unverified, community-documented API, no officially published spec |
+| `voicemod` | `url` | Voicemod's local WebSocket — command-dispatch only, ⚠️ exact action names unverified against a live instance |
+| `minecraft` | `host`, `port` (default 25575), `password` | RCON command dispatch — run raw server commands (`whitelist add`, `say`, `kick`, ...) from an Action step, e.g. wire a channel-point redemption to whitelist the redeemer |
+| `kick` | `clientId`, `clientSecret`, `webhookSecret` | ⚠️ **best-effort, needs verification** — Kick's public webhook API is real but several specifics (exact event-type strings, signature-verification mechanism, delivery-id header) weren't confirmable against a live account when this was built. Test carefully before relying on it |
 
 ### PayPal
 
@@ -493,28 +500,46 @@ you turn them on:
 **Rule engine** (Dashboard → Auto-Moderation page, or `!automod` in chat) —
 checked against every chat message from anyone below a rule's own exemption
 level (moderators and the broadcaster are always exempt, regardless of what
-you set). Three rule types:
+you set). Seven rule types, modeled on SogeBot's and StreamElements'
+established defaults:
 
-- **Forbidden word/phrase** — a case-insensitive substring match.
-- **Symbol spam** — trips once the fraction of non-alphanumeric characters
-  in the message reaches your configured threshold (0–1).
-- **Color/repeated-character spam** — trips on a run of 5+ identical
-  non-alphanumeric characters (`wooooooow`, `!!!!!!!!`) or a raw mIRC
-  color-control byte in the message.
+| Rule type | Trips when... | Default threshold |
+|---|---|---|
+| `word` | message contains the configured word/phrase (case-insensitive substring) | — |
+| `symbol_spam` | non-alphanumeric character fraction ≥ threshold | 50%, min. message length 15 |
+| `caps_spam` | uppercase-letter fraction ≥ threshold | 50%, min. message length 15 |
+| `longmessage` | message longer than the configured character count | 300 chars |
+| `repeated_chars` | any single character repeats N+ times in a row | 10 in a row, min. message length 15 |
+| `color_spam` | a raw mIRC color-control byte appears in the message | — |
+| `emote_spam` | more than N Twitch emotes in one message (Twitch-only; other platforms/no emote data fall back to a rough all-caps-word heuristic) | 15 |
+
+A rule's `minLength` (where applicable) means the rule is skipped entirely
+for messages shorter than that — a 3-character "!!!" shouldn't trip
+`symbol_spam` just because it's 100% punctuation.
 
 Each rule has its own action — **warn** (chat reply only), **delete**
 (message removed, where the platform supports it — Twitch and YouTube, not
 TikTok, same limitation as the link filter below), or **timeout** (delete +
-a configurable-duration timeout). Manage rules from the dashboard or from
-chat:
+a configurable-duration timeout). `delete`/`timeout` rules don't act
+immediately on a first offense — a configurable number of **warnings**
+(default 3, Settings page, 1-hour decay per user) come first; only once a
+viewer is at/over that threshold does the real delete/timeout actually
+fire (and their warning count resets). A `warn`-action rule always just
+warns, with no threshold logic — warning is its only behavior.
+
+Manage rules from the dashboard or from chat:
 
 ```
-!automod add <name> <word|symbol_spam|color_spam> <pattern-or-threshold> [warn|delete|timeout]
+!automod add <name> <word|symbol_spam|color_spam|caps_spam|longmessage|repeated_chars|emote_spam> <value> [warn|delete|timeout]
 !automod remove <name>
 !automod list
 !automod enable <name>
 !automod disable <name>
 ```
+
+`<value>` is a plain string/number for most rule types, except
+`caps_spam`/`repeated_chars`, which take a comma-separated
+`<minLength>,<threshold>` pair (e.g. `!automod add no-caps caps_spam 15,50 timeout`).
 
 This is separate from — and runs alongside — the bare-URL **link filter**
 (`!permit`, §11), which is deliberately narrow (URL detection only) and
@@ -587,10 +612,23 @@ emotes are skipped — BTTV's global set and message text still render
 fine either way.
 
 **Horizontal layout is a separate overlay**, `/overlays/chat-box-horizontal`
-— not a toggle on `chat-box`. If you want a horizontal ticker-style chat
+ — not a toggle on `chat-box`. If you want a horizontal ticker-style chat
 strip instead of (or alongside) the standard vertical chat-box, add it as
 its own Browser Source; both overlays get the same platform badges and
 emote rendering.
+
+## 17. Watch-time loyalty accrual
+
+Currently-active viewers earn loyalty points once a minute just for
+watching. The per-minute rate is configurable **per platform** (Settings
+page) — defaults to 1 point/minute for any platform you haven't explicitly
+set. Twitch and TikTok have reliable per-viewer presence data (`viewer.join`/
+`viewer.leave` events); **YouTube does not** — there's no public API for
+per-viewer presence, so YouTube's accrual only ever starts if/when a
+connector begins reporting real viewer join/leave activity for it, and is
+best-effort even then. Setting YouTube's own rate has no effect until that
+changes — it's not a bug, it's the actual state of YouTube's public API
+surface.
 
 ## Troubleshooting
 
