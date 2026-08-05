@@ -473,11 +473,104 @@ Q&A.
   `?channel=`/`?twitchUserId=` query params. One real integration bug
   caught during live verification, not during the build itself: `/emotes.js`
   initially 404'd — `streamtool.js` has its own explicit Express route
-  (no generic static-file passthrough exists for anything else dropped
-  into `public/`), and the new shared module needed the identical
-  treatment; fixed in a follow-up commit before anything shipped broken.
+   (no generic static-file passthrough exists for anything else dropped
+   into `public/`), and the new shared module needed the identical
+   treatment; fixed in a follow-up commit before anything shipped broken.
+
+**Also shipped 2026-08-07, session 5 — user-requested batch, not from the
+D1–D8 Tier 3 list**: five items, built in parallel via five git worktrees +
+subagents, merged serially into `main` (one real conflict, in
+`packages/dashboard/lib/settings-actions.ts`, from `loyalty-watchtime` and
+`automod-defaults` both adding fields to the same function — resolved by
+keeping both additions; one migration-numbering collision, both
+`automod-defaults` and `oidc-rename` independently generating a `0031`
+migration — resolved by renumbering OIDC's to `0032` and hand-fixing its
+drizzle snapshot chain, verified via `drizzle-kit check`).
+
+- **Minecraft integration** — RCON command dispatch (`packages/integrations/
+  src/integrations/minecraft.ts`, new `minecraft.command` dispatch step).
+  Connect-once-and-reuse the connection (not per-command), matching
+  `rcon-client`'s own documented `maxPending: 1` default ("most Minecraft
+  servers can only reliably process one packet at a time").
+- **Kick integration** — ⚠️ best-effort, explicitly flagged as needing
+  verification against a live Kick developer account before production
+  use. Webhook-receiver shape (chat/follow/subscribe → this codebase's
+  existing StreamEvent types), but several specifics (exact event-type
+  strings, the signature-verification mechanism, delivery-id header name)
+  were built from best recollection since Kick's own docs site blocks
+  automated fetching — don't trust these specifics without testing
+  against a real webhook delivery first.
+- **Extra Life / St Jude** — docs-only. Both run on the DonorDrive
+  fundraising platform, already fully covered by the existing `donordrive`
+  integration (built earlier, #27) — no new code, just relabeled the
+  DonorDrive card so a streamer searching for "Extra Life" finds it.
+  St Jude's exact DonorDrive domain was deliberately left unspecified
+  (not confirmed, not guessed).
+- **Per-platform watch-time accrual rates** — was a single flat rate
+  (1 pt/min) for every platform; now configurable per platform via
+  Settings, still one bulk SQL statement per tick regardless of how many
+  platforms are configured (a `CASE platform WHEN ... END` inside the same
+  single INSERT...SELECT, not a query-per-platform loop — the whole reason
+  that function is one statement instead of a per-viewer loop in the first
+  place). Any platform left unconfigured keeps today's exact behavior
+  (1 pt/min). YouTube's accrual remains best-effort/inactive regardless of
+  its configured rate, since YouTube has no reliable per-viewer presence
+  API — the Settings page field for it is labeled as such.
+- **Commands page → table** — card-grid replaced with a real table (one
+  row per command: name, description, enabled toggle, platform, cooldown,
+  permission, linked-action link). Cooldown/permission/platform stay
+  inline-editable via an expandable row (matching the AI Personas page's
+  existing `<details>`-expand pattern), preserving functionality the old
+  cards had rather than forcing a trip to the Action editor for common
+  edits.
+- **Auto-moderation rule types expanded 3 → 7** — added `caps_spam`,
+  `longmessage`, `repeated_chars`, `emote_spam` (Twitch-only real emote
+  data where available, a rough all-caps-word heuristic fallback
+  otherwise — documented as approximate) on top of the existing `word`/
+  `symbol_spam`/`color_spam`, modeled on SogeBot's real, confirmed
+  defaults (fetched from SogeBot's own source, not guessed). Added a new
+  `minLength` column (rules skip messages shorter than this — a 3-char
+  `"!!!"` shouldn't trip `symbol_spam` for being 100% punctuation) and a
+  cross-cutting **warnings-before-real-action** system (configurable
+  count, default 3, 1-hour Redis-backed decay per user) — a `delete`/
+  `timeout` rule warns first, only takes the real action once a violator
+  is at/over the threshold, then resets their count. Live-verified
+  end-to-end: a real `caps_spam` rule correctly warned twice (1/3, 2/3)
+  before actually dispatching `mod.delete_message`+`mod.timeout` on the
+  3rd violation, exactly as designed.
+- **Keycloak → generic OIDC rename** — the underlying auth flow was
+  ALREADY generic (`openid-client`'s standard OIDC discovery/PKCE, no
+  Keycloak-specific dependency ever existed) — this was a naming-only
+  sweep: `lib/auth/keycloak.ts` → `oidc.ts`, `/api/auth/keycloak/*` routes
+  → `/api/auth/oidc/*` (a deliberate breaking change — anyone with an
+  existing OIDC install must update their IdP's registered redirect URI),
+  `users.keycloak_sub` column → `oidc_sub`, login/Settings page labels →
+  "Single Sign-On." `REALM_URL`/`CLIENT_ID`/`CLIENT_SECRET` env vars were
+  already generic and didn't need renaming — but the *wiki* had them
+  documented as `KEYCLOAK_REALM_URL`/etc. (never actually matched the
+  code), fixed as part of this same pass.
+- **Real environment bug found and fixed while merging, worth remembering
+  for future parallel-subagent batches**: the top-level `node_modules`
+  symlink set up for these five worktrees pointed at the *main* repo's
+  `node_modules`, which meant every worktree's own `node_modules/@streamtool/*`
+  package symlinks (added ad-hoc by individual subagents trying to fix
+  perceived staleness) resolved relative to node_modules' *physical*
+  location (main repo), not the worktree — silently building/testing
+  against main's `packages/db` instead of the worktree's own schema
+  changes. Two subagents (`integrations-batch`, `oidc-rename`) noticed
+  something was wrong and worked around it themselves; two others
+  (`loyalty-watchtime`, `commands-table`) never hit it since their changes
+  didn't touch `packages/db`; one (`automod-defaults`, which DID touch
+  `packages/db`) got completely stuck on it and returned an empty report
+  on its first attempt. Root-caused and fixed properly before merging: a
+  real (non-symlinked) `node_modules` per worktree with `@streamtool/*`
+  symlinks pointing at absolute in-worktree paths. If this pattern
+  (worktrees + subagents + a workspace package that changes schema/types)
+  gets used again, set up per-worktree `node_modules` this way from the
+  start rather than a single shared symlink.
 
 ---
+
 
 ## For whoever/whatever picks this up next
 
