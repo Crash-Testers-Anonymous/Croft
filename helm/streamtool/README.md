@@ -62,9 +62,9 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 |-----|------|---------|-------------|
 | auth.coreWsToken | string | `""` |  |
 | auth.dashboardSessionSecret | string | `""` |  |
-| auth.keycloak.clientId | string | `""` |  |
-| auth.keycloak.clientSecret | string | `""` |  |
-| auth.keycloak.realmUrl | string | `""` |  |
+| auth.oidc.clientId | string | `""` |  |
+| auth.oidc.clientSecret | string | `""` |  |
+| auth.oidc.realmUrl | string | `""` |  |
 | auth.overlaysToken | string | `""` |  |
 | auth.postgresPassword | string | `""` |  |
 | auth.secretsKey | string | `""` |  |

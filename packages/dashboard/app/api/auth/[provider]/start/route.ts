@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { buildKeycloakAuthorizeUrl, keycloakEnabled } from '@/lib/auth/keycloak';
+import { buildOidcAuthorizeUrl, oidcEnabled } from '@/lib/auth/oidc';
 import { buildLoginAuthorizeUrl, type LoginProvider } from '@/lib/auth/platform-oauth-login';
 import { resolveOrigin } from '@/lib/origin';
 
@@ -21,9 +21,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ provider
       jar.set('oauth_state', state, { httpOnly: true, maxAge: 300, path: '/' });
       return NextResponse.redirect(url);
     }
-    if (provider === 'keycloak') {
-      if (!keycloakEnabled()) throw new Error('Keycloak OIDC is not configured');
-      const { url, codeVerifier } = await buildKeycloakAuthorizeUrl(redirectUri, state);
+    if (provider === 'oidc') {
+      if (!oidcEnabled()) throw new Error('OIDC is not configured');
+      const { url, codeVerifier } = await buildOidcAuthorizeUrl(redirectUri, state);
       jar.set('oauth_state', state, { httpOnly: true, maxAge: 300, path: '/' });
       jar.set('oauth_pkce_verifier', codeVerifier, { httpOnly: true, maxAge: 300, path: '/' });
       return NextResponse.redirect(url);

@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
-import { keycloakEnabled } from '@/lib/auth/keycloak';
 import { createFirstOwner, hasAnyUser } from '@/lib/auth/local';
+import { oidcEnabled } from '@/lib/auth/oidc';
 import { loginProviderAvailable } from '@/lib/auth/platform-oauth-login';
 import { getSession } from '@/lib/session';
 
@@ -112,7 +112,7 @@ export default async function LoginPage({
               </button>
             </form>
 
-            {(twitchAvailable || youtubeAvailable || keycloakEnabled()) && (
+            {(twitchAvailable || youtubeAvailable || oidcEnabled()) && (
               <div className="login-divider">or continue with</div>
             )}
             {twitchAvailable && (
@@ -144,8 +144,8 @@ export default async function LoginPage({
                 YouTube
               </a>
             )}
-            {keycloakEnabled() && (
-              <a className="btn sso-btn" href="/api/auth/keycloak/start">
+            {oidcEnabled() && (
+              <a className="btn sso-btn" href="/api/auth/oidc/start">
                 <svg
                   aria-hidden="true"
                   viewBox="0 0 24 24"
