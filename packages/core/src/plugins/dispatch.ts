@@ -44,6 +44,11 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
     description: 'Voicemod command (select/unload voice, toggle changer, soundboard trigger)',
   },
   {
+    type: 'minecraft.command',
+    target: 'integrations',
+    description: 'Run a raw command on a Minecraft server via RCON',
+  },
+  {
     type: 'osc.send',
     target: 'integrations',
     description: 'Send an OSC message to a configured target',

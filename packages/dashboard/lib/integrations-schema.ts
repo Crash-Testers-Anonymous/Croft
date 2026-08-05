@@ -106,8 +106,8 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
   },
   {
     name: 'donordrive',
-    label: 'DonorDrive (Extra Life, etc.)',
-    hint: 'No secret needed — campaign donation data is public. Find domain and participantId on your Fundraising Page URL.',
+    label: 'DonorDrive (Extra Life, St Jude PLAY Live, etc.)',
+    hint: 'Powers Extra Life, St Jude PLAY Live, and any other DonorDrive-hosted charity platform — no secret needed, campaign donation data is public. Find domain and participantId on your Fundraising Page URL.',
     helpUrl: 'https://github.com/DonorDrive/PublicAPI',
     helpLabel: 'DonorDrive Public API docs',
     fields: [
@@ -162,6 +162,30 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     fields: [
       { key: 'url', label: 'WebSocket URL', type: 'text', placeholder: 'ws://localhost:59129/v1' },
       { key: 'clientKey', label: 'Client Key', type: 'password', secret: true },
+    ],
+  },
+  {
+    name: 'minecraft',
+    label: 'Minecraft (RCON)',
+    hint: 'Run server commands from stream events — e.g. whitelist a channel-point redeemer, or announce a raid in-game. Requires enable-rcon=true and an rcon.password set in your server.properties.',
+    helpUrl: 'https://minecraft.wiki/w/Server.properties',
+    helpLabel: 'Minecraft server.properties (RCON settings)',
+    fields: [
+      { key: 'host', label: 'Host', type: 'text', placeholder: '127.0.0.1' },
+      { key: 'port', label: 'Port', type: 'number', placeholder: '25575' },
+      { key: 'password', label: 'RCON Password', type: 'password', secret: true },
+    ],
+  },
+  {
+    name: 'kick',
+    label: 'Kick',
+    hint: "Best-effort — Kick's public API/webhook details are not fully verifiable from here; confirm event names and signature verification against a live Kick account before relying on this in production.",
+    helpUrl: 'https://docs.kick.com',
+    helpLabel: 'Kick API docs',
+    fields: [
+      { key: 'clientId', label: 'Client ID', type: 'password', secret: true },
+      { key: 'clientSecret', label: 'Client Secret', type: 'password', secret: true },
+      { key: 'webhookSecret', label: 'Webhook Signing Key', type: 'password', secret: true },
     ],
   },
   {
