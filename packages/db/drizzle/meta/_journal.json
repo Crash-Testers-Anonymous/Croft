@@ -232,6 +232,13 @@
       "when": 1786132782716,
       "tag": "0032_rename_keycloak_sub_to_oidc_sub",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1786163020997,
+      "tag": "0033_add_loyalty_balance_idx",
+      "breakpoints": true
     }
   ]
 }

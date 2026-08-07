@@ -1,0 +1,1 @@
+CREATE INDEX "loyalty_points_balance_idx" ON "loyalty_points" USING btree ("balance");
