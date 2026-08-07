@@ -365,7 +365,14 @@ export const loyaltyPoints = pgTable(
     balance: bigint('balance', { mode: 'number' }).default(0).notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
-  (t) => [uniqueIndex('loyalty_points_platform_user_idx').on(t.platform, t.userId)],
+  (t) => [
+    uniqueIndex('loyalty_points_platform_user_idx').on(t.platform, t.userId),
+    // getLeaderboard/the credits overlay both ORDER BY balance DESC LIMIT n with no supporting
+    // index (C6 in the engineering review) — every call was a full scan + top-N sort. Live table
+    // already holds 27k+ rows for a single streamer. A plain ascending btree index still serves
+    // a DESC ORDER BY via a backward index scan, so no separate desc() index is needed.
+    index('loyalty_points_balance_idx').on(t.balance),
+  ],
 );
 
 export const redemptionStoreItems = pgTable(
