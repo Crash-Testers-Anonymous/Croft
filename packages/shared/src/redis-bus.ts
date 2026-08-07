@@ -25,6 +25,7 @@
  * packages — only the generic functions (create clients, publish events,
  * publish/subscribe commands, the Streams consumer-group loop) live here.
  */
+import os from 'node:os';
 import { Redis } from 'ioredis';
 import { markChatterSeen } from './first-time-chatters.js';
 import type { Logger } from './logger.js';
@@ -51,6 +52,36 @@ export const EVENTS_DLQ_STREAM = 'streamtool:events:dlq';
  * event burst, while staying small enough that XRANGE/XLEN-based tooling and a future consumer
  * group backlog stay cheap to reason about. See docs/redis-streams-migration.md Phase 1. */
 export const EVENTS_STREAM_MAXLEN = 50_000;
+
+/** Caps EVENTS_DLQ_STREAM's length the same way EVENTS_STREAM_MAXLEN caps the main stream (C3 in
+ * the engineering review — the DLQ had no MAXLEN at all and grew forever). Smaller than the main
+ * stream's cap: dead-lettered entries are, by definition, already a failure an operator needs to
+ * go look at, so keeping a smaller bounded history here is about capping worst-case memory/disk,
+ * not preserving long-term history — a real incident investigation should be pulling these out
+ * (or alerting on DLQ depth, see docs/redis-streams-migration.md's Operational notes) well before
+ * 10,000 dead-lettered entries pile up. */
+export const EVENTS_DLQ_MAXLEN = 10_000;
+
+/** Stable Redis Streams consumer identity for a service's own `consumeEventsGroup` call (C3 in
+ * the engineering review). Consumer names used to be `${os.hostname()}-${process.pid}` — under
+ * Docker/Kubernetes, `hostname` is the container ID, which changes on every container
+ * recreation, and `process.pid` changes on every process restart even on a stable host/pod name.
+ * Neither survives a deploy, and there was no `XGROUP DELCONSUMER` anywhere to reap the
+ * abandoned entries — verified live: 39 registered consumers for a service hard-capped at 1
+ * replica, one idle for 29 days, on a Redis instance configured `maxmemory-policy noeviction`
+ * (so it refuses writes rather than evict once full, eventually taking the whole event bus down).
+ *
+ * Prefers an explicit env var override — e.g. a StatefulSet's stable pod ordinal, or an operator
+ * pinning identity deliberately — so an install with a genuinely stable per-replica name can use
+ * it exactly. Falls back to hostname alone (no pid): still not perfectly stable under Docker/k8s
+ * (a recreated container still gets a new hostname), but at least survives a plain in-place
+ * process restart, and `reapStaleConsumers` below cleans up whatever this can't prevent within
+ * its stale window instead of accumulating forever.
+ */
+export function resolveEventsConsumerName(envVar: string): string {
+  const override = process.env[envVar];
+  return override && override.length > 0 ? override : os.hostname();
+}
 
 /** Single validated connection — the building block `createRedisClients` composes below, and
  * also what a service reaches for directly when it needs a THIRD connection with the same
@@ -246,6 +277,16 @@ export interface ConsumeEventsGroupOptions {
    * below `maxInFlight`. Short enough that reads resume promptly once the limiter drains, long
    * enough not to busy-poll a JS `Set`'s `.size` getter needlessly. Default 50ms. */
   backpressurePollMs?: number;
+  /** Passed through to `reapStaleConsumers` (see its own doc comment — C3 in the engineering
+   * review). Default 24h. */
+  staleConsumerMs?: number;
+  /** How often (wall-clock) the stale-consumer reap pass runs — also runs once immediately at
+   * startup, before the first XREADGROUP, so a service that never lives long enough to hit this
+   * interval (a crash-loop, for instance) still gets a reap attempt in. Default 1h: reaping is
+   * cheap (one XINFO CONSUMERS plus a DELCONSUMER per stale entry) so there's no cost pressure to
+   * run it less often, but no benefit to running it as often as claimIntervalMs (30s) either —
+   * consumer membership changes on deploy timescales, not per-batch. */
+  reapIntervalMs?: number;
 }
 
 export interface ConsumeEventsGroupHandle {
@@ -265,6 +306,92 @@ type XPendingRow = [id: string, consumer: string, idleMs: number, deliveryCount:
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+interface ConsumerInfo {
+  name: string;
+  pending: number;
+  idleMs: number;
+}
+
+/** `XINFO CONSUMERS` replies as a flat alternating-field array per consumer (e.g. `['name',
+ * 'foo', 'pending', 0, 'idle', 12345, 'inactive', 12300]`), not an object — parse out just the
+ * three fields `reapStaleConsumers` needs. Defensive about unrecognized shapes (a Redis version
+ * with different fields, or a mocked test double) rather than throwing: an unparseable row is
+ * simply never a reap candidate. */
+function parseXinfoConsumers(raw: unknown): ConsumerInfo[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry): ConsumerInfo => {
+    const fields = Array.isArray(entry) ? entry : [];
+    const map = new Map<string, unknown>();
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      map.set(String(fields[i]), fields[i + 1]);
+    }
+    return {
+      name: String(map.get('name') ?? ''),
+      pending: Number(map.get('pending') ?? 0),
+      idleMs: Number(map.get('idle') ?? 0),
+    };
+  });
+}
+
+export interface ReapStaleConsumersOptions {
+  redis: Redis;
+  groupName: string;
+  stream?: string;
+  /** A consumer with zero pending entries idle at least this long is removed via `XGROUP
+   * DELCONSUMER`. Default 24h — see resolveEventsConsumerName's doc comment above for the full
+   * C3 background. Comfortably longer than any planned restart/deploy cycle (so a normally-idle,
+   * still-live consumer never trips it), while still eventually cleaning up whatever a container
+   * recreation or crash left behind instead of accumulating forever. */
+  staleMs?: number;
+  logger?: Pick<Logger, 'info' | 'warn' | 'error'>;
+}
+
+/**
+ * Removes consumer-group members that are idle (no activity) AND have nothing pending — i.e.
+ * genuinely abandoned, not just a slow consumer mid-processing — via `XGROUP DELCONSUMER` (C3 in
+ * the engineering review: consumer names that don't survive a deploy, and nothing anywhere ever
+ * called DELCONSUMER, so the group's member list only ever grew). A consumer with pending entries
+ * is deliberately left alone even past `staleMs`: `reclaimStale`'s XCLAIM path is what recovers
+ * abandoned work, and deleting a consumer out from under still-pending entries would orphan them.
+ * Returns the number of consumers reaped, for logging/testing.
+ */
+export async function reapStaleConsumers(options: ReapStaleConsumersOptions): Promise<number> {
+  const {
+    redis,
+    groupName,
+    stream = STREAM_EVENTS_STREAM,
+    staleMs = 24 * 60 * 60 * 1000,
+    logger,
+  } = options;
+
+  let raw: unknown;
+  try {
+    raw = await redis.xinfo('CONSUMERS', stream, groupName);
+  } catch (err) {
+    logger?.error('XINFO CONSUMERS failed during stale-consumer reap', { error: err, groupName });
+    return 0;
+  }
+
+  const stale = parseXinfoConsumers(raw).filter((c) => c.pending === 0 && c.idleMs >= staleMs);
+  let reaped = 0;
+  for (const consumer of stale) {
+    try {
+      await redis.xgroup('DELCONSUMER', stream, groupName, consumer.name);
+      reaped++;
+    } catch (err) {
+      logger?.error(`failed to DELCONSUMER ${consumer.name}`, {
+        error: err,
+        groupName,
+        consumer: consumer.name,
+      });
+    }
+  }
+  if (reaped > 0) {
+    logger?.info(`reaped ${reaped} stale consumer(s) from ${groupName}`, { groupName, reaped });
+  }
+  return reaped;
 }
 
 /**
@@ -288,6 +415,8 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     dlqStream = EVENTS_DLQ_STREAM,
     maxInFlight = count * 4,
     backpressurePollMs = 50,
+    staleConsumerMs = 24 * 60 * 60 * 1000,
+    reapIntervalMs = 60 * 60 * 1000,
   } = options;
 
   let stopped = false;
@@ -301,6 +430,9 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     const fields = range[0]?.[1] ?? [];
     await redis.xadd(
       dlqStream,
+      'MAXLEN',
+      '~',
+      EVENTS_DLQ_MAXLEN,
       '*',
       'originalId',
       id,
@@ -450,12 +582,27 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     for (const [id, fields] of claimed) dispatch(id, fields);
   }
 
+  async function reapStale() {
+    await reapStaleConsumers({
+      redis,
+      groupName,
+      stream: STREAM_EVENTS_STREAM,
+      staleMs: staleConsumerMs,
+      logger,
+    }).catch((err) => logger.error('stale-consumer reap pass failed', { error: err, groupName }));
+  }
+
   const done = (async () => {
     await redis.xgroup('CREATE', STREAM_EVENTS_STREAM, groupName, '$', 'MKSTREAM').catch((err) => {
       if (!String(err).includes('BUSYGROUP')) throw err; // group already exists — fine
     });
 
+    // Once at startup — see reapIntervalMs's own doc comment for why this matters even for a
+    // short-lived process that never reaches the periodic interval below.
+    await reapStale();
+
     let lastClaimAt = Date.now();
+    let lastReapAt = Date.now();
     let backpressureLoggedAt = 0;
 
     while (!stopped) {
@@ -505,6 +652,11 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       if (Date.now() - lastClaimAt >= claimIntervalMs) {
         await reclaimStale();
         lastClaimAt = Date.now();
+      }
+
+      if (Date.now() - lastReapAt >= reapIntervalMs) {
+        await reapStale();
+        lastReapAt = Date.now();
       }
     }
 
