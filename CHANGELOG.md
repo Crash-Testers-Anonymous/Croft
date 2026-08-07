@@ -1,3 +1,7 @@
+### Version 0.1.28
+
+- fix(shared): C2 async-watchdog for code.execute sandbox; add full test coverage
+
 ### Version 0.1.27
 
 - docs: add CODEMAP.md, brought fully current
