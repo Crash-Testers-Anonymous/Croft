@@ -60,12 +60,14 @@ function create(deps: IntegrationDeps): RunningIntegration {
       connect();
       emitTimer = setInterval(() => {
         if (latestBpm !== null) {
-          void deps.publish({
-            platform: 'pulsoid',
-            type: 'heartrate.update',
-            source: { userId: 'streamer', username: 'streamer', displayName: 'streamer' },
-            data: { bpm: latestBpm },
-          });
+          deps
+            .publish({
+              platform: 'pulsoid',
+              type: 'heartrate.update',
+              source: { userId: 'streamer', username: 'streamer', displayName: 'streamer' },
+              data: { bpm: latestBpm },
+            })
+            .catch((err) => log.error('failed to publish heartrate.update event', { error: err }));
         }
       }, EMIT_INTERVAL_MS);
     },

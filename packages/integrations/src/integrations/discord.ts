@@ -9,6 +9,7 @@
  * platform connectors use, with platform: 'discord', so the trigger/action
  * system doesn't need to know Discord is different.
  */
+import { createLogger } from '@streamtool/shared';
 import { Client, Events, GatewayIntentBits } from 'discord.js';
 import type {
   ActionStepResult,
@@ -16,6 +17,8 @@ import type {
   IntegrationModule,
   RunningIntegration,
 } from '../types.js';
+
+const log = createLogger('integrations');
 
 interface DiscordWebhook {
   name: string;
@@ -64,20 +67,28 @@ function create(deps: IntegrationDeps): RunningIntegration {
         };
         if (message.content.startsWith(prefix)) {
           const [command, ...args] = message.content.slice(prefix.length).split(/\s+/);
-          void deps.publish({
-            platform: 'discord',
-            type: 'chat.command',
-            source,
-            data: { command, args, channelId: message.channelId, raw: message.content },
-          });
+          deps
+            .publish({
+              platform: 'discord',
+              type: 'chat.command',
+              source,
+              data: { command, args, channelId: message.channelId, raw: message.content },
+            })
+            .catch((err) =>
+              log.error('failed to publish discord chat.command event', { error: err }),
+            );
           return;
         }
-        void deps.publish({
-          platform: 'discord',
-          type: 'chat.message',
-          source,
-          data: { text: message.content, channelId: message.channelId },
-        });
+        deps
+          .publish({
+            platform: 'discord',
+            type: 'chat.message',
+            source,
+            data: { text: message.content, channelId: message.channelId },
+          })
+          .catch((err) =>
+            log.error('failed to publish discord chat.message event', { error: err }),
+          );
       });
       client.on(Events.ClientReady, () => {
         botConnected = true;

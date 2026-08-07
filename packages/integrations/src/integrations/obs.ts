@@ -40,33 +40,39 @@ function create(deps: IntegrationDeps): RunningIntegration {
   let reconnectTimer: NodeJS.Timeout | null = null;
 
   obs.on('CurrentProgramSceneChanged', (data) => {
-    void deps.publish({
-      platform: 'obs',
-      type: 'obs.scene.change',
-      source: { userId: 'obs', username: 'obs', displayName: 'OBS' },
-      data: { kind: 'scene', sceneName: data.sceneName },
-    });
+    deps
+      .publish({
+        platform: 'obs',
+        type: 'obs.scene.change',
+        source: { userId: 'obs', username: 'obs', displayName: 'OBS' },
+        data: { kind: 'scene', sceneName: data.sceneName },
+      })
+      .catch((err) => log.error('failed to publish obs.scene.change event', { error: err }));
   });
   obs.on('SceneItemEnableStateChanged', (data) => {
-    void deps.publish({
-      platform: 'obs',
-      type: 'obs.scene.change',
-      source: { userId: 'obs', username: 'obs', displayName: 'OBS' },
-      data: {
-        kind: 'source',
-        sceneItemId: data.sceneItemId,
-        sceneName: data.sceneName,
-        enabled: data.sceneItemEnabled,
-      },
-    });
+    deps
+      .publish({
+        platform: 'obs',
+        type: 'obs.scene.change',
+        source: { userId: 'obs', username: 'obs', displayName: 'OBS' },
+        data: {
+          kind: 'source',
+          sceneItemId: data.sceneItemId,
+          sceneName: data.sceneName,
+          enabled: data.sceneItemEnabled,
+        },
+      })
+      .catch((err) => log.error('failed to publish obs.scene.change event', { error: err }));
   });
   obs.on('StreamStateChanged', (data) => {
-    void deps.publish({
-      platform: 'obs',
-      type: 'obs.scene.change',
-      source: { userId: 'obs', username: 'obs', displayName: 'OBS' },
-      data: { kind: 'stream', outputActive: data.outputActive, outputState: data.outputState },
-    });
+    deps
+      .publish({
+        platform: 'obs',
+        type: 'obs.scene.change',
+        source: { userId: 'obs', username: 'obs', displayName: 'OBS' },
+        data: { kind: 'stream', outputActive: data.outputActive, outputState: data.outputState },
+      })
+      .catch((err) => log.error('failed to publish obs.scene.change event', { error: err }));
   });
 
   function connect() {

@@ -202,13 +202,15 @@ function create(deps: IntegrationDeps): RunningIntegration {
       }
       const parsedEffect = parseEffectRequest(parsed);
       if (!parsedEffect) return;
-      void deps.publish({
-        platform: 'crowdcontrol',
-        type: 'crowdcontrol.effect',
-        source: parsedEffect.source,
-        data: parsedEffect.data,
-        raw: parsed,
-      });
+      deps
+        .publish({
+          platform: 'crowdcontrol',
+          type: 'crowdcontrol.effect',
+          source: parsedEffect.source,
+          data: parsedEffect.data,
+          raw: parsed,
+        })
+        .catch((err) => log.error('failed to publish crowdcontrol.effect event', { error: err }));
     });
 
     ws.on('close', () => {

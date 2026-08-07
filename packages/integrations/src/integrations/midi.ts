@@ -108,26 +108,32 @@ function create(deps: IntegrationDeps): RunningIntegration {
         const channel = status & 0x0f;
         const source = { userId: 'midi', username: 'midi', displayName: 'MIDI' };
         if (command === 0x90 && data2 > 0) {
-          void deps.publish({
-            platform: 'midi',
-            type: 'midi.note',
-            source,
-            data: { channel, note: data1, velocity: data2, on: true },
-          });
+          deps
+            .publish({
+              platform: 'midi',
+              type: 'midi.note',
+              source,
+              data: { channel, note: data1, velocity: data2, on: true },
+            })
+            .catch((err) => log.error('failed to publish midi.note event', { error: err }));
         } else if (command === 0x80 || (command === 0x90 && data2 === 0)) {
-          void deps.publish({
-            platform: 'midi',
-            type: 'midi.note',
-            source,
-            data: { channel, note: data1, velocity: data2, on: false },
-          });
+          deps
+            .publish({
+              platform: 'midi',
+              type: 'midi.note',
+              source,
+              data: { channel, note: data1, velocity: data2, on: false },
+            })
+            .catch((err) => log.error('failed to publish midi.note event', { error: err }));
         } else if (command === 0xb0) {
-          void deps.publish({
-            platform: 'midi',
-            type: 'midi.cc',
-            source,
-            data: { channel, controller: data1, value: data2 },
-          });
+          deps
+            .publish({
+              platform: 'midi',
+              type: 'midi.cc',
+              source,
+              data: { channel, controller: data1, value: data2 },
+            })
+            .catch((err) => log.error('failed to publish midi.cc event', { error: err }));
         }
       });
       candidate.openPort(portIndex);
