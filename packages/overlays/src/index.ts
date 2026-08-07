@@ -1,5 +1,4 @@
 import { createServer } from 'node:http';
-import os from 'node:os';
 import { closeDb, createDb } from '@streamtool/db';
 import {
   createLogger,
@@ -16,6 +15,7 @@ import { createHttpApp } from './http.js';
 import {
   consumeEventsGroup,
   createRedisClients,
+  resolveEventsConsumerName,
   type StreamEvent,
   subscribeToCommands,
 } from './redis.js';
@@ -40,9 +40,10 @@ const log = createLogger('overlays');
 // no such isolation (a message published while overlays' process wasn't running was simply lost,
 // with no group/PEL/redelivery to recover it).
 const EVENTS_CONSUMER_GROUP = process.env.OVERLAYS_EVENTS_CONSUMER_GROUP ?? 'overlays-consumers';
-// Same hostname+pid pattern as core's EVENTS_CONSUMER_NAME — unique per pod/process so Redis can
-// track a separate pending-entries list per consumer within the group.
-const EVENTS_CONSUMER_NAME = `${os.hostname()}-${process.pid}`;
+// Stable consumer identity — see resolveEventsConsumerName's own doc comment in
+// @streamtool/shared and core's EVENTS_CONSUMER_NAME (packages/core/src/index.ts) for the full
+// C3 background on why this replaced a hostname+pid pattern.
+const EVENTS_CONSUMER_NAME = resolveEventsConsumerName('OVERLAYS_CONSUMER_NAME');
 
 function handleOverlayTriggerCommand(command: OutboundCommand): void {
   const overlay = typeof command.payload.overlay === 'string' ? command.payload.overlay : undefined;

@@ -157,7 +157,15 @@ export const chatMessages = pgTable(
     content: text('content').notNull(),
     timestamp: timestamp('timestamp').defaultNow().notNull(),
   },
-  (t) => [index('chat_messages_session_idx').on(t.sessionId)],
+  (t) => [
+    index('chat_messages_session_idx').on(t.sessionId),
+    // The retention prune (repo/logs.ts's pruneInBatches, wired in scheduler.ts) filters on
+    // exactly this column and nothing else did — a live EXPLAIN (ANALYZE, BUFFERS) showed a full
+    // sequential scan on every prune batch (C5 in the engineering review). The sibling `events`
+    // table has always had events_created_idx for the same access pattern; chat_messages was
+    // simply missed.
+    index('chat_messages_timestamp_idx').on(t.timestamp),
+  ],
 );
 
 export const streamSessions = pgTable('stream_sessions', {
@@ -182,18 +190,17 @@ export const events = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [
-    index('events_type_idx').on(t.type),
     index('events_created_idx').on(t.createdAt),
     // The dashboard's home feed (packages/dashboard/lib/home-feed-data.ts) and overview stats
-    // both filter by a set of `type`s AND order/bound by `createdAt` in the same query — the two
-    // single-column indexes above each help one half of that but still leave the other half a
-    // full scan once `events` grows past a small table (see docs/retention — the events table is
-    // an append-only, high-volume firehose; TikTok `like`/`share` alone can be 10k+ rows/stream).
-    // A composite (type, createdAt) index lets Postgres satisfy "type IN (...) ORDER BY
-    // createdAt DESC LIMIT N" as a single index scan instead of a type-only lookup followed by
-    // a sort. Column order matters here: type first since every relevant query filters on it
-    // (an equality/IN predicate), createdAt second so its DESC ordering is usable directly by
-    // the planner without an extra sort step.
+    // both filter by a set of `type`s AND order/bound by `createdAt` in the same query — a
+    // composite (type, createdAt) index lets Postgres satisfy "type IN (...) ORDER BY createdAt
+    // DESC LIMIT N" as a single index scan instead of a type-only lookup followed by a sort.
+    // Column order matters here: type first since every relevant query filters on it (an
+    // equality/IN predicate), createdAt second so its DESC ordering is usable directly by the
+    // planner without an extra sort step. This composite index also serves any type-only query as
+    // a prefix (same as a standalone index on `type` alone would), which is why the standalone
+    // events_type_idx that used to sit alongside this one was dropped (C5 in the engineering
+    // review) — it was pure redundant write/storage overhead.
     index('events_type_created_idx').on(t.type, t.createdAt),
   ],
 );
@@ -365,7 +372,14 @@ export const loyaltyPoints = pgTable(
     balance: bigint('balance', { mode: 'number' }).default(0).notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
-  (t) => [uniqueIndex('loyalty_points_platform_user_idx').on(t.platform, t.userId)],
+  (t) => [
+    uniqueIndex('loyalty_points_platform_user_idx').on(t.platform, t.userId),
+    // getLeaderboard/the credits overlay both ORDER BY balance DESC LIMIT n with no supporting
+    // index (C6 in the engineering review) — every call was a full scan + top-N sort. Live table
+    // already holds 27k+ rows for a single streamer. A plain ascending btree index still serves
+    // a DESC ORDER BY via a backward index scan, so no separate desc() index is needed.
+    index('loyalty_points_balance_idx').on(t.balance),
+  ],
 );
 
 export const redemptionStoreItems = pgTable(

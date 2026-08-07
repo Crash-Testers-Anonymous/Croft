@@ -1,8 +1,8 @@
 /**
- * First-time-chatter tracking (#32 in STREAMER_FEATURE_BACKLOG.md) — "first" means first chat
- * message **this stream session**, not first-time-ever, shared across every connected platform
- * (a viewer who chats on Twitch and then also on YouTube during the same broadcast is not
- * "first-time" twice).
+ * First-time-chatter tracking — "first" means first chat message **this stream
+ * session**, not first-time-ever, shared across every connected platform (a
+ * viewer who chats on Twitch and then also on YouTube during the same broadcast
+ * is not "first-time" twice).
  *
  * Backed by a Redis Set, NOT a plain in-process Set — this has to be computed at `publishEvent`
  * time (packages/shared/src/redis-bus.ts), the one true choke point every StreamEvent passes
@@ -27,6 +27,12 @@ import type { Redis } from 'ioredis';
 
 const SEEN_CHATTERS_KEY = 'streamtool:seen-chatters';
 
+/** Floor TTL applied to the seen-chatters set on every write, so a missed `stream.online` reset
+ * (connector restart mid-stream, joining an already-live broadcast) self-heals instead of growing
+ * this key forever. `stream.online` still resets it immediately in the normal case — this is only
+ * the fallback for when that event never arrives. 12h comfortably outlasts any single broadcast. */
+const SEEN_CHATTERS_TTL_SECONDS = 12 * 60 * 60;
+
 /**
  * Returns true the FIRST time this is called for a given (platform, userId) pair since the last
  * resetFirstTimeChatters() call; false on every subsequent call for that same pair. Call exactly
@@ -43,6 +49,7 @@ export async function markChatterSeen(
   userId: string,
 ): Promise<boolean> {
   const added = await redis.sadd(SEEN_CHATTERS_KEY, `${platform}:${userId}`);
+  await redis.expire(SEEN_CHATTERS_KEY, SEEN_CHATTERS_TTL_SECONDS);
   return added === 1;
 }
 

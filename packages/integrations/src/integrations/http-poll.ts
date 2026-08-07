@@ -8,7 +8,13 @@
  * restart doesn't cause a spurious "changed" event with no prior baseline.
  */
 import { schema } from '@streamtool/db';
-import { assertPublicUrl, asyncHandler, createLogger, WS_PROTOCOLS } from '@streamtool/shared';
+import {
+  assertPublicUrl,
+  asyncHandler,
+  createLogger,
+  guardedFetch,
+  WS_PROTOCOLS,
+} from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { Router } from 'express';
 import { extractJsonPath } from '../jsonpath.js';
@@ -85,12 +91,18 @@ function create(deps: IntegrationDeps): RunningIntegration {
     if (inFlight.has(row.name)) return; // previous poll of this instance hasn't finished — don't stack requests on a hung endpoint
     inFlight.add(row.name);
     try {
-      await assertPublicUrl(row.url, WS_PROTOCOLS); // re-checked every poll, not just at create time — DNS can rebind between the two
-      const response = await fetch(row.url, {
-        method: row.method,
-        headers: row.headers,
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
+      // re-checked every poll, not just at create time — DNS can rebind between the two; the
+      // guardedFetch itself pins every real connection's resolution to the same validated
+      // check (see net-guard.ts's own doc comment for the TOCTOU this closes — C4).
+      const response = await guardedFetch(
+        row.url,
+        {
+          method: row.method,
+          headers: row.headers,
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        },
+        WS_PROTOCOLS,
+      );
       const json = await readJsonCapped(response);
       const value = extractJsonPath(json, row.jsonPath);
       if (hasChanged(row.diffStrategy, row.lastValue, value)) {

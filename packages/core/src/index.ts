@@ -1,5 +1,4 @@
 import { createServer } from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { closeDb, createDb } from '@streamtool/db';
 // Separate subpath import, not the main barrel — see run-migrations.ts's own doc comment for why
@@ -27,6 +26,7 @@ import {
   consumeEventsGroup,
   createRedisClient,
   createRedisClients,
+  resolveEventsConsumerName,
   subscribeToActionsChanged,
 } from './redis.js';
 import * as repo from './repo.js';
@@ -54,12 +54,17 @@ const PLUGINS_DIR = process.env.PLUGINS_DIR ?? path.join(process.cwd(), 'plugins
 // a confusing way to find out).
 
 const EVENTS_CONSUMER_GROUP = process.env.CORE_EVENTS_CONSUMER_GROUP ?? 'core-consumers';
-// Unique per pod (or per local process): hostname is the pod name under k8s (stable for that
-// pod's lifetime, changes on every reschedule) — appending pid disambiguates two processes on the
-// same host in a non-k8s dev setup (docker compose with a shared network namespace, or two
-// `npm run dev` instances). Logged at startup below since it's the identifier operators need to
+// Stable consumer identity (C3 in the engineering review — see resolveEventsConsumerName's own
+// doc comment in @streamtool/shared for the full "why not hostname+pid" background). Was
+// `${os.hostname()}-${process.pid}`: under Docker/k8s hostname is the container ID (changes on
+// every recreation) and pid changes on every restart, so the consumer group's member list only
+// ever grew, with nothing anywhere calling XGROUP DELCONSUMER — verified live at 39 registered
+// consumers for a service hard-capped at 1 replica. CORE_CONSUMER_NAME lets an operator pin an
+// exact stable identity (e.g. a StatefulSet ordinal); unset falls back to hostname alone, which
+// consumeEventsGroup's own periodic reapStaleConsumers pass then cleans up if it still isn't
+// stable across recreations. Logged at startup below since it's the identifier operators need to
 // read XPENDING/XCLAIM output against.
-const EVENTS_CONSUMER_NAME = `${os.hostname()}-${process.pid}`;
+const EVENTS_CONSUMER_NAME = resolveEventsConsumerName('CORE_CONSUMER_NAME');
 
 async function main() {
   // Best-effort fallback if OTEL_ENABLED=true without the --import preload wired up (see

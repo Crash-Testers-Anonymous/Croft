@@ -232,6 +232,20 @@
       "when": 1786132782716,
       "tag": "0032_rename_keycloak_sub_to_oidc_sub",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1786163020997,
+      "tag": "0033_add_loyalty_balance_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1786163940200,
+      "tag": "0034_add_chat_messages_timestamp_idx_drop_events_type_idx",
+      "breakpoints": true
     }
   ]
 }

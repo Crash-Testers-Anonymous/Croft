@@ -5,6 +5,7 @@ export {
   type ConsumeEventsGroupHandle,
   consumeEventsGroup,
   type OutboundCommand,
+  resolveEventsConsumerName,
   type StreamEvent,
   subscribeToCommands,
 } from '@streamtool/shared';

@@ -137,8 +137,12 @@ function create(deps: IntegrationDeps): RunningIntegration {
   }
 
   async function connectInstance(row: InstanceRow) {
+    // guarded.lookup is passed straight into `ws`'s own `lookup` option below (which forwards it
+    // into http(s).request -> net/tls.connect) so every real connection re-validates, not just
+    // this upfront check — see net-guard.ts's own doc comment for the TOCTOU this closes (C4).
+    let guarded: Awaited<ReturnType<typeof assertPublicUrl>>;
     try {
-      await assertPublicUrl(row.url, WS_PROTOCOLS);
+      guarded = await assertPublicUrl(row.url, WS_PROTOCOLS);
     } catch (err) {
       log.error(`websocket-client "${row.name}" refused`, {
         instanceName: row.name,
@@ -149,7 +153,11 @@ function create(deps: IntegrationDeps): RunningIntegration {
     const headers: Record<string, string> = {};
     if (row.authHeaderName && row.authHeaderValue)
       headers[row.authHeaderName] = row.authHeaderValue;
-    const socket = new WebSocket(row.url, { headers, maxPayload: MAX_PAYLOAD_BYTES });
+    const socket = new WebSocket(row.url, {
+      headers,
+      maxPayload: MAX_PAYLOAD_BYTES,
+      lookup: guarded.lookup,
+    });
     const entry: ConnectionEntry = connections.get(row.name) ?? {
       socket: null,
       row,

@@ -149,10 +149,29 @@ export function startWatchTimeLoop(deps: ExecutorDeps, testOverrideRate?: number
 /**
  * Prunes chat_messages/events rows older than the configured retention window (see
  * getLoggingSettings' retentionDays, falling back to DEFAULT_RETENTION_DAYS). Same
- * setInterval + `running` re-entrancy guard + Postgres advisory-lock pattern as the two loops
- * above — this file's own header comment ("plain setInterval polling loops — fine at this scale,
- * no job queue needed") already covers the rationale, so this reuses it rather than introducing a
- * different scheduling mechanism just for retention.
+ * setInterval + `running` re-entrancy guard as the two loops above — this file's own header
+ * comment ("plain setInterval polling loops — fine at this scale, no job queue needed") already
+ * covers the rationale, so this reuses it rather than introducing a different scheduling
+ * mechanism just for retention.
+ *
+ * Unlike the two loops above, the advisory lock here is acquired (and released, on commit) in
+ * its OWN short transaction — it does NOT wrap the prune itself (C5 in the engineering review).
+ * repo.pruneOldLogs' pruneInBatches already deletes in bounded batches with a short yield between
+ * each specifically so no single statement runs long enough to bloat the table or starve
+ * autovacuum — but that only holds if each batch's DELETE actually commits on its own. The
+ * previous version here ran the entire multi-batch prune inside one wrapping
+ * `deps.db.transaction(...)` (required to keep `pg_try_advisory_xact_lock` held for the prune's
+ * duration, since that lock auto-releases on commit) — which silently defeated the batching:
+ * every DELETE was still part of one long-lived transaction holding a connection and starving
+ * autovacuum for the whole run, live-verified as a full sequential scan pattern and measurable
+ * table bloat (22MB for 9,832 live tuples vs. the similarly-sized `events` table's 9.7MB).
+ *
+ * The trade: the lock's mutual-exclusion window now only covers "did another process start a
+ * prune in this same instant," not "for this process's entire prune run." That's an acceptable
+ * narrowing here, not a correctness gap — this lock is defense-in-depth against a misconfigured
+ * `kubectl scale` (core is single-replica by design, see the Helm replica guard/H1), and even a
+ * genuine overlap wouldn't corrupt anything: two processes both running pruneInBatches
+ * concurrently would just do some redundant, idempotent delete work against already-deleted rows.
  */
 export function startRetentionPruneLoop(deps: ExecutorDeps): NodeJS.Timeout {
   let running = false;
@@ -160,21 +179,24 @@ export function startRetentionPruneLoop(deps: ExecutorDeps): NodeJS.Timeout {
     if (running) return;
     running = true;
     try {
-      await deps.db.transaction(async (tx) => {
-        const db = tx as unknown as Database;
-        if (!(await tryAdvisoryLock(db, RETENTION_PRUNE_LOCK_KEY))) return;
-
-        const settings = await repo.getLoggingSettings(db);
-        const retentionDays = settings.retentionDays ?? DEFAULT_RETENTION_DAYS;
-        const { chatMessagesDeleted, eventsDeleted } = await repo.pruneOldLogs(db, retentionDays);
-        if (chatMessagesDeleted > 0 || eventsDeleted > 0) {
-          log.info('retention prune completed', {
-            chatMessagesDeleted,
-            eventsDeleted,
-            retentionDays,
-          });
-        }
+      const acquired = await deps.db.transaction(async (tx) => {
+        return tryAdvisoryLock(tx as unknown as Database, RETENTION_PRUNE_LOCK_KEY);
       });
+      if (!acquired) return;
+
+      const settings = await repo.getLoggingSettings(deps.db);
+      const retentionDays = settings.retentionDays ?? DEFAULT_RETENTION_DAYS;
+      const { chatMessagesDeleted, eventsDeleted } = await repo.pruneOldLogs(
+        deps.db,
+        retentionDays,
+      );
+      if (chatMessagesDeleted > 0 || eventsDeleted > 0) {
+        log.info('retention prune completed', {
+          chatMessagesDeleted,
+          eventsDeleted,
+          retentionDays,
+        });
+      }
     } catch (err) {
       log.error('error running retention prune', { error: err });
     } finally {

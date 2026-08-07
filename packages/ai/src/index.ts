@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import os from 'node:os';
 import { closeDb, createDb } from '@streamtool/db';
 import { createLogger, initOtel, intEnv, registerGracefulShutdown } from '@streamtool/shared';
 import { handleAiCommand } from './commands.js';
@@ -11,6 +10,7 @@ import {
   consumeEventsGroup,
   createRedisClient,
   createRedisClients,
+  resolveEventsConsumerName,
   subscribeToCommands,
 } from './redis.js';
 import type { RespondDeps } from './respond.js';
@@ -28,9 +28,10 @@ const SESSION_ID = randomUUID();
 // what ai receives, and vice versa — the previous pub/sub-based subscribeToEvents had no such
 // isolation (a message published while ai's process wasn't running was simply lost).
 const EVENTS_CONSUMER_GROUP = process.env.AI_EVENTS_CONSUMER_GROUP ?? 'ai-consumers';
-// Same hostname+pid pattern as core's EVENTS_CONSUMER_NAME — unique per pod/process so Redis can
-// track a separate pending-entries list per consumer within the group.
-const EVENTS_CONSUMER_NAME = `${os.hostname()}-${process.pid}`;
+// Stable consumer identity — see resolveEventsConsumerName's own doc comment in
+// @streamtool/shared and core's EVENTS_CONSUMER_NAME (packages/core/src/index.ts) for the full
+// C3 background on why this replaced a hostname+pid pattern.
+const EVENTS_CONSUMER_NAME = resolveEventsConsumerName('AI_CONSUMER_NAME');
 
 async function main() {
   await initOtel('ai');
