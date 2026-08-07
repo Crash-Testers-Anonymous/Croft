@@ -37,7 +37,7 @@
  * varies for non-US DonorDrive deployments before this integration is used for one.
  */
 
-import { assertPublicUrl, createLogger } from '@streamtool/shared';
+import { createLogger, guardedFetch } from '@streamtool/shared';
 import { syntheticUserId } from '../identity.js';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
 
@@ -107,8 +107,10 @@ function create(deps: IntegrationDeps): RunningIntegration {
     inFlight = true;
     try {
       const url = `https://${config.domain}/api/participants/${encodeURIComponent(config.participantId)}/donations?limit=${DONATIONS_PAGE_SIZE}`;
-      await assertPublicUrl(url); // domain is streamer-supplied; guard against SSRF same as http-poll/websocket-client
-      const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      // domain is streamer-supplied; guard against SSRF same as http-poll/websocket-client — see
+      // net-guard.ts's own doc comment for why this is guardedFetch rather than a separate
+      // assertPublicUrl check followed by plain fetch (C4).
+      const res = await guardedFetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       if (!res.ok) {
         log.error('donordrive: poll request failed', { status: res.status });
         return;

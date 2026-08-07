@@ -104,31 +104,31 @@ describe('conditional', () => {
 
 describe('http.request', () => {
   const step = actionStepRegistry.get('http.request')!;
-  const fetchMock = vi.fn();
 
-  beforeEach(() => {
-    vi.stubGlobal('fetch', fetchMock);
-    fetchMock.mockReset();
-  });
-
-  it('calls assertPublicUrl (the SSRF guard) before fetching', async () => {
-    vi.spyOn(netGuard, 'assertPublicUrl').mockResolvedValue(undefined);
-    fetchMock.mockResolvedValue({ ok: true, status: 200 });
+  // misc.ts routes the actual request through net-guard.ts's guardedFetch (C4 — validates AND
+  // pins the connection's DNS resolution in one call) rather than a separate assertPublicUrl
+  // check followed by a plain global fetch, so this mocks guardedFetch directly instead of
+  // stubbing global fetch + assertPublicUrl independently.
+  it('calls guardedFetch (the SSRF-guarded fetch) with the given URL', async () => {
+    const guardedFetchSpy = vi
+      .spyOn(netGuard, 'guardedFetch')
+      .mockResolvedValue({ ok: true, status: 200 } as Response);
     const result = await step.execute(makeContext(makeEvent()), { url: 'https://example.com' });
-    expect(netGuard.assertPublicUrl).toHaveBeenCalledWith('https://example.com');
+    expect(guardedFetchSpy).toHaveBeenCalledWith(
+      'https://example.com',
+      expect.objectContaining({ method: 'GET' }),
+    );
     expect(result).toEqual({ ok: true, output: { status: 200 } });
   });
 
-  it('rejects (without ever calling fetch) when assertPublicUrl throws — the SSRF guard is fail-closed', async () => {
-    vi.spyOn(netGuard, 'assertPublicUrl').mockRejectedValue(new Error('blocked: private address'));
+  it('rejects when guardedFetch throws — the SSRF guard is fail-closed', async () => {
+    vi.spyOn(netGuard, 'guardedFetch').mockRejectedValue(new Error('blocked: private address'));
     const result = await step.execute(makeContext(makeEvent()), { url: 'http://169.254.169.254/' });
     expect(result).toEqual({ ok: false, error: 'blocked: private address' });
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('reports ok:false with the response status for a non-2xx response', async () => {
-    vi.spyOn(netGuard, 'assertPublicUrl').mockResolvedValue(undefined);
-    fetchMock.mockResolvedValue({ ok: false, status: 500 });
+    vi.spyOn(netGuard, 'guardedFetch').mockResolvedValue({ ok: false, status: 500 } as Response);
     const result = await step.execute(makeContext(makeEvent()), { url: 'https://example.com' });
     expect(result).toEqual({ ok: false, output: { status: 500 } });
   });

@@ -1,11 +1,14 @@
+import { guardedFetch } from '@streamtool/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DonorDriveDonation, findNewDonations } from './donordrive.js';
 
-// assertPublicUrl does a real DNS lookup to guard against SSRF — mock it so these tests never
-// touch the network, same reasoning as mocking global.fetch below.
+// donordrive.ts routes its request through net-guard.ts's guardedFetch (C4 — SSRF-guarded,
+// backed by undici's own fetch rather than global fetch) instead of a plain global fetch call,
+// so this mocks guardedFetch directly (never touching the network or doing a real DNS lookup)
+// rather than stubbing global.fetch.
 vi.mock('@streamtool/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@streamtool/shared')>();
-  return { ...actual, assertPublicUrl: vi.fn().mockResolvedValue(undefined) };
+  return { ...actual, guardedFetch: vi.fn() };
 });
 
 function makeDonation(overrides: Partial<DonorDriveDonation> = {}): DonorDriveDonation {
@@ -66,17 +69,15 @@ describe('findNewDonations (DonorDrive newest-first donations diff)', () => {
 });
 
 describe('donordrive poll() integration behavior', () => {
-  const originalFetch = global.fetch;
   const FAKE_DOMAIN = 'testdrive.donordrive.com';
   const FAKE_PARTICIPANT_ID = '19265';
 
   beforeEach(() => {
     vi.useFakeTimers();
-    global.fetch = vi.fn();
+    vi.mocked(guardedFetch).mockReset();
   });
 
   afterEach(() => {
-    global.fetch = originalFetch;
     vi.useRealTimers();
   });
 
@@ -110,7 +111,7 @@ describe('donordrive poll() integration behavior', () => {
   it('on first enable, establishes a baseline without publishing any donations', async () => {
     const donorDriveModule = await loadModule();
     const { deps, publish, redis } = fakeDeps();
-    vi.mocked(global.fetch).mockResolvedValue(
+    vi.mocked(guardedFetch).mockResolvedValue(
       new Response(
         JSON.stringify([
           makeDonation({ donationID: 'D2', amount: 20 }),
@@ -135,7 +136,7 @@ describe('donordrive poll() integration behavior', () => {
     // Seed as if a previous poll already saw up through D1.
     await redis.set(`integrations:donordrive:lastDonationId:${FAKE_PARTICIPANT_ID}`, 'D1');
 
-    vi.mocked(global.fetch).mockResolvedValue(
+    vi.mocked(guardedFetch).mockResolvedValue(
       new Response(
         JSON.stringify([
           makeDonation({ donationID: 'D2', amount: 25, displayName: 'Jane Donor', donorID: 'ABC' }),
@@ -168,7 +169,7 @@ describe('donordrive poll() integration behavior', () => {
     const donorDriveModule = await loadModule();
     const { deps, publish, redis } = fakeDeps();
     await redis.set(`integrations:donordrive:lastDonationId:${FAKE_PARTICIPANT_ID}`, 'D1');
-    vi.mocked(global.fetch).mockResolvedValue(
+    vi.mocked(guardedFetch).mockResolvedValue(
       new Response(
         JSON.stringify([
           makeDonation({ donationID: 'D2', donorID: undefined, displayName: undefined }),
@@ -191,11 +192,11 @@ describe('donordrive poll() integration behavior', () => {
   it('does not publish anything when the poll request fails', async () => {
     const donorDriveModule = await loadModule();
     const { deps, publish } = fakeDeps();
-    vi.mocked(global.fetch).mockResolvedValue(new Response('', { status: 500 }));
+    vi.mocked(guardedFetch).mockResolvedValue(new Response('', { status: 500 }));
 
     const instance = donorDriveModule.create(deps);
     await instance.enable(deps.config);
-    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    await vi.waitFor(() => expect(guardedFetch).toHaveBeenCalled());
 
     expect(publish).not.toHaveBeenCalled();
     await instance.disable();
@@ -204,22 +205,22 @@ describe('donordrive poll() integration behavior', () => {
   it('stops polling after disable() is called', async () => {
     const donorDriveModule = await loadModule();
     const { deps } = fakeDeps();
-    vi.mocked(global.fetch).mockResolvedValue(new Response('[]', { status: 200 }));
+    vi.mocked(guardedFetch).mockResolvedValue(new Response('[]', { status: 200 }));
 
     const instance = donorDriveModule.create(deps);
     await instance.enable(deps.config);
-    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(guardedFetch).toHaveBeenCalledTimes(1));
     await instance.disable();
 
-    vi.mocked(global.fetch).mockClear();
+    vi.mocked(guardedFetch).mockClear();
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(guardedFetch).not.toHaveBeenCalled();
   });
 
   it('reports isConnected() correctly across enable/disable', async () => {
     const donorDriveModule = await loadModule();
     const { deps } = fakeDeps();
-    vi.mocked(global.fetch).mockResolvedValue(new Response('[]', { status: 200 }));
+    vi.mocked(guardedFetch).mockResolvedValue(new Response('[]', { status: 200 }));
 
     const instance = donorDriveModule.create(deps);
     expect(instance.isConnected()).toBe(false);
