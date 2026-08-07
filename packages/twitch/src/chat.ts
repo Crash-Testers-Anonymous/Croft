@@ -52,54 +52,53 @@ export class TwitchChatClient {
     this.client.onAuthenticationFailure((text, retryCount) =>
       log.error('chat: authentication failure', { text, retryCount }),
     );
-    this.client.onMessage((_channel, user, text, msg) => void this.handleMessage(user, text, msg));
-    this.client.onTimeout(
-      (_channel, user, durationSeconds, msg) =>
-        void this.publish({
-          platform: 'twitch',
-          type: 'timeout',
-          source: { userId: msg.targetUserId ?? '', username: user, displayName: user },
-          data: { durationSeconds },
-          raw: msg,
-        }),
+    this.client.onMessage((_channel, user, text, msg) =>
+      this.handleMessage(user, text, msg).catch((err) =>
+        log.error('chat: failed to handle message', { error: err }),
+      ),
     );
-    this.client.onBan(
-      (_channel, user, msg) =>
-        void this.publish({
-          platform: 'twitch',
-          type: 'ban',
-          source: { userId: msg.targetUserId ?? '', username: user, displayName: user },
-          data: {},
-          raw: msg,
-        }),
+    this.client.onTimeout((_channel, user, durationSeconds, msg) =>
+      this.publish({
+        platform: 'twitch',
+        type: 'timeout',
+        source: { userId: msg.targetUserId ?? '', username: user, displayName: user },
+        data: { durationSeconds },
+        raw: msg,
+      }).catch((err) => log.error('chat: failed to publish timeout event', { error: err })),
     );
-    this.client.onMessageRemove(
-      (_channel, messageId, msg) =>
-        void this.publish({
-          platform: 'twitch',
-          type: 'message.delete',
-          source: { userId: '', username: msg.userName, displayName: msg.userName },
-          data: { messageId },
-          raw: msg,
-        }),
+    this.client.onBan((_channel, user, msg) =>
+      this.publish({
+        platform: 'twitch',
+        type: 'ban',
+        source: { userId: msg.targetUserId ?? '', username: user, displayName: user },
+        data: {},
+        raw: msg,
+      }).catch((err) => log.error('chat: failed to publish ban event', { error: err })),
     );
-    this.client.onJoin(
-      (_channel, user) =>
-        void this.publish({
-          platform: 'twitch',
-          type: 'viewer.join',
-          source: { userId: '', username: user, displayName: user },
-          data: {},
-        }),
+    this.client.onMessageRemove((_channel, messageId, msg) =>
+      this.publish({
+        platform: 'twitch',
+        type: 'message.delete',
+        source: { userId: '', username: msg.userName, displayName: msg.userName },
+        data: { messageId },
+        raw: msg,
+      }).catch((err) => log.error('chat: failed to publish message.delete event', { error: err })),
     );
-    this.client.onPart(
-      (_channel, user) =>
-        void this.publish({
-          platform: 'twitch',
-          type: 'viewer.leave',
-          source: { userId: '', username: user, displayName: user },
-          data: {},
-        }),
+    this.client.onJoin((_channel, user) =>
+      this.publish({
+        platform: 'twitch',
+        type: 'viewer.join',
+        source: { userId: '', username: user, displayName: user },
+        data: {},
+      }).catch((err) => log.error('chat: failed to publish viewer.join event', { error: err })),
+    );
+    this.client.onPart((_channel, user) =>
+      this.publish({
+        platform: 'twitch',
+        type: 'viewer.leave',
+        source: { userId: '', username: user, displayName: user },
+        data: {},
+      }).catch((err) => log.error('chat: failed to publish viewer.leave event', { error: err })),
     );
   }
 

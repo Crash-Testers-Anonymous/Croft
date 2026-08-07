@@ -192,13 +192,21 @@ function create(deps: IntegrationDeps): RunningIntegration {
         mapped.data && typeof mapped.data === 'object' && !Array.isArray(mapped.data)
           ? (mapped.data as object)
           : { value: mapped.data };
-      void deps.publish({
-        platform: 'websocket-client',
-        type: 'websocket.client.message',
-        source: { userId: mapped.userId, username: mapped.username, displayName: mapped.username },
-        data: { instanceName: row.name, eventType: mapped.eventType, ...data },
-        raw: parsed,
-      });
+      deps
+        .publish({
+          platform: 'websocket-client',
+          type: 'websocket.client.message',
+          source: {
+            userId: mapped.userId,
+            username: mapped.username,
+            displayName: mapped.username,
+          },
+          data: { instanceName: row.name, eventType: mapped.eventType, ...data },
+          raw: parsed,
+        })
+        .catch((err) =>
+          log.error('failed to publish websocket.client.message event', { error: err }),
+        );
     });
     socket.on('close', () => {
       entry.socket = null;

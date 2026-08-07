@@ -35,7 +35,7 @@ function deps(config: Record<string, unknown>): IntegrationDeps {
   return {
     db: {} as IntegrationDeps['db'],
     config,
-    publish: vi.fn(),
+    publish: vi.fn().mockResolvedValue(undefined),
     redis: {} as IntegrationDeps['redis'],
   };
 }
