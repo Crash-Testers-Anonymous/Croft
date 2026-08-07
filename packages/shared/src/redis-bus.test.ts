@@ -32,6 +32,7 @@ function fakeRedis() {
     // a stable, truthy default rather than an undefined mock return value.
     sadd: vi.fn().mockResolvedValue(1),
     del: vi.fn().mockResolvedValue(1),
+    expire: vi.fn().mockResolvedValue(1),
   });
 }
 
