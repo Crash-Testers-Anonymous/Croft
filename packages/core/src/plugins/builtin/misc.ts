@@ -4,7 +4,7 @@
  * of what used to be one 1,200+-line builtin.ts — see this directory's own index.ts for the
  * split rationale.
  */
-import { assertPublicUrl } from '@streamtool/shared/net-guard';
+import { guardedFetch } from '@streamtool/shared/net-guard';
 import { runSandboxedCode } from '@streamtool/shared/sandbox';
 import { registerActionStep } from '../registry.js';
 import { type BuiltinStepDeps, HTTP_REQUEST_TIMEOUT_MS, MAX_DELAY_MS, manifest } from './shared.js';
@@ -50,8 +50,7 @@ export function registerMiscSteps(deps: BuiltinStepDeps): void {
     async execute(_context, params) {
       try {
         const url = String(params.url ?? '');
-        await assertPublicUrl(url);
-        const response = await fetch(url, {
+        const response = await guardedFetch(url, {
           method: String(params.method ?? 'GET'),
           headers: { 'content-type': 'application/json' },
           body: params.body ? JSON.stringify(params.body) : undefined,
