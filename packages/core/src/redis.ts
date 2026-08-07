@@ -25,6 +25,7 @@ export {
   type OutboundCommand,
   publishCommand,
   publishEvent,
+  resolveEventsConsumerName,
   type StreamEvent,
 } from '@streamtool/shared';
 

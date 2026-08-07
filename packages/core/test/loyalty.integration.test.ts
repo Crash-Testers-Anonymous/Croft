@@ -18,6 +18,7 @@ import {
   addSongRequest,
   adjustLoyaltyBalance,
   findLoyaltyAccountByUsername,
+  getLeaderboard,
   getLoyaltyBalance,
   getLoyaltyHistory,
   redeemStoreItem,
@@ -229,6 +230,30 @@ describe('loyalty repo (real Postgres via Testcontainers)', () => {
       const successCount = [a, b].filter((r) => r.ok).length;
       expect(successCount).toBe(1);
       expect(await getLoyaltyBalance(testDb.db, PLATFORM, 'u1')).toBe(0);
+    });
+  });
+
+  // C6: getLeaderboard ORDER BY balance DESC LIMIT n had no supporting index — the fix is a
+  // migration (loyalty_points_balance_idx), which Postgres will pick automatically once it
+  // exists, so there's nothing index-specific to assert here. What actually needs coverage —
+  // and was previously untested — is that the ordering/limiting behavior itself is correct.
+  describe('getLeaderboard', () => {
+    it('orders by balance descending', async () => {
+      await adjustLoyaltyBalance(testDb.db, PLATFORM, 'low', 'low-user', 10, 'seed');
+      await adjustLoyaltyBalance(testDb.db, PLATFORM, 'high', 'high-user', 500, 'seed');
+      await adjustLoyaltyBalance(testDb.db, PLATFORM, 'mid', 'mid-user', 100, 'seed');
+
+      const leaderboard = await getLeaderboard(testDb.db);
+      expect(leaderboard.map((row) => row.username)).toEqual(['high-user', 'mid-user', 'low-user']);
+      expect(leaderboard.map((row) => row.balance)).toEqual([500, 100, 10]);
+    });
+
+    it('respects the limit argument', async () => {
+      for (let i = 0; i < 5; i++) {
+        await adjustLoyaltyBalance(testDb.db, PLATFORM, `u${i}`, `user${i}`, i, 'seed');
+      }
+      const leaderboard = await getLeaderboard(testDb.db, 2);
+      expect(leaderboard).toHaveLength(2);
     });
   });
 });
