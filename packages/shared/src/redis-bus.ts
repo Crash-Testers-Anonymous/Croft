@@ -62,6 +62,16 @@ export const EVENTS_STREAM_MAXLEN = 50_000;
  * 10,000 dead-lettered entries pile up. */
 export const EVENTS_DLQ_MAXLEN = 10_000;
 
+/** Key prefix for consumeEventsGroup's per-(group, event) dedup marker (C8 in the engineering
+ * review). Scoped by groupName, not just event.id — core, ai, and overlays each run their own
+ * consumer group over the SAME stream, and every group is supposed to see every event exactly
+ * once independently (that's the whole point of Streams consumer groups fanning out to multiple
+ * groups). A dedup key scoped only by event.id would incorrectly suppress the event for every
+ * group after the first one to process it, breaking that fan-out entirely — scoping by
+ * `${groupName}:${event.id}` keeps each group's "have I already handled this" tracking
+ * independent, exactly mirroring how Redis itself tracks delivery/PEL state per group. */
+export const EVENTS_DEDUP_KEY_PREFIX = 'streamtool:events:seen:';
+
 /** Stable Redis Streams consumer identity for a service's own `consumeEventsGroup` call (C3 in
  * the engineering review). Consumer names used to be `${os.hostname()}-${process.pid}` — under
  * Docker/Kubernetes, `hostname` is the container ID, which changes on every container
@@ -287,6 +297,16 @@ export interface ConsumeEventsGroupOptions {
    * run it less often, but no benefit to running it as often as claimIntervalMs (30s) either —
    * consumer membership changes on deploy timescales, not per-batch. */
   reapIntervalMs?: number;
+  /** TTL (seconds) on the per-(group, event) dedup marker `handleEntry` sets before calling
+   * `onEvent` (C8 in the engineering review — the bus is correctly at-least-once, but no handler
+   * was idempotent and there was no dedup on event.id, so a reclaim storm after e.g. a Postgres
+   * blip would double-fire loyalty awards, chat sends, TTS enqueues, etc.). Default 3600 (1h) —
+   * comfortably longer than claimIdleMs/maxDeliveries could ever stretch a single event's
+   * delivery window, short enough not to accumulate unboundedly (same shape as
+   * webhook-dedupe.ts's existing SET NX pattern elsewhere in this codebase). Set to 0 to disable
+   * (falls back to at-least-once with no dedup, the previous behavior) — not recommended, kept
+   * only as an escape hatch. */
+  dedupTtlSeconds?: number;
 }
 
 export interface ConsumeEventsGroupHandle {
@@ -417,6 +437,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     backpressurePollMs = 50,
     staleConsumerMs = 24 * 60 * 60 * 1000,
     reapIntervalMs = 60 * 60 * 1000,
+    dedupTtlSeconds = 3600,
   } = options;
 
   let stopped = false;
@@ -471,7 +492,37 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     }
   }
 
+  /** Marks (groupName, event.id) as seen via `SET NX` — returns true if this is the first time
+   * THIS group has seen this event (proceed), false if it's a redelivery already handled once
+   * (skip onEvent, just ack). Fails open (treats as "first time," i.e. processes anyway) on a
+   * Redis error from the SET itself: at-least-once with an occasional duplicate on a Redis blip
+   * is a better failure mode than silently dropping the event entirely. */
+  async function claimFirstDelivery(id: string, event: StreamEvent): Promise<boolean> {
+    if (dedupTtlSeconds <= 0) return true;
+    const key = `${EVENTS_DEDUP_KEY_PREFIX}${groupName}:${event.id}`;
+    try {
+      const result = await redis.set(key, '1', 'EX', dedupTtlSeconds, 'NX');
+      return result !== null;
+    } catch (err) {
+      logger.error('event dedup SET NX failed, processing anyway', {
+        eventId: id,
+        groupName,
+        error: err,
+      });
+      return true;
+    }
+  }
+
   async function handleEntry(id: string, event: StreamEvent): Promise<void> {
+    if (!(await claimFirstDelivery(id, event))) {
+      logger.info(`event ${id} already processed by ${groupName}, skipping redelivery`, {
+        eventId: id,
+        groupName,
+      });
+      lastErrors.delete(id);
+      await redis.xack(STREAM_EVENTS_STREAM, groupName, id);
+      return;
+    }
     try {
       await onEvent(event);
     } catch (err) {
