@@ -72,12 +72,12 @@ afterEach(() => {
 describe('createDb', () => {
   it('throws when no connection string is provided and DATABASE_URL is unset', async () => {
     delete process.env.DATABASE_URL;
-    const { createDb } = await import('./client');
+    const { createDb } = await import('./client.js');
     expect(() => createDb(undefined)).toThrow('DATABASE_URL is not set.');
   });
 
   it('creates a pool with the documented defaults (max 5, 30s statement/idle-in-transaction timeouts)', async () => {
-    const { createDb } = await import('./client');
+    const { createDb } = await import('./client.js');
     createDb('postgres://localhost/test');
     expect(PoolMock.instances).toHaveLength(1);
     expect(PoolMock.instances[0].options).toMatchObject({
@@ -92,7 +92,7 @@ describe('createDb', () => {
     process.env.DB_POOL_MAX = '20';
     process.env.DB_STATEMENT_TIMEOUT_MS = '5000';
     process.env.DB_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS = '9000';
-    const { createDb } = await import('./client');
+    const { createDb } = await import('./client.js');
     createDb('postgres://localhost/test');
     expect(PoolMock.instances[0].options).toMatchObject({
       max: 20,
@@ -102,7 +102,7 @@ describe('createDb', () => {
   });
 
   it('reuses the same pool (singleton) on repeated calls with the same connection string', async () => {
-    const { createDb } = await import('./client');
+    const { createDb } = await import('./client.js');
     createDb('postgres://localhost/test');
     createDb('postgres://localhost/test');
     createDb('postgres://localhost/test');
@@ -110,7 +110,7 @@ describe('createDb', () => {
   });
 
   it('throws when called a second time with a different connection string in the same process', async () => {
-    const { createDb } = await import('./client');
+    const { createDb } = await import('./client.js');
     createDb('postgres://localhost/test-a');
     expect(() => createDb('postgres://localhost/test-b')).toThrow(
       'createDb() was already called with a different DATABASE_URL in this process',
@@ -120,7 +120,7 @@ describe('createDb', () => {
   });
 
   it("logs (but doesn't throw/crash) when the underlying pool emits an idle-client 'error' event", async () => {
-    const { createDb } = await import('./client');
+    const { createDb } = await import('./client.js');
     createDb('postgres://localhost/test');
     const pool = PoolMock.instances[0];
     expect(() =>
@@ -131,12 +131,12 @@ describe('createDb', () => {
 
 describe('pingDb', () => {
   it('throws when called before createDb() in this process', async () => {
-    const { pingDb } = await import('./client');
+    const { pingDb } = await import('./client.js');
     await expect(pingDb()).rejects.toThrow('pingDb() called before createDb() — no pool to ping.');
   });
 
   it('issues a SELECT 1 against the pool once createDb() has run', async () => {
-    const { createDb, pingDb } = await import('./client');
+    const { createDb, pingDb } = await import('./client.js');
     createDb('postgres://localhost/test');
     await pingDb();
     expect(PoolMock.instances[0].queries).toEqual([['SELECT 1']]);
@@ -145,12 +145,12 @@ describe('pingDb', () => {
 
 describe('closeDb', () => {
   it('is a no-op when createDb() was never called', async () => {
-    const { closeDb } = await import('./client');
+    const { closeDb } = await import('./client.js');
     await expect(closeDb()).resolves.toBeUndefined();
   });
 
   it('ends the pool and clears the singleton so a subsequent createDb() can use a different connection string', async () => {
-    const { createDb, closeDb } = await import('./client');
+    const { createDb, closeDb } = await import('./client.js');
     createDb('postgres://localhost/test-a');
     await closeDb();
     expect(PoolMock.instances[0].ended).toBe(true);
