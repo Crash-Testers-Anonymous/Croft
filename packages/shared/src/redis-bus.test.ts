@@ -1,12 +1,16 @@
 import { EventEmitter } from 'node:events';
-import { describe, expect, it, vi } from 'vitest';
+import os from 'node:os';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   COMMANDS_CHANNEL,
   consumeEventsGroup,
+  EVENTS_DLQ_MAXLEN,
   EVENTS_DLQ_STREAM,
   EVENTS_STREAM_MAXLEN,
   publishCommand,
   publishEvent,
+  reapStaleConsumers,
+  resolveEventsConsumerName,
   STREAM_EVENTS_STREAM,
   subscribeToCommands,
 } from './redis-bus.js';
@@ -22,6 +26,10 @@ function fakeRedis() {
     xadd: vi.fn().mockResolvedValue('1-0'),
     subscribe: vi.fn((_channel: string, cb?: (err: Error | null) => void) => cb?.(null)),
     xgroup: vi.fn().mockResolvedValue('OK'),
+    // consumeEventsGroup's startup + periodic stale-consumer reap (reapStaleConsumers) — default
+    // to "no consumers registered" so existing tests in this file that don't care about reaping
+    // see a stable no-op rather than an unmocked-method throw.
+    xinfo: vi.fn().mockResolvedValue([]),
     xreadgroup: vi.fn().mockResolvedValue(null),
     xack: vi.fn().mockResolvedValue(1),
     xpending: vi.fn().mockResolvedValue([]),
@@ -268,8 +276,10 @@ describe('consumeEventsGroup', () => {
     await box.handle.done;
 
     expect(redis.xadd).toHaveBeenCalledTimes(1);
-    const [stream, , ...fields] = redis.xadd.mock.calls[0];
+    const [stream, , , maxlen, , ...fields] = redis.xadd.mock.calls[0];
     expect(stream).toBe(EVENTS_DLQ_STREAM);
+    // The DLQ is MAXLEN-trimmed the same way the main stream is (C3) — was previously unbounded.
+    expect(maxlen).toBe(EVENTS_DLQ_MAXLEN);
     expect(fields).toEqual(
       expect.arrayContaining([
         'originalId',
@@ -353,9 +363,11 @@ describe('consumeEventsGroup', () => {
       backpressurePollMs: 1,
     });
 
-    // Give the loop a few ticks to read the one entry, hit the ceiling, and start polling —
-    // during which it must NOT issue a second XREADGROUP.
-    for (let i = 0; i < 5; i++) await Promise.resolve();
+    // Give the loop time to run the startup reap pass, read the one entry, hit the ceiling, and
+    // start polling — during which it must NOT issue a second XREADGROUP. A real (short) delay
+    // rather than a fixed microtask-tick count, since the startup reap adds its own await chain
+    // (XGROUP CREATE, then XINFO CONSUMERS) ahead of the first XREADGROUP.
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(readCalls).toBe(1);
     expect(onEvent).toHaveBeenCalledTimes(1);
 
@@ -364,5 +376,109 @@ describe('consumeEventsGroup', () => {
     release();
     await box.handle.done;
     expect(readCalls).toBe(2);
+  });
+
+  it('runs a stale-consumer reap pass at startup, before the first XREADGROUP', async () => {
+    const redis = fakeRedis();
+    redis.xinfo.mockResolvedValueOnce([
+      ['name', 'dead-consumer', 'pending', 0, 'idle', 999_999_999, 'inactive', 999_999_999],
+    ]);
+    const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+    redis.xreadgroup.mockImplementation(async () => {
+      box.handle?.stop();
+      return null;
+    });
+
+    box.handle = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'g',
+      consumerName: 'c1',
+      onEvent: vi.fn(),
+      logger: fakeLogger(),
+    });
+    await box.handle.done;
+
+    expect(redis.xinfo).toHaveBeenCalledWith('CONSUMERS', STREAM_EVENTS_STREAM, 'g');
+    expect(redis.xgroup).toHaveBeenCalledWith(
+      'DELCONSUMER',
+      STREAM_EVENTS_STREAM,
+      'g',
+      'dead-consumer',
+    );
+  });
+});
+
+describe('resolveEventsConsumerName', () => {
+  const ENV_VAR = 'TEST_EVENTS_CONSUMER_NAME';
+  afterEach(() => {
+    delete process.env[ENV_VAR];
+  });
+
+  it('uses the env var override when set', () => {
+    process.env[ENV_VAR] = 'my-stable-name';
+    expect(resolveEventsConsumerName(ENV_VAR)).toBe('my-stable-name');
+  });
+
+  it('falls back to os.hostname() when the env var is unset or empty', () => {
+    delete process.env[ENV_VAR];
+    expect(resolveEventsConsumerName(ENV_VAR)).toBe(os.hostname());
+    process.env[ENV_VAR] = '';
+    expect(resolveEventsConsumerName(ENV_VAR)).toBe(os.hostname());
+  });
+});
+
+describe('reapStaleConsumers', () => {
+  function xinfoRow(name: string, pending: number, idleMs: number) {
+    return ['name', name, 'pending', pending, 'idle', idleMs, 'inactive', idleMs];
+  }
+
+  it('DELCONSUMERs only consumers that are both idle past staleMs AND have zero pending entries', async () => {
+    const redis = fakeRedis();
+    redis.xinfo.mockResolvedValueOnce([
+      xinfoRow('stale-idle', 0, 25 * 60 * 60 * 1000), // past 24h default, no pending — reap
+      xinfoRow('recent', 0, 60_000), // idle but well under the default threshold — keep
+      xinfoRow('stale-but-busy', 5, 25 * 60 * 60 * 1000), // past threshold but still has pending — keep
+    ]);
+
+    const reaped = await reapStaleConsumers({ redis: redis as never, groupName: 'g' });
+
+    expect(reaped).toBe(1);
+    expect(redis.xgroup).toHaveBeenCalledTimes(1);
+    expect(redis.xgroup).toHaveBeenCalledWith(
+      'DELCONSUMER',
+      STREAM_EVENTS_STREAM,
+      'g',
+      'stale-idle',
+    );
+  });
+
+  it('respects a custom staleMs threshold', async () => {
+    const redis = fakeRedis();
+    redis.xinfo.mockResolvedValueOnce([xinfoRow('c1', 0, 5_000)]);
+
+    await expect(
+      reapStaleConsumers({ redis: redis as never, groupName: 'g', staleMs: 10_000 }),
+    ).resolves.toBe(0);
+    expect(redis.xgroup).not.toHaveBeenCalled();
+
+    redis.xinfo.mockResolvedValueOnce([xinfoRow('c1', 0, 5_000)]);
+    await expect(
+      reapStaleConsumers({ redis: redis as never, groupName: 'g', staleMs: 1_000 }),
+    ).resolves.toBe(1);
+  });
+
+  it('returns 0 and does not throw when XINFO CONSUMERS fails', async () => {
+    const redis = fakeRedis();
+    redis.xinfo.mockRejectedValueOnce(new Error('redis down'));
+    await expect(
+      reapStaleConsumers({ redis: redis as never, groupName: 'g', logger: fakeLogger() }),
+    ).resolves.toBe(0);
+    expect(redis.xgroup).not.toHaveBeenCalled();
+  });
+
+  it('returns 0 against an empty/no-consumers reply', async () => {
+    const redis = fakeRedis();
+    redis.xinfo.mockResolvedValueOnce([]);
+    await expect(reapStaleConsumers({ redis: redis as never, groupName: 'g' })).resolves.toBe(0);
   });
 });
