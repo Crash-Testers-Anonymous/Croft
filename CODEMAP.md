@@ -4,8 +4,9 @@ Read this before scanning the codebase. It's a map, not a tutorial — skim
 the section for the package(s) you're touching, then jump straight to the
 listed files instead of exploring.
 
-For historical phase context and per-phase agent prompts, see
-`AGENT_PROMPTS.md`. For the plugin manifest format, see `docs/PLUGINS.md`.
+For historical phase context and per-phase agent prompts, see the phase
+comments in commit history and the architectural notes under `docs/`.
+For the plugin manifest format, see `docs/PLUGINS.md`.
 For local setup, see `docs/SETUP.md`.
 
 ## One-paragraph architecture
@@ -19,7 +20,10 @@ the Dashboard talks to. Everything else is either a connector (Twitch,
 YouTube, TikTok, or one of a dozen `integrations`) that turns platform events
 into `StreamEvent`s, or a consumer (`tts`, `ai`, `overlays`) that reacts to
 them. Postgres (via Drizzle ORM, `packages/db`) is the only persistent store;
-Redis is transport + ephemeral state only.
+Redis is transport + ephemeral state only. **Single-tenant by design**: one
+install serves exactly one broadcaster, so nothing in the schema or query
+layer is scoped by tenant/channel — see `schema.ts`'s own header comment
+before "helpfully" adding one.
 
 ```
 Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
@@ -90,7 +94,7 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
   historical name; works with any compliant provider). Routes:
   `/api/auth/oidc/{start,callback}`.
 
-## Conventions (see `AGENT_PROMPTS.md` common preamble for the full list)
+## Conventions
 
 - npm workspaces monorepo (**not** pnpm/yarn), one package per service under
   `packages/`.

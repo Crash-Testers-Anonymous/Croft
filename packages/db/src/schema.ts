@@ -1,3 +1,15 @@
+/**
+ * SINGLE-TENANT BY DESIGN. One install serves exactly one broadcaster — self-hosted, one streamer
+ * running every connected platform as a single deployment, not a multi-tenant SaaS. There is
+ * deliberately no channel_id/tenant_id column on any table below: uniqueness is global (e.g.
+ * loyalty_points(platform, user_id), counters.name), config tables are literal id=1 singletons,
+ * users has a partial unique index enforcing at most one `owner`, and every repo query is
+ * unscoped. This is a validated design decision (H2 in docs/ENGINEERING-REVIEW-2026-08-07.md),
+ * not an oversight — do not add per-tenant scoping without an explicit product decision. A
+ * schema that partially carries a channel_id would be strictly worse than this: it would imply
+ * an isolation guarantee the query layer doesn't actually enforce, which is how tenant-leak bugs
+ * happen. There is no such ambiguity here.
+ */
 import { sql } from 'drizzle-orm';
 import {
   bigint,
