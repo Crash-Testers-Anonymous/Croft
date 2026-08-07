@@ -57,9 +57,33 @@ async function injectStreamtool(html: string, overlayName: string): Promise<stri
   return `${bootstrap}${html}`;
 }
 
-/** Gates every endpoint that mutates on-stream state (fake alerts, donation total). Same
- * "unset = no auth, fine for local dev" convention as core's CORE_WS_TOKEN and the overlay
- * WS's OVERLAYS_TOKEN check in ws-server.ts — but should always be set outside dev. */
+/** Boot-time guard, mirroring packages/shared/src/http-auth.ts's requireServiceToken: an unset
+ * token used to mean "every overlay write route is open" unconditionally (C9 in the engineering
+ * review) — the exact inverse of every other service's fail-closed SERVICE_TOKEN/CORE_WS_TOKEN
+ * check. That mattered because these routes write files that discovery.ts's fs.watch picks up
+ * and serves back *executable* into the streamer's OBS browser source: an unauthenticated
+ * `POST /overlays/user/:name` with a <script> payload was a live, unauthenticated stored-XSS
+ * path. Call once at startup so production refuses to boot open, same as every other service. */
+function assertOverlaysTokenConfigured(): void {
+  if (OVERLAYS_TOKEN) return;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      '[overlays] OVERLAYS_TOKEN is not set. Refusing to start with unauthenticated overlay ' +
+        'write routes in production — generate one with `openssl rand -base64 32` and set ' +
+        'OVERLAYS_TOKEN in .env.',
+    );
+  }
+  log.warn(
+    'OVERLAYS_TOKEN is not set — overlay write routes are UNAUTHENTICATED. Only acceptable for local development.',
+  );
+}
+
+/** Gates every endpoint that mutates on-stream state (fake alerts, donation total, and the
+ * overlay/upload write routes) or writes files served back into the streamer's OBS browser
+ * source. Unset-token behavior is decided once, at startup, by assertOverlaysTokenConfigured —
+ * by the time this middleware runs, an unset token in production has already refused to boot; an
+ * unset token outside production is a deliberately logged local-dev convenience, same as core's
+ * SERVICE_TOKEN and the overlay WS's OVERLAYS_TOKEN check in ws-server.ts. */
 function requireToken(req: Request, res: Response, next: NextFunction): void {
   if (!OVERLAYS_TOKEN) {
     next();
@@ -174,6 +198,8 @@ const uploadClip = multer({
 });
 
 export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
+  assertOverlaysTokenConfigured();
+
   const app = express();
   app.use(express.json());
 

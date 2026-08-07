@@ -238,7 +238,7 @@ services:
     environment:
       <<: *common-env
       PORT: 4007
-      OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:-}
+      OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:?OVERLAYS_TOKEN must be set — see .env.example}
       # Reached to merge Twitch's own clips into the clips-overlay pool (D5) — SERVICE_TOKEN
       # (already in common-env) is the shared bearer token every service's HTTP API requires, see
       # packages/overlays/src/twitch-client.ts.
@@ -314,7 +314,7 @@ services:
       # matters), same convention as SERVICE_TOKEN in common-env above.
       CORE_WS_TOKEN: ${CORE_WS_TOKEN:?CORE_WS_TOKEN must be set — see .env.example}
       OVERLAYS_URL: http://overlays:4007
-      OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:-}
+      OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:?OVERLAYS_TOKEN must be set — see .env.example}
       OVERLAYS_PUBLIC_URL: ${OVERLAYS_PUBLIC_URL:-}
       TTS_URL: http://tts:4005
       TIKTOK_URL: http://tiktok:4003
