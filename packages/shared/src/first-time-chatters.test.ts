@@ -17,6 +17,7 @@ function fakeRedisWithSet() {
       store.clear();
       return had;
     }),
+    expire: vi.fn(async (_key: string, _seconds: number) => 1),
   };
 }
 
@@ -43,6 +44,15 @@ describe('markChatterSeen', () => {
     const redis = fakeRedisWithSet();
     await markChatterSeen(redis as never, 'tiktok', 'abc');
     expect(redis.sadd).toHaveBeenCalledWith('streamtool:seen-chatters', 'tiktok:abc');
+  });
+
+  it('refreshes a 12h floor TTL on the key on every call, so a missed stream.online reset self-heals', async () => {
+    const redis = fakeRedisWithSet();
+    await markChatterSeen(redis as never, 'twitch', 'u1');
+    expect(redis.expire).toHaveBeenCalledWith('streamtool:seen-chatters', 12 * 60 * 60);
+
+    await markChatterSeen(redis as never, 'twitch', 'u1');
+    expect(redis.expire).toHaveBeenCalledTimes(2);
   });
 });
 
