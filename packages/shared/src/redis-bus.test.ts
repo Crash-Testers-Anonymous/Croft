@@ -41,6 +41,10 @@ function fakeRedis() {
     sadd: vi.fn().mockResolvedValue(1),
     del: vi.fn().mockResolvedValue(1),
     expire: vi.fn().mockResolvedValue(1),
+    // consumeEventsGroup's per-(group, event) dedup marker (claimFirstDelivery) — default to
+    // "always a first delivery" ('OK', not null) so existing tests in this file that don't care
+    // about dedup see every dispatched entry actually reach onEvent, same as before C8.
+    set: vi.fn().mockResolvedValue('OK'),
   });
 }
 
@@ -405,6 +409,128 @@ describe('consumeEventsGroup', () => {
       'g',
       'dead-consumer',
     );
+  });
+
+  describe('C8: per-(group, event) redelivery dedup', () => {
+    it('skips onEvent and acks immediately on a redelivery of an already-processed event', async () => {
+      const redis = fakeRedis();
+      redis.set.mockResolvedValueOnce('OK'); // first delivery — fresh
+      redis.set.mockResolvedValueOnce(null); // redelivery — SET NX fails, already seen
+      const onEvent = vi.fn().mockResolvedValue(undefined);
+      const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+      redis.xreadgroup
+        .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]])
+        // Same entry delivered again (e.g. a reclaim after a slow ack) — same event.id.
+        .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-1', streamEntryFields(sampleEvent)]]]])
+        .mockImplementation(async () => {
+          box.handle?.stop();
+          return null;
+        });
+
+      box.handle = consumeEventsGroup({
+        redis: redis as never,
+        groupName: 'core-consumers',
+        consumerName: 'c1',
+        onEvent,
+        logger: fakeLogger(),
+      });
+      await box.handle.done;
+
+      expect(onEvent).toHaveBeenCalledTimes(1); // NOT called for the redelivered entry
+      expect(redis.set).toHaveBeenNthCalledWith(
+        1,
+        `streamtool:events:seen:core-consumers:${sampleEvent.id}`,
+        '1',
+        'EX',
+        3600,
+        'NX',
+      );
+      // Both stream entries get acked — the redelivered one is acked immediately without
+      // reaching onEvent, not left pending forever.
+      expect(redis.xack).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'core-consumers', '1-0');
+      expect(redis.xack).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'core-consumers', '1-1');
+    });
+
+    it('scopes the dedup key by groupName, so two different consumer groups both process the same event', async () => {
+      const redis = fakeRedis(); // 'OK' (fresh) for every call — a real Redis would too, since
+      // the two groups' keys differ by groupName and neither has claimed the other's key.
+      const onEvent = vi.fn().mockResolvedValue(undefined);
+      const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+      redis.xreadgroup
+        .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]])
+        .mockImplementation(async () => {
+          box.handle?.stop();
+          return null;
+        });
+
+      box.handle = consumeEventsGroup({
+        redis: redis as never,
+        groupName: 'ai-consumers',
+        consumerName: 'c1',
+        onEvent,
+        logger: fakeLogger(),
+      });
+      await box.handle.done;
+
+      expect(onEvent).toHaveBeenCalledTimes(1);
+      expect(redis.set).toHaveBeenCalledWith(
+        `streamtool:events:seen:ai-consumers:${sampleEvent.id}`,
+        '1',
+        'EX',
+        3600,
+        'NX',
+      );
+    });
+
+    it('fails open (processes the event) if the dedup SET NX call itself errors', async () => {
+      const redis = fakeRedis();
+      redis.set.mockRejectedValueOnce(new Error('redis down'));
+      const onEvent = vi.fn().mockResolvedValue(undefined);
+      const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+      redis.xreadgroup
+        .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]])
+        .mockImplementation(async () => {
+          box.handle?.stop();
+          return null;
+        });
+
+      box.handle = consumeEventsGroup({
+        redis: redis as never,
+        groupName: 'g',
+        consumerName: 'c1',
+        onEvent,
+        logger: fakeLogger(),
+      });
+      await box.handle.done;
+
+      expect(onEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips the dedup check entirely when dedupTtlSeconds is 0', async () => {
+      const redis = fakeRedis();
+      redis.set.mockResolvedValue(null); // would look like "already seen" if dedup ran
+      const onEvent = vi.fn().mockResolvedValue(undefined);
+      const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+      redis.xreadgroup
+        .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]])
+        .mockImplementation(async () => {
+          box.handle?.stop();
+          return null;
+        });
+
+      box.handle = consumeEventsGroup({
+        redis: redis as never,
+        groupName: 'g',
+        consumerName: 'c1',
+        onEvent,
+        logger: fakeLogger(),
+        dedupTtlSeconds: 0,
+      });
+      await box.handle.done;
+
+      expect(onEvent).toHaveBeenCalledTimes(1);
+      expect(redis.set).not.toHaveBeenCalled();
+    });
   });
 });
 
