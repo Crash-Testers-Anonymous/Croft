@@ -1,5 +1,6 @@
 /** Routes inbound StreamEvents to persona triggers: chat response, moderation-assist, mood, commentary. */
-import { createLogger, type StreamEvent } from '@streamtool/shared';
+import { createLogger, intEnv, type StreamEvent } from '@streamtool/shared';
+import pLimit from 'p-limit';
 import { generateCommentary } from './commentary.js';
 import { isOnCooldown, markFired } from './cooldown.js';
 import { runModerationAssist } from './moderation.js';
@@ -12,6 +13,16 @@ import type { MoodModifiers } from './types.js';
 
 const log = createLogger('ai');
 
+// M11 in the engineering review: both fan-outs below used a bare Promise.all over every enabled
+// persona, so an install with many personas enabled (or all matching the same commentary event)
+// fired all of them as concurrent LLM calls at once — a thundering herd against whatever engine
+// is configured (a self-hosted Ollama instance in particular has real concurrency limits before
+// requests start queuing/timing out). Bounded here instead, same rationale as
+// core/src/concurrency.ts's ConcurrencyLimiter bounding concurrent event handling. Overridable
+// per-install since "how many personas someone runs" varies a lot more than most other tunables
+// in this codebase.
+const PERSONA_CONCURRENCY = intEnv('AI_PERSONA_CONCURRENCY', 3);
+
 export async function handleStreamEvent(
   deps: RespondDeps,
   event: StreamEvent,
@@ -23,19 +34,25 @@ export async function handleStreamEvent(
     activateMood(persona.id, event.type, persona.moodModifiers as MoodModifiers | null);
   }
 
+  const limit = pLimit(PERSONA_CONCURRENCY);
+
   if (event.type === 'chat.message' || event.type === 'chat.command') {
-    await Promise.all(personas.map((persona) => handleChatEvent(deps, persona, event, sessionId)));
+    await Promise.all(
+      personas.map((persona) => limit(() => handleChatEvent(deps, persona, event, sessionId))),
+    );
     return;
   }
 
   await Promise.all(
     personas
       .filter((persona) => matchesEventCommentary(persona, event))
-      .map(async (persona) => {
-        if (isOnCooldown(persona.id, persona.cooldownMs)) return;
-        markFired(persona.id);
-        await generateCommentary(deps, persona, event);
-      }),
+      .map((persona) =>
+        limit(async () => {
+          if (isOnCooldown(persona.id, persona.cooldownMs)) return;
+          markFired(persona.id);
+          await generateCommentary(deps, persona, event);
+        }),
+      ),
   );
 }
 
