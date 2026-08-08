@@ -78,6 +78,59 @@ describe('discord.send (handleCommand resolution precedence + send paths)', () =
     expect(result?.error).toMatch(/no Discord webhook configured/);
   });
 
+  // M2 in the engineering review: this send path previously bypassed the SSRF guard entirely and
+  // never validated the configured webhook URL actually pointed at Discord.
+  it('refuses to send to a webhook URL that is not discord.com/discordapp.com (SSRF guard, M2)', async () => {
+    const instance = discordModule.create(
+      deps({ webhooks: [{ name: 'evil', url: 'http://169.254.169.254/latest/meta-data' }] }),
+    );
+    const result = await instance.handleCommand?.('discord.send', {
+      webhook: 'evil',
+      message: 'hi',
+    });
+    expect(result?.ok).toBe(false);
+    expect(result?.error).toMatch(/discord\.com.*discordapp\.com|refusing to send/);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses a non-https discord.com URL', async () => {
+    const instance = discordModule.create(
+      deps({ webhooks: [{ name: 'insecure', url: 'http://discord.com/api/webhooks/abc/def' }] }),
+    );
+    const result = await instance.handleCommand?.('discord.send', {
+      webhook: 'insecure',
+      message: 'hi',
+    });
+    expect(result?.ok).toBe(false);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('accepts a legacy discordapp.com webhook host', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(new Response('', { status: 200 }));
+    const webhookUrl = 'https://discordapp.com/api/webhooks/abc/def';
+    const instance = discordModule.create(
+      deps({ webhooks: [{ name: 'legacy', url: webhookUrl }] }),
+    );
+    const result = await instance.handleCommand?.('discord.send', {
+      webhook: 'legacy',
+      message: 'hi',
+    });
+    expect(result?.ok).toBe(true);
+  });
+
+  it('sends the webhook fetch with an AbortSignal (timeout wiring, M2)', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(new Response('', { status: 200 }));
+    const webhookUrl = 'https://discord.com/api/webhooks/abc/def';
+    const instance = discordModule.create(
+      deps({ webhooks: [{ name: 'alerts', url: webhookUrl }] }),
+    );
+    await instance.handleCommand?.('discord.send', { webhook: 'alerts', message: 'hi' });
+    expect(global.fetch).toHaveBeenCalledWith(
+      webhookUrl,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
   it('bot-sends to an explicit channelId instead of using a webhook, once the bot is connected', async () => {
     const instance = discordModule.create(deps({ botToken: FAKE_BOT_TOKEN }));
     await instance.enable({});

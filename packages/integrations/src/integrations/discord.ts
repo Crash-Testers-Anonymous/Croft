@@ -20,6 +20,25 @@ import type {
 
 const log = createLogger('integrations');
 
+// M2 in the engineering review: unlike every other integration that fetches a streamer-supplied
+// URL (http-poll, websocket-client, donordrive — see net-guard.ts), this webhook send never went
+// through the SSRF guard at all, and the fetch had no timeout. A full DNS-pinning guard is more
+// than this needs, though — a Discord webhook URL is inherently fixed-purpose (it can only ever
+// be a real discord.com/discordapp.com webhook endpoint, never an arbitrary streamer-chosen
+// target the way http-poll's URL is), so a hostname allowlist is the correct-shaped fix here
+// rather than net-guard.ts's DNS-resolution machinery.
+const ALLOWED_WEBHOOK_HOSTS = new Set(['discord.com', 'discordapp.com']);
+const WEBHOOK_FETCH_TIMEOUT_MS = 10_000;
+
+function isAllowedWebhookUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && ALLOWED_WEBHOOK_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 interface DiscordWebhook {
   name: string;
   url: string;
@@ -150,10 +169,17 @@ function create(deps: IntegrationDeps): RunningIntegration {
       const webhook = (config.webhooks ?? []).find((w) => w.name === webhookName);
       if (!webhook)
         return { ok: false, error: `no Discord webhook configured with name "${webhookName}"` };
+      if (!isAllowedWebhookUrl(webhook.url)) {
+        return {
+          ok: false,
+          error: `webhook "${webhookName}" is not a discord.com/discordapp.com HTTPS URL — refusing to send`,
+        };
+      }
       try {
         const response = await fetch(webhook.url, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
+          signal: AbortSignal.timeout(WEBHOOK_FETCH_TIMEOUT_MS),
           body: JSON.stringify({
             content: message,
             username: payload.username ? String(payload.username) : undefined,
