@@ -1,4 +1,9 @@
-import { asyncHandler, createLogger, createReadinessHandler } from '@streamtool/shared';
+import {
+  asyncHandler,
+  createLogger,
+  createReadinessHandler,
+  securityHeaders,
+} from '@streamtool/shared';
 import cookieParser from 'cookie-parser';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { config } from './config.js';
@@ -49,6 +54,11 @@ function frameAncestors(_req: Request, res: Response, next: NextFunction): void 
 export function createHttpApp(): Express {
   const app = express();
   app.set('trust proxy', process.env.TRUST_PROXY === 'true');
+  // No contentSecurityPolicy/frameOptions here — this service already sets its own deliberate
+  // frame-ancestors CSP (frameAncestors below, conditional on allowTwitchExtensionFraming); a
+  // blanket X-Frame-Options: DENY would conflict with that in browsers that respect
+  // X-Frame-Options over CSP frame-ancestors.
+  app.use(securityHeaders({ frameOptions: false }));
   app.use(cors);
   app.use(frameAncestors);
   app.use(express.json());

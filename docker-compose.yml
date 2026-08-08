@@ -68,6 +68,9 @@ services:
       <<: *common-env
       PORT: 4000
       CORE_WS_TOKEN: ${CORE_WS_TOKEN:?CORE_WS_TOKEN must be set — see .env.example}
+      # Redis-backed per-IP rate limit on core's REST API (H6 in docs/ENGINEERING-REVIEW-2026-08-07.md)
+      CORE_RATE_LIMIT_WINDOW_MS: ${CORE_RATE_LIMIT_WINDOW_MS:-60000}
+      CORE_RATE_LIMIT_MAX: ${CORE_RATE_LIMIT_MAX:-600}
     ports:
       - "127.0.0.1:4000:4000"
     depends_on:
@@ -114,6 +117,11 @@ services:
     environment:
       <<: *common-env
       PORT: 4002
+      # AdaptivePoller's floor/ceiling (packages/youtube/src/quota.ts) — see docs/SETUP.md §5's
+      # quota math for why the default floor can exceed a fresh Google Cloud project's default
+      # daily quota even for a single channel.
+      YOUTUBE_POLL_INTERVAL_MS: ${YOUTUBE_POLL_INTERVAL_MS:-5000}
+      YOUTUBE_POLL_INTERVAL_MAX_MS: ${YOUTUBE_POLL_INTERVAL_MAX_MS:-60000}
     ports:
       - "127.0.0.1:4002:4002"
     depends_on:

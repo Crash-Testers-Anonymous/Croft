@@ -8,7 +8,9 @@ import {
   asyncHandler,
   createLogger,
   createReadinessHandler,
+  JSON_API_CSP,
   STREAM_EVENTS_STREAM,
+  securityHeaders,
 } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
@@ -26,6 +28,7 @@ export function createHttpApp(
   redisPublisher: Redis,
 ): Express {
   const app = express();
+  app.use(securityHeaders({ contentSecurityPolicy: JSON_API_CSP }));
 
   // Webhook signature checks (Patreon) need the raw body bytes, which
   // express.json() otherwise discards after parsing — capture them here so

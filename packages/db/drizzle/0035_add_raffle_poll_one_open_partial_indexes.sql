@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX "polls_one_open_idx" ON "polls" USING btree ("status") WHERE "polls"."status" = 'open';--> statement-breakpoint
+CREATE UNIQUE INDEX "raffles_one_open_idx" ON "raffles" USING btree ("status") WHERE "raffles"."status" = 'open';

@@ -127,29 +127,41 @@ function create(deps: IntegrationDeps): RunningIntegration {
     const source = { userId: 'vtubestudio', username: 'vtubestudio', displayName: 'VTube Studio' };
     switch (msg.messageType) {
       case 'ModelLoadedEvent':
-        void deps.publish({
-          platform: 'vtubestudio',
-          type: 'vtubestudio.model.change',
-          source,
-          data,
-        });
+        deps
+          .publish({
+            platform: 'vtubestudio',
+            type: 'vtubestudio.model.change',
+            source,
+            data,
+          })
+          .catch((err) =>
+            log.error('failed to publish vtubestudio.model.change event', { error: err }),
+          );
         return;
       case 'HotkeyTriggeredEvent':
-        void deps.publish({
-          platform: 'vtubestudio',
-          type: 'vtubestudio.hotkey.trigger',
-          source,
-          data,
-        });
+        deps
+          .publish({
+            platform: 'vtubestudio',
+            type: 'vtubestudio.hotkey.trigger',
+            source,
+            data,
+          })
+          .catch((err) =>
+            log.error('failed to publish vtubestudio.hotkey.trigger event', { error: err }),
+          );
         return;
       case 'TrackingStatusChangedEvent': {
         const found = Boolean(data.faceFound);
-        void deps.publish({
-          platform: 'vtubestudio',
-          type: found ? 'vtubestudio.tracking.found' : 'vtubestudio.tracking.lost',
-          source,
-          data,
-        });
+        deps
+          .publish({
+            platform: 'vtubestudio',
+            type: found ? 'vtubestudio.tracking.found' : 'vtubestudio.tracking.lost',
+            source,
+            data,
+          })
+          .catch((err) =>
+            log.error('failed to publish vtubestudio tracking event', { error: err }),
+          );
         return;
       }
       default:

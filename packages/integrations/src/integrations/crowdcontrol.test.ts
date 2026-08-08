@@ -48,7 +48,7 @@ function deps(config: Record<string, unknown>): IntegrationDeps {
   return {
     db: {} as IntegrationDeps['db'],
     config,
-    publish: vi.fn(),
+    publish: vi.fn().mockResolvedValue(undefined),
     redis: {} as IntegrationDeps['redis'],
   };
 }
@@ -178,7 +178,7 @@ describe('crowdcontrolModule (connection lifecycle)', () => {
   });
 
   it('publishes a crowdcontrol.effect StreamEvent when an effect-request message arrives', async () => {
-    const publish = vi.fn();
+    const publish = vi.fn().mockResolvedValue(undefined);
     const testDeps = deps({ ccUID: 'ccuid-target' });
     testDeps.publish = publish;
     const instance = crowdcontrolModule.create(testDeps);
@@ -199,7 +199,7 @@ describe('crowdcontrolModule (connection lifecycle)', () => {
   });
 
   it('does not publish for non-effect-request messages (e.g. subscription-result)', async () => {
-    const publish = vi.fn();
+    const publish = vi.fn().mockResolvedValue(undefined);
     const testDeps = deps({ ccUID: 'ccuid-target' });
     testDeps.publish = publish;
     const instance = crowdcontrolModule.create(testDeps);

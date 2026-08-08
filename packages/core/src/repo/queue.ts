@@ -5,9 +5,16 @@
  * raffles/polls rather than sharing code with them.
  */
 import { type Database, gameQueueConfig, gameQueueEntries } from '@streamtool/db';
-import { and, asc, eq, ilike } from 'drizzle-orm';
+import { and, asc, eq, ilike, sql } from 'drizzle-orm';
 
 const CONFIG_ROW_ID = 1;
+
+/** Arbitrary bigint key namespacing joinQueue's advisory lock in Postgres's advisory-lock
+ * keyspace — distinct from scheduler.ts's SCHEDULED_TRIGGER_LOCK_KEY/WATCH_TIME_LOCK_KEY/
+ * RETENTION_PRUNE_LOCK_KEY (727_100_01-03), which serve a different purpose (single-instance
+ * background loops) and use pg_try_advisory_xact_lock (non-blocking skip). This one uses the
+ * BLOCKING pg_advisory_xact_lock instead — see joinQueue's own comment for why. */
+const JOIN_QUEUE_LOCK_KEY = 727_100_04;
 
 export type QueueConfig = typeof gameQueueConfig.$inferSelect;
 export type QueueEntry = typeof gameQueueEntries.$inferSelect;
@@ -71,6 +78,16 @@ export async function getQueuePosition(
  * inside the same transaction as the insert, so two concurrent !join calls near the cap (or from
  * the same viewer double-firing) can't both succeed past the limit or double-enter.
  */
+/** M5 in the engineering review: the maxSize check below (`current.length >= config.maxSize`) was
+ * a plain COUNT-then-INSERT inside a transaction — under READ COMMITTED, two concurrent joins can
+ * both read "queue not yet full" before either commits, letting the queue exceed maxSize. Unlike
+ * addRaffleEntry/addPollVote's duplicate-check races (fixable with a unique index +
+ * onConflictDoNothing, since "does this exact row exist" is a point lookup), "is the queue at
+ * capacity" is a COUNT threshold, which a unique index can't express. A blocking Postgres advisory
+ * lock (not the try-lock scheduler.ts uses for its skip-if-busy background loops) serializes every
+ * joinQueue call against every other one, so the count each call sees is always accurate for
+ * anything already committed — the queue can never exceed maxSize regardless of how many joins
+ * race concurrently. */
 export async function joinQueue(
   db: Database,
   entry: Omit<typeof gameQueueEntries.$inferInsert, 'id' | 'joinedAt'>,
@@ -78,6 +95,7 @@ export async function joinQueue(
   const config = await getQueueConfig(db);
 
   return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${JOIN_QUEUE_LOCK_KEY})`);
     const [existing] = await tx
       .select()
       .from(gameQueueEntries)
@@ -125,14 +143,23 @@ export async function removeFromQueue(db: Database, username: string): Promise<Q
 }
 
 /** Dequeues and returns the oldest (FIFO-first) entry, for a mod's "bring in next" action. Returns
- * null if the queue is empty. */
+ * null if the queue is empty.
+ *
+ * `FOR UPDATE SKIP LOCKED` on the select (M4 in the engineering review): the previous version
+ * SELECTed then DELETEd with no lock, so two concurrent pops (two mods hitting "next" at once, or
+ * a double-click) could both SELECT the same row before either DELETEd it — both would return the
+ * same viewer as "popped", and the second DELETE would silently remove 0 rows rather than error.
+ * SKIP LOCKED makes a second concurrent transaction select the NEXT unlocked row instead of
+ * blocking on (or racing) the first transaction's already-locked one, so two concurrent pops
+ * always return two different entries. */
 export async function popNextInQueue(db: Database): Promise<QueueEntry | null> {
   return db.transaction(async (tx) => {
     const [next] = await tx
       .select()
       .from(gameQueueEntries)
       .orderBy(asc(gameQueueEntries.joinedAt))
-      .limit(1);
+      .limit(1)
+      .for('update', { skipLocked: true });
     if (!next) return null;
     await tx.delete(gameQueueEntries).where(eq(gameQueueEntries.id, next.id));
     return next;

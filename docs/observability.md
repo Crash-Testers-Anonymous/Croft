@@ -15,6 +15,7 @@ See the root [README](../README.md) for the architecture overview and
   - [What gets emitted](#what-gets-emitted)
   - [Pointing an OTel Collector at these services](#pointing-an-otel-collector-at-these-services)
   - [Known limitation: no cross-service trace stitching](#known-limitation-no-cross-service-trace-stitching)
+  - [Alerting](#alerting)
 - [Health checks](#health-checks)
 
 ## Structured logging
@@ -244,6 +245,22 @@ embedding trace context into `StreamEvent`'s shape directly — both bigger
 design decisions than this pass. **Flagged as a known gap, not silently
 missing**: cross-service correlation today has to be done by timestamp/event
 ID matching across each service's own traces, not automatic trace linking.
+
+### Alerting
+
+The metrics table above (DLQ depth, consumer lag/pending, core's event
+backlog) are exactly the numbers the engineering review's M9 finding flagged
+as "the right metrics exist... but nothing alerts on them." Ready-to-use
+Prometheus alerting rules for all four live in
+[`alerts.prometheus.yml`](./alerts.prometheus.yml) — add its path to your
+Prometheus `rule_files:`, or if you're on Kubernetes with Prometheus
+Operator, set `prometheusRule.enabled: true` in this chart's `values.yaml`
+instead (`helm/streamtool/templates/prometheusrule.yaml` renders the
+identical rule set as a `PrometheusRule` CRD). See that file's own header
+comment for what it does and doesn't cover — notably, readiness-failure
+alerting isn't included by default since it depends on infrastructure
+(kube-state-metrics, or an external healthcheck watcher for docker-compose
+installs) this repo doesn't provide.
 
 ## Health checks
 

@@ -132,6 +132,54 @@ describe('handleStreamEvent', () => {
     });
   });
 
+  // M11 in the engineering review: both fan-outs used a bare Promise.all over every enabled
+  // persona, so an install with many personas enabled fired all of them as concurrent LLM calls
+  // at once. Bounded via p-limit (default AI_PERSONA_CONCURRENCY=3) — these prove the bound is
+  // actually enforced, not just that every persona still eventually gets handled.
+  describe('bounded concurrency (M11)', () => {
+    it('never runs more than AI_PERSONA_CONCURRENCY chat-trigger responses concurrently', async () => {
+      const PERSONA_COUNT = 6;
+      const personas = Array.from({ length: PERSONA_COUNT }, (_, i) => fakePersona({ id: i + 1 }));
+      vi.spyOn(repo, 'listEnabledPersonas').mockResolvedValue(personas);
+      vi.spyOn(mood, 'activateMood').mockImplementation(() => {});
+      vi.spyOn(triggers, 'isModerationAssistEnabled').mockReturnValue(false);
+      vi.spyOn(triggers, 'matchChatTrigger').mockReturnValue({ kind: 'mention', text: 'hi' });
+      vi.spyOn(cooldown, 'isOnCooldown').mockReturnValue(false);
+      vi.spyOn(cooldown, 'markFired').mockImplementation(() => {});
+      vi.spyOn(respond, 'dispatchReply').mockResolvedValue();
+
+      let inFlight = 0;
+      let peakInFlight = 0;
+      const resolvers: Array<() => void> = [];
+      vi.spyOn(respond, 'respondWithMemory').mockImplementation(() => {
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        return new Promise((resolve) => {
+          resolvers.push(() => {
+            inFlight--;
+            resolve('reply');
+          });
+        });
+      });
+
+      const done = handleStreamEvent(fakeDeps(), fakeEvent({ type: 'chat.message' }), 'session-1');
+      // Let every currently-permitted call actually start before asserting/draining.
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(peakInFlight).toBeLessThanOrEqual(3);
+      expect(peakInFlight).toBeGreaterThan(0); // sanity: the mock was actually exercised
+
+      // Drain in waves so more queued calls get a chance to start and re-check the ceiling,
+      // rather than asserting on just the first wave.
+      while (resolvers.length > 0 || inFlight > 0) {
+        const batch = resolvers.splice(0, resolvers.length);
+        for (const resolve of batch) resolve();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(peakInFlight).toBeLessThanOrEqual(3);
+      }
+      await done;
+    });
+  });
+
   describe('non-chat event commentary', () => {
     it('generates commentary for personas matching event commentary, respecting cooldown', async () => {
       const matching = fakePersona({ id: 1, cooldownMs: 0 });

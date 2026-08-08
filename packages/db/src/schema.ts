@@ -1,3 +1,15 @@
+/**
+ * SINGLE-TENANT BY DESIGN. One install serves exactly one broadcaster — self-hosted, one streamer
+ * running every connected platform as a single deployment, not a multi-tenant SaaS. There is
+ * deliberately no channel_id/tenant_id column on any table below: uniqueness is global (e.g.
+ * loyalty_points(platform, user_id), counters.name), config tables are literal id=1 singletons,
+ * users has a partial unique index enforcing at most one `owner`, and every repo query is
+ * unscoped. This is a validated design decision (H2 in docs/ENGINEERING-REVIEW-2026-08-07.md),
+ * not an oversight — do not add per-tenant scoping without an explicit product decision. A
+ * schema that partially carries a channel_id would be strictly worse than this: it would imply
+ * an isolation guarantee the query layer doesn't actually enforce, which is how tenant-leak bugs
+ * happen. There is no such ambiguity here.
+ */
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -467,6 +479,31 @@ export const activeViewers = pgTable(
   (t) => [uniqueIndex('active_viewers_platform_user_idx').on(t.platform, t.userId)],
 );
 
+/**
+ * One summary row per platform per watch-time accrual tick (M6 in the engineering review):
+ * accrueWatchTimePoints's bulk INSERT...ON CONFLICT updates loyalty_points balances directly but
+ * — unlike every other loyalty path (adjustLoyaltyBalance, redeemStoreItem, transferLoyaltyPoints)
+ * — writes no loyaltyLedger row, since a per-VIEWER ledger entry every tick would be ~39M rows/day
+ * at 27k concurrent viewers (live-measured: 159,056 points issued, 0 ledger rows). A per-platform
+ * SUMMARY row here is a deliberate middle ground: enough to reconstruct "how many points did
+ * watch-time accrual award, to how many viewers, at what rate, and when" for an audit/dispute,
+ * without the per-viewer write volume. It does NOT let you answer "how many watch-time points did
+ * viewer X specifically earn" after the fact — that gap is accepted and documented here, not
+ * silently missing.
+ */
+export const watchTimeAccruals = pgTable(
+  'watch_time_accruals',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    viewerCount: integer('viewer_count').notNull(),
+    ratePerViewer: integer('rate_per_viewer').notNull(),
+    totalAwarded: integer('total_awarded').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('watch_time_accruals_platform_created_idx').on(t.platform, t.createdAt)],
+);
+
 // --- Twitch channel point rewards (Phase 3) ---
 
 /**
@@ -585,27 +622,39 @@ export const quotes = pgTable('quotes', {
  * platform+userId identity for deduplication; one entry/vote per viewer per raffle/poll.
  */
 
-export const raffles = pgTable('raffles', {
-  id: serial('id').primaryKey(),
-  name: varchar('name', { length: 255 }).notNull(),
-  /** 'open' | 'closed' | 'cancelled' */
-  status: varchar('status', { length: 16 }).notNull(),
-  /** How many distinct winners to draw when the raffle closes. */
-  winnerCount: integer('winner_count').default(1).notNull(),
-  /** Multiplier applied to a subscriber/member-tier viewer's entry weight. 1 = no benefit. */
-  subMultiplier: real('sub_multiplier').default(1).notNull(),
-  /** Optional loyalty-point cost to enter; null = free. */
-  entryCost: integer('entry_cost'),
-  /** Optional auto-close duration from start; null = manual close only. */
-  durationSeconds: integer('duration_seconds'),
-  /** Computed from durationSeconds at create time; null when no auto-close. */
-  endsAt: timestamp('ends_at'),
-  startedAt: timestamp('started_at').defaultNow().notNull(),
-  endedAt: timestamp('ended_at'),
-  /** Template used for the chat + overlay winner announcement. */
-  winnerMessage: text('winner_message'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const raffles = pgTable(
+  'raffles',
+  {
+    id: serial('id').primaryKey(),
+    name: varchar('name', { length: 255 }).notNull(),
+    /** 'open' | 'closed' | 'cancelled' */
+    status: varchar('status', { length: 16 }).notNull(),
+    /** How many distinct winners to draw when the raffle closes. */
+    winnerCount: integer('winner_count').default(1).notNull(),
+    /** Multiplier applied to a subscriber/member-tier viewer's entry weight. 1 = no benefit. */
+    subMultiplier: real('sub_multiplier').default(1).notNull(),
+    /** Optional loyalty-point cost to enter; null = free. */
+    entryCost: integer('entry_cost'),
+    /** Optional auto-close duration from start; null = manual close only. */
+    durationSeconds: integer('duration_seconds'),
+    /** Computed from durationSeconds at create time; null when no auto-close. */
+    endsAt: timestamp('ends_at'),
+    startedAt: timestamp('started_at').defaultNow().notNull(),
+    endedAt: timestamp('ended_at'),
+    /** Template used for the chat + overlay winner announcement. */
+    winnerMessage: text('winner_message'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    // M5 in the engineering review: createRaffle's check-then-insert (getOpenRaffle, then insert
+    // if nothing found) had no index backing it, so two concurrent createRaffle calls could both
+    // pass the check before either committed — live-reproduced 10/10 concurrent bursts creating
+    // 2+ simultaneously-open raffles. A partial unique index on status='open' makes the second
+    // concurrent INSERT fail with a real unique-violation instead of silently succeeding; the
+    // repo function catches that violation and returns null, same contract as before.
+    uniqueIndex('raffles_one_open_idx').on(t.status).where(sql`${t.status} = 'open'`),
+  ],
+);
 
 export const raffleEntries = pgTable(
   'raffle_entries',
@@ -625,23 +674,30 @@ export const raffleEntries = pgTable(
   (t) => [uniqueIndex('raffle_entries_raffle_user_idx').on(t.raffleId, t.platform, t.userId)],
 );
 
-export const polls = pgTable('polls', {
-  id: serial('id').primaryKey(),
-  question: text('question').notNull(),
-  /** 'open' | 'closed' | 'cancelled' */
-  status: varchar('status', { length: 16 }).notNull(),
-  /** Ordered list of answer choices. */
-  options: jsonb('options').$type<string[]>().notNull(),
-  /** Whether viewers may select more than one option; false for the MVP. */
-  allowMultiple: boolean('allow_multiple').default(false).notNull(),
-  /** Multiplier applied to a subscriber/member-tier viewer's vote weight. */
-  subMultiplier: real('sub_multiplier').default(1).notNull(),
-  durationSeconds: integer('duration_seconds'),
-  endsAt: timestamp('ends_at'),
-  startedAt: timestamp('started_at').defaultNow().notNull(),
-  endedAt: timestamp('ended_at'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const polls = pgTable(
+  'polls',
+  {
+    id: serial('id').primaryKey(),
+    question: text('question').notNull(),
+    /** 'open' | 'closed' | 'cancelled' */
+    status: varchar('status', { length: 16 }).notNull(),
+    /** Ordered list of answer choices. */
+    options: jsonb('options').$type<string[]>().notNull(),
+    /** Whether viewers may select more than one option; false for the MVP. */
+    allowMultiple: boolean('allow_multiple').default(false).notNull(),
+    /** Multiplier applied to a subscriber/member-tier viewer's vote weight. */
+    subMultiplier: real('sub_multiplier').default(1).notNull(),
+    durationSeconds: integer('duration_seconds'),
+    endsAt: timestamp('ends_at'),
+    startedAt: timestamp('started_at').defaultNow().notNull(),
+    endedAt: timestamp('ended_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    // Same M5 fix as raffles_one_open_idx above, for createPoll's identical check-then-insert.
+    uniqueIndex('polls_one_open_idx').on(t.status).where(sql`${t.status} = 'open'`),
+  ],
+);
 
 export const pollVotes = pgTable(
   'poll_votes',

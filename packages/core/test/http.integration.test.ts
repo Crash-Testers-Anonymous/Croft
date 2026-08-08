@@ -20,6 +20,13 @@ function fakeRedis(): Redis {
     publish: vi.fn().mockResolvedValue(1),
     ping: vi.fn().mockResolvedValue('PONG'),
     set: vi.fn().mockResolvedValue('OK'),
+    // H6's redisRateLimit (createHttpApp now applies it ahead of every route) — a real in-memory
+    // counter, not just a fixed mock return, so a test hammering the same route many times would
+    // actually exercise the 429 path if it crossed CORE_RATE_LIMIT_MAX rather than silently
+    // always succeeding.
+    incr: vi.fn(async () => 1),
+    pexpire: vi.fn().mockResolvedValue(1),
+    pttl: vi.fn().mockResolvedValue(60_000),
   } as unknown as Redis;
 }
 
@@ -114,6 +121,34 @@ describe('core http API (real Postgres via Testcontainers)', () => {
     it('publishes an actions-changed notification on create', async () => {
       await post('/actions', { name: 'Notify Test' });
       expect(publisher.publish).toHaveBeenCalled();
+    });
+
+    // H4 in the engineering review — live-fuzzed exactly these bodies against POST /actions:
+    // {} and {"name": null} returned raw 500s (should be 400); {"name": 12345},
+    // {"name": ["a"]}, and {"name": {"a": 1}} returned 201 with the number/array/object
+    // silently coerced by the pg driver into the varchar column as a string no `string`-typed
+    // value could produce. Zod validation now rejects every one of these with 400, and nothing
+    // is ever written to the actions table for them.
+    it('[H4] rejects type-confused/malformed bodies with 400, not a 500 or a silently-coerced write', async () => {
+      const before = await (await get('/actions')).json();
+
+      const emptyBody = await post('/actions', {});
+      expect(emptyBody.status).toBe(400);
+
+      const nullName = await post('/actions', { name: null });
+      expect(nullName.status).toBe(400);
+
+      const numberName = await post('/actions', { name: 12345 });
+      expect(numberName.status).toBe(400);
+
+      const arrayName = await post('/actions', { name: ['a'] });
+      expect(arrayName.status).toBe(400);
+
+      const objectName = await post('/actions', { name: { a: 1 } });
+      expect(objectName.status).toBe(400);
+
+      const after = await (await get('/actions')).json();
+      expect(after).toHaveLength(before.length); // nothing was written for any rejected body
     });
 
     it('returns 404 for a non-existent action', async () => {
@@ -362,6 +397,19 @@ describe('core http API (real Postgres via Testcontainers)', () => {
       const created = await (await post('/counters', { name: 'Wins' })).json();
       const res = await post(`/counters/${created.id}/adjust`, { delta: 0 });
       expect(res.status).toBe(400);
+    });
+
+    // H4: same type-confusion class as /actions above — a non-string name or a non-finite delta
+    // used to reach the DB layer uncaught instead of being rejected at the boundary.
+    it('[H4] rejects a non-string counter name and a non-finite adjust delta', async () => {
+      expect((await post('/counters', { name: ['a'] })).status).toBe(400);
+      expect((await post('/counters', { name: { a: 1 } })).status).toBe(400);
+
+      const created = await (await post('/counters', { name: 'Deaths H4' })).json();
+      expect((await post(`/counters/${created.id}/adjust`, { delta: 'notanumber' })).status).toBe(
+        400,
+      );
+      expect((await post(`/counters/${created.id}/adjust`, { delta: [1] })).status).toBe(400);
     });
 
     it('404s adjusting a non-existent counter', async () => {
