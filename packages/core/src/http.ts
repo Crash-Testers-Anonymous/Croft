@@ -30,6 +30,25 @@ import { listActionStepManifests } from './plugins/registry.js';
 import { publishActionsChanged, publishCommand, tryAcquireCooldown } from './redis.js';
 import * as repo from './repo.js';
 import { invalidateActionCache } from './repo.js';
+import {
+  addSongRequestSchema,
+  adjustCounterSchema,
+  adjustLoyaltySchema,
+  createActionSchema,
+  createCounterSchema,
+  createPollSchema,
+  createRaffleSchema,
+  queueConfigSchema,
+  queueRemoveSchema,
+  redeemStoreItemSchema,
+  setVariableSchema,
+  testFireSchema,
+  updateActionSchema,
+  updateActionStepsSchema,
+  updateActionTriggerSchema,
+  updateStreamTitleSchema,
+  validate,
+} from './validation.js';
 
 const log = createLogger('core');
 
@@ -94,6 +113,7 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/actions',
+    validate(createActionSchema),
     asyncHandler(async (req, res) => {
       const [row] = await deps.db
         .insert(actions)
@@ -106,6 +126,7 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/actions/:id',
+    validate(updateActionSchema),
     asyncHandler(async (req, res) => {
       const id = Number(req.params.id);
       const [row] = await deps.db
@@ -176,6 +197,7 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.put(
     '/actions/:id/steps',
+    validate(updateActionStepsSchema),
     asyncHandler(async (req, res) => {
       const actionId = Number(req.params.id);
       await deps.db.delete(actionSteps).where(eq(actionSteps.actionId, actionId));
@@ -198,6 +220,7 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.put(
     '/actions/:id/trigger',
+    validate(updateActionTriggerSchema),
     asyncHandler(async (req, res) => {
       const dangerous = findDangerousRegexPatterns(req.body.conditionTree);
       if (dangerous.length > 0) {
@@ -260,6 +283,7 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/actions/:id/test-fire',
+    validate(testFireSchema),
     asyncHandler(async (req, res) => {
       const syntheticEvent: StreamEvent = {
         id: randomUUID(),
@@ -294,12 +318,9 @@ export function createHttpApp(deps: ExecutorDeps): Express {
   // shared lookup UI yet — out of scope here, see the backlog doc.
   app.post(
     '/stream/title',
+    validate(updateStreamTitleSchema),
     asyncHandler(async (req, res) => {
-      const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
-      if (!title) {
-        res.status(400).json({ error: 'title is required.' });
-        return;
-      }
+      const title = req.body.title;
       const streamerAccounts = await deps.db
         .select()
         .from(platformAccounts)
@@ -359,6 +380,7 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.put(
     '/variables/:scope/:key',
+    validate(setVariableSchema),
     asyncHandler(async (req, res) => {
       const scope = req.params.scope as 'global' | 'user';
       await repo.setVariable(deps.db, scope, req.params.key, req.body.value, req.body.userId);
@@ -405,16 +427,9 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/store/:itemId/redeem',
+    validate(redeemStoreItemSchema),
     asyncHandler(async (req, res) => {
-      const { platform, userId, username } = req.body as {
-        platform?: string;
-        userId?: string;
-        username?: string;
-      };
-      if (!platform || !userId || !username) {
-        res.status(400).json({ ok: false, error: 'platform, userId, and username are required.' });
-        return;
-      }
+      const { platform, userId, username } = req.body;
       const result = await repo.redeemStoreItem(
         deps.db,
         Number(req.params.itemId),
@@ -437,16 +452,10 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/counters',
+    validate(createCounterSchema),
     asyncHandler(async (req, res) => {
-      const { name, resetOnGameChange } = req.body as {
-        name?: string;
-        resetOnGameChange?: boolean;
-      };
-      if (!name?.trim()) {
-        res.status(400).json({ error: 'name is required.' });
-        return;
-      }
-      const row = await repo.createCounter(deps.db, name.trim(), Boolean(resetOnGameChange));
+      const { name, resetOnGameChange } = req.body;
+      const row = await repo.createCounter(deps.db, name, Boolean(resetOnGameChange));
       res.status(201).json(row);
     }),
   );
@@ -461,12 +470,9 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/counters/:id/adjust',
+    validate(adjustCounterSchema),
     asyncHandler(async (req, res) => {
-      const delta = Number(req.body.delta);
-      if (!Number.isFinite(delta) || delta === 0) {
-        res.status(400).json({ error: 'delta must be a non-zero number' });
-        return;
-      }
+      const delta = req.body.delta;
       const result = await repo.adjustCounter(deps.db, Number(req.params.id), delta);
       if (!result) {
         res.status(404).json({ error: 'Counter not found.' });
@@ -517,19 +523,9 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/songqueue',
+    validate(addSongRequestSchema),
     asyncHandler(async (req, res) => {
-      const { platform, userId, username, query } = req.body as {
-        platform?: string;
-        userId?: string;
-        username?: string;
-        query?: string;
-      };
-      if (!platform || !userId || !username || !query) {
-        res
-          .status(400)
-          .json({ ok: false, error: 'platform, userId, username, and query are required.' });
-        return;
-      }
+      const { platform, userId, username, query } = req.body;
       const acquired = await tryAcquireCooldown(
         deps.publisher,
         SONG_REQUEST_COOLDOWN_TRIGGER_ID,
@@ -555,12 +551,9 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/loyalty/:platform/:userId/adjust',
+    validate(adjustLoyaltySchema),
     asyncHandler(async (req, res) => {
-      const delta = Number(req.body.delta);
-      if (!Number.isFinite(delta) || delta === 0) {
-        res.status(400).json({ error: 'delta must be a non-zero number' });
-        return;
-      }
+      const delta = req.body.delta;
       const balance = await repo.adjustLoyaltyBalance(
         deps.db,
         req.params.platform,
@@ -591,14 +584,9 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/raffles',
+    validate(createRaffleSchema),
     asyncHandler(async (req, res) => {
-      const { name, winnerCount, subMultiplier, entryCost, durationSeconds } = req.body as {
-        name?: string;
-        winnerCount?: number;
-        subMultiplier?: number;
-        entryCost?: number | null;
-        durationSeconds?: number | null;
-      };
+      const { name, winnerCount, subMultiplier, entryCost, durationSeconds } = req.body;
       const raffle = await repo.createRaffle(deps.db, {
         name: name ?? 'Raffle',
         winnerCount: Math.max(1, Math.floor(Number(winnerCount ?? 1))),
@@ -661,13 +649,9 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/polls',
+    validate(createPollSchema),
     asyncHandler(async (req, res) => {
-      const { question, options, subMultiplier, durationSeconds } = req.body as {
-        question?: string;
-        options?: string[];
-        subMultiplier?: number;
-        durationSeconds?: number | null;
-      };
+      const { question, options, subMultiplier, durationSeconds } = req.body;
       const poll = await repo.createPoll(deps.db, {
         question: question ?? 'Poll',
         options: Array.isArray(options) ? options.map(String).filter(Boolean) : [],
@@ -740,13 +724,9 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/queue/remove',
+    validate(queueRemoveSchema),
     asyncHandler(async (req, res) => {
-      const username = String((req.body as { username?: string }).username ?? '').trim();
-      if (!username) {
-        res.status(400).json({ error: 'username is required' });
-        return;
-      }
-      const removed = await repo.removeFromQueue(deps.db, username);
+      const removed = await repo.removeFromQueue(deps.db, req.body.username);
       res.json({ removed });
     }),
   );
@@ -761,13 +741,9 @@ export function createHttpApp(deps: ExecutorDeps): Express {
 
   app.post(
     '/queue/config',
+    validate(queueConfigSchema),
     asyncHandler(async (req, res) => {
-      const maxSize = Number((req.body as { maxSize?: number }).maxSize);
-      if (!Number.isFinite(maxSize) || maxSize <= 0) {
-        res.status(400).json({ error: 'maxSize must be a positive number' });
-        return;
-      }
-      const config = await repo.updateQueueConfig(deps.db, { maxSize: Math.floor(maxSize) });
+      const config = await repo.updateQueueConfig(deps.db, { maxSize: req.body.maxSize });
       res.json(config);
     }),
   );
