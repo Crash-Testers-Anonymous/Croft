@@ -24,6 +24,47 @@ export default defineConfig({
       // packages/dashboard/lib/auth/local.ts's BCRYPT_COST for the production default.
       BCRYPT_COST: '4',
     },
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'text-summary'],
+      // Scoped explicitly to this repo's real source, not v8 coverage's default broad include —
+      // without this, the "untested files" pass wanders into unrelated directories on this
+      // machine (e.g. .claude/worktrees/** from past Claude Code sessions, each its own full
+      // checkout including a built packages/dashboard/.next/ — Next.js turbopack output that v8
+      // coverage can't even parse, throwing ENOENT trying to read its sourcemap) that happen to
+      // sit inside this repo's working directory but aren't part of it.
+      include: ['packages/*/src/**/*.ts', 'packages/dashboard/lib/**/*.ts'],
+      // H5 in the engineering review's "should fix" list: a coverage gate at a realistic floor,
+      // with the dist/src double-count fixed first. The double-count was real and measured: with
+      // `dist/**` included, v8's coverage provider reports every built `dist/*.js` file (present
+      // on disk from a prior `npm run build`) as a separate 0%-covered file ALONGSIDE its `src/
+      // *.ts` counterpart, even though the alias config above makes every test actually import
+      // the `.ts` source — v8 provider reports on any file matching `include` whether or not it
+      // was ever executed. Measured before this exclude: 20.38% "All files". After: see the real
+      // per-package numbers this repo actually has, which is what CORE_COVERAGE_MIN below is set
+      // against — not the review's original ~13.7% ad-hoc measurement (taken before this session
+      // added coverage to core/ai/dashboard/db, hundreds of new tests) and not the dist-inflated
+      // number either.
+      exclude: [
+        'packages/*/dist/**',
+        '**/*.config.{ts,js}',
+        '**/*.d.ts',
+        'packages/dashboard/.next/**',
+        'packages/dashboard/app/**', // Next.js pages/route handlers — no coverage instrumentation attempted here yet, unlike lib/ (which IS covered and IS included)
+        'packages/electron-overlay/**', // Electron shell, no test suite
+      ],
+      // Floor, not a target — measured 50.79% statements against this exact config before
+      // setting this (see the commit that added this block for the full before/after numbers).
+      // Set below that measured value deliberately, matching the review's own "~40%, ratchet up"
+      // suggestion: tight enough to catch a real regression (a change that deletes tests or adds
+      // a large untested surface without any), loose enough that normal day-to-day work covering
+      // some-but-not-all of a new file doesn't spuriously fail CI. Raise this over time as real
+      // coverage grows — never lower it to make a red CI run pass.
+      thresholds: {
+        statements: 40,
+        lines: 40,
+      },
+    },
   },
   resolve: {
     alias: [
