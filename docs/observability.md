@@ -14,7 +14,7 @@ See the root [README](../README.md) for the architecture overview and
   - [Standard env vars that control it](#standard-env-vars-that-control-it)
   - [What gets emitted](#what-gets-emitted)
   - [Pointing an OTel Collector at these services](#pointing-an-otel-collector-at-these-services)
-  - [Known limitation: no cross-service trace stitching](#known-limitation-no-cross-service-trace-stitching)
+  - [Cross-service trace stitching (Redis hop)](#cross-service-trace-stitching-redis-hop)
   - [Alerting](#alerting)
 - [Health checks](#health-checks)
 
@@ -224,27 +224,34 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
-### Known limitation: no cross-service trace stitching
+### Cross-service trace stitching (Redis hop)
 
 Auto-instrumentation gives you good **per-service** traces — an HTTP
 request into `core`, a Postgres query it makes, a Redis command it issues,
-all show up as spans in one trace for that request. What it does **not**
-give you is a single donation event's full journey stitched into one trace
-as it crosses `twitch` → `core` → `tts`.
+all show up as spans in one trace for that request. Historically that
+stopped at the Redis boundary: `StreamEvent`, the payload written to the
+`STREAM_EVENTS_STREAM` Redis Stream and read by every consumer group, didn't
+carry a trace ID/span context, so a single donation event's journey across
+`twitch` → `core` → `tts` showed up as disconnected per-service traces with
+no way to link them beyond eyeballing timestamps/event IDs.
 
-That's because `StreamEvent`, the payload published on
-`STREAM_EVENTS_CHANNEL` and consumed across service boundaries via Redis
-pub/sub, doesn't currently carry a trace ID/span context. Standard HTTP/gRPC
-auto-instrumentation propagates trace context automatically for in-process
-HTTP calls, but Redis pub/sub isn't HTTP — nothing here injects
-`traceparent` into the message or extracts it on the consumer side.
+**Fixed** (M8 in `docs/ENGINEERING-REVIEW-2026-08-07.md`) — `publishEvent`
+now injects the active span's W3C `traceparent` into the stream entry as an
+extra field alongside `data`, and `consumeEventsGroup` extracts it back into
+a real `Context` before invoking `onEvent`, so whatever spans that handler
+creates (or that auto-instrumentation captures inside it) parent onto the
+producer's trace instead of starting a new disconnected one. See
+`redis-bus.ts`'s `publishEvent`/`dispatch` for the implementation.
 
-Fixing this properly means either the parallel Redis Streams migration
-(`feat/redis-streams-events`, a separate in-flight effort) landing first, or
-embedding trace context into `StreamEvent`'s shape directly — both bigger
-design decisions than this pass. **Flagged as a known gap, not silently
-missing**: cross-service correlation today has to be done by timestamp/event
-ID matching across each service's own traces, not automatic trace linking.
+This uses `@opentelemetry/api`'s propagation/context primitives directly
+(not a dynamic import), matching how `metrics.ts` already does — both are
+no-op by construction when `OTEL_ENABLED` is unset (see this doc's "Why
+opt-in" section above), so there's no cost or behavior change on an install
+that hasn't turned tracing on. Commands (`OutboundCommand`, sent over plain
+pub/sub via `publishCommand`) are **not** covered — every command subscriber
+intentionally wants every command addressed to its own `target`, which is a
+genuinely different (broadcast, not point-to-point) semantics from the
+events stream, and wasn't part of what M8 flagged.
 
 ### Alerting
 
