@@ -119,6 +119,7 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | redis.externalUrl | string | `""` |  |
 | redis.internal.enabled | bool | `true` |  |
 | redis.internal.image | string | `"redis:7-alpine"` |  |
+| redis.internal.maxmemory | string | `"256mb"` |  |
 | redis.internal.storage.size | string | `"2Gi"` |  |
 | redis.internal.storage.storageClass | string | `""` |  |
 | services.ai.pdb.enabled | bool | `true` |  |

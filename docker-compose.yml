@@ -36,7 +36,31 @@ services:
     # best-effort). `everysec` is the standard durability/throughput tradeoff: fsyncs once a
     # second instead of on every write, so worst case is up to ~1s of lost writes on a crash,
     # not unbounded loss back to the last RDB snapshot.
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    #
+    # maxmemory/maxmemory-policy: a real gap the engineering review's Top 10 #4 flagged separately
+    # from C3/C7/C8 — those three fixed the specific unbounded-growth vectors (stale consumers,
+    # seen-chatters set, untrimmed DLQ), but nothing capped Redis's memory itself, so an
+    # unanticipated growth path would have consumed host RAM without limit instead of hitting a
+    # configured, monitorable ceiling. `noeviction` (Redis's own default, made explicit here
+    # rather than left implicit) is the CORRECT policy for this workload, not just the current
+    # one — this Redis instance holds Streams data (undelivered events, the DLQ) and cooldown
+    # state that must not be silently evicted under memory pressure; an eviction-based policy
+    # (allkeys-lru etc.) would corrupt/lose that data instead of just refusing new writes, which
+    # is strictly worse. 256mb default is generous headroom over the ~57 MiB idle RSS measured
+    # live in the review (M15) for a single-streamer install; raise REDIS_MAXMEMORY if a
+    # genuinely high-volume install needs more before this becomes a problem worth diagnosing.
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--appendfsync",
+        "everysec",
+        "--maxmemory",
+        "${REDIS_MAXMEMORY:-256mb}",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
     volumes:
       - redis-data:/data
     healthcheck:

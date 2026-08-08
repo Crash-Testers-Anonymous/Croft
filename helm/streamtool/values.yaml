@@ -54,6 +54,10 @@ redis:
     storage:
       size: 2Gi
       storageClass: ""
+    # Memory cap (Top 10 #4 in the engineering review) — see redis-statefulset.yaml's own comment
+    # on --maxmemory-policy for why noeviction (not an eviction policy) is correct here, not just
+    # the default. 256mb comfortably covers a single-streamer install.
+    maxmemory: 256mb
   externalUrl: ""
 
 # --- Ollama (AI persona service backend) ---
