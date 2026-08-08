@@ -1,9 +1,11 @@
 import { pingDb } from '@streamtool/db';
 import {
   createReadinessHandler,
+  JSON_API_CSP,
   requireServiceToken,
   resolveServiceToken,
   type StreamEventSource,
+  securityHeaders,
 } from '@streamtool/shared';
 import express, { type Express } from 'express';
 import type { ChatEngine } from './engines/index.js';
@@ -18,6 +20,7 @@ const TEST_SOURCE: StreamEventSource = {
 
 export function createHttpApp(deps: RespondDeps, getEngine: () => ChatEngine | undefined): Express {
   const app = express();
+  app.use(securityHeaders({ contentSecurityPolicy: JSON_API_CSP }));
   app.use(requireServiceToken(resolveServiceToken(), { serviceName: 'ai' }));
   app.use(express.json());
 

@@ -20,6 +20,13 @@ function fakeRedis(): Redis {
     publish: vi.fn().mockResolvedValue(1),
     ping: vi.fn().mockResolvedValue('PONG'),
     set: vi.fn().mockResolvedValue('OK'),
+    // H6's redisRateLimit (createHttpApp now applies it ahead of every route) — a real in-memory
+    // counter, not just a fixed mock return, so a test hammering the same route many times would
+    // actually exercise the 429 path if it crossed CORE_RATE_LIMIT_MAX rather than silently
+    // always succeeding.
+    incr: vi.fn(async () => 1),
+    pexpire: vi.fn().mockResolvedValue(1),
+    pttl: vi.fn().mockResolvedValue(60_000),
   } as unknown as Redis;
 }
 
