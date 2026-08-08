@@ -1,3 +1,7 @@
+### Version 0.1.29
+
+- fix: address Critical findings C3-C9 from engineering review (#70)
+
 ### Version 0.1.28
 
 - fix(shared): C2 async-watchdog for code.execute sandbox; add full test coverage
