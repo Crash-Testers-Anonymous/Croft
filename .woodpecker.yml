@@ -36,6 +36,17 @@
 # checkout. Waiting on the whole test+security phase (which itself waits on
 # `build`) already covers this transitively — no separate `build` dependency
 # needed on the docker steps.
+#
+# H5 in the engineering review: previously nothing validated a change before it landed on main —
+# `when.event` had no `pull_request` at all, so `lint`/`build`/`test`/`typecheck-dashboard`/
+# `npm-audit` only ever ran *after* a push to main. Those five steps now carry their own `when`
+# override adding `pull_request` (see each step below) so a PR gets the same fast-fail signal
+# before merge instead of after. The image-build/push/tag-release steps deliberately do NOT get
+# that override — they keep inheriting this file's top-level `when` (push/tag/manual only), so a
+# PR from a fork never triggers a registry push or a release tag. The Playwright/e2e half of the
+# original CI ask, and a coverage-percentage gate, remain out of scope here — see
+# docs/ci-e2e-testing.md for why (needs a same-cluster docker-in-docker decision that's an
+# infra/git.example.com conversation, not a change this file can make alone).
 
 when:
   event: [push, tag, manual]
@@ -58,7 +69,7 @@ steps:
     image: node:24-alpine
     depends_on: []
     when:
-      - event: [push, manual]
+      - event: [push, pull_request, manual]
         branch: main
 
   - template: node-build
@@ -66,7 +77,7 @@ steps:
     image: node:24-alpine
     depends_on: [lint]
     when:
-      - event: [push, manual]
+      - event: [push, pull_request, manual]
         branch: main
     commands:
       - npm ci
@@ -87,10 +98,26 @@ steps:
     image: node:24-alpine
     depends_on: [build]
     when:
-      - event: [push, manual]
+      - event: [push, pull_request, manual]
         branch: main
     commands:
       - npx vitest run
+
+  # H5 in the engineering review: packages/dashboard is a Next.js app deliberately excluded from
+  # the root tsconfig's `references` (it uses its own tsconfig with the Next.js TS plugin, not the
+  # NodeNext project-reference setup every other package shares) — which meant `npm run typecheck`
+  # (root `tsc --build`) never touched it, and a broken dashboard build could only be caught by
+  # someone remembering to run `tsc --noEmit` there manually. Own step, not folded into `build`,
+  # so a red dashboard typecheck is visible as its own failure rather than buried in the `build`
+  # step's log alongside every backend package.
+  - name: typecheck-dashboard
+    image: node:24-alpine
+    depends_on: [build]
+    when:
+      - event: [push, pull_request, manual]
+        branch: main
+    commands:
+      - cd packages/dashboard && npx tsc --noEmit
 
   # Advisory, not a gate (--exit-code 0) until the backlog's triaged. Depends on `build` (not
   # independent, unlike before) so it runs as part of the same "tests + security" phase as `test`/
@@ -113,6 +140,21 @@ steps:
         --skip-dirs node_modules
         --skip-dirs dist
         .
+
+  # H5 in the engineering review: no dependency-vulnerability gate existed at all (Trivy's `fs`
+  # scan reads source + lockfile for known-bad patterns/secrets, it doesn't cross-reference
+  # `package-lock.json` against an advisory database the way `npm audit` does). A real gate, not
+  # advisory — verified clean (`npm audit --audit-level=high --omit=dev`, 0 findings) before
+  # turning this on; re-run that locally and triage before merging anything that flips it red.
+  # `--omit=dev` matches what actually ships (devDependencies never reach a container image).
+  - name: npm-audit
+    image: node:24-alpine
+    depends_on: [build]
+    when:
+      - event: [push, pull_request, manual]
+        branch: main
+    commands:
+      - npm audit --audit-level=high --omit=dev
 
   # Waits on `build` — TypeScript analysis is type-aware and needs
   # node_modules actually installed to resolve types correctly.
@@ -137,7 +179,7 @@ steps:
     dockerfile: packages/core/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [test, trivy-scan, sonarqube-scan]
+    depends_on: [test, trivy-scan, npm-audit, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-twitch
@@ -145,7 +187,7 @@ steps:
     dockerfile: packages/twitch/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [test, trivy-scan, sonarqube-scan]
+    depends_on: [test, trivy-scan, npm-audit, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-youtube
@@ -153,7 +195,7 @@ steps:
     dockerfile: packages/youtube/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [test, trivy-scan, sonarqube-scan]
+    depends_on: [test, trivy-scan, npm-audit, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-tiktok
@@ -161,7 +203,7 @@ steps:
     dockerfile: packages/tiktok/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [test, trivy-scan, sonarqube-scan]
+    depends_on: [test, trivy-scan, npm-audit, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-integrations
@@ -169,7 +211,7 @@ steps:
     dockerfile: packages/integrations/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [test, trivy-scan, sonarqube-scan]
+    depends_on: [test, trivy-scan, npm-audit, sonarqube-scan]
 
   # Second wave — this cluster's Woodpecker runs the Kubernetes step
   # executor (every step is its own pod), and firing all 10 docker builds
@@ -227,7 +269,9 @@ steps:
         build,
         lint,
         test,
+        typecheck-dashboard,
         trivy-scan,
+        npm-audit,
         sonarqube-scan,
         docker-core,
         docker-twitch,
