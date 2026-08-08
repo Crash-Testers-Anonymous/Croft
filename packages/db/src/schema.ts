@@ -597,27 +597,39 @@ export const quotes = pgTable('quotes', {
  * platform+userId identity for deduplication; one entry/vote per viewer per raffle/poll.
  */
 
-export const raffles = pgTable('raffles', {
-  id: serial('id').primaryKey(),
-  name: varchar('name', { length: 255 }).notNull(),
-  /** 'open' | 'closed' | 'cancelled' */
-  status: varchar('status', { length: 16 }).notNull(),
-  /** How many distinct winners to draw when the raffle closes. */
-  winnerCount: integer('winner_count').default(1).notNull(),
-  /** Multiplier applied to a subscriber/member-tier viewer's entry weight. 1 = no benefit. */
-  subMultiplier: real('sub_multiplier').default(1).notNull(),
-  /** Optional loyalty-point cost to enter; null = free. */
-  entryCost: integer('entry_cost'),
-  /** Optional auto-close duration from start; null = manual close only. */
-  durationSeconds: integer('duration_seconds'),
-  /** Computed from durationSeconds at create time; null when no auto-close. */
-  endsAt: timestamp('ends_at'),
-  startedAt: timestamp('started_at').defaultNow().notNull(),
-  endedAt: timestamp('ended_at'),
-  /** Template used for the chat + overlay winner announcement. */
-  winnerMessage: text('winner_message'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const raffles = pgTable(
+  'raffles',
+  {
+    id: serial('id').primaryKey(),
+    name: varchar('name', { length: 255 }).notNull(),
+    /** 'open' | 'closed' | 'cancelled' */
+    status: varchar('status', { length: 16 }).notNull(),
+    /** How many distinct winners to draw when the raffle closes. */
+    winnerCount: integer('winner_count').default(1).notNull(),
+    /** Multiplier applied to a subscriber/member-tier viewer's entry weight. 1 = no benefit. */
+    subMultiplier: real('sub_multiplier').default(1).notNull(),
+    /** Optional loyalty-point cost to enter; null = free. */
+    entryCost: integer('entry_cost'),
+    /** Optional auto-close duration from start; null = manual close only. */
+    durationSeconds: integer('duration_seconds'),
+    /** Computed from durationSeconds at create time; null when no auto-close. */
+    endsAt: timestamp('ends_at'),
+    startedAt: timestamp('started_at').defaultNow().notNull(),
+    endedAt: timestamp('ended_at'),
+    /** Template used for the chat + overlay winner announcement. */
+    winnerMessage: text('winner_message'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    // M5 in the engineering review: createRaffle's check-then-insert (getOpenRaffle, then insert
+    // if nothing found) had no index backing it, so two concurrent createRaffle calls could both
+    // pass the check before either committed — live-reproduced 10/10 concurrent bursts creating
+    // 2+ simultaneously-open raffles. A partial unique index on status='open' makes the second
+    // concurrent INSERT fail with a real unique-violation instead of silently succeeding; the
+    // repo function catches that violation and returns null, same contract as before.
+    uniqueIndex('raffles_one_open_idx').on(t.status).where(sql`${t.status} = 'open'`),
+  ],
+);
 
 export const raffleEntries = pgTable(
   'raffle_entries',
@@ -637,23 +649,30 @@ export const raffleEntries = pgTable(
   (t) => [uniqueIndex('raffle_entries_raffle_user_idx').on(t.raffleId, t.platform, t.userId)],
 );
 
-export const polls = pgTable('polls', {
-  id: serial('id').primaryKey(),
-  question: text('question').notNull(),
-  /** 'open' | 'closed' | 'cancelled' */
-  status: varchar('status', { length: 16 }).notNull(),
-  /** Ordered list of answer choices. */
-  options: jsonb('options').$type<string[]>().notNull(),
-  /** Whether viewers may select more than one option; false for the MVP. */
-  allowMultiple: boolean('allow_multiple').default(false).notNull(),
-  /** Multiplier applied to a subscriber/member-tier viewer's vote weight. */
-  subMultiplier: real('sub_multiplier').default(1).notNull(),
-  durationSeconds: integer('duration_seconds'),
-  endsAt: timestamp('ends_at'),
-  startedAt: timestamp('started_at').defaultNow().notNull(),
-  endedAt: timestamp('ended_at'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const polls = pgTable(
+  'polls',
+  {
+    id: serial('id').primaryKey(),
+    question: text('question').notNull(),
+    /** 'open' | 'closed' | 'cancelled' */
+    status: varchar('status', { length: 16 }).notNull(),
+    /** Ordered list of answer choices. */
+    options: jsonb('options').$type<string[]>().notNull(),
+    /** Whether viewers may select more than one option; false for the MVP. */
+    allowMultiple: boolean('allow_multiple').default(false).notNull(),
+    /** Multiplier applied to a subscriber/member-tier viewer's vote weight. */
+    subMultiplier: real('sub_multiplier').default(1).notNull(),
+    durationSeconds: integer('duration_seconds'),
+    endsAt: timestamp('ends_at'),
+    startedAt: timestamp('started_at').defaultNow().notNull(),
+    endedAt: timestamp('ended_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    // Same M5 fix as raffles_one_open_idx above, for createPoll's identical check-then-insert.
+    uniqueIndex('polls_one_open_idx').on(t.status).where(sql`${t.status} = 'open'`),
+  ],
+);
 
 export const pollVotes = pgTable(
   'poll_votes',

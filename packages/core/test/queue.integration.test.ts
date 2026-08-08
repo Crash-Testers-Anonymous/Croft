@@ -4,11 +4,11 @@
  * comment for why concurrency-sensitive repo functions need a real Postgres instance rather than
  * a mock.
  *
- * Includes a live reproduction of M4 (double-pop) and the joinQueue half of M5 (max-size race),
- * both already documented in docs/ENGINEERING-REVIEW-2026-08-07.md as known, not-yet-fixed
- * findings — these tests intentionally assert the CURRENT (buggy) behavior so a future fix is
- * forced to touch this file (turn the `it.failing`/documented-bug tests around) rather than
- * silently regressing back to it unnoticed.
+ * Includes regression coverage for M4 (double-pop, fixed via FOR UPDATE SKIP LOCKED) and the
+ * joinQueue half of M5 (max-size race, fixed via a blocking Postgres advisory lock) — both
+ * documented in docs/ENGINEERING-REVIEW-2026-08-07.md. These tests assert the FIXED behavior
+ * (no double-pop, no maxSize overshoot under concurrent load) so a future regression back to
+ * either race gets caught here.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
@@ -113,18 +113,13 @@ describe('queue repo (real Postgres via Testcontainers)', () => {
       expect(await getQueuePosition(testDb.db, PLATFORM, 'nobody')).toBeNull();
     });
 
-    // --- M5 (documented, not yet fixed): joinQueue's maxSize check is a plain SELECT COUNT
-    // inside the transaction, not a conditional INSERT — under Postgres's default READ COMMITTED
-    // isolation, two concurrent joins can both read "queue not yet full" before either commits,
-    // letting the queue exceed maxSize. This test documents that CURRENT behavior so a future
-    // fix (e.g. re-checking size with a row lock, or a DB-level CHECK/trigger) has a test to
-    // flip from `toBeGreaterThan(cap)` back down to `toBeLessThanOrEqual(cap)`.
-    it('[M5, documented known bug] concurrent joins can overshoot maxSize', async () => {
+    // M5 fix verification: joinQueue's maxSize check used to be a plain SELECT COUNT inside the
+    // transaction with nothing serializing concurrent callers, so two concurrent joins could both
+    // read "queue not yet full" before either committed. A blocking advisory lock
+    // (JOIN_QUEUE_LOCK_KEY) now serializes every joinQueue call, so the queue can never exceed
+    // maxSize no matter how many concurrent joiners race.
+    it('[M5, fixed] concurrent joins never overshoot maxSize', async () => {
       await updateQueueConfig(testDb.db, { maxSize: 1 });
-      // A single pair of concurrent calls doesn't reliably land inside the race window (the
-      // check-then-insert gap here is narrower than loyalty.ts's SELECT-then-UPDATE race), so
-      // this fires a wider burst — more concurrent attempts increases the odds of catching the
-      // overlap deterministically rather than depending on exact scheduling luck.
       const attempts = 10;
       const results = await Promise.all(
         Array.from({ length: attempts }, (_, i) =>
@@ -133,13 +128,8 @@ describe('queue repo (real Postgres via Testcontainers)', () => {
       );
       const successCount = results.filter((r) => r.ok).length;
       const queueSize = (await listQueue(testDb.db)).length;
-      // NOTE: this asserts the bug is still present — with maxSize=1, a race-safe implementation
-      // would allow exactly 1 success no matter how many concurrent joiners there are. If this
-      // starts failing because successCount/queueSize dropped to 1, that means M5 has been
-      // fixed; update this test to assert the correct (capped-at-1) behavior instead of
-      // reverting the fix.
-      expect(successCount).toBeGreaterThan(1);
-      expect(queueSize).toBeGreaterThan(1);
+      expect(successCount).toBe(1);
+      expect(queueSize).toBe(1);
     });
   });
 
@@ -175,20 +165,26 @@ describe('queue repo (real Postgres via Testcontainers)', () => {
       expect((await listQueue(testDb.db)).map((e) => e.userId)).toEqual(['u2']);
     });
 
-    // --- M4 (documented, not yet fixed): popNextInQueue does SELECT ... LIMIT 1 then
-    // DELETE WHERE id, with no row lock (no `FOR UPDATE SKIP LOCKED`) between the two — two
-    // concurrent pops can both SELECT the same "oldest" row before either DELETEs it, handing
-    // the same viewer to two separate "bring in next" calls. This test documents that CURRENT
-    // behavior; once fixed (e.g. `DELETE ... WHERE id = (SELECT id ... FOR UPDATE SKIP LOCKED)
-    // RETURNING *`), flip this assertion to require the two pops return DIFFERENT entries.
-    it('[M4, documented known bug] concurrent pops can return the same entry twice', async () => {
+    // M4 fix verification: popNextInQueue used to SELECT ... LIMIT 1 then DELETE WHERE id, with
+    // no row lock between the two — two concurrent pops could both SELECT the same "oldest" row
+    // before either DELETEd it, handing the same viewer to two separate "bring in next" calls.
+    // Now `FOR UPDATE SKIP LOCKED` on the select makes a second concurrent transaction skip the
+    // first's already-locked row and select the next one instead (or null if there isn't one).
+    it('[M4, fixed] concurrent pops never return the same entry twice', async () => {
+      await joinQueue(testDb.db, { platform: PLATFORM, userId: 'u1', username: 'alice' });
+      await joinQueue(testDb.db, { platform: PLATFORM, userId: 'u2', username: 'bob' });
+      const [a, b] = await Promise.all([popNextInQueue(testDb.db), popNextInQueue(testDb.db)]);
+      const poppedIds = [a?.userId, b?.userId].sort();
+      expect(poppedIds).toEqual(['u1', 'u2']);
+      expect(await listQueue(testDb.db)).toHaveLength(0);
+    });
+
+    it('[M4, fixed] a concurrent pop against a single-entry queue returns it exactly once', async () => {
       await joinQueue(testDb.db, { platform: PLATFORM, userId: 'u1', username: 'alice' });
       const [a, b] = await Promise.all([popNextInQueue(testDb.db), popNextInQueue(testDb.db)]);
-      // NOTE: this asserts the bug is still present. If this starts failing because a and b
-      // differ (one is null), that means M4 has been fixed — update this test to assert exactly
-      // one of the two returns the entry and the other returns null.
-      expect(a?.userId).toBe('u1');
-      expect(b?.userId).toBe('u1');
+      const results = [a, b];
+      expect(results.filter((r) => r?.userId === 'u1')).toHaveLength(1);
+      expect(results.filter((r) => r === null)).toHaveLength(1);
     });
   });
 

@@ -4,7 +4,25 @@
  * loyalty/games.
  */
 import { type Database, polls, pollVotes, raffleEntries, raffles } from '@streamtool/db';
-import { and, desc, eq, not } from 'drizzle-orm';
+import { desc, eq, not } from 'drizzle-orm';
+
+/** Postgres' unique_violation SQLSTATE — used to distinguish "lost the race to a partial unique
+ * index" (expected, handled) from a genuine unexpected DB error (should still throw). node-postgres
+ * surfaces this as a `code` property, but drizzle-orm wraps the driver error in its own error
+ * class with the original as `.cause` rather than re-exposing `code` at the top level — check
+ * both so this doesn't silently stop matching if drizzle's wrapping ever changes either way. */
+const UNIQUE_VIOLATION = '23505';
+
+function isUniqueViolation(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  if ((err as { code?: string }).code === UNIQUE_VIOLATION) return true;
+  const cause = (err as { cause?: unknown }).cause;
+  return (
+    typeof cause === 'object' &&
+    cause !== null &&
+    (cause as { code?: string }).code === UNIQUE_VIOLATION
+  );
+}
 
 type Raffle = typeof raffles.$inferSelect;
 type RaffleEntry = typeof raffleEntries.$inferSelect;
@@ -36,11 +54,21 @@ export async function createRaffle(
 ): Promise<Raffle | null> {
   const existing = await getOpenRaffle(db);
   if (existing) return null;
-  const [row] = await db
-    .insert(raffles)
-    .values({ ...values, status: 'open' })
-    .returning();
-  return row ?? null;
+  try {
+    const [row] = await db
+      .insert(raffles)
+      .values({ ...values, status: 'open' })
+      .returning();
+    return row ?? null;
+  } catch (err) {
+    // M5: the getOpenRaffle check above is a fast-path/UX nicety, not the real guard — two
+    // concurrent createRaffle calls can both pass it before either commits. raffles_one_open_idx
+    // (a partial unique index on status='open') is what actually prevents two open raffles; the
+    // loser of that race hits a unique-violation here instead of the check above, and gets the
+    // same "no raffle created" null result a caller who lost the check-then-insert race would see.
+    if (isUniqueViolation(err)) return null;
+    throw err;
+  }
 }
 
 export async function closeRaffle(db: Database, id: number): Promise<Raffle | null> {
@@ -69,23 +97,23 @@ export async function addRaffleEntry(
   const raffle = await getRaffleById(db, raffleId);
   if (raffle?.status !== 'open') return { ok: false, error: 'No open raffle.' };
 
-  return db.transaction(async (tx) => {
-    const [existing] = await tx
-      .select()
-      .from(raffleEntries)
-      .where(
-        and(
-          eq(raffleEntries.raffleId, raffleId),
-          eq(raffleEntries.platform, entry.platform),
-          eq(raffleEntries.userId, entry.userId),
-        ),
-      )
-      .limit(1);
-    if (existing) return { ok: false, error: 'Already entered.' };
-
-    await tx.insert(raffleEntries).values({ ...entry, raffleId });
-    return { ok: true };
-  });
+  // M5: was a manual select-then-insert inside a transaction — READ COMMITTED doesn't block a
+  // second concurrent transaction's SELECT from also missing the first transaction's not-yet-
+  // committed INSERT, so two concurrent entries from the same viewer could both pass the "already
+  // entered" check, and the second INSERT would then throw a raw unique-violation (raffle_entries_
+  // raffle_user_idx) that surfaced as an uncaught 500 instead of "Already entered." Replaced with
+  // a single onConflictDoNothing insert: the DB-level unique index is the actual source of truth
+  // either way, so let it do the conflict detection atomically instead of racing a manual check
+  // against it.
+  const [row] = await db
+    .insert(raffleEntries)
+    .values({ ...entry, raffleId })
+    .onConflictDoNothing({
+      target: [raffleEntries.raffleId, raffleEntries.platform, raffleEntries.userId],
+    })
+    .returning({ id: raffleEntries.id });
+  if (!row) return { ok: false, error: 'Already entered.' };
+  return { ok: true };
 }
 
 export async function getRafflesForHistory(db: Database, limit = 50): Promise<Raffle[]> {
@@ -122,11 +150,18 @@ export async function createPoll(
 ): Promise<Poll | null> {
   const existing = await getOpenPoll(db);
   if (existing) return null;
-  const [row] = await db
-    .insert(polls)
-    .values({ ...values, status: 'open' })
-    .returning();
-  return row ?? null;
+  try {
+    const [row] = await db
+      .insert(polls)
+      .values({ ...values, status: 'open' })
+      .returning();
+    return row ?? null;
+  } catch (err) {
+    // Same M5 fix as createRaffle above — polls_one_open_idx is the real guard, this check is
+    // the fast path.
+    if (isUniqueViolation(err)) return null;
+    throw err;
+  }
 }
 
 export async function closePoll(db: Database, id: number): Promise<Poll | null> {
@@ -158,23 +193,15 @@ export async function addPollVote(
     return { ok: false, error: 'Invalid option.' };
   }
 
-  return db.transaction(async (tx) => {
-    const [existing] = await tx
-      .select()
-      .from(pollVotes)
-      .where(
-        and(
-          eq(pollVotes.pollId, pollId),
-          eq(pollVotes.platform, vote.platform),
-          eq(pollVotes.userId, vote.userId),
-        ),
-      )
-      .limit(1);
-    if (existing) return { ok: false, error: 'Already voted.' };
-
-    await tx.insert(pollVotes).values({ ...vote, pollId });
-    return { ok: true };
-  });
+  // M5: same fix as addRaffleEntry above — a manual check-then-insert raced against
+  // poll_votes_poll_user_idx instead of just letting it settle the conflict atomically.
+  const [row] = await db
+    .insert(pollVotes)
+    .values({ ...vote, pollId })
+    .onConflictDoNothing({ target: [pollVotes.pollId, pollVotes.platform, pollVotes.userId] })
+    .returning({ id: pollVotes.id });
+  if (!row) return { ok: false, error: 'Already voted.' };
+  return { ok: true };
 }
 
 export async function getPollsForHistory(db: Database, limit = 50): Promise<Poll[]> {
