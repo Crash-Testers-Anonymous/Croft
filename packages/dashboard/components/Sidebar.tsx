@@ -106,10 +106,12 @@ const ICONS = {
 export function Sidebar({
   groups,
   username,
+  role,
   onAir,
 }: {
   groups: NavGroup[];
   username: string;
+  role: string;
   onAir: { live: boolean; label: string; sub: string };
 }) {
   const pathname = usePathname();
@@ -196,7 +198,7 @@ export function Sidebar({
       <div className="avatar">{username.slice(0, 2).toUpperCase()}</div>
       <div>
         <div className="who">{username}</div>
-        <div className="role">owner</div>
+        <div className="role">{role}</div>
       </div>
       <button
         type="button"
