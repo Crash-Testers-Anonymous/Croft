@@ -1,6 +1,7 @@
 import { schema } from '@streamtool/db';
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
+import { RoleSelect } from '@/components/RoleSelect';
 import { getCurrentUserRole } from '@/lib/authz';
 import { getDashboardSettings } from '@/lib/dashboard-settings';
 import { db } from '@/lib/db';
@@ -82,24 +83,11 @@ export default async function UsersPage() {
                         {user.role === 'owner' ? (
                           'owner'
                         ) : (
-                          <form
-                            action={async (formData: FormData) => {
-                              'use server';
-                              await updateUserRole(user.id, String(formData.get('role')));
-                            }}
-                          >
-                            <select
-                              name="role"
-                              defaultValue={user.role}
-                              onChange={(e) => e.currentTarget.form?.requestSubmit()}
-                            >
-                              {ROLE_OPTIONS.map((r) => (
-                                <option key={r} value={r}>
-                                  {r}
-                                </option>
-                              ))}
-                            </select>
-                          </form>
+                          <RoleSelect
+                            userId={user.id}
+                            currentRole={user.role}
+                            updateUserRole={updateUserRole}
+                          />
                         )}
                       </td>
                       <td>
