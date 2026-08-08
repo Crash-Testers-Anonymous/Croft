@@ -1,4 +1,5 @@
 import { ActionForm } from '@/components/ActionForm';
+import { LocalTime } from '@/components/LocalTime';
 import { core } from '@/lib/core';
 import {
   clearQueueAction,
@@ -98,7 +99,9 @@ export default async function QueuePage() {
                       <td className="num mono">{i + 1}</td>
                       <td>{e.displayName ?? e.username}</td>
                       <td className="mono">{e.platform}</td>
-                      <td className="mono">{new Date(e.joinedAt).toLocaleTimeString()}</td>
+                      <td className="mono">
+                        <LocalTime value={e.joinedAt} time />
+                      </td>
                       <td>
                         <ActionForm action={removeFromQueueAction.bind(null, e.username)}>
                           <button type="submit" className="btn secondary">

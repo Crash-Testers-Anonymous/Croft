@@ -1,5 +1,6 @@
 import { schema } from '@streamtool/db';
 import { desc, eq } from 'drizzle-orm';
+import { LocalTime } from '@/components/LocalTime';
 import { db } from '@/lib/db';
 
 export default async function ChatLogPage({
@@ -70,7 +71,9 @@ export default async function ChatLogPage({
             <tbody>
               {messages.map((m) => (
                 <tr key={m.id}>
-                  <td className="mono">{new Date(m.timestamp).toLocaleString()}</td>
+                  <td className="mono">
+                    <LocalTime value={m.timestamp} />
+                  </td>
                   <td className="mono">{m.platform}</td>
                   <td>{m.displayName ?? m.username}</td>
                   <td>{m.content}</td>
