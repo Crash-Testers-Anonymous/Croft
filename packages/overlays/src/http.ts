@@ -7,6 +7,7 @@ import {
   createLogger,
   createReadinessHandler,
   STREAM_EVENTS_STREAM,
+  securityHeaders,
 } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
@@ -201,6 +202,13 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
   assertOverlaysTokenConfigured();
 
   const app = express();
+  // No Content-Security-Policy here, unlike every other service — overlays exists specifically to
+  // serve streamer-authored HTML/JS (custom overlays, inline bootstrap scripts, third-party emote
+  // embeds) as its whole purpose, and a wrong, overly-strict CSP wouldn't harden anything, it
+  // would silently break legitimate overlays with no clear error for the streamer to debug. Still
+  // gets X-Content-Type-Options/X-Frame-Options/Referrer-Policy and X-Powered-By removed — see
+  // securityHeaders' own doc comment in @streamtool/shared for the full reasoning per service.
+  app.use(securityHeaders());
   app.use(express.json());
 
   app.get('/health', (_req, res) =>

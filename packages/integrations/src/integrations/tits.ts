@@ -111,13 +111,15 @@ function create(deps: IntegrationDeps): RunningIntegration {
       pickString(data.name, data.username, data.from, msg.name, msg.username) ?? 'unknown';
     const message = pickString(data.message, data.text, msg.message);
 
-    void deps.publish({
-      platform: 'tits',
-      type: 'donation',
-      source: { userId: syntheticUserId(name), username: name, displayName: name },
-      data: { amount, message },
-      raw: msg,
-    });
+    deps
+      .publish({
+        platform: 'tits',
+        type: 'donation',
+        source: { userId: syntheticUserId(name), username: name, displayName: name },
+        data: { amount, message },
+        raw: msg,
+      })
+      .catch((err) => log.error('failed to publish tits donation event', { error: err }));
   }
 
   function connect() {

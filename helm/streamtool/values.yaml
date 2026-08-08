@@ -214,15 +214,14 @@ hpa:
   core:
     enabled: true
     minReplicas: 1
-    # core dispatches triggers/actions off a Redis PUBLISH/PSUBSCRIBE fan-out
-    # with no consumer groups (see REVIEW-main.md H4). The scheduler loops
-    # themselves DO have a re-entrancy guard and a Postgres advisory lock
-    # (packages/core/src/scheduler.ts) protecting scheduled-trigger dispatch
-    # and watch-time accrual specifically — but that doesn't help the event
-    # fan-out itself: running more than one core pod still means every
-    # triggered action and loyalty award fires once per pod. DO NOT raise
-    # this above 1 until core moves its event consumption to Redis Streams
-    # with consumer groups (docs/redis-streams-migration.md) — the template
+    # core is the sole business-logic service and still dispatches outbound
+    # commands (loyalty awards, action steps, overlay broadcasts) over a Redis
+    # PUBLISH/PSUBSCRIBE fan-out with no load-balancing. Even though event
+    # ingestion now uses Redis Streams with consumer groups
+    # (docs/redis-streams-migration.md), scaling core past one replica still
+    # duplicates every command and breaks single-tenant invariants (scheduler
+    # locks serialize Postgres-side, but the command fan-out plays once per
+    # pod). See docs/ENGINEERING-REVIEW-2026-08-07.md H1/H2. The template
     # (core-hpa.yaml) hard-fails the render if you do.
     maxReplicas: 1
     targetCPUUtilizationPercentage: 75
@@ -233,7 +232,7 @@ hpa:
     # during a raid/command burst means the same audio plays once per
     # replica. DO NOT enable this or raise maxReplicas above 1 until tts
     # moves off process-local queueing — the template (tts-hpa.yaml) hard-
-    # fails the render if you do. See REVIEW-main.md R2/R3.
+    # fails the render if you do. See docs/ENGINEERING-REVIEW-2026-08-07.md H1.
     enabled: false
     minReplicas: 1
     maxReplicas: 1
@@ -255,3 +254,17 @@ migrationJob:
   # Seconds Kubernetes waits after a failed attempt before retrying, and how many
   # attempts before the Job (and the release) is marked failed.
   backoffLimit: 2
+
+# --- Alerting (opt-in, M9 in docs/ENGINEERING-REVIEW-2026-08-07.md) ---
+# This chart never bundles Prometheus/Grafana itself (BYO backend, see docs/observability.md) —
+# these rules only render if you're both running Prometheus Operator AND set enabled: true, since
+# the PrometheusRule CRD doesn't exist otherwise and the release would fail to install. The same
+# rules in plain (non-CRD) Prometheus rule-file format live at docs/alerts.prometheus.yml for
+# anyone running Prometheus directly (rule_files:) or a non-Kubernetes deployment.
+prometheusRule:
+  enabled: false
+  # Matches whatever label your Prometheus Operator's own `ruleSelector`/`ruleNamespaceSelector`
+  # expects — kube-prometheus-stack's default is `release: <helm-release-name>`, which won't match
+  # this chart's own release name unless you set it explicitly here.
+  additionalLabels: {}
+    # release: kube-prometheus-stack

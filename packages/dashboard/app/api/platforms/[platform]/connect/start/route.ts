@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { requireRole } from '@/lib/authz';
 import { resolveOrigin } from '@/lib/origin';
 import {
   type AccountRole,
@@ -17,6 +18,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
   const state = randomUUID();
 
   try {
+    // M13 in the engineering review: this route writes encrypted OAuth tokens to
+    // platformAccounts behind only a session check — every server action that mutates the same
+    // table already requires 'editor' (see lib/platforms/actions.ts), making these two route
+    // handlers (this one and callback/route.ts) the outlier that let any signed-in viewer/mod
+    // connect a platform account.
+    await requireRole('editor');
     const authorizeUrl = await buildConnectAuthorizeUrl(
       platform as ConnectPlatform,
       role,

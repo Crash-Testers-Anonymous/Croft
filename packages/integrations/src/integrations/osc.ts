@@ -41,12 +41,14 @@ function create(deps: IntegrationDeps): RunningIntegration {
       const localAddress = config.listenAddress ?? '127.0.0.1';
       const candidate = new osc.UDPPort({ localAddress, localPort: config.listenPort });
       candidate.on('message', (message: { address: string; args: unknown[] }) => {
-        void deps.publish({
-          platform: 'osc',
-          type: 'osc.message',
-          source: { userId: 'osc', username: 'osc', displayName: 'OSC' },
-          data: { address: message.address, args: message.args },
-        });
+        deps
+          .publish({
+            platform: 'osc',
+            type: 'osc.message',
+            source: { userId: 'osc', username: 'osc', displayName: 'OSC' },
+            data: { address: message.address, args: message.args },
+          })
+          .catch((err) => log.error('failed to publish osc.message event', { error: err }));
       });
       candidate.on('error', (err: Error) => log.error('osc port error', { error: err.message }));
 

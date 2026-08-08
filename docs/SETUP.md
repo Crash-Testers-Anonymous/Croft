@@ -19,13 +19,14 @@ overview; this doc is the "how do I actually get this running" companion.
 - [8. AI personas (optional)](#8-ai-personas-optional)
 - [9. Run it — Kubernetes / Helm](#9-run-it--kubernetes--helm)
 - [10. Database migrations](#10-database-migrations)
-- [11. Built-in chat commands](#11-built-in-chat-commands)
-- [12. Clips & end-credits overlays](#12-clips--end-credits-overlays)
-- [13. Auto-moderation](#13-auto-moderation)
-- [14. Timers](#14-timers)
-- [15. Game queue](#15-game-queue)
-- [16. Chat overlay: platform badges, third-party emotes, horizontal layout](#16-chat-overlay-platform-badges-third-party-emotes-horizontal-layout)
-- [17. Watch-time loyalty accrual](#17-watch-time-loyalty-accrual)
+- [11. Backup & restore](#11-backup--restore)
+- [12. Built-in chat commands](#12-built-in-chat-commands)
+- [13. Clips & end-credits overlays](#13-clips--end-credits-overlays)
+- [14. Auto-moderation](#14-auto-moderation)
+- [15. Timers](#15-timers)
+- [16. Game queue](#16-game-queue)
+- [17. Chat overlay: platform badges, third-party emotes, horizontal layout](#17-chat-overlay-platform-badges-third-party-emotes-horizontal-layout)
+- [18. Watch-time loyalty accrual](#18-watch-time-loyalty-accrual)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -169,6 +170,33 @@ YouTube's Data API v3 has a shared daily quota **per OAuth client** — this
 is why tools that ship one shared client have unreliable YouTube support.
 Each install (and optionally each bot account) uses its own Google Cloud
 project.
+
+**This is a real ceiling even for a single, correctly-configured install —
+not just a "don't share a client" problem.** Polling Live Chat every 5s
+costs ~5 quota units per call, which works out to roughly 86,000 units/day
+for one channel streaming continuously — well past the **10,000 units/day**
+default allocation a fresh Google Cloud project starts with. `packages/
+youtube/src/quota.ts`'s `AdaptivePoller` backs the poll interval off
+automatically under quota/rate warnings (and respects whatever
+`pollingIntervalMillis` YouTube's own API response recommends, which
+already lengthens on its own when chat is quiet), so a quota bump doesn't
+mean the bot goes fully offline — but you'll see YouTube events lag behind
+Twitch/TikTok's until either the quota resets (midnight Pacific time) or
+you request an increase:
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → **APIs &
+   Services → Quotas & System Limits**, filter to "YouTube Data API v3".
+2. Select the "Queries per day" quota → **Edit Quotas** → request a higher
+   limit, with a one-line justification ("self-hosted chatbot polling Live
+   Chat for a single channel"). Google's response time varies (often same
+   day for a modest increase, sometimes longer) — request this *before* you
+   need it, not mid-stream.
+3. If you'd rather not wait on an increase, the free tier headroom stretches
+   further if you accept a longer minimum poll interval: set
+   `YOUTUBE_POLL_INTERVAL_MS` (default 5000) on the `youtube` service to
+   raise the floor `AdaptivePoller` starts from, and/or
+   `YOUTUBE_POLL_INTERVAL_MAX_MS` (default 60000) to raise how far it's
+   allowed to back off under sustained quota pressure.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create a
    project (or reuse one).
@@ -390,7 +418,102 @@ published to the host at all (see `docker-compose.yml`), so a bare
 `DATABASE_URL is not set` (or, if you set it manually, `postgres` won't
 resolve as a hostname outside the Compose network either way).
 
-## 11. Built-in chat commands
+## 11. Backup & restore
+
+There is no HA in this deployment — Postgres and Redis are both single
+instances with no failover (see the architecture review's H1 finding). For a
+self-hosted install that's a normal, acceptable trade: the streamer's
+machine is a single point of failure regardless, and a bot being briefly
+down isn't a business outage. But it means **backup/restore is the entire
+availability story**, not a nice-to-have — there is no automatic recovery
+path if the Postgres volume is lost.
+
+### What's actually at risk
+
+The Postgres volume (`postgres-data` in `docker-compose.yml`) holds:
+
+- The loyalty economy (`loyalty_points`, `loyalty_ledger`, `redemption_log`)
+- Viewer/chat history (`chat_messages`, `events`, `stream_sessions`)
+- Every configured action/trigger/automod rule/command
+- **Encrypted** OAuth tokens and integration secrets (`platform_accounts`,
+  `integrations` — AES-256-GCM, see `packages/shared/src/crypto.ts`)
+
+A disk failure, a bad `docker compose down -v`, or a botched volume migration
+loses all of it permanently unless you have a backup.
+
+### The `SECRETS_KEY` trap
+
+**A database backup without `SECRETS_KEY` is useless.** Every OAuth token
+and integration secret in the database is encrypted with the `SECRETS_KEY`
+from your `.env` — restoring the database to a new machine (or after
+regenerating `.env`) without the original `SECRETS_KEY` leaves every
+platform connection and integration permanently undecryptable. You'd have
+to reconnect Twitch/YouTube/TikTok and re-enter every integration secret
+from scratch, even though the (unreadable) rows are still there.
+
+**Back up `SECRETS_KEY` alongside every database backup, in a separate
+location from the database dump itself** (a password manager entry, a
+sealed note — anywhere that survives independently of the Postgres volume).
+Losing `SECRETS_KEY` while keeping the database is exactly as bad as losing
+the database.
+
+### Backing up
+
+```bash
+# Postgres — logical dump via pg_dump, run inside the postgres container
+# (no port is published to the host, see section 10 above)
+docker compose exec -T postgres pg_dump \
+  -U "${POSTGRES_USER:-streamtool}" "${POSTGRES_DB:-streamtool}" \
+  | gzip > "streamtool-$(date +%Y%m%d-%H%M%S).sql.gz"
+
+# SECRETS_KEY — copy it out of .env into your backup location. Do NOT commit
+# it to git or store it in the same place as the database dump.
+grep '^SECRETS_KEY=' .env
+```
+
+A `pg_dump` is a live, consistent snapshot — it does not require stopping
+the stack. Schedule it however you'd schedule any cron job on the host (a
+plain `crontab` entry calling the command above is enough for most
+installs); this repo does not ship a built-in scheduled-backup mechanism.
+
+Keep more than one backup generation — a single most-recent backup doesn't
+protect against a bug that corrupts data silently for a while before it's
+noticed.
+
+### Restoring
+
+```bash
+# 1. Bring up a fresh stack (or point at a fresh Postgres volume) with the
+#    SAME SECRETS_KEY as when the backup was taken — see the trap above.
+#    Copy your saved SECRETS_KEY into the new .env before starting anything.
+
+# 2. Start only postgres so it's reachable, before the rest of the stack
+#    tries to migrate against it:
+docker compose up -d postgres
+docker compose exec -T postgres pg_isready -U "${POSTGRES_USER:-streamtool}"
+
+# 3. Restore the dump:
+gunzip -c streamtool-20260101-120000.sql.gz \
+  | docker compose exec -T postgres psql -U "${POSTGRES_USER:-streamtool}" "${POSTGRES_DB:-streamtool}"
+
+# 4. Start everything else — core's own runMigrations() (section 10 above)
+#    will no-op against an already-migrated schema and the stack comes up
+#    against the restored data:
+docker compose up -d
+```
+
+Verify the restore worked by checking the dashboard's Overview page shows
+your prior loyalty balances/history, and that a platform connection (e.g.
+Twitch) still shows connected rather than prompting you to reconnect — if
+it prompts you to reconnect, `SECRETS_KEY` didn't match and the encrypted
+tokens are unreadable (see the trap above).
+
+**Test your restore procedure before you need it.** A backup you've never
+restored from is a hope, not a plan — run through steps 1-4 against a
+throwaway `docker compose -p streamtool-restore-test` project at least once
+so you know the procedure actually works on your setup.
+
+## 12. Built-in chat commands
 
 A fresh install auto-seeds a set of ready-to-use chat commands on first boot
 — no dashboard setup required, they just work as soon as a platform is
@@ -451,7 +574,7 @@ A few things worth knowing:
   the abstract — this is read from the same chat event that carries the
   message, no extra API call.
 
-## 12. Clips & end-credits overlays
+## 13. Clips & end-credits overlays
 
 Two content overlays, both browser-source (no chat command triggers them —
 add them as OBS/whatever Browser Sources like any other overlay from the
@@ -492,7 +615,7 @@ required for Twitch (clips) — `TWITCH_URL` defaults correctly for Docker
 Compose (`http://twitch:4001`) and only needs overriding for a non-default
 Kubernetes/Helm service name.
 
-## 13. Auto-moderation
+## 14. Auto-moderation
 
 Two separate, independently-configurable moderation layers, both off unless
 you turn them on:
@@ -557,7 +680,7 @@ actually happens. Only enable this for a persona whose system prompt is
 genuinely written as a moderation policy — a generic chat-bot persona
 given this toggle will produce nonsense verdicts.
 
-## 14. Timers
+## 15. Timers
 
 The **Timers** dashboard page is a dedicated overview of every
 timer-triggered Action across the whole install — not a new mechanism.
@@ -569,7 +692,7 @@ individually to see what's scheduled. Create/edit a timer trigger the same
 way as always, from an Action's own edit page — this page is a read+toggle
 surface on top of that, not a separate place to author one.
 
-## 15. Game queue
+## 16. Game queue
 
 A **viewer** queue — "who's up next to play with the streamer" / a co-op
 sign-up list — separate from the song-request queue. Persistent by
@@ -593,7 +716,7 @@ next, remove, clear, set max size) plus a live list, and there's a
 matching `/overlays/queue` Browser Source showing the current queue
 on-screen with the next person up highlighted.
 
-## 16. Chat overlay: platform badges, third-party emotes, horizontal layout
+## 17. Chat overlay: platform badges, third-party emotes, horizontal layout
 
 The existing `chat-box` overlay (`/overlays/chat-box`) now shows a small
 platform badge per message (twitch/youtube/tiktok) and renders 7TV, BTTV,
@@ -617,7 +740,7 @@ strip instead of (or alongside) the standard vertical chat-box, add it as
 its own Browser Source; both overlays get the same platform badges and
 emote rendering.
 
-## 17. Watch-time loyalty accrual
+## 18. Watch-time loyalty accrual
 
 Currently-active viewers earn loyalty points once a minute just for
 watching. The per-minute rate is configurable **per platform** (Settings

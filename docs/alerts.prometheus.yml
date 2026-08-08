@@ -1,0 +1,110 @@
+# Prometheus alerting rules for streamtool (M9 in docs/ENGINEERING-REVIEW-2026-08-07.md — "the
+# right metrics exist [DLQ depth, consumer lag, backlog] but nothing alerts on them").
+#
+# streamtool never scrapes as a Prometheus target directly — metrics go out via OTLP to whatever
+# collector you point OTEL_EXPORTER_OTLP_ENDPOINT at (see docs/observability.md), which then
+# exports to Prometheus via remote-write (or any other backend; these rules only apply if yours
+# is Prometheus/Mimir/Thanos or anything else that speaks PromQL + this rule-file format).
+#
+# Usage:
+#   - Plain Prometheus: add this file's path to `rule_files:` in prometheus.yml, or copy the
+#     `groups:` block into an existing rules file.
+#   - Kubernetes + Prometheus Operator: set `prometheusRule.enabled: true` in this chart's
+#     values.yaml instead — helm/streamtool/templates/prometheusrule.yaml wraps this exact same
+#     `groups:` content in a PrometheusRule CRD (kept as a single source of truth; if you edit the
+#     alerts below, update the Helm template's copy too).
+#
+# NOT covered here: "readiness failures" (the review's third M9 example). There's no metric for
+# it in this codebase today — /health and /ready are plain HTTP endpoints checked by k8s
+# probes/docker healthchecks, not something OTLP emits on its own. On Kubernetes with
+# kube-state-metrics installed (a common kube-prometheus-stack companion), alert on
+# `kube_pod_status_ready` for this namespace instead — see the commented-out example at the
+# bottom of this file. For docker-compose installs there's no equivalent metrics-based signal;
+# use an external container-health watcher (a Docker healthcheck failure listener, Uptime Kuma
+# pointed at each service's /health, etc.) since that's infrastructure this repo doesn't own.
+
+groups:
+  - name: streamtool.events
+    rules:
+      - alert: StreamtoolEventsDlqNonEmpty
+        # streamtool_events_dlq_depth: packages/shared/src/event-stream-metrics.ts.
+        # Nonzero means some event type has exhausted every consumer retry (maxDeliveries, default
+        # 5) and landed in the dead-letter stream — it needs a human, not just a retry, since the
+        # bus's own redelivery has already given up on it.
+        expr: streamtool_events_dlq_depth > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "streamtool events DLQ is non-empty"
+          description: >-
+            {{ $value }} entries in the dead-letter stream. Inspect with
+            `redis-cli XRANGE streamtool:events:dlq - +` — each entry carries the original event,
+            its delivery count, and the last handler error. A steadily growing count (not just a
+            one-time blip) usually means one event TYPE is failing every attempt, not random noise.
+
+      - alert: StreamtoolConsumerGroupLagGrowing
+        # streamtool_events_consumer_lag, labeled `group` (e.g. core-consumers, ai-consumers,
+        # overlays-consumers) — XINFO GROUPS' own `lag` field: entries not yet delivered to that
+        # group. Sustained nonzero means that group's consumer(s) can't keep up with inbound
+        # events, which is different from DLQ depth (an event stuck failing repeatedly) — this is
+        # events just piling up unread.
+        expr: streamtool_events_consumer_lag > 100
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "streamtool consumer group {{ $labels.group }} is falling behind"
+          description: >-
+            {{ $value }} entries not yet delivered to {{ $labels.group }} for 15m+. Check that
+            service's own logs for repeated handler errors or a crash-loop — a single consumer
+            group backing up usually means that GROUP's service (core/ai/overlays) is down or
+            stuck, not a Redis-wide problem (other groups are unaffected, by design — see
+            redis-bus.ts's own module comment on independent per-group delivery).
+
+      - alert: StreamtoolConsumerPendingStuck
+        # streamtool_events_consumer_pending, same labeling as lag above — entries delivered but
+        # not yet XACKed. Briefly nonzero during normal processing is expected; SUSTAINED nonzero
+        # for one group specifically suggests a stuck/crashed consumer that reclaimStale's
+        # claimIdleMs (default 30s) hasn't caught up with yet, or is failing to reclaim.
+        expr: streamtool_events_consumer_pending > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "streamtool consumer group {{ $labels.group }} has stuck pending entries"
+          description: >-
+            {{ $value }} entries pending (delivered, unacked) in {{ $labels.group }} for 30m+ —
+            well past claimIdleMs's own 30s reclaim window, so these should have already been
+            reclaimed or dead-lettered. Check for a crashed/hung consumer process in that group.
+
+      - alert: StreamtoolCoreEventBacklogHigh
+        # streamtool_core_event_backlog: packages/shared/src/metrics.ts, fed by core's
+        # ConcurrencyLimiter.pending — how many events are queued waiting for a limiter slot.
+        # core/src/index.ts already logs a warning every EVENT_BACKLOG_WARN_THRESHOLD (200); this
+        # mirrors that same threshold as a real alert instead of a log line an operator has to be
+        # watching for.
+        expr: streamtool_core_event_backlog > 200
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "core's event processing backlog is high"
+          description: >-
+            {{ $value }} events queued waiting for a ConcurrencyLimiter slot for 5m+ — core isn't
+            keeping up with inbound event volume (a raid/gift-sub bomb, or a slow downstream
+            dependency like Postgres). Not necessarily an outage — check whether it's draining or
+            still climbing.
+
+  # Kubernetes-only, requires kube-state-metrics (a common kube-prometheus-stack companion) —
+  # uncomment and adjust the namespace label if you're on K8s and want a readiness alert. Not
+  # enabled by default since it depends on infrastructure this repo doesn't control/install.
+  # - name: streamtool.readiness
+  #   rules:
+  #     - alert: StreamtoolPodNotReady
+  #       expr: kube_pod_status_ready{namespace="streamtool", condition="true"} == 0
+  #       for: 5m
+  #       labels:
+  #         severity: critical
+  #       annotations:
+  #         summary: "{{ $labels.pod }} has been not-ready for 5m+"
