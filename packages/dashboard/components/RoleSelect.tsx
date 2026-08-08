@@ -1,8 +1,20 @@
 'use client';
 
-import { useTransition } from 'react';
+import { useState, useTransition } from 'react';
 
 const ROLE_OPTIONS = ['editor', 'mod', 'viewer', 'noaccess'] as const;
+
+// Same redaction Next applies to every Server Action error in production — see ActionForm.tsx's
+// own doc comment on isRedactedProductionError for the full explanation (verified directly via
+// the network response: a thrown error client-side, no `message` field at all).
+function isRedactedProductionError(err: unknown): boolean {
+  const withDigest = err as { digest?: unknown; message?: unknown } | null;
+  return (
+    typeof withDigest?.digest === 'string' &&
+    typeof withDigest.message === 'string' &&
+    /minified react error/i.test(withDigest.message)
+  );
+}
 
 /**
  * Auto-submit-on-change role picker for the Users page. Split into its own Client Component
@@ -23,24 +35,43 @@ export function RoleSelect({
   updateUserRole: (userId: number, role: string) => Promise<unknown>;
 }) {
   const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
 
   return (
-    <select
-      name="role"
-      defaultValue={currentRole}
-      disabled={pending}
-      onChange={(e) => {
-        const role = e.currentTarget.value;
-        startTransition(async () => {
-          await updateUserRole(userId, role);
-        });
-      }}
-    >
-      {ROLE_OPTIONS.map((r) => (
-        <option key={r} value={r}>
-          {r}
-        </option>
-      ))}
-    </select>
+    <div>
+      <select
+        name="role"
+        defaultValue={currentRole}
+        disabled={pending}
+        onChange={(e) => {
+          const role = e.currentTarget.value;
+          setError(null);
+          startTransition(async () => {
+            try {
+              await updateUserRole(userId, role);
+            } catch (err) {
+              setError(
+                isRedactedProductionError(err)
+                  ? "Couldn't change that role — the change may not be allowed (e.g. demoting the only owner)."
+                  : err instanceof Error
+                    ? err.message
+                    : 'Something went wrong.',
+              );
+            }
+          });
+        }}
+      >
+        {ROLE_OPTIONS.map((r) => (
+          <option key={r} value={r}>
+            {r}
+          </option>
+        ))}
+      </select>
+      {error ? (
+        <div className="callout danger" role="alert" style={{ marginTop: 8 }}>
+          {error}
+        </div>
+      ) : null}
+    </div>
   );
 }
