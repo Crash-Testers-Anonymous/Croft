@@ -1,3 +1,7 @@
+### Version 0.1.30
+
+- Merge pull request 'Engineering review: High/Medium fixes + CI hardening (H2-H6, M2-M16)' (#71) from fix/high-medium-h5 into main
+
 ### Version 0.1.29
 
 - fix: address Critical findings C3-C9 from engineering review (#70)
