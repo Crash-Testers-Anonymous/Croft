@@ -26,6 +26,7 @@ RUN npm run build --workspace @streamtool/shared \
 # which then fails to rebuild its native addon (no python3/make/g++/alsa
 # toolchain in this image, nor should there be — this service doesn't use midi).
 RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/tts
+RUN mkdir -p packages/tts/node_modules
 
 # Runtime needs piper's prebuilt binary (glibc) and yt-dlp/ffmpeg (Python +
 # a real interpreter) — alpine/musl makes both fights not worth having, so
@@ -79,6 +80,7 @@ COPY --from=build --chown=streamtool:nodejs /repo/package.json ./
 COPY --from=build --chown=streamtool:nodejs /repo/packages/shared ./packages/shared
 COPY --from=build --chown=streamtool:nodejs /repo/packages/db ./packages/db
 COPY --from=build --chown=streamtool:nodejs /repo/packages/tts/dist ./packages/tts/dist
+COPY --from=build --chown=streamtool:nodejs /repo/packages/tts/node_modules ./packages/tts/node_modules
 COPY --from=build --chown=streamtool:nodejs /repo/packages/tts/package.json ./packages/tts/
 
 RUN mkdir -p /repo/packages/tts/sfx /repo/packages/tts/audio \

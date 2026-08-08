@@ -26,6 +26,7 @@ RUN npm run build --workspace @streamtool/shared \
 # which then fails to rebuild its native addon (no python3/make/g++/alsa
 # toolchain in this image, nor should there be — this service doesn't use midi).
 RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/tiktok
+RUN mkdir -p packages/tiktok/node_modules
 
 FROM node:24-alpine AS runtime
 WORKDIR /repo
@@ -38,6 +39,7 @@ COPY --from=build --chown=streamtool:nodejs /repo/package.json ./
 COPY --from=build --chown=streamtool:nodejs /repo/packages/shared ./packages/shared
 COPY --from=build --chown=streamtool:nodejs /repo/packages/db ./packages/db
 COPY --from=build --chown=streamtool:nodejs /repo/packages/tiktok/dist ./packages/tiktok/dist
+COPY --from=build --chown=streamtool:nodejs /repo/packages/tiktok/node_modules ./packages/tiktok/node_modules
 COPY --from=build --chown=streamtool:nodejs /repo/packages/tiktok/package.json ./packages/tiktok/
 
 USER streamtool
