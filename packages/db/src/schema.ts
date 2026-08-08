@@ -46,7 +46,7 @@ export const users = pgTable('users', {
   // the authoritative Role type and per-page enforcement. At most one 'owner' row is enforced by
   // a partial unique index (see the users_single_owner_idx migration), not just app logic.
   role: varchar('role', { length: 16 }).notNull().default('noaccess'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- Actions / triggers / action steps (Phase 2) ---
@@ -60,8 +60,8 @@ export const actions = pgTable('actions', {
    * action's purpose as a whole — e.g. the Commands page shows this next to the derived command
    * name. No markdown/rich text — see packages/core/src/commands.ts. */
   description: text('description'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 /** trigger_type: 'event' | 'timer'. condition_tree is a nested AND/OR JSON tree for event triggers. */
@@ -77,7 +77,7 @@ export const triggers = pgTable(
     cooldownMs: integer('cooldown_ms').default(0).notNull(),
     cooldownScope: varchar('cooldown_scope', { length: 16 }).default('global').notNull(), // 'global' | 'per-user'
     channelPointCost: integer('channel_point_cost'),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('triggers_action_idx').on(t.actionId)],
 );
@@ -106,7 +106,7 @@ export const scheduledTriggers = pgTable(
       .notNull(),
     intervalMs: integer('interval_ms'),
     cronExpr: varchar('cron_expr', { length: 128 }),
-    lastRunAt: timestamp('last_run_at'),
+    lastRunAt: timestamp('last_run_at', { withTimezone: true }),
     enabled: boolean('enabled').default(true).notNull(),
   },
   (t) => [index('scheduled_triggers_action_idx').on(t.actionId)],
@@ -122,7 +122,7 @@ export const variables = pgTable(
     key: varchar('key', { length: 255 }).notNull(),
     userId: varchar('user_id', { length: 255 }),
     value: jsonb('value'),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('variables_scope_key_user_idx').on(t.scope, t.key, t.userId)],
 );
@@ -135,7 +135,7 @@ export const counters = pgTable('counters', {
   // When true, each distinct current-game value gets its own running total (via counterValues'
   // scopeKey below) instead of one number that persists across every game the streamer plays.
   resetOnGameChange: boolean('reset_on_game_change').default(false).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const counterValues = pgTable(
@@ -150,7 +150,7 @@ export const counterValues = pgTable(
     // repo.ts's adjustCounter for why that distinction matters.
     scopeKey: varchar('scope_key', { length: 255 }).notNull().default('global'),
     value: integer('value').default(0).notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('counter_values_counter_scope_idx').on(t.counterId, t.scopeKey)],
 );
@@ -167,7 +167,7 @@ export const chatMessages = pgTable(
     username: varchar('username', { length: 255 }).notNull(),
     displayName: varchar('display_name', { length: 255 }),
     content: text('content').notNull(),
-    timestamp: timestamp('timestamp').defaultNow().notNull(),
+    timestamp: timestamp('timestamp', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     index('chat_messages_session_idx').on(t.sessionId),
@@ -183,8 +183,8 @@ export const chatMessages = pgTable(
 export const streamSessions = pgTable('stream_sessions', {
   id: serial('id').primaryKey(),
   platform: varchar('platform', { length: 32 }).notNull(),
-  startedAt: timestamp('started_at').defaultNow().notNull(),
-  endedAt: timestamp('ended_at'),
+  startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
   peakViewers: integer('peak_viewers').default(0),
 });
 
@@ -199,7 +199,7 @@ export const events = pgTable(
     sourceUserId: varchar('source_user_id', { length: 255 }),
     sourceUsername: varchar('source_username', { length: 255 }),
     data: jsonb('data').$type<Record<string, unknown>>(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     index('events_created_idx').on(t.createdAt),
@@ -224,7 +224,7 @@ export const overlays = pgTable('overlays', {
   name: varchar('name', { length: 255 }).notNull().unique(),
   type: varchar('type', { length: 16 }).notNull(), // 'builtin' | 'user'
   filePath: text('file_path').notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 /**
@@ -238,7 +238,7 @@ export const tipCupTotals = pgTable('tip_cup_totals', {
   id: serial('id').primaryKey(),
   periodKey: varchar('period_key', { length: 64 }).notNull().unique(),
   totalUnits: real('total_units').default(0).notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 /** Singleton config row (id 1) for the tip-cup overlay's reset period, goal, and per-source conversion rates. */
@@ -251,7 +251,7 @@ export const tipCupConfig = pgTable('tip_cup_config', {
   goalUnits: real('goal_units').default(100).notNull(),
   unitLabel: varchar('unit_label', { length: 16 }).default('$').notNull(),
   conversionRates: jsonb('conversion_rates').$type<Record<string, number>>().default({}).notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- TTS / SFX (Phase 8) ---
@@ -260,7 +260,7 @@ export const ttsQueueHistory = pgTable('tts_queue_history', {
   id: bigserial('id', { mode: 'number' }).primaryKey(),
   itemType: varchar('item_type', { length: 16 }).notNull(), // 'tts' | 'sfx' | 'media'
   payload: jsonb('payload').$type<Record<string, unknown>>(),
-  playedAt: timestamp('played_at').defaultNow().notNull(),
+  playedAt: timestamp('played_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const sfxLibrary = pgTable('sfx_library', {
@@ -268,7 +268,7 @@ export const sfxLibrary = pgTable('sfx_library', {
   name: varchar('name', { length: 255 }).notNull(),
   filePath: text('file_path').notNull(),
   durationMs: integer('duration_ms'),
-  uploadedAt: timestamp('uploaded_at').defaultNow().notNull(),
+  uploadedAt: timestamp('uploaded_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 /** Per-user TTS voice assignment, keyed by platform+userId — read on every chat/redemption TTS speak. */
@@ -281,8 +281,8 @@ export const voiceProfiles = pgTable(
     username: varchar('username', { length: 255 }),
     engine: varchar('engine', { length: 32 }).notNull(), // 'piper'|'elevenlabs'|'azure'|'google'
     voiceId: varchar('voice_id', { length: 255 }).notNull(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('voice_profiles_platform_user_idx').on(t.platform, t.userId)],
 );
@@ -301,8 +301,8 @@ export const personas = pgTable('personas', {
   cooldownMs: integer('cooldown_ms').default(0).notNull(),
   moodModifiers: jsonb('mood_modifiers').$type<Record<string, unknown>>(),
   enabled: boolean('enabled').default(true).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 /**
@@ -323,8 +323,8 @@ export const personaMemory = pgTable(
       .$type<Array<{ role: string; content: string }>>()
       .default([])
       .notNull(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('persona_memory_persona_scope_idx').on(t.personaId, t.scopeKey)],
 );
@@ -337,8 +337,8 @@ export const integrations = pgTable('integrations', {
   name: varchar('name', { length: 64 }).notNull().unique(),
   enabled: boolean('enabled').default(false).notNull(),
   config: jsonb('config').$type<Record<string, unknown>>().default({}).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- Platform accounts — BYO OAuth credentials (Phase 1/3/4 requirement) ---
@@ -359,13 +359,13 @@ export const platformAccounts = pgTable('platform_accounts', {
   refreshToken: text('refresh_token'),
   externalUserId: varchar('external_user_id', { length: 255 }),
   username: varchar('username', { length: 255 }),
-  connectedAt: timestamp('connected_at'),
+  connectedAt: timestamp('connected_at', { withTimezone: true }),
   // Lets a streamer stop a connected account from being acted on (chat/EventSub/commands)
   // without re-running OAuth to reconnect it later — connectors treat a disabled row exactly
   // like "no account connected" (see each platform's loadRow/loadYoutubeAccounts/
   // loadTikTokAccount), but the stored tokens/config are left untouched.
   enabled: boolean('enabled').default(true).notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- Loyalty / watch-time / rewards store (Phase 2/10/14) ---
@@ -382,7 +382,7 @@ export const loyaltyPoints = pgTable(
     // every install a pointless sequence and a spurious DEFAULT nextval() on any insert that
     // omitted balance. `bigint` is a plain 64-bit value column, which is what a balance is.
     balance: bigint('balance', { mode: 'number' }).default(0).notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     uniqueIndex('loyalty_points_platform_user_idx').on(t.platform, t.userId),
@@ -420,7 +420,7 @@ export const redemptionLog = pgTable(
     platform: varchar('platform', { length: 32 }).notNull(),
     userId: varchar('user_id', { length: 255 }).notNull(),
     username: varchar('username', { length: 255 }).notNull(),
-    redeemedAt: timestamp('redeemed_at').defaultNow().notNull(),
+    redeemedAt: timestamp('redeemed_at', { withTimezone: true }).defaultNow().notNull(),
     status: varchar('status', { length: 16 }).default('pending').notNull(), // 'pending'|'fulfilled'|'rejected'
   },
   (t) => [index('redemption_log_item_idx').on(t.itemId)],
@@ -440,7 +440,7 @@ export const loyaltyLedger = pgTable(
     userId: varchar('user_id', { length: 255 }).notNull(),
     delta: integer('delta').notNull(),
     reason: varchar('reason', { length: 64 }).notNull(), // 'points.add'|'points.subtract'|'redeem'|'songrequest'
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('loyalty_ledger_platform_user_idx').on(t.platform, t.userId, t.createdAt)],
 );
@@ -455,7 +455,7 @@ export const songRequests = pgTable(
     username: varchar('username', { length: 255 }).notNull(),
     query: text('query').notNull(),
     status: varchar('status', { length: 16 }).default('queued').notNull(), // 'queued'|'playing'|'played'|'rejected'
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     // Backs the queue-drain query pattern `WHERE status = 'queued' ORDER BY created_at` — a
@@ -473,8 +473,8 @@ export const activeViewers = pgTable(
     platform: varchar('platform', { length: 32 }).notNull(),
     userId: varchar('user_id', { length: 255 }).notNull(),
     username: varchar('username', { length: 255 }).notNull(),
-    joinedAt: timestamp('joined_at').defaultNow().notNull(),
-    lastSeenAt: timestamp('last_seen_at').defaultNow().notNull(),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('active_viewers_platform_user_idx').on(t.platform, t.userId)],
 );
@@ -499,7 +499,7 @@ export const watchTimeAccruals = pgTable(
     viewerCount: integer('viewer_count').notNull(),
     ratePerViewer: integer('rate_per_viewer').notNull(),
     totalAwarded: integer('total_awarded').notNull(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('watch_time_accruals_platform_created_idx').on(t.platform, t.createdAt)],
 );
@@ -525,8 +525,8 @@ export const twitchChannelPointRewards = pgTable(
     linkedActionId: integer('linked_action_id').references(() => actions.id, {
       onDelete: 'set null',
     }),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
-    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('twitch_rewards_linked_action_idx').on(t.linkedActionId)],
 );
@@ -545,9 +545,9 @@ export const youtubeTimedBans = pgTable('youtube_timed_bans', {
   banId: varchar('ban_id', { length: 255 }).notNull(), // YouTube's liveChatBan resource id
   bannedUserId: varchar('banned_user_id', { length: 255 }).notNull(),
   bannedUsername: varchar('banned_username', { length: 255 }),
-  expiresAt: timestamp('expires_at').notNull(),
-  liftedAt: timestamp('lifted_at'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  liftedAt: timestamp('lifted_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- Plugin registry (Phase 13) ---
@@ -582,8 +582,8 @@ export const websocketClientInstances = pgTable('websocket_client_instances', {
   reconnectPolicy: jsonb('reconnect_policy').$type<Record<string, unknown>>().default({}).notNull(),
   /** JSONPath-based rules mapping an incoming JSON message to a StreamEvent, e.g. [{ eventType, sourcePath, dataPath }]. */
   mapping: jsonb('mapping').$type<Array<Record<string, unknown>>>().default([]).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 /** lastValue caches the last extracted value per instance, needed to diff on the next poll. */
@@ -598,8 +598,8 @@ export const httpPollInstances = pgTable('http_poll_instances', {
   jsonPath: varchar('json_path', { length: 512 }).notNull(),
   diffStrategy: varchar('diff_strategy', { length: 32 }).default('any-change').notNull(), // 'any-change'|'numeric-increase'|'new-array-item'
   lastValue: jsonb('last_value'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- Quotes (Tier 2 backlog: !quote add/!quote/!quote del, Nightbot/StreamElements-style) ---
@@ -611,7 +611,7 @@ export const quotes = pgTable('quotes', {
   id: serial('id').primaryKey(),
   text: text('text').notNull(),
   addedBy: varchar('added_by', { length: 255 }),
-  addedAt: timestamp('added_at').defaultNow().notNull(),
+  addedAt: timestamp('added_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- Raffles and polls (Tier 3 D1) ---
@@ -638,12 +638,12 @@ export const raffles = pgTable(
     /** Optional auto-close duration from start; null = manual close only. */
     durationSeconds: integer('duration_seconds'),
     /** Computed from durationSeconds at create time; null when no auto-close. */
-    endsAt: timestamp('ends_at'),
-    startedAt: timestamp('started_at').defaultNow().notNull(),
-    endedAt: timestamp('ended_at'),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
     /** Template used for the chat + overlay winner announcement. */
     winnerMessage: text('winner_message'),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     // M5 in the engineering review: createRaffle's check-then-insert (getOpenRaffle, then insert
@@ -669,7 +669,7 @@ export const raffleEntries = pgTable(
     displayName: varchar('display_name', { length: 255 }),
     /** Effective weight for this entry after sub/multiplier is applied. */
     weight: real('weight').default(1).notNull(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('raffle_entries_raffle_user_idx').on(t.raffleId, t.platform, t.userId)],
 );
@@ -688,10 +688,10 @@ export const polls = pgTable(
     /** Multiplier applied to a subscriber/member-tier viewer's vote weight. */
     subMultiplier: real('sub_multiplier').default(1).notNull(),
     durationSeconds: integer('duration_seconds'),
-    endsAt: timestamp('ends_at'),
-    startedAt: timestamp('started_at').defaultNow().notNull(),
-    endedAt: timestamp('ended_at'),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     // Same M5 fix as raffles_one_open_idx above, for createPoll's identical check-then-insert.
@@ -713,7 +713,7 @@ export const pollVotes = pgTable(
     /** Index into polls.options. */
     optionIndex: integer('option_index').notNull(),
     weight: real('weight').default(1).notNull(),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('poll_votes_poll_user_idx').on(t.pollId, t.platform, t.userId)],
 );
@@ -727,7 +727,7 @@ export const pollVotes = pgTable(
 export const bingoPhrases = pgTable('bingo_phrases', {
   id: serial('id').primaryKey(),
   text: varchar('text', { length: 255 }).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 /** Singleton — one active board per install, same convention as tip_cup_totals. A fresh
@@ -737,7 +737,7 @@ export const bingoPhrases = pgTable('bingo_phrases', {
 export const bingoBoard = pgTable('bingo_board', {
   id: serial('id').primaryKey(),
   squares: jsonb('squares').$type<Array<{ text: string; marked: boolean } | null>>().notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- Clips overlay (Tier 3 D5) ---
@@ -763,7 +763,7 @@ export const clipUploads = pgTable('clip_uploads', {
   filePath: text('file_path').notNull(), // filename under CLIPS_DIR — see packages/overlays/src/clips.ts
   orientation: varchar('orientation', { length: 16 }).default('horizontal').notNull(), // 'horizontal' | 'vertical'
   durationMs: integer('duration_ms'),
-  uploadedAt: timestamp('uploaded_at').defaultNow().notNull(),
+  uploadedAt: timestamp('uploaded_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- End-credits overlay (Tier 3 D6) ---
@@ -827,7 +827,7 @@ export const automodRules = pgTable('automod_rules', {
   // matching this codebase's existing enum-as-varchar convention — see users.role's own comment).
   exemptAtLevel: varchar('exempt_at_level', { length: 16 }).default('moderator').notNull(),
   enabled: boolean('enabled').default(true).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- Game queue: "who's up next to play" viewer queue (Tier 3 D4) ---
@@ -842,7 +842,7 @@ export const automodRules = pgTable('automod_rules', {
 export const gameQueueConfig = pgTable('game_queue_config', {
   id: serial('id').primaryKey(),
   maxSize: integer('max_size').default(20).notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 /**
@@ -862,7 +862,7 @@ export const gameQueueEntries = pgTable(
     userId: varchar('user_id', { length: 255 }).notNull(),
     username: varchar('username', { length: 255 }).notNull(),
     displayName: varchar('display_name', { length: 255 }),
-    joinedAt: timestamp('joined_at').defaultNow().notNull(),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('game_queue_entries_platform_user_idx').on(t.platform, t.userId)],
 );
