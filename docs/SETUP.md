@@ -171,6 +171,33 @@ is why tools that ship one shared client have unreliable YouTube support.
 Each install (and optionally each bot account) uses its own Google Cloud
 project.
 
+**This is a real ceiling even for a single, correctly-configured install —
+not just a "don't share a client" problem.** Polling Live Chat every 5s
+costs ~5 quota units per call, which works out to roughly 86,000 units/day
+for one channel streaming continuously — well past the **10,000 units/day**
+default allocation a fresh Google Cloud project starts with. `packages/
+youtube/src/quota.ts`'s `AdaptivePoller` backs the poll interval off
+automatically under quota/rate warnings (and respects whatever
+`pollingIntervalMillis` YouTube's own API response recommends, which
+already lengthens on its own when chat is quiet), so a quota bump doesn't
+mean the bot goes fully offline — but you'll see YouTube events lag behind
+Twitch/TikTok's until either the quota resets (midnight Pacific time) or
+you request an increase:
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → **APIs &
+   Services → Quotas & System Limits**, filter to "YouTube Data API v3".
+2. Select the "Queries per day" quota → **Edit Quotas** → request a higher
+   limit, with a one-line justification ("self-hosted chatbot polling Live
+   Chat for a single channel"). Google's response time varies (often same
+   day for a modest increase, sometimes longer) — request this *before* you
+   need it, not mid-stream.
+3. If you'd rather not wait on an increase, the free tier headroom stretches
+   further if you accept a longer minimum poll interval: set
+   `YOUTUBE_POLL_INTERVAL_MS` (default 5000) on the `youtube` service to
+   raise the floor `AdaptivePoller` starts from, and/or
+   `YOUTUBE_POLL_INTERVAL_MAX_MS` (default 60000) to raise how far it's
+   allowed to back off under sustained quota pressure.
+
 1. In [Google Cloud Console](https://console.cloud.google.com/), create a
    project (or reuse one).
 2. **APIs & Services → Library**: enable **YouTube Data API v3**.
