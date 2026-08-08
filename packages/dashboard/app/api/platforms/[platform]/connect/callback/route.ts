@@ -3,6 +3,7 @@ import { encryptSecret } from '@streamtool/shared';
 import { and, eq } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { requireRole } from '@/lib/authz';
 import { db } from '@/lib/db';
 import { resolveOrigin } from '@/lib/origin';
 import {
@@ -31,6 +32,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
   }
 
   try {
+    // M13 in the engineering review — see connect/start/route.ts's own comment for the full
+    // rationale; this route is the second half of the same OAuth round-trip and writes to the
+    // same table, so it needs the identical gate. The browser completing this redirect still
+    // carries the dashboard's own session cookie (same-browser round trip to the OAuth
+    // provider and back), so requireRole works here exactly as it would on a normal request.
+    await requireRole('editor');
     const redirectUri = `${origin}/api/platforms/${platform}/connect/callback`;
     const identity = await completeConnectCallback(
       platform as ConnectPlatform,
