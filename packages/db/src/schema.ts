@@ -479,6 +479,31 @@ export const activeViewers = pgTable(
   (t) => [uniqueIndex('active_viewers_platform_user_idx').on(t.platform, t.userId)],
 );
 
+/**
+ * One summary row per platform per watch-time accrual tick (M6 in the engineering review):
+ * accrueWatchTimePoints's bulk INSERT...ON CONFLICT updates loyalty_points balances directly but
+ * — unlike every other loyalty path (adjustLoyaltyBalance, redeemStoreItem, transferLoyaltyPoints)
+ * — writes no loyaltyLedger row, since a per-VIEWER ledger entry every tick would be ~39M rows/day
+ * at 27k concurrent viewers (live-measured: 159,056 points issued, 0 ledger rows). A per-platform
+ * SUMMARY row here is a deliberate middle ground: enough to reconstruct "how many points did
+ * watch-time accrual award, to how many viewers, at what rate, and when" for an audit/dispute,
+ * without the per-viewer write volume. It does NOT let you answer "how many watch-time points did
+ * viewer X specifically earn" after the fact — that gap is accepted and documented here, not
+ * silently missing.
+ */
+export const watchTimeAccruals = pgTable(
+  'watch_time_accruals',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    viewerCount: integer('viewer_count').notNull(),
+    ratePerViewer: integer('rate_per_viewer').notNull(),
+    totalAwarded: integer('total_awarded').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('watch_time_accruals_platform_created_idx').on(t.platform, t.createdAt)],
+);
+
 // --- Twitch channel point rewards (Phase 3) ---
 
 /**
