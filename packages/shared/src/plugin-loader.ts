@@ -116,6 +116,18 @@ export class ChecksumMismatchError extends Error {}
  * warning" is exactly the silent-trust behavior this check exists to remove. A missing or
  * mismatched checksum throws ChecksumMismatchError; callers should catch it, log loudly, and
  * skip that one plugin without aborting the rest of the load (see discovery.ts's loadPlugins).
+ *
+ * KNOWN LIMITATION, ACCEPTED — not a bug to re-flag in review (M3 in
+ * docs/ENGINEERING-REVIEW-2026-08-07.md): this checksum is self-certifying. It's read from the
+ * same manifest.json the plugin author supplies, so it only catches accidental corruption/edit
+ * (a file changed after the author computed its own hash) — not a malicious plugin, which simply
+ * ships a manifest whose checksum matches its own malicious entry file. Closing that gap for real
+ * would mean an Ed25519 signature verified against a pinned key the plugin author doesn't
+ * control. Deliberately not built: this is a self-hosted, single-operator product whose plugin
+ * model is "the streamer drops a file into their own plugins/ volume" — i.e. the plugin author
+ * and the person granting it Node-level trust are the same person. A signing chain defends
+ * against a threat model (an untrusted third-party plugin marketplace) this product doesn't have.
+ * Revisit only if third-party-authored, third-party-distributed plugins become a real feature.
  */
 export async function verifyEntryChecksum(discovered: DiscoveredPlugin): Promise<void> {
   const { manifest, entryPath } = discovered;
