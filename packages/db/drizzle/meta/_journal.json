@@ -253,6 +253,13 @@
       "when": 1786167094513,
       "tag": "0035_add_raffle_poll_one_open_partial_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1786167591324,
+      "tag": "0036_add_watch_time_accruals",
+      "breakpoints": true
     }
   ]
 }
