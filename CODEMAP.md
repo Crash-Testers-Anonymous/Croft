@@ -79,6 +79,13 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
   (`streamtool:events`, consumer group read loop in
   `packages/shared/src/redis-bus.ts`), then `packages/core/src/executor.ts`
   (`handleInboundEvent`) and `packages/core/src/logging.ts`.
+- **"Chat message / event-log row is missing or delayed"** →
+  `packages/core/src/logging.ts` decides whether to log it;
+  `packages/core/src/write-batcher.ts` (H3 — buffers chat_messages/events
+  inserts and active_viewers presence touches, flushed as one multi-row
+  statement every `CORE_WRITE_BATCH_INTERVAL_MS` (default 500ms) instead
+  of per-message) is why it can lag up to that interval behind — not a bug,
+  see that file's own doc comment.
 - **"TTS/SFX not playing"** → `packages/tts/src/queue.ts` (queue logic),
   `packages/tts/src/engines/` (per-provider adapters), `playback.ts`.
 - **"Overlay not updating"** → `packages/overlays/src/ws-server.ts` +
