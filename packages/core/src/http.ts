@@ -12,9 +12,13 @@ import {
   asyncHandler,
   createLogger,
   createReadinessHandler,
+  intEnv,
+  JSON_API_CSP,
+  redisRateLimit,
   requireServiceToken,
   resolveServiceToken,
   type StreamEvent,
+  securityHeaders,
 } from '@streamtool/shared';
 import { and, eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
@@ -42,9 +46,28 @@ const SONG_REQUEST_COOLDOWN_TRIGGER_ID = -1;
 const SONG_REQUEST_COST = Number(process.env.SONG_REQUEST_COST ?? 0);
 const SONG_REQUEST_COOLDOWN_MS = Number(process.env.SONG_REQUEST_COOLDOWN_MS ?? 0);
 
+// H6 in the engineering review: live-verified 300 concurrent authenticated requests to
+// /commands all returned 200 with no throttling — one buggy integration or a leaked SERVICE_TOKEN
+// could saturate the only service holding business logic. /health and /ready are NOT behind this
+// (added after requireServiceToken below, same as that middleware's own public-paths exemption)
+// — throttling health checks would cause false unready states, same reasoning H6 itself notes
+// for why public-api's limiter already exempts them.
+const RATE_LIMIT_WINDOW_MS = intEnv('CORE_RATE_LIMIT_WINDOW_MS', 60_000);
+const RATE_LIMIT_MAX = intEnv('CORE_RATE_LIMIT_MAX', 600);
+
 export function createHttpApp(deps: ExecutorDeps): Express {
   const app = express();
+  app.use(securityHeaders({ contentSecurityPolicy: JSON_API_CSP }));
   app.use(requireServiceToken(resolveServiceToken(), { serviceName: 'core' }));
+  app.use(
+    redisRateLimit({
+      redis: deps.publisher,
+      windowMs: RATE_LIMIT_WINDOW_MS,
+      max: RATE_LIMIT_MAX,
+      keyPrefix: 'streamtool:ratelimit:core',
+      logger: log,
+    }),
+  );
   app.use(express.json());
 
   app.get('/health', (_req, res) => res.json({ service: 'core', status: 'ok' }));

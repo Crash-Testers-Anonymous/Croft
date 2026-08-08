@@ -12,9 +12,11 @@ import {
   asyncHandler,
   createLogger,
   createReadinessHandler,
+  JSON_API_CSP,
   type Platform,
   requireServiceToken,
   resolveServiceToken,
+  securityHeaders,
 } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
@@ -65,6 +67,7 @@ const log = createLogger('tts');
 
 export function createHttpApp(deps: HttpDeps): Express {
   const app = express();
+  app.use(securityHeaders({ contentSecurityPolicy: JSON_API_CSP }));
   // /audio/ and /sfx-files/ stay public — whatever eventually plays this audio (an overlay's
   // <audio> element, a browser fetch) can't attach a Bearer header the way a REST client can.
   app.use(

@@ -9,8 +9,10 @@ import {
   asyncHandler,
   createLogger,
   createReadinessHandler,
+  JSON_API_CSP,
   requireServiceToken,
   resolveServiceToken,
+  securityHeaders,
 } from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import { eq } from 'drizzle-orm';
@@ -27,6 +29,7 @@ export interface HttpDeps {
 
 export function createHttpApp(deps: HttpDeps): Express {
   const app = express();
+  app.use(securityHeaders({ contentSecurityPolicy: JSON_API_CSP }));
   app.use(requireServiceToken(resolveServiceToken(), { serviceName: 'twitch' }));
   app.use(express.json());
 

@@ -68,6 +68,9 @@ services:
       <<: *common-env
       PORT: 4000
       CORE_WS_TOKEN: ${CORE_WS_TOKEN:?CORE_WS_TOKEN must be set — see .env.example}
+      # Redis-backed per-IP rate limit on core's REST API (H6 in docs/ENGINEERING-REVIEW-2026-08-07.md)
+      CORE_RATE_LIMIT_WINDOW_MS: ${CORE_RATE_LIMIT_WINDOW_MS:-60000}
+      CORE_RATE_LIMIT_MAX: ${CORE_RATE_LIMIT_MAX:-600}
     ports:
       - "127.0.0.1:4000:4000"
     depends_on:
