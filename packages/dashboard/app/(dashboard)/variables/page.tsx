@@ -1,4 +1,5 @@
 import { ActionForm } from '@/components/ActionForm';
+import { LocalTime } from '@/components/LocalTime';
 import { core } from '@/lib/core';
 import { deleteVariable, setVariable } from '@/lib/variables-actions';
 
@@ -104,7 +105,9 @@ export default async function VariablesPage() {
                     <td>{v.key}</td>
                     <td className="mono">{v.userId ?? '—'}</td>
                     <td className="mono">{JSON.stringify(v.value)}</td>
-                    <td className="mono">{new Date(v.updatedAt).toLocaleString()}</td>
+                    <td className="mono">
+                      <LocalTime value={v.updatedAt} />
+                    </td>
                     <td>
                       <ActionForm action={deleteVariable.bind(null, v.id)}>
                         <button

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { LocalTime } from '@/components/LocalTime';
 import { clearHomeFeed, unclearHomeFeed, updateHomeFeedFilter } from '@/lib/home-feed-actions';
 import type { HomeFeedData } from '@/lib/home-feed-data';
 
@@ -271,7 +272,7 @@ export function HomeFeed({ initialData }: { initialData: HomeFeedData }) {
             {data.clearedAt ? (
               <>
                 <span className="meta">
-                  hiding activity from before {new Date(data.clearedAt).toLocaleString()}
+                  hiding activity from before <LocalTime value={data.clearedAt} />
                 </span>
                 <button
                   type="button"
@@ -305,7 +306,9 @@ export function HomeFeed({ initialData }: { initialData: HomeFeedData }) {
               <tr key={e.id}>
                 <td>{describeEvent(e)}</td>
                 <td className="mono">{e.platform}</td>
-                <td className="mono">{new Date(e.createdAt).toLocaleString()}</td>
+                <td className="mono">
+                  <LocalTime value={e.createdAt} />
+                </td>
               </tr>
             ))}
             {data.recentEvents.length === 0 ? (
