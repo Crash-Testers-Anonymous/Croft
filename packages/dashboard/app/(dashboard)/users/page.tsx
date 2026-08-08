@@ -92,16 +92,11 @@ export default async function UsersPage() {
                       </td>
                       <td>
                         {user.role !== 'owner' ? (
-                          <form
-                            action={async () => {
-                              'use server';
-                              await deleteUser(user.id);
-                            }}
-                          >
+                          <ActionForm action={deleteUser.bind(null, user.id)}>
                             <button type="submit" className="btn danger">
                               Remove
                             </button>
-                          </form>
+                          </ActionForm>
                         ) : null}
                       </td>
                     </tr>
