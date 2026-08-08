@@ -26,6 +26,7 @@
  * publish/subscribe commands, the Streams consumer-group loop) live here.
  */
 import os from 'node:os';
+import { context, propagation, ROOT_CONTEXT } from '@opentelemetry/api';
 import { Redis } from 'ioredis';
 import { markChatterSeen } from './first-time-chatters.js';
 import type { Logger } from './logger.js';
@@ -149,15 +150,21 @@ export async function publishEvent(
     );
   }
   const payload = JSON.stringify(full);
-  await publisher.xadd(
-    STREAM_EVENTS_STREAM,
-    'MAXLEN',
-    '~',
-    EVENTS_STREAM_MAXLEN,
-    '*',
-    'data',
-    payload,
-  );
+  // M8 in the engineering review: without this, the producer's span (e.g. twitch's own
+  // auto-instrumented HTTP/IRC handling) and the consumer's span (core's onEvent processing) are
+  // disconnected traces — nothing links "this event came from that request" across the Redis hop,
+  // making a slow/erroring event impossible to follow end-to-end in a trace backend. `propagation
+  // .inject` writes the standard W3C `traceparent` (and `tracestate`, if a propagator sets one)
+  // into a plain object carrier; stored as an extra stream field alongside `data` so it survives
+  // JSON-agnostic — no need to thread it through StreamEvent's own shape or every downstream
+  // consumer's type. No-op (empty carrier, nothing added) when OTel isn't enabled — see otel.ts's
+  // header comment: `@opentelemetry/api`'s default propagator/context are no-op until initOtel()
+  // registers a real SDK, so this costs nothing on an install that hasn't turned on OTEL_ENABLED.
+  const carrier: Record<string, string> = {};
+  propagation.inject(context.active(), carrier);
+  const fields: string[] = ['data', payload];
+  if (carrier.traceparent) fields.push('traceparent', carrier.traceparent);
+  await publisher.xadd(STREAM_EVENTS_STREAM, 'MAXLEN', '~', EVENTS_STREAM_MAXLEN, '*', ...fields);
 }
 
 /** Commands and events share one pub/sub connection cleanly via separate channel names. */
@@ -575,7 +582,19 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       void redis.xack(STREAM_EVENTS_STREAM, groupName, id).catch(() => {});
       return;
     }
-    const task = handleEntry(id, event).finally(() => inFlight.delete(task));
+    // M8: the other half of publishEvent's injection above — extract the producer's traceparent
+    // (if one was sent) back into a real Context and run handleEntry inside it, so onEvent's own
+    // spans (and whatever auto-instrumentation captures inside it) parent onto the producer's
+    // trace instead of starting a disconnected one. Falls back to ROOT_CONTEXT (today's behavior)
+    // when there's no traceparent field — an older producer, or OTel disabled entirely.
+    const tpIdx = fields.indexOf('traceparent');
+    const traceparent = tpIdx === -1 ? undefined : fields[tpIdx + 1];
+    const parentContext = traceparent
+      ? propagation.extract(ROOT_CONTEXT, { traceparent })
+      : ROOT_CONTEXT;
+    const task = context
+      .with(parentContext, () => handleEntry(id, event))
+      .finally(() => inFlight.delete(task));
     inFlight.add(task);
   }
 

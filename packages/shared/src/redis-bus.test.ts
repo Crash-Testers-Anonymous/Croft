@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events';
 import os from 'node:os';
+import { context, createContextKey, propagation, ROOT_CONTEXT } from '@opentelemetry/api';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   COMMANDS_CHANNEL,
@@ -149,6 +151,135 @@ describe('publishEvent', () => {
     const [, , , , , , dataField] = redis.xadd.mock.calls[0];
     const parsed = JSON.parse(dataField as string);
     expect(parsed.data).not.toHaveProperty('isFirstTimeChatter');
+  });
+});
+
+describe('M8: traceparent propagation across the Redis hop', () => {
+  // A minimal hand-rolled TextMapPropagator, not @opentelemetry/core's real W3CTraceContextPropagator
+  // — this only needs to prove publishEvent/consumeEventsGroup correctly call inject/extract and
+  // thread the resulting Context through, not re-verify W3C's own wire format (that's
+  // @opentelemetry/core's test suite's job). Round-trips an arbitrary marker value through a
+  // Context so the assertions below can check "did the value survive the Redis hop" directly.
+  const MARKER_KEY = createContextKey('redis-bus.test marker');
+  class FakePropagator {
+    inject(ctx: import('@opentelemetry/api').Context, carrier: Record<string, string>) {
+      const marker = ctx.getValue(MARKER_KEY);
+      if (marker) carrier.traceparent = String(marker);
+    }
+    extract(ctx: import('@opentelemetry/api').Context, carrier: Record<string, string>) {
+      return carrier.traceparent ? ctx.setValue(MARKER_KEY, carrier.traceparent) : ctx;
+    }
+    fields() {
+      return ['traceparent'];
+    }
+  }
+
+  // context.with()/context.active() are no-ops with @opentelemetry/api's default context manager
+  // (proven by hand against this exact scenario before writing this test — with no manager
+  // registered, `context.active()` inside a `context.with(ctx, fn)` callback returns ROOT_CONTEXT,
+  // not `ctx`) — which is correct behavior for "OTel disabled", but means these tests need a real
+  // AsyncLocalStorage-backed manager registered to exercise the code path that actually runs once
+  // an operator turns OTEL_ENABLED on (NodeSDK.start() registers one as part of enabling tracing;
+  // see otel.ts). Registering only for this describe block, disabled after each test, so it
+  // doesn't leak into the plain publishEvent/consumeEventsGroup tests above (which deliberately
+  // exercise the no-manager-registered default).
+  afterEach(() => {
+    propagation.disable();
+    context.disable();
+  });
+
+  it('publishEvent injects a traceparent field when a propagator + active context carry one', async () => {
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+    propagation.setGlobalPropagator(new FakePropagator());
+    const redis = fakeRedis();
+    const activeCtx = ROOT_CONTEXT.setValue(MARKER_KEY, 'fake-traceparent-abc');
+
+    await context.with(activeCtx, () =>
+      publishEvent(redis as never, {
+        platform: 'twitch',
+        type: 'follow',
+        source: { userId: '1', username: 'a', displayName: 'A' },
+        data: {},
+      }),
+    );
+
+    const fields = redis.xadd.mock.calls[0].slice(1); // drop the stream-name arg
+    const tpIdx = fields.indexOf('traceparent');
+    expect(tpIdx).toBeGreaterThan(-1);
+    expect(fields[tpIdx + 1]).toBe('fake-traceparent-abc');
+  });
+
+  it('publishEvent adds no traceparent field with the default no-op propagator (OTel disabled)', async () => {
+    const redis = fakeRedis();
+    await publishEvent(redis as never, {
+      platform: 'twitch',
+      type: 'follow',
+      source: { userId: '1', username: 'a', displayName: 'A' },
+      data: {},
+    });
+
+    expect(redis.xadd.mock.calls[0]).not.toContain('traceparent');
+  });
+
+  it("consumeEventsGroup's onEvent runs inside the context extracted from the entry's traceparent field", async () => {
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+    propagation.setGlobalPropagator(new FakePropagator());
+    const redis = fakeRedis();
+    let observedMarker: unknown;
+    const onEvent = vi.fn().mockImplementation(async () => {
+      observedMarker = context.active().getValue(MARKER_KEY);
+    });
+    const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+    const fieldsWithTraceparent = [
+      ...streamEntryFields(sampleEvent),
+      'traceparent',
+      'fake-traceparent-xyz',
+    ];
+    redis.xreadgroup
+      .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', fieldsWithTraceparent]]]])
+      .mockImplementation(async () => {
+        box.handle?.stop();
+        return null;
+      });
+
+    box.handle = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'core-consumers',
+      consumerName: 'c1',
+      onEvent,
+      logger: fakeLogger(),
+    });
+    await box.handle.done;
+
+    expect(observedMarker).toBe('fake-traceparent-xyz');
+  });
+
+  it('consumeEventsGroup falls back to ROOT_CONTEXT when the entry has no traceparent field', async () => {
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+    propagation.setGlobalPropagator(new FakePropagator());
+    const redis = fakeRedis();
+    let observedMarker: unknown = 'not-yet-set';
+    const onEvent = vi.fn().mockImplementation(async () => {
+      observedMarker = context.active().getValue(MARKER_KEY);
+    });
+    const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
+    redis.xreadgroup
+      .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]])
+      .mockImplementation(async () => {
+        box.handle?.stop();
+        return null;
+      });
+
+    box.handle = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'core-consumers',
+      consumerName: 'c1',
+      onEvent,
+      logger: fakeLogger(),
+    });
+    await box.handle.done;
+
+    expect(observedMarker).toBeUndefined();
   });
 });
 
