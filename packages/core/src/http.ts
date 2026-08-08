@@ -408,11 +408,7 @@ export function createHttpApp(deps: ExecutorDeps): Express {
   app.get(
     '/counters',
     asyncHandler(async (_req, res) => {
-      const rows = await repo.listCounters(deps.db);
-      const withValues = await Promise.all(
-        rows.map(async (row) => ({ ...row, value: await repo.getCounterValue(deps.db, row.id) })),
-      );
-      res.json(withValues);
+      res.json(await repo.listCountersWithValues(deps.db));
     }),
   );
 

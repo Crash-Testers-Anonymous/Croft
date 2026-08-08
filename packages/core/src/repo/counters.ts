@@ -3,7 +3,7 @@
  * be one 924-line repo.ts — see this directory's own index.ts (repo.ts) for the split rationale.
  */
 import { counters, counterValues, type Database } from '@streamtool/db';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getVariable } from './variables.js';
 
 export function listCounters(db: Database) {
@@ -50,6 +50,39 @@ export async function getCounterValue(db: Database, counterId: number): Promise<
     .where(and(eq(counterValues.counterId, counterId), eq(counterValues.scopeKey, scopeKey)))
     .limit(1);
   return row?.value ?? 0;
+}
+
+/** Same result as calling listCounters + getCounterValue per row, but 3 queries total instead of
+ * up to 1 + 3*N (M12 in the engineering review: GET /counters re-selected each counter row it
+ * already had, plus re-read the shared 'current_game' variable, once per counter). Not a literal
+ * SQL JOIN — counterScopeKey's resetOnGameChange branching only needs ONE 'current_game' variable
+ * read for every counter (it's a single global piece of state, not per-counter), so computing it
+ * once up front and joining counterValues in memory avoids both re-deriving that branch in raw
+ * SQL and re-reading the same variable row N times. */
+export async function listCountersWithValues(
+  db: Database,
+): Promise<Array<typeof counters.$inferSelect & { value: number }>> {
+  const rows = await listCounters(db);
+  if (rows.length === 0) return [];
+
+  const game = await getVariable(db, 'global', 'current_game');
+  const gameScopeKey = typeof game === 'string' && game ? `game:${game}` : 'global';
+
+  const valueRows = await db
+    .select()
+    .from(counterValues)
+    .where(
+      inArray(
+        counterValues.counterId,
+        rows.map((row) => row.id),
+      ),
+    );
+  const valueByKey = new Map(valueRows.map((v) => [`${v.counterId}:${v.scopeKey}`, v.value]));
+
+  return rows.map((row) => {
+    const scopeKey = row.resetOnGameChange ? gameScopeKey : 'global';
+    return { ...row, value: valueByKey.get(`${row.id}:${scopeKey}`) ?? 0 };
+  });
 }
 
 /** Returns null if the counter doesn't exist, otherwise the new value. Safe to use
