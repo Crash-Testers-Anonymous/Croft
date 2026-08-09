@@ -216,6 +216,15 @@ services:
     environment:
       <<: *common-env
       PORT: 4004
+    # Several integrations (OBS, Voicemod, VTube Studio, MIDI-adjacent local tools) run on the
+    # HOST machine, not in this container. `localhost` from inside this container means the
+    # container itself, not the host — a config field suggesting `ws://localhost:...` will never
+    # connect. `host.docker.internal` resolves to the host's own network from inside any
+    # container; this entry is what makes that hostname work on Linux (Docker Desktop on
+    # macOS/Windows already provides it natively — this extra_hosts line is a harmless no-op
+    # there). Use `ws://host.docker.internal:<port>` in integration config fields, not `localhost`.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:4004:4004"
       # Loopback-only, matching the OSC integration's default listenAddress (127.0.0.1) — widening
@@ -376,6 +385,7 @@ services:
       OVERLAYS_PUBLIC_URL: ${OVERLAYS_PUBLIC_URL:-}
       TTS_URL: http://tts:4005
       TIKTOK_URL: http://tiktok:4003
+      INTEGRATIONS_URL: http://integrations:4004
       DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?DASHBOARD_SESSION_SECRET must be set — see .env.example}
       DASHBOARD_PUBLIC_URL: ${DASHBOARD_PUBLIC_URL:-}
       REALM_URL: ${REALM_URL:-}
