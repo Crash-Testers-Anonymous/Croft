@@ -2,7 +2,7 @@
  * Raffle and poll builtin action steps. Chat commands drive entry/vote; the dashboard drives
  * create/close/cancel. Overlay state is pushed via the standard overlay.trigger command path.
  */
-import type { StreamEventSource, UserLevel } from '@streamtool/shared';
+import { recordRaffleWinners, type StreamEventSource, type UserLevel } from '@streamtool/shared';
 import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo.js';
 import { registerActionStep } from '../registry.js';
@@ -187,6 +187,7 @@ export function registerRafflePollSteps(deps: BuiltinStepDeps): void {
       }
       const closed = await repo.closeRaffle(db, raffle.id);
       if (!closed) return { ok: true };
+      recordRaffleWinners(closed.name, winners.length);
 
       const names = winners.map((w) => w.displayName ?? w.username).join(', ');
       const message = closed.winnerMessage?.replace(/\{winners\}/g, names) ?? '';

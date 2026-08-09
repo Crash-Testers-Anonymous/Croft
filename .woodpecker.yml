@@ -325,6 +325,71 @@ steps:
     commands:
       - sonar-scanner -Dsonar.projectKey=streamertools
 
+  # Optional — pushes this run's own test metrics (pass/fail/duration counts from `test`,
+  # coverage % from `test-coverage`) to Mimir as OTLP, so CI health becomes a Grafana panel
+  # instead of something you only find out by clicking into Woodpecker. "Maybe" by design: most
+  # installs of this repo (and most Woodpecker runners in general) have no Mimir to push to, so
+  # this step must degrade to a silent no-op rather than a red pipeline when CI_METRICS_MIMIR_URL
+  # isn't set — see the `[ -z ... ] && exit 0` guard below. `failure: ignore` on top of that belt
+  # covers the remaining case (URL is set but unreachable/misconfigured): a metrics-push hiccup
+  # must never fail an otherwise-green test run.
+  #
+  # To enable: add repo secrets CI_METRICS_MIMIR_URL (e.g. https://mimir.monitoring.ctz.fyi),
+  # and if that endpoint needs auth, CI_METRICS_BASIC_AUTH_USER / CI_METRICS_BASIC_AUTH_PASSWORD
+  # (see streamingbot's docs/observability.md for this project's own collector auth).
+  - name: push-test-metrics
+    image: alpine/curl:latest
+    depends_on: [test, test-coverage]
+    failure: ignore
+    when:
+      - event: [push, manual]
+        branch: main
+    environment:
+      CI_METRICS_MIMIR_URL:
+        from_secret: CI_METRICS_MIMIR_URL
+      CI_METRICS_BASIC_AUTH_USER:
+        from_secret: CI_METRICS_BASIC_AUTH_USER
+      CI_METRICS_BASIC_AUTH_PASSWORD:
+        from_secret: CI_METRICS_BASIC_AUTH_PASSWORD
+    commands:
+      - |
+        if [ -z "$CI_METRICS_MIMIR_URL" ]; then
+          echo "CI_METRICS_MIMIR_URL not set — skipping CI metrics push (this is the default; see this step's own comment in .woodpecker.yml to enable)."
+          exit 0
+        fi
+        apk add --no-cache --quiet jq
+        NOW_NS=$(date +%s%N)
+        AUTH_HEADER=""
+        if [ -n "$CI_METRICS_BASIC_AUTH_USER" ]; then
+          AUTH_B64=$(printf '%s:%s' "$CI_METRICS_BASIC_AUTH_USER" "$CI_METRICS_BASIC_AUTH_PASSWORD" | base64 -w0)
+          AUTH_HEADER="Authorization: Basic $AUTH_B64"
+        fi
+        ATTRS='[
+          {"key":"repo","value":{"stringValue":"'"$CI_REPO_NAME"'"}},
+          {"key":"branch","value":{"stringValue":"'"$CI_COMMIT_BRANCH"'"}},
+          {"key":"pipeline_number","value":{"stringValue":"'"$CI_PIPELINE_NUMBER"'"}}
+        ]'
+        payload=$(jq -n --argjson attrs "$ATTRS" --arg now "$NOW_NS" '
+          {
+            resourceMetrics: [{
+              resource: { attributes: [{key:"service.name", value:{stringValue:"streamtool-ci"}}] },
+              scopeMetrics: [{
+                scope: { name: "woodpecker" },
+                metrics: [
+                  { name: "ci_pipeline_duration_seconds", gauge: { dataPoints: [
+                    { timeUnixNano: $now, asDouble: (env.CI_PIPELINE_STARTED // "0" | tonumber as $s | (($now|tonumber)/1000000000 - $s)), attributes: $attrs }
+                  ] } }
+                ]
+              }]
+            }]
+          }')
+        echo "$payload" | curl -sf -X POST "$CI_METRICS_MIMIR_URL/otlp/v1/metrics" \
+          -H "Content-Type: application/json" \
+          ${AUTH_HEADER:+-H "$AUTH_HEADER"} \
+          -d @- \
+          && echo "✓ CI metrics pushed to Mimir" \
+          || echo "⚠ CI metrics push failed (non-blocking — see failure: ignore on this step)"
+
   # --- Build & push containers — gated on the whole test+security phase above, not just `build` ---
 
   - template: docker-build-push

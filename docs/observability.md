@@ -1,14 +1,17 @@
 # Observability
 
-This doc covers structured logging (always on) and OpenTelemetry
-metrics/tracing (strictly opt-in) for every backend service in this repo.
+This doc covers structured logging (always on, with a layered LOG_LEVEL),
+OpenTelemetry traces/metrics/logs (strictly opt-in), continuous profiling via
+Pyroscope (strictly opt-in), and Grafana Faro RUM for the dashboard frontend
+(strictly opt-in) — all five signals for every backend service in this repo.
 See the root [README](../README.md) for the architecture overview and
 [SETUP.md](./SETUP.md) for getting a full stack running.
 
 ## Contents
 
 - [Structured logging](#structured-logging)
-- [OpenTelemetry — opt-in metrics and tracing](#opentelemetry--opt-in-metrics-and-tracing)
+  - [LOG_LEVEL](#log_level)
+- [OpenTelemetry — opt-in traces, metrics, and logs](#opentelemetry--opt-in-metrics-and-tracing)
   - [Why opt-in, why OpenTelemetry](#why-opt-in-why-opentelemetry)
   - [Enabling it](#enabling-it)
   - [Standard env vars that control it](#standard-env-vars-that-control-it)
@@ -16,6 +19,11 @@ See the root [README](../README.md) for the architecture overview and
   - [Pointing an OTel Collector at these services](#pointing-an-otel-collector-at-these-services)
   - [Cross-service trace stitching (Redis hop)](#cross-service-trace-stitching-redis-hop)
   - [Alerting](#alerting)
+- [Continuous profiling — Pyroscope](#continuous-profiling--pyroscope)
+- [RUM — Grafana Faro (dashboard only)](#rum--grafana-faro-dashboard-only)
+- [Engagement metrics](#engagement-metrics)
+- [Debugging a real issue: correlating signals](#debugging-a-real-issue-correlating-signals)
+- [Local dev quick-start against a Grafana LGTM stack](#local-dev-quick-start-against-a-grafana-lgtm-stack)
 - [Health checks](#health-checks)
 
 ## Structured logging
@@ -56,6 +64,30 @@ Each line is a single JSON object:
   runs), not a hot loop where `pino`'s worker-thread/async-transport
   performance advantage matters, and it keeps `@streamtool/shared`'s runtime
   dependency footprint unchanged for logging.
+- Every log line is also bridged into OTel's Logs API (`emitOtelLogRecord` in
+  `logger.ts`), which is a no-op until `OTEL_ENABLED=true` registers a real
+  `LoggerProvider` (see [OpenTelemetry](#opentelemetry--opt-in-metrics-and-tracing)
+  below) — when it is, every log line ships to Loki with `trace_id`/`span_id`
+  attached automatically from the active span, so a log line and the trace it
+  happened inside are one click apart in Grafana.
+
+### LOG_LEVEL
+
+Every service reads `LOG_LEVEL` once at startup (`debug` | `info` | `warn` |
+`error`, case-insensitive) and drops anything below that threshold before
+it's even formatted — see `packages/shared/src/logger.ts`'s `resolveMinLevel`.
+Defaults to `debug` when `NODE_ENV=development` and unset, `info` otherwise.
+
+`debug` is genuinely chatty — every trigger evaluation, every connector
+heartbeat — which is exactly what you want while chasing a specific issue
+and exactly what you don't want left on indefinitely on a busy install.
+Dial it per environment:
+
+| Environment | Recommended `LOG_LEVEL` |
+|---|---|
+| Local dev / actively debugging something | `debug` |
+| Normal running install | `info` |
+| Very high-traffic install, log volume a concern | `warn` |
 
 **Coverage**: `packages/core/src`, `packages/twitch/src`, and
 `packages/tts/src` are fully converted (the service with the most business
@@ -274,3 +306,141 @@ installs) this repo doesn't provide.
 `/health` (liveness) vs. `/ready` (dependency-aware readiness) — already
 implemented per O1–O3 in the engineering review, not part of this pass. See
 `packages/shared/src/readiness.ts`.
+
+## Continuous profiling — Pyroscope
+
+Strictly opt-in via `PYROSCOPE_ENABLED=true`, same "genuinely not loaded when
+disabled" contract as `OTEL_ENABLED` — see `packages/shared/src/pyroscope.ts`.
+Kept as a **separate** switch from `OTEL_ENABLED` on purpose: continuous
+profiling has its own real CPU/memory sampling overhead an operator might not
+want even if they're fine with traces/metrics/logs.
+
+```
+PYROSCOPE_ENABLED=true
+PYROSCOPE_SERVER_ADDRESS=https://pyroscope.monitoring.ctz.fyi
+PYROSCOPE_BASIC_AUTH_USER=alloy
+PYROSCOPE_BASIC_AUTH_PASSWORD=<password>
+```
+
+Each service profiles under its own app name (`core`, `twitch`, `tts`, ...).
+In Grafana: **Explore → Pyroscope datasource → Application: `<service>`**.
+Pairs well with a trace: a slow span in Tempo tells you *which request* was
+slow; the CPU/heap flamegraph for that same window tells you *why*.
+
+## RUM — Grafana Faro (dashboard only)
+
+Strictly opt-in via `NEXT_PUBLIC_FARO_ENABLED=true`. Unlike every backend
+signal above, the Faro Web SDK never talks to the collector directly — it
+posts to the dashboard's own `/api/faro-collect` route
+(`packages/dashboard/app/api/faro-collect/route.ts`), which attaches Basic
+Auth server-side and forwards. This is deliberate: `NEXT_PUBLIC_*` vars are
+inlined into the browser bundle and readable by anyone, so credentials in
+front of the collector must never be one of them.
+
+```
+# Client-side (build-time — see packages/dashboard/Dockerfile's ARG block)
+NEXT_PUBLIC_FARO_ENABLED=true
+NEXT_PUBLIC_FARO_APP_NAME=streamtool-dashboard
+NEXT_PUBLIC_FARO_ENVIRONMENT=development
+
+# Server-side only — never sent to the browser
+FARO_COLLECTOR_URL=https://faro.monitoring.ctz.fyi/collect
+FARO_BASIC_AUTH_USER=alloy
+FARO_BASIC_AUTH_PASSWORD=<password>
+```
+
+Faro auto-captures page loads, Web Vitals, JS errors, and network requests,
+and (via `TracingInstrumentation`) links a browser fetch/XHR span to the
+backend Tempo trace it caused — a viewer's slow page load and the backend
+request that caused it show up as one connected trace.
+
+## Engagement metrics
+
+On top of the infra-health metrics above (event backlog, action failures,
+connector state, HTTP/DB/Redis via auto-instrumentation), `metrics.ts` also
+tracks the viewer-engagement side — the numbers that make a "how's the
+channel doing" dashboard fun instead of just an on-call one. Each is wired
+at its domain's single repo-layer choke point, not scattered across every
+call site:
+
+| Metric | Type | Wired into |
+|---|---|---|
+| `streamtool_loyalty_points_delta_total` | Counter, labeled `platform`/`reason`/`direction` (earn\|spend) | `repo/loyalty.ts` — every ledger write (adjust, transfer, redeem, song request) |
+| `streamtool_redemptions_total` | Counter, labeled `item` | `repo/loyalty.ts` — `redeemStoreItem` |
+| `streamtool_song_requests_total` | Counter, labeled `platform` | `repo/loyalty.ts` — `addSongRequest` |
+| `streamtool_raffle_entries_total` | Counter, labeled `platform` | `repo/raffles.ts` — `addRaffleEntry` |
+| `streamtool_raffle_winners_total` | Counter, labeled `raffle` | `plugins/builtin/raffles.ts` — winner draw |
+| `streamtool_poll_votes_total` | Counter, labeled `platform` | `repo/raffles.ts` — `addPollVote` |
+| `streamtool_automod_actions_total` | Counter, labeled `rule`/`action` (warn\|delete\|timeout) | `plugins/builtin/automod.ts` |
+| `streamtool_clips_created_total` | Counter, labeled `orientation` | `packages/overlays/src/clips.ts` — `createClipUpload` |
+
+All safe to call unconditionally regardless of `OTEL_ENABLED`, same no-op
+contract as every other custom instrument in `metrics.ts`.
+
+## Debugging a real issue: correlating signals
+
+The point of wiring all five signals isn't five separate dashboards — it's
+narrowing "something's wrong" down to a root cause in one flow:
+
+1. **Metrics** show *that* something's off — `streamtool_core_action_failures_total`
+   spikes, `streamtool_core_event_processing_duration_ms` p99 climbs, or an
+   `http.server.request.duration` error-rate panel goes red. Metrics tell you
+   *when* and roughly *where* (which service, which label).
+2. **Traces** show *which request* — jump from a metric's time range into
+   Tempo, filter by service, find the slow/failed span. The span tree shows
+   exactly which downstream call (Postgres query, Redis command, another
+   service's HTTP call) is the actual bottleneck or failure point.
+3. **Logs** show *why* — every span has a `trace_id`; Loki has every log line
+   emitted during that span (see `emitOtelLogRecord` above) including the
+   full `error` object structured loggers attach. This is the human-readable
+   "what actually happened" a span's attributes alone don't always capture.
+4. **Profiles** show *why it's slow*, specifically — for a latency problem
+   that isn't one bad query but genuinely expensive code, Pyroscope's
+   flamegraph for that time window shows which function actually burned the
+   CPU/memory.
+5. **RUM** (dashboard only) closes the loop to the browser — if a viewer
+   reports "the dashboard was slow/broken," Faro's session shows what they
+   actually experienced, and `TracingInstrumentation` links their page's
+   network request straight to the backend trace from step 2.
+
+In Grafana, wire this up once: on the Loki datasource, add a **derived
+field** matching `trace_id` that links to the Tempo datasource — turns every
+log line with a `trace_id` into a clickable "View Trace" link. Tempo's own
+"Logs for this span" (via the same derived-field convention, reversed) closes
+the loop the other way. The [combined dashboard](../../grafana-dashboards)
+does this wiring so you don't have to redo it per-panel.
+
+## Local dev quick-start against a Grafana LGTM stack
+
+Copy `.env.example` to `.env`, fill in the required secrets
+(`SECRETS_KEY`/`SERVICE_TOKEN`/`CORE_WS_TOKEN`/etc. — see comments inline),
+then turn every signal on and point it at your stack:
+
+```
+LOG_LEVEL=debug
+OTEL_ENABLED=true
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://tempo.<your-domain>/v1/traces
+OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=https://mimir.<your-domain>/otlp/v1/metrics
+OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=https://loki.<your-domain>/otlp/v1/logs
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic <base64 user:pass>   # only if your collector needs auth
+PYROSCOPE_ENABLED=true
+PYROSCOPE_SERVER_ADDRESS=https://pyroscope.<your-domain>
+NEXT_PUBLIC_FARO_ENABLED=true
+FARO_COLLECTOR_URL=https://faro.<your-domain>/collect
+```
+
+Then `docker compose up` (or `npm run dev` for hot-reload) and generate some
+traffic — chat messages, a raffle, a redemption. Everything should show up
+within a few seconds:
+
+- **Traces**: Grafana → Explore → Tempo → Search → Service Name
+- **Metrics**: Grafana → Explore → Mimir → `{__name__=~"streamtool_.*"}`
+- **Logs**: Grafana → Explore → Loki → `{service="core"}`
+- **Profiles**: Grafana → Explore → Pyroscope → Application
+- **RUM**: open the dashboard in a browser, then Explore → Loki →
+  `{job="grafana-faro"}`
+
+Once confirmed flowing, dial `LOG_LEVEL` back to `info` and
+`OTEL_TRACES_SAMPLER_ARG` down from `1.0` for anything left running longer
+than a quick test — see [LOG_LEVEL](#log_level) and
+[Standard env vars](#standard-env-vars-that-control-it) above.

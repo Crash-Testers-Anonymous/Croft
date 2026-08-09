@@ -16,6 +16,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { clipUploads, type Database } from '@streamtool/db';
+import { recordClipCreated } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 
 export const CLIPS_DIR = process.env.CLIPS_DIR ?? '/repo/packages/overlays/clips';
@@ -56,6 +57,7 @@ export async function createClipUpload(
   },
 ): Promise<typeof clipUploads.$inferSelect> {
   const [row] = await db.insert(clipUploads).values(input).returning();
+  recordClipCreated(input.orientation);
   return row;
 }
 

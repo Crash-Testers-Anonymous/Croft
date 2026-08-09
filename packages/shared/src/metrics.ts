@@ -122,3 +122,84 @@ connectorStateGauge.addCallback((observableResult) => {
 export function setConnectorState(platform: string, state: ConnectorState): void {
   connectorStates.set(platform, state);
 }
+
+// --- Engagement: loyalty points, redemptions, raffles, polls, automod, clips, song requests ---
+//
+// Not "is the system healthy" metrics like the ones above — these are viewer-engagement counters
+// an operator would actually want to watch over time (a leaderboard-adjacent dashboard, not an
+// on-call one). Wired at each domain's single choke-point repo function rather than at every
+// call site, same "instrument once, low in the stack" approach as event-stream-metrics.ts.
+
+const loyaltyPointsDelta = meter.createCounter('streamtool_loyalty_points_delta_total', {
+  description:
+    'Sum of loyalty point balance changes, labeled by platform/reason/direction (earn vs spend)',
+});
+
+/** Call from repo/loyalty.ts's adjustLoyaltyBalance/transferLoyaltyPoints/redeemStoreItem/
+ * addSongRequest — anywhere a ledger row is written, since loyaltyLedger.delta is already the
+ * signed amount every one of those functions computes. */
+export function recordLoyaltyPointsDelta(platform: string, reason: string, delta: number): void {
+  if (delta === 0) return;
+  loyaltyPointsDelta.add(Math.abs(delta), {
+    platform,
+    reason,
+    direction: delta > 0 ? 'earn' : 'spend',
+  });
+}
+
+const redemptionsTotal = meter.createCounter('streamtool_redemptions_total', {
+  description: 'Redemption store items successfully redeemed, labeled by item name',
+});
+
+export function recordRedemption(itemName: string): void {
+  redemptionsTotal.add(1, { item: itemName });
+}
+
+const songRequestsTotal = meter.createCounter('streamtool_song_requests_total', {
+  description: 'Song requests successfully queued, labeled by platform',
+});
+
+export function recordSongRequest(platform: string): void {
+  songRequestsTotal.add(1, { platform });
+}
+
+const raffleEntriesTotal = meter.createCounter('streamtool_raffle_entries_total', {
+  description: 'Raffle entries recorded, labeled by platform',
+});
+
+export function recordRaffleEntry(platform: string): void {
+  raffleEntriesTotal.add(1, { platform });
+}
+
+const raffleWinnersTotal = meter.createCounter('streamtool_raffle_winners_total', {
+  description: 'Raffle winners drawn, labeled by raffle name',
+});
+
+export function recordRaffleWinners(raffleName: string, count: number): void {
+  if (count <= 0) return;
+  raffleWinnersTotal.add(count, { raffle: raffleName });
+}
+
+const pollVotesTotal = meter.createCounter('streamtool_poll_votes_total', {
+  description: 'Poll votes cast, labeled by platform',
+});
+
+export function recordPollVote(platform: string): void {
+  pollVotesTotal.add(1, { platform });
+}
+
+const automodActionsTotal = meter.createCounter('streamtool_automod_actions_total', {
+  description: 'Automod rule trips, labeled by rule name and action taken (warn/delete/timeout)',
+});
+
+export function recordAutomodAction(ruleName: string, action: string): void {
+  automodActionsTotal.add(1, { rule: ruleName, action });
+}
+
+const clipsCreatedTotal = meter.createCounter('streamtool_clips_created_total', {
+  description: 'Clip uploads created, labeled by orientation',
+});
+
+export function recordClipCreated(orientation: string): void {
+  clipsCreatedTotal.add(1, { orientation });
+}

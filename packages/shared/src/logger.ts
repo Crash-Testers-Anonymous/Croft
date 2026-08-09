@@ -24,6 +24,36 @@
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+/** Ascending severity — used to compare against the configured minimum level. */
+const LEVEL_SEVERITY: Record<LogLevel, number> = {
+  debug: 10,
+  info: 20,
+  warn: 30,
+  error: 40,
+};
+
+/**
+ * Minimum level a service actually emits, read once from `LOG_LEVEL` (case-insensitive) at
+ * module load. Anything below this threshold is dropped before it's even JSON-stringified —
+ * this is what lets an operator flip a single install to `debug` (see .env.example) without
+ * touching code, and flip it back to `info`/`warn` once they're done chasing an issue.
+ *
+ * Falls back to `debug` when `NODE_ENV=development` (so local dev sees everything by default),
+ * `info` otherwise — matching the review's "debug in dev, info in prod" guidance from
+ * docs/observability.md.
+ */
+function resolveMinLevel(): LogLevel {
+  const raw = process.env.LOG_LEVEL?.toLowerCase().trim();
+  if (raw === 'debug' || raw === 'info' || raw === 'warn' || raw === 'error') return raw;
+  return process.env.NODE_ENV === 'development' ? 'debug' : 'info';
+}
+
+const minLevel = resolveMinLevel();
+
+function isEnabled(level: LogLevel): boolean {
+  return LEVEL_SEVERITY[level] >= LEVEL_SEVERITY[minLevel];
+}
+
 /**
  * Field names that must never appear in a logged payload's value verbatim.
  * Deliberately a flat, case-insensitive substring/exact-name check, not a
@@ -61,6 +91,53 @@ function redact(value: unknown, depth = 0): unknown {
     out[key] = SENSITIVE_FIELD_NAMES.has(normalized) ? REDACTED : redact(val, depth + 1);
   }
   return out;
+}
+
+/** Maps this logger's levels to OTel's standard severity numbers (api-logs' SeverityNumber enum
+ * mirrors the OTel log data model: DEBUG=5, INFO=9, WARN=13, ERROR=17). Hand-mapped instead of
+ * importing the enum here so this module stays import-light — see emitOtelLogRecord below for
+ * where the real (dynamically-loaded, no-op-until-registered) logger lives. */
+const OTEL_SEVERITY_NUMBER: Record<LogLevel, number> = {
+  debug: 5,
+  info: 9,
+  warn: 13,
+  error: 17,
+};
+
+/**
+ * Bridges every log line into OTel's Logs API (see otel.ts, which is the only thing that ever
+ * registers a real LoggerProvider — this is a dynamic `import()`, so an operator who never sets
+ * OTEL_ENABLED=true never pays for loading `@opentelemetry/api-logs` at all, matching otel.ts's
+ * own "genuinely not loaded, not just inert" contract). Lazily cached after first successful
+ * import; if the import fails (module not installed, e.g. an environment that stripped
+ * devDependencies) this silently no-ops rather than breaking logging itself.
+ */
+let otelLoggerPromise: Promise<import('@opentelemetry/api-logs').Logger | null> | null = null;
+
+function getOtelLogger() {
+  if (!otelLoggerPromise) {
+    otelLoggerPromise = import('@opentelemetry/api-logs')
+      .then(({ logs }) => logs.getLogger('@streamtool/shared'))
+      .catch(() => null);
+  }
+  return otelLoggerPromise;
+}
+
+function emitOtelLogRecord(record: LogRecord): void {
+  // Fire-and-forget — logging must never block or throw on the OTel path. Before initOtel()
+  // registers a real LoggerProvider, logs.getLogger() returns a no-op Logger (see
+  // @opentelemetry/api-logs' NoopLogger), so this is a cheap no-op for every operator who hasn't
+  // opted into OTEL_ENABLED=true.
+  void getOtelLogger().then((otelLogger) => {
+    if (!otelLogger) return;
+    const { timestamp, level, service, message, ...attributes } = record;
+    otelLogger.emit({
+      severityNumber: OTEL_SEVERITY_NUMBER[level],
+      severityText: level,
+      body: message,
+      attributes: { service, ...attributes },
+    });
+  });
 }
 
 /** Fields the review calls out explicitly (service name, event ID, request ID, action ID, error)
@@ -108,6 +185,10 @@ export interface Logger {
 }
 
 function write(service: string, level: LogLevel, message: string, fields: LogFields | undefined) {
+  // Below the configured LOG_LEVEL threshold — dropped before formatting/redaction, not just
+  // before the write, so a debug-heavy call site costs nothing at info/warn/error thresholds.
+  if (!isEnabled(level)) return;
+
   const record: LogRecord = {
     timestamp: new Date().toISOString(),
     level,
@@ -128,6 +209,11 @@ function write(service: string, level: LogLevel, message: string, fields: LogFie
   } else {
     process.stdout.write(`${line}\n`);
   }
+
+  // OTLP log export (Loki, via otel.ts) — no-op until initOtel() registers a real LoggerProvider,
+  // same safe-by-default pattern as metrics.ts's meter calls. Emitting the already-redacted
+  // `record` means secrets never reach the OTel pipeline either.
+  emitOtelLogRecord(record);
 }
 
 function mergeFields(base: LogFields, extra?: LogFields): LogFields {
