@@ -165,7 +165,10 @@ steps:
       - event: [push, manual]
         branch: main
     commands:
-      - cd packages/dashboard && npx tsc --noEmit
+      # `tsc --noEmit` prints nothing at all on success — an empty log reads as "did this even
+      # run?" as much as it reads as "passed." Bookend it so success is as visible as failure.
+      - echo '→ typechecking packages/dashboard...'
+      - cd packages/dashboard && npx tsc --noEmit && echo '✓ dashboard typecheck passed, 0 errors'
 
   # Smoke-level Playwright e2e — see docs/ci-e2e-testing.md for the scoping decisions and
   # playwright.config.ts's own doc comment. Deliberately avoids the docker-in-docker question that
@@ -205,20 +208,33 @@ steps:
       - export SERVICE_TOKEN=$(openssl rand -hex 32)
       - export CORE_WS_TOKEN=$(openssl rand -hex 32)
       - export DASHBOARD_SESSION_SECRET=$(openssl rand -hex 32)
+      - echo '→ starting core (migrations run automatically on boot)...'
       - PORT=4000 node packages/core/dist/index.js > /tmp/core.log 2>&1 &
       - >-
         for i in $(seq 1 60); do
-        node -e "require('http').get('http://localhost:4000/ready',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))" && break;
+        node -e "require('http').get('http://localhost:4000/ready',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))" && { echo "✓ core ready after ${i}s"; break; };
+        if [ "$i" = "60" ]; then echo '✗ core never became ready — dumping core.log:'; cat /tmp/core.log; exit 1; fi;
         sleep 1;
         done
+      - echo '→ starting dashboard (next start)...'
       - (cd packages/dashboard && npx next start -p 3000 > /tmp/dashboard.log 2>&1 &)
       - >-
         for i in $(seq 1 60); do
-        node -e "require('http').get('http://localhost:3000/api/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))" && break;
+        node -e "require('http').get('http://localhost:3000/api/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))" && { echo "✓ dashboard ready after ${i}s"; break; };
+        if [ "$i" = "60" ]; then echo '✗ dashboard never became ready — dumping dashboard.log:'; cat /tmp/dashboard.log; exit 1; fi;
         sleep 1;
         done
+      - echo '→ running playwright...'
       - npx playwright test || (echo '--- core.log ---'; cat /tmp/core.log; echo '--- dashboard.log ---'; cat /tmp/dashboard.log; exit 1)
 
+  # `--skip-dirs coverage`: both trivy steps below run concurrently with `test-coverage` (both
+  # depend only on `build`, no ordering between them) — caught live in CI, `trivy fs`'s directory
+  # walk can race v8's coverage provider creating/deleting its own coverage/.tmp/coverage-*.json
+  # scratch files, hitting "stale file handle" or "no such file or directory" mid-scan and FATAL
+  # error-ing the whole step. coverage/ was never meant to be scanned anyway (it's build/test
+  # output, same category as the node_modules/dist skips already here) — excluding it removes the
+  # race entirely rather than trying to sequence two steps this file deliberately runs in parallel.
+  #
   # H5 in the engineering review's "should fix" list: "make Trivy a gate for CRITICAL." Split into
   # two steps rather than one: `trivy-scan` below is now a REAL gate (--exit-code 1) but scoped to
   # CRITICAL only — verified clean first (`trivy fs --scanners secret,misconfig` against this repo
@@ -246,6 +262,7 @@ steps:
         --exit-code 1
         --skip-dirs node_modules
         --skip-dirs dist
+        --skip-dirs coverage
         .
 
   - name: trivy-scan-advisory
@@ -263,6 +280,7 @@ steps:
         --exit-code 0
         --skip-dirs node_modules
         --skip-dirs dist
+        --skip-dirs coverage
         .
 
   # H5 in the engineering review: no dependency-vulnerability gate existed at all (Trivy's `fs`
@@ -279,7 +297,7 @@ steps:
       - event: [push, manual]
         branch: main
     commands:
-      - npm audit --audit-level=high --omit=dev
+      - npm audit --audit-level=high --omit=dev && echo '✓ npm audit passed — no high+ severity findings'
 
   # Waits on `build` — TypeScript analysis is type-aware and needs
   # node_modules actually installed to resolve types correctly.

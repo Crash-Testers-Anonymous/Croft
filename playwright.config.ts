@@ -14,7 +14,10 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   workers: 1,
-  reporter: process.env.CI ? 'dot' : 'list',
+  // 'list' unconditionally — 'dot' (the common CI default) prints one character per test and
+  // nothing else, which reads as "did anything even run?" in a Woodpecker step log. 'list' prints
+  // every test's full name and pass/fail as it runs, same as running locally.
+  reporter: 'list',
   timeout: 30_000,
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000',
