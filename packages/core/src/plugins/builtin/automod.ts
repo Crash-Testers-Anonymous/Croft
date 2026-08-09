@@ -11,8 +11,8 @@
  *                       command.manage.ts), lets a streamer manage rules entirely from chat as an
  *                       alternative to the dashboard's Auto-Moderation page.
  *
- * Design per the 2026-08-06 Q&A (recovered into STREAMER_FEATURE_BACKLOG.md's D3 entry
- * 2026-08-07): rule-based at launch (word/symbol-spam/color-spam), per-rule action, tier-based
+ * Design per the 2026-08-06 Q&A: rule-based at launch (word/symbol-spam/color-spam), per-rule
+ * action, tier-based
  * exemption (not just mod/broadcaster), dual config surface (dashboard + chat commands, the
  * latter mod-only). The AI-assisted evasion-detection half of D3 already existed before this
  * work (packages/ai/src/moderation.ts's runModerationAssist, default-off per-persona
