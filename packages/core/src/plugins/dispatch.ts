@@ -1,10 +1,9 @@
 /**
  * Dispatch-only action steps: core never talks to Twitch/YouTube/Discord/
  * OBS/etc APIs directly — it publishes an OutboundCommand and the owning
- * connector/integration service (once that phase is built) picks it up and
- * makes the actual API call. Until those services exist, the command still
- * publishes cleanly; nothing is listening yet, which is expected and not a
- * bug — see each step's target service in AGENT_PROMPTS.md.
+ * connector/integration service picks it up and makes the actual API call.
+ * The target service for each step is declared in
+ * `packages/core/src/plugins/builtin/platform-targets.ts`.
  */
 import type { ActionStep, ActionStepContext, Platform } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
@@ -52,6 +51,18 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
     type: 'osc.send',
     target: 'integrations',
     description: 'Send an OSC message to a configured target',
+  },
+  {
+    type: 'liveprofessor.command',
+    target: 'integrations',
+    description:
+      'Audioström LiveProfessor command — global snapshot/view set/cue recall, selected-plugin bypass',
+  },
+  {
+    type: 'x32.command',
+    target: 'integrations',
+    description:
+      'Behringer/Midas X32 command (payload.mixer selects which configured console) — channel/main mute/fader, scene/cue/snippet recall',
   },
   {
     type: 'discord.send',

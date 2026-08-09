@@ -202,6 +202,31 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     ],
   },
   {
+    name: 'liveprofessor',
+    label: 'LiveProfessor',
+    hint: 'Outbound OSC control (global snapshot/view set/cue recall, selected-plugin bypass). Add an OSC controller in LiveProfessor itself (Options → Hardware Controllers → add new → OSC) and set its "Input Port" to match the port below — LiveProfessor has no fixed default port, this has to be paired manually.',
+    helpUrl: 'https://intercom.help/audiostrom/en/articles/8318618-global-osc-commands',
+    helpLabel: 'LiveProfessor OSC command reference',
+    fields: [
+      { key: 'host', label: 'Host', type: 'text', placeholder: '127.0.0.1' },
+      { key: 'port', label: "Port (LiveProfessor's configured Input Port)", type: 'number' },
+    ],
+  },
+  {
+    name: 'x32',
+    label: 'X32 / M32',
+    hint: "Outbound OSC control (channel/main mute/fader, scene/cue/snippet recall) for up to two consoles at once — e.g. a front-of-house desk and a separate stream-mix desk. Port defaults to 10023, the X32/M32's fixed OSC port, if left blank per mixer.",
+    fields: [
+      {
+        key: 'mixers',
+        label: 'Mixers',
+        type: 'json',
+        placeholder:
+          '[{"name":"fob","host":"192.168.1.50","port":10023},{"name":"stream","host":"192.168.1.51","port":10023}]',
+      },
+    ],
+  },
+  {
     name: 'midi',
     label: 'MIDI',
     fields: [{ key: 'inputPortName', label: 'Input Port Name', type: 'text' }],
