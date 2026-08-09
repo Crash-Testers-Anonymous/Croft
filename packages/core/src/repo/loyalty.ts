@@ -13,11 +13,7 @@ import {
   redemptionStoreItems,
   songRequests,
 } from '@streamtool/db';
-import {
-  recordLoyaltyPointsDelta,
-  recordRedemption,
-  recordSongRequest,
-} from '@streamtool/shared';
+import { recordLoyaltyPointsDelta, recordRedemption, recordSongRequest } from '@streamtool/shared';
 import { and, asc, desc, eq, ilike, sql } from 'drizzle-orm';
 
 export async function getLoyaltyBalance(

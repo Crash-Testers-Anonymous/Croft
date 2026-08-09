@@ -20,10 +20,7 @@ export function FaroInit() {
     let disposed = false;
     void (async () => {
       const [{ initializeFaro, getWebInstrumentations }, { TracingInstrumentation }] =
-        await Promise.all([
-          import('@grafana/faro-web-sdk'),
-          import('@grafana/faro-web-tracing'),
-        ]);
+        await Promise.all([import('@grafana/faro-web-sdk'), import('@grafana/faro-web-tracing')]);
       if (disposed) return;
 
       initializeFaro({

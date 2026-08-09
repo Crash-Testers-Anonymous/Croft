@@ -1,6 +1,11 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { createLogger, initOtel, initPyroscope, registerGracefulShutdown } from '@streamtool/shared';
+import {
+  createLogger,
+  initOtel,
+  initPyroscope,
+  registerGracefulShutdown,
+} from '@streamtool/shared';
 import { ApiClient } from '@twurple/api';
 import { TwitchConnector } from './connector.js';
 import { createHttpApp, type HttpDeps } from './http.js';

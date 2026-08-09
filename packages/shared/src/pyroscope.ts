@@ -37,7 +37,9 @@ export async function initPyroscope(serviceName: string): Promise<void> {
     basicAuthUser: process.env.PYROSCOPE_BASIC_AUTH_USER,
     basicAuthPassword: process.env.PYROSCOPE_BASIC_AUTH_PASSWORD,
     tags: {
-      environment: process.env.OTEL_RESOURCE_ATTRIBUTES?.match(/deployment\.environment=([^,]+)/)?.[1] ?? 'unknown',
+      environment:
+        process.env.OTEL_RESOURCE_ATTRIBUTES?.match(/deployment\.environment=([^,]+)/)?.[1] ??
+        'unknown',
     },
   });
 
