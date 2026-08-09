@@ -33,10 +33,12 @@ export default async function CountersPage() {
           <code>counter.increment</code>/<code>counter.decrement</code>/<code>counter.reset</code>{' '}
           action steps to a chat command on the Actions page to let chat (or you) move the number;
           add a <a href="/overlays">counter overlay</a> browser source with{' '}
-          <code>?id=&lt;counter id&gt;</code> in its URL to show it on stream. A counter with "reset
-          per game" on keeps a separate running total for each Twitch category — switching games
-          starts a fresh count instead of carrying the old one over (YouTube/TikTok have no
-          game/category signal, so those always fall back to one running total).
+          <code>?id=&lt;counter id&gt;</code> in its URL to show it on stream. A counter with "track
+          separately per game" on keeps its own running total per Twitch category — switching to a
+          game you haven't used this counter on yet starts that game at 0, but switching back to a
+          game you've already counted on picks its total back up right where you left it; nothing is
+          ever deleted (YouTube/TikTok have no game/category signal, so those always fall back to
+          one running total regardless of this setting).
         </p>
 
         {error ? (
@@ -59,7 +61,8 @@ export default async function CountersPage() {
               </div>
               <div className="field" style={{ justifyContent: 'flex-end' }}>
                 <label htmlFor="f2_Reset">
-                  <input id="f2_Reset" name="resetOnGameChange" type="checkbox" /> Reset per game
+                  <input id="f2_Reset" name="resetOnGameChange" type="checkbox" /> Track separately
+                  per game
                 </label>
               </div>
             </div>
@@ -91,7 +94,7 @@ export default async function CountersPage() {
                       <b>{c.name}</b>
                     </td>
                     <td className="num mono">{c.value}</td>
-                    <td className="mono">{c.resetOnGameChange ? 'per game' : 'global'}</td>
+                    <td className="mono">{c.resetOnGameChange ? 'per-game' : 'global'}</td>
                     <td>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                         <ActionForm action={adjustCounter.bind(null, c.id, 1)}>

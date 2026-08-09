@@ -1,0 +1,143 @@
+/**
+ * obs.ts's connection lifecycle and error surfacing — the actual scene/stream event mapping isn't
+ * covered here (it's a straight passthrough of obs-websocket-js's own typed events), the focus is
+ * isConnected()/lastError() staying accurate through connect failures, successful connects, and
+ * drops, since those two are what the Dashboard's Integrations page now renders directly (a wrong
+ * value there is a silent, hard-to-diagnose "OBS just doesn't connect" support burden).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IntegrationDeps } from '../types.js';
+
+type Handler = (...args: unknown[]) => void;
+
+class FakeOBSWebSocket {
+  static instances: FakeOBSWebSocket[] = [];
+  listeners = new Map<string, Handler[]>();
+  connectMock = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+  disconnectMock = vi.fn().mockResolvedValue(undefined);
+  callMock = vi.fn();
+
+  constructor() {
+    FakeOBSWebSocket.instances.push(this);
+  }
+
+  connect(...args: unknown[]) {
+    return this.connectMock(...args);
+  }
+
+  disconnect() {
+    return this.disconnectMock();
+  }
+
+  call(...args: unknown[]) {
+    return this.callMock(...args);
+  }
+
+  on(event: string, cb: Handler) {
+    const list = this.listeners.get(event) ?? [];
+    list.push(cb);
+    this.listeners.set(event, list);
+  }
+
+  emit(event: string, ...args: unknown[]) {
+    for (const cb of this.listeners.get(event) ?? []) cb(...args);
+  }
+}
+
+vi.mock('obs-websocket-js', () => ({ default: FakeOBSWebSocket }));
+
+const { obsModule } = await import('./obs.js');
+
+function deps(config: Record<string, unknown>): IntegrationDeps {
+  return {
+    db: {} as IntegrationDeps['db'],
+    config,
+    publish: vi.fn().mockResolvedValue(undefined),
+    redis: {} as IntegrationDeps['redis'],
+  };
+}
+
+function latestSocket(): FakeOBSWebSocket {
+  const socket = FakeOBSWebSocket.instances.at(-1);
+  if (!socket) throw new Error('no FakeOBSWebSocket instance was constructed');
+  return socket;
+}
+
+beforeEach(() => {
+  FakeOBSWebSocket.instances = [];
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('obs integration', () => {
+  it('reports disconnected with no error before enable()', () => {
+    const instance = obsModule.create(deps({ url: 'ws://localhost:4455' }));
+    expect(instance.isConnected()).toBe(false);
+    expect(instance.lastError?.()).toBeNull();
+  });
+
+  it('sets lastError to "no URL configured" when enabled with no url', async () => {
+    const instance = obsModule.create(deps({}));
+    await instance.enable({});
+    expect(instance.isConnected()).toBe(false);
+    expect(instance.lastError?.()).toBe('no URL configured');
+  });
+
+  it('becomes connected and clears lastError on a successful connect', async () => {
+    const instance = obsModule.create(deps({ url: 'ws://localhost:4455', password: 'shh' }));
+    const socket = latestSocket();
+    socket.connectMock.mockResolvedValue(undefined);
+    await instance.enable({});
+    await vi.waitFor(() => expect(instance.isConnected()).toBe(true));
+    expect(instance.lastError?.()).toBeNull();
+    expect(socket.connectMock).toHaveBeenCalledWith('ws://localhost:4455', 'shh');
+    await instance.disable();
+  });
+
+  it('surfaces the real error message when the connect attempt fails', async () => {
+    const instance = obsModule.create(deps({ url: 'ws://localhost:4455' }));
+    const socket = latestSocket();
+    socket.connectMock.mockRejectedValue(new Error('ECONNREFUSED 127.0.0.1:4455'));
+    await instance.enable({});
+    await vi.waitFor(() => expect(instance.lastError?.()).not.toBeNull());
+    expect(instance.isConnected()).toBe(false);
+    expect(instance.lastError?.()).toBe('ECONNREFUSED 127.0.0.1:4455');
+    await instance.disable();
+  });
+
+  it('falls back to a generic message when the connect error has an empty message', async () => {
+    const instance = obsModule.create(deps({ url: 'ws://localhost:4455' }));
+    const socket = latestSocket();
+    socket.connectMock.mockRejectedValue(new Error(''));
+    await instance.enable({});
+    await vi.waitFor(() => expect(instance.lastError?.()).not.toBeNull());
+    expect(instance.lastError?.()).toBe('connection failed (no further detail from OBS)');
+    await instance.disable();
+  });
+
+  it('flips to disconnected with the drop reason when ConnectionClosed fires', async () => {
+    const instance = obsModule.create(deps({ url: 'ws://localhost:4455' }));
+    const socket = latestSocket();
+    socket.connectMock.mockResolvedValue(undefined);
+    await instance.enable({});
+    await vi.waitFor(() => expect(instance.isConnected()).toBe(true));
+
+    socket.emit('ConnectionClosed', new Error('authentication failed'));
+
+    expect(instance.isConnected()).toBe(false);
+    expect(instance.lastError?.()).toBe('authentication failed');
+    await instance.disable();
+  });
+
+  it('never leaks a connected-state lastError — only reports a reason while disconnected', async () => {
+    const instance = obsModule.create(deps({ url: 'ws://localhost:4455' }));
+    const socket = latestSocket();
+    socket.connectMock.mockResolvedValue(undefined);
+    await instance.enable({});
+    await vi.waitFor(() => expect(instance.isConnected()).toBe(true));
+    expect(instance.lastError?.()).toBeNull();
+    await instance.disable();
+  });
+});
