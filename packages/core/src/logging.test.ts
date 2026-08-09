@@ -3,6 +3,7 @@ import type { StreamEvent } from '@streamtool/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { _resetSessionCacheForTests, logInboundEvent } from './logging.js';
 import * as repo from './repo.js';
+import * as batcher from './write-batcher.js';
 
 function makeEvent(overrides: Partial<StreamEvent> = {}): StreamEvent {
   return {
@@ -37,26 +38,27 @@ describe('logInboundEvent — chat message writer (opt-in)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     _resetSessionCacheForTests();
+    batcher._resetWriteBatcherForTests();
   });
 
   it('does NOT write a chat message when chatLoggingEnabled is false', async () => {
     mockSettings({ chatLoggingEnabled: false });
-    const insertSpy = vi.spyOn(repo, 'insertChatMessage').mockResolvedValue(undefined);
+    const bufferSpy = vi.spyOn(batcher, 'bufferChatMessage');
     vi.spyOn(repo, 'getOpenSessionId').mockResolvedValue(null);
 
     await logInboundEvent(makeEvent({ type: 'chat.message' }), fakeDb);
 
-    expect(insertSpy).not.toHaveBeenCalled();
+    expect(bufferSpy).not.toHaveBeenCalled();
   });
 
-  it('writes a chat message when chatLoggingEnabled is true', async () => {
+  it('buffers a chat message (H3: batched, not a direct per-message INSERT) when chatLoggingEnabled is true', async () => {
     mockSettings({ chatLoggingEnabled: true });
-    const insertSpy = vi.spyOn(repo, 'insertChatMessage').mockResolvedValue(undefined);
+    const bufferSpy = vi.spyOn(batcher, 'bufferChatMessage');
     vi.spyOn(repo, 'getOpenSessionId').mockResolvedValue(42);
 
     await logInboundEvent(makeEvent({ type: 'chat.message', data: { text: 'hi there' } }), fakeDb);
 
-    expect(insertSpy).toHaveBeenCalledWith(fakeDb, {
+    expect(bufferSpy).toHaveBeenCalledWith({
       platform: 'twitch',
       sessionId: 42,
       userId: 'u1',
@@ -66,9 +68,9 @@ describe('logInboundEvent — chat message writer (opt-in)', () => {
     });
   });
 
-  it('also logs chat.command when enabled, extracting content from the right data field', async () => {
+  it('also buffers chat.command when enabled, extracting content from the right data field', async () => {
     mockSettings({ chatLoggingEnabled: true });
-    const insertSpy = vi.spyOn(repo, 'insertChatMessage').mockResolvedValue(undefined);
+    const bufferSpy = vi.spyOn(batcher, 'bufferChatMessage');
     vi.spyOn(repo, 'getOpenSessionId').mockResolvedValue(null);
 
     await logInboundEvent(
@@ -76,25 +78,23 @@ describe('logInboundEvent — chat message writer (opt-in)', () => {
       fakeDb,
     );
 
-    expect(insertSpy).toHaveBeenCalledWith(
-      fakeDb,
+    expect(bufferSpy).toHaveBeenCalledWith(
       expect.objectContaining({ content: '!hello', sessionId: null }),
     );
   });
 
-  it('never writes to the events table for chat.message/chat.command, even with eventLoggingEnabled', async () => {
+  it('never buffers an events-table row for chat.message/chat.command, even with eventLoggingEnabled', async () => {
     mockSettings({ chatLoggingEnabled: false, eventLoggingEnabled: true });
-    const insertEventSpy = vi.spyOn(repo, 'insertEventLog').mockResolvedValue(undefined);
+    const bufferEventSpy = vi.spyOn(batcher, 'bufferEventLog');
 
     await logInboundEvent(makeEvent({ type: 'chat.message' }), fakeDb);
 
-    expect(insertEventSpy).not.toHaveBeenCalled();
+    expect(bufferEventSpy).not.toHaveBeenCalled();
   });
 
-  it('does not throw, and logs an error, if the DB write fails', async () => {
+  it('does not throw, and logs an error, if resolving the open session id fails', async () => {
     mockSettings({ chatLoggingEnabled: true });
-    vi.spyOn(repo, 'getOpenSessionId').mockResolvedValue(null);
-    vi.spyOn(repo, 'insertChatMessage').mockRejectedValue(new Error('db unavailable'));
+    vi.spyOn(repo, 'getOpenSessionId').mockRejectedValue(new Error('db unavailable'));
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
     await expect(
@@ -108,11 +108,12 @@ describe('logInboundEvent — event writer (opt-in)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     _resetSessionCacheForTests();
+    batcher._resetWriteBatcherForTests();
   });
 
   it('does NOT write to events when eventLoggingEnabled is false', async () => {
     mockSettings({ eventLoggingEnabled: false });
-    const insertSpy = vi.spyOn(repo, 'insertEventLog').mockResolvedValue(undefined);
+    const bufferSpy = vi.spyOn(batcher, 'bufferEventLog');
 
     await logInboundEvent(
       makeEvent({
@@ -123,12 +124,12 @@ describe('logInboundEvent — event writer (opt-in)', () => {
       fakeDb,
     );
 
-    expect(insertSpy).not.toHaveBeenCalled();
+    expect(bufferSpy).not.toHaveBeenCalled();
   });
 
-  it('writes a loggable event type to events when eventLoggingEnabled is true', async () => {
+  it('buffers a loggable event type to events when eventLoggingEnabled is true', async () => {
     mockSettings({ eventLoggingEnabled: true });
-    const insertSpy = vi.spyOn(repo, 'insertEventLog').mockResolvedValue(undefined);
+    const bufferSpy = vi.spyOn(batcher, 'bufferEventLog');
 
     await logInboundEvent(
       makeEvent({
@@ -140,7 +141,7 @@ describe('logInboundEvent — event writer (opt-in)', () => {
       fakeDb,
     );
 
-    expect(insertSpy).toHaveBeenCalledWith(fakeDb, {
+    expect(bufferSpy).toHaveBeenCalledWith({
       platform: 'twitch',
       type: 'cheer',
       sourceUserId: 'u3',
@@ -151,13 +152,13 @@ describe('logInboundEvent — event writer (opt-in)', () => {
 
   it('does not write high-frequency/non-loggable event types even when eventLoggingEnabled is true', async () => {
     mockSettings({ eventLoggingEnabled: true });
-    const insertSpy = vi.spyOn(repo, 'insertEventLog').mockResolvedValue(undefined);
+    const bufferSpy = vi.spyOn(batcher, 'bufferEventLog');
     vi.spyOn(repo, 'bumpSessionPeakViewers').mockResolvedValue(undefined);
 
     await logInboundEvent(makeEvent({ type: 'viewer.count', data: { viewerCount: 12 } }), fakeDb);
     await logInboundEvent(makeEvent({ type: 'watchtime.tick', data: {} }), fakeDb);
 
-    expect(insertSpy).not.toHaveBeenCalled();
+    expect(bufferSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -165,6 +166,7 @@ describe('logInboundEvent — stream session lifecycle', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     _resetSessionCacheForTests();
+    batcher._resetWriteBatcherForTests();
   });
 
   it('opens a stream session on stream.online regardless of the logging opt-in', async () => {
@@ -203,7 +205,7 @@ describe('logInboundEvent — stream session lifecycle', () => {
     mockSettings({ chatLoggingEnabled: true });
     vi.spyOn(repo, 'startStreamSession').mockResolvedValue(55);
     const getOpenSpy = vi.spyOn(repo, 'getOpenSessionId').mockResolvedValue(null);
-    const insertChatSpy = vi.spyOn(repo, 'insertChatMessage').mockResolvedValue(undefined);
+    const bufferSpy = vi.spyOn(batcher, 'bufferChatMessage');
 
     await logInboundEvent(makeEvent({ type: 'stream.online', platform: 'twitch' }), fakeDb);
     await logInboundEvent(
@@ -212,7 +214,7 @@ describe('logInboundEvent — stream session lifecycle', () => {
     );
 
     expect(getOpenSpy).not.toHaveBeenCalled();
-    expect(insertChatSpy).toHaveBeenCalledWith(fakeDb, expect.objectContaining({ sessionId: 55 }));
+    expect(bufferSpy).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 55 }));
   });
 });
 
@@ -220,6 +222,7 @@ describe('logInboundEvent — active-viewer presence (watch-time loyalty)', () =
   afterEach(() => {
     vi.restoreAllMocks();
     _resetSessionCacheForTests();
+    batcher._resetWriteBatcherForTests();
   });
 
   it('upserts an active viewer on viewer.join, regardless of the logging opt-in', async () => {
@@ -254,11 +257,10 @@ describe('logInboundEvent — active-viewer presence (watch-time loyalty)', () =
     expect(removeSpy).toHaveBeenCalledWith(fakeDb, 'twitch', 'u9');
   });
 
-  it('touches an active viewer on a chat message — this is what keeps a TikTok viewer (no viewer.leave on that platform) from going stale while they are still around', async () => {
+  it('buffers a presence touch on a chat message — this is what keeps a TikTok viewer (no viewer.leave on that platform) from going stale while they are still around', async () => {
     mockSettings({ chatLoggingEnabled: true });
     vi.spyOn(repo, 'getOpenSessionId').mockResolvedValue(null);
-    vi.spyOn(repo, 'insertChatMessage').mockResolvedValue(undefined);
-    const touchSpy = vi.spyOn(repo, 'touchActiveViewer').mockResolvedValue(undefined);
+    const touchSpy = vi.spyOn(batcher, 'bufferViewerTouch');
 
     await logInboundEvent(
       makeEvent({
@@ -269,12 +271,12 @@ describe('logInboundEvent — active-viewer presence (watch-time loyalty)', () =
       fakeDb,
     );
 
-    expect(touchSpy).toHaveBeenCalledWith(fakeDb, 'tiktok', 'u9');
+    expect(touchSpy).toHaveBeenCalledWith('tiktok', 'u9');
   });
 
-  it('also touches on other presence-carrying event types (gift, follow, like, share, ...)', async () => {
+  it('also buffers a touch on other presence-carrying event types (gift, follow, like, share, ...)', async () => {
     mockSettings();
-    const touchSpy = vi.spyOn(repo, 'touchActiveViewer').mockResolvedValue(undefined);
+    const touchSpy = vi.spyOn(batcher, 'bufferViewerTouch');
 
     for (const type of ['gift', 'follow', 'like', 'share', 'subscribe'] as const) {
       await logInboundEvent(makeEvent({ type, platform: 'tiktok' }), fakeDb);
@@ -285,7 +287,7 @@ describe('logInboundEvent — active-viewer presence (watch-time loyalty)', () =
 
   it('does not touch/upsert/remove for event types that carry no presence signal', async () => {
     mockSettings();
-    const touchSpy = vi.spyOn(repo, 'touchActiveViewer').mockResolvedValue(undefined);
+    const touchSpy = vi.spyOn(batcher, 'bufferViewerTouch');
     vi.spyOn(repo, 'bumpSessionPeakViewers').mockResolvedValue(undefined);
 
     await logInboundEvent(makeEvent({ type: 'viewer.count', data: { viewerCount: 12 } }), fakeDb);

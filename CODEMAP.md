@@ -45,11 +45,12 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
 | `twitch` | 4001 | EventSub, chat, moderation, predictions/polls/hype train | No |
 | `youtube` | 4002 | Live Chat API polling, superchats, memberships, timed bans | No |
 | `tiktok` | 4003 | tiktok-live-connector wrapper (gifts, likes, shares) | No |
-| `integrations` | 4004 | StreamElements, Pulsoid, Ko-fi, Patreon, PayPal, Throne, OBS WS, VTube Studio, OSC, MIDI, Discord, DonorDrive (also covers Extra Life/St Jude PLAY Live), CrowdControl, TITS, Voicemod, Minecraft (RCON), Kick (⚠️ best-effort/unverified), generic WS/HTTP-poll | No |
+| `integrations` | 4004 | StreamElements, Pulsoid, Ko-fi, Patreon, PayPal, Throne, OBS WS, VTube Studio, OSC, MIDI, Discord, DonorDrive (also covers Extra Life/St Jude PLAY Live), CrowdControl, TITS, Voicemod, Minecraft (RCON), generic WS/HTTP-poll | No |
 | `tts` | 4005 | TTS/SFX/media playback queue (Azure, ElevenLabs, Google, Piper engines) | No |
 | `ai` | 4006 | Ollama/OpenAI-compatible persona/commentary/moderation-assist system | No |
 | `overlays` | 4007 | Browser-source overlay WS server + `streamtool.js` (alerts, bingo, raffles/polls, tip cup, counters, clips, credits, game queue, chat-box + chat-box-horizontal) | No |
 | `public-api` | 4008 | Standalone viewer-facing points/leaderboard/song-request API, Twitch OAuth | No |
+| `kick` | 4009 | Kick webhook receiver (chat/follow/subscribe events), outbound chat send, BYO-app OAuth — ⚠️ best-effort/unverified against a live Kick account, see `packages/kick/src/auth.ts` | No |
 | `dashboard` | 3000 | Next.js web UI — talks to `core`'s REST API, owns auth/users/permission levels | UI-side only |
 | `electron-overlay` | — | Optional desktop always-on-top overlay windows. Not containerized, not in docker-compose. | No |
 
@@ -63,7 +64,7 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
   union). Every consumer that pattern-matches on `type` needs updating.
 - **"Add a new platform/integration connector"** → copy the shape of an
   existing one in `packages/integrations/src/integrations/` (simple
-  webhook/poll) or `packages/twitch|youtube|tiktok/src/` (full platform).
+  webhook/poll) or `packages/twitch|youtube|tiktok|kick/src/` (full platform).
   Must implement `PlatformConnector` or `Integration` from
   `packages/shared/src/plugin.ts`.
 - **"Add/change a DB table"** → `packages/db/src/schema.ts`, then
@@ -79,6 +80,13 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
   (`streamtool:events`, consumer group read loop in
   `packages/shared/src/redis-bus.ts`), then `packages/core/src/executor.ts`
   (`handleInboundEvent`) and `packages/core/src/logging.ts`.
+- **"Chat message / event-log row is missing or delayed"** →
+  `packages/core/src/logging.ts` decides whether to log it;
+  `packages/core/src/write-batcher.ts` (H3 — buffers chat_messages/events
+  inserts and active_viewers presence touches, flushed as one multi-row
+  statement every `CORE_WRITE_BATCH_INTERVAL_MS` (default 500ms) instead
+  of per-message) is why it can lag up to that interval behind — not a bug,
+  see that file's own doc comment.
 - **"TTS/SFX not playing"** → `packages/tts/src/queue.ts` (queue logic),
   `packages/tts/src/engines/` (per-provider adapters), `playback.ts`.
 - **"Overlay not updating"** → `packages/overlays/src/ws-server.ts` +

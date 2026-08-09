@@ -35,6 +35,8 @@ export default async function PlatformsPage({
   const twitchBot = accounts?.get('twitch:bot');
   const youtubeStreamer = accounts?.get('youtube:streamer');
   const youtubeBot = accounts?.get('youtube:bot');
+  const kickStreamer = accounts?.get('kick:streamer');
+  const kickBot = accounts?.get('kick:bot');
   const tiktok = accounts?.get('tiktok:streamer');
   const tiktokLive = tiktok?.username ? await fetchTikTokLiveStatus() : null;
 
@@ -332,6 +334,110 @@ export default async function PlatformsPage({
                 <div className="field">
                   <label htmlFor="f7_Client">Client secret</label>
                   <input id="f7_Client" name="clientSecret" type="password" required />
+                </div>
+                <button type="submit" className="btn primary">
+                  Save
+                </button>
+              </ActionForm>
+            </div>
+          </div>
+        </div>
+
+        {/* ---------- Kick ---------- */}
+        <div className="section">
+          <div className="section-head">
+            <h2>Kick</h2>
+          </div>
+          <div className="grid" style={{ marginBottom: 16 }}>
+            <AccountCard
+              title="Streamer"
+              connected={Boolean(kickStreamer?.connectedAt)}
+              username={kickStreamer?.username}
+              connectHref="/api/platforms/kick/connect/start?role=streamer"
+              onDisconnect={disconnectAccount.bind(null, 'kick', 'streamer')}
+              disabledReason={
+                !kickStreamer?.oauthClientId ? 'Save your Kick app below first' : undefined
+              }
+              id={kickStreamer?.id}
+              enabled={kickStreamer?.enabled}
+            />
+            <AccountCard
+              title="Bot account"
+              connected={Boolean(kickBot?.connectedAt)}
+              username={kickBot?.username}
+              connectHref="/api/platforms/kick/connect/start?role=bot"
+              onDisconnect={disconnectAccount.bind(null, 'kick', 'bot')}
+              disabledReason={
+                !kickBot?.oauthClientId ? 'Save the bot OAuth app below first' : undefined
+              }
+              hint="Can use its own Kick Developer app, or the same one as the streamer"
+              id={kickBot?.id}
+              enabled={kickBot?.enabled}
+            />
+          </div>
+          <div className="form-card" style={{ marginBottom: 14 }}>
+            <div className="callout">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+              </svg>
+              <div>
+                <b>Bring your own app.</b> Register one in{' '}
+                <a href="https://kick.com/settings/developer" target="_blank" rel="noreferrer">
+                  Kick&apos;s developer settings
+                </a>
+                , add the redirect URI below, then paste its client ID/secret. Streamer and bot each
+                get their own form, matching YouTube&apos;s per-role app model. Kick support is
+                newer than Twitch/YouTube and hasn&apos;t been verified against a live account —
+                expect to iterate on scopes/endpoints if something doesn&apos;t connect cleanly.
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="f8_Redirect">Redirect URI</label>
+              <input
+                id="f8_Redirect"
+                className="mono"
+                readOnly
+                value={`${origin}/api/platforms/kick/connect/callback`}
+              />
+            </div>
+          </div>
+          <div className="grid">
+            <div className="form-card" style={{ maxWidth: 'none' }}>
+              <div className="label" style={{ marginBottom: 10 }}>
+                Streamer OAuth app
+              </div>
+              <ActionForm action={saveOAuthApp.bind(null, 'kick', 'streamer')}>
+                <div className="field">
+                  <label htmlFor="f9_Client">Client ID</label>
+                  <input id="f9_Client" name="clientId" required placeholder="01hz..." />
+                </div>
+                <div className="field">
+                  <label htmlFor="f10_Client">Client secret</label>
+                  <input id="f10_Client" name="clientSecret" type="password" required />
+                </div>
+                <button type="submit" className="btn primary">
+                  Save
+                </button>
+              </ActionForm>
+            </div>
+            <div className="form-card" style={{ maxWidth: 'none' }}>
+              <div className="label" style={{ marginBottom: 10 }}>
+                Bot OAuth app
+              </div>
+              <ActionForm action={saveOAuthApp.bind(null, 'kick', 'bot')}>
+                <div className="field">
+                  <label htmlFor="f11_Client">Client ID</label>
+                  <input id="f11_Client" name="clientId" required placeholder="01hz..." />
+                </div>
+                <div className="field">
+                  <label htmlFor="f12_Client">Client secret</label>
+                  <input id="f12_Client" name="clientSecret" type="password" required />
                 </div>
                 <button type="submit" className="btn primary">
                   Save

@@ -1,6 +1,7 @@
 import { schema } from '@streamtool/db';
 import { desc } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
+import { LocalTime } from '@/components/LocalTime';
 import { Toggle } from '@/components/Toggle';
 import { toggleRewardItem } from '@/lib/actions-shared';
 import { core } from '@/lib/core';
@@ -190,7 +191,9 @@ export default async function RewardsPage() {
                     <td>{r.username}</td>
                     <td>{nameById.get(r.itemId) ?? `#${r.itemId}`}</td>
                     <td className="mono">{r.platform}</td>
-                    <td className="mono">{new Date(r.redeemedAt).toLocaleString()}</td>
+                    <td className="mono">
+                      <LocalTime value={r.redeemedAt} />
+                    </td>
                     <td>
                       {r.status === 'pending' ? (
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

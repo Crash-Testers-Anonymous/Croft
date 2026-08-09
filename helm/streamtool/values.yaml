@@ -54,6 +54,10 @@ redis:
     storage:
       size: 2Gi
       storageClass: ""
+    # Memory cap (Top 10 #4 in the engineering review) — see redis-statefulset.yaml's own comment
+    # on --maxmemory-policy for why noeviction (not an eviction policy) is correct here, not just
+    # the default. 256mb comfortably covers a single-streamer install.
+    maxmemory: 256mb
   externalUrl: ""
 
 # --- Ollama (AI persona service backend) ---
@@ -154,6 +158,14 @@ services:
       enabled: true
   tiktok:
     port: 4003
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
+  kick:
+    port: 4009
     replicaCount: 1
     resources:
       requests: { cpu: 50m, memory: 96Mi }

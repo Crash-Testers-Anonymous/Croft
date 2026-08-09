@@ -26,6 +26,7 @@ RUN npm run build --workspace @streamtool/shared \
 # which then fails to rebuild its native addon (no python3/make/g++/alsa
 # toolchain in this image, nor should there be — this service doesn't use midi).
 RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/core
+RUN mkdir -p packages/core/node_modules
 
 FROM node:24-alpine AS runtime
 WORKDIR /repo
@@ -38,6 +39,7 @@ COPY --from=build --chown=streamtool:nodejs /repo/package.json ./
 COPY --from=build --chown=streamtool:nodejs /repo/packages/shared ./packages/shared
 COPY --from=build --chown=streamtool:nodejs /repo/packages/db ./packages/db
 COPY --from=build --chown=streamtool:nodejs /repo/packages/core/dist ./packages/core/dist
+COPY --from=build --chown=streamtool:nodejs /repo/packages/core/node_modules ./packages/core/node_modules
 COPY --from=build --chown=streamtool:nodejs /repo/packages/core/package.json ./packages/core/
 
 USER streamtool

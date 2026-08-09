@@ -17,12 +17,12 @@ involuntary disruption (node hardware failure, OOM-kill, crash) — the
 kubelet/control plane just deletes the pod outright in those cases, disruption
 budget or not.
 
-For `core`, `twitch`, `youtube`, `tiktok`, `integrations`, `tts`, `ai`, and
+For `core`, `twitch`, `youtube`, `tiktok`, `kick`, `integrations`, `tts`, `ai`, and
 `overlays`: `services.<name>.replicaCount` defaults to 1, `hpa.core` and
 `hpa.tts` are hard-capped at maxReplicas: 1 (core-hpa.yaml / tts-hpa.yaml fail
 the render otherwise), and `streamtool.guardSingleReplica` fails the render if
-any of the eight is scaled past 1 via replicaCount directly. So today, for
-every one of these eight services, there is EXACTLY one pod, always, by
+any of the nine is scaled past 1 via replicaCount directly. So today, for
+every one of these nine services, there is EXACTLY one pod, always, by
 design (not just by default) — see the "Limitations" section of README.md.
 
 A `minAvailable: 1` PDB against a single-replica pod means the eviction API
@@ -109,6 +109,8 @@ spec:
 {{ include "streamtool.pdb" (merge (dict "service" "youtube" "enabled" .Values.services.youtube.pdb.enabled "minAvailable" 1) .) }}
 ---
 {{ include "streamtool.pdb" (merge (dict "service" "tiktok" "enabled" .Values.services.tiktok.pdb.enabled "minAvailable" 1) .) }}
+---
+{{ include "streamtool.pdb" (merge (dict "service" "kick" "enabled" .Values.services.kick.pdb.enabled "minAvailable" 1) .) }}
 ---
 {{ include "streamtool.pdb" (merge (dict "service" "integrations" "enabled" .Values.services.integrations.pdb.enabled "minAvailable" 1) .) }}
 ---

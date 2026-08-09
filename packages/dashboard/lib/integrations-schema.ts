@@ -177,18 +177,6 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     ],
   },
   {
-    name: 'kick',
-    label: 'Kick',
-    hint: "Best-effort — Kick's public API/webhook details are not fully verifiable from here; confirm event names and signature verification against a live Kick account before relying on this in production.",
-    helpUrl: 'https://docs.kick.com',
-    helpLabel: 'Kick API docs',
-    fields: [
-      { key: 'clientId', label: 'Client ID', type: 'password', secret: true },
-      { key: 'clientSecret', label: 'Client Secret', type: 'password', secret: true },
-      { key: 'webhookSecret', label: 'Webhook Signing Key', type: 'password', secret: true },
-    ],
-  },
-  {
     name: 'osc',
     label: 'OSC',
     hint: 'Bidirectional UDP. Listen address defaults to loopback — widening it accepts unauthenticated OSC from anyone on the network.',

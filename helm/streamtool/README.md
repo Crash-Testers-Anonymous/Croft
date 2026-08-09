@@ -119,6 +119,7 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | redis.externalUrl | string | `""` |  |
 | redis.internal.enabled | bool | `true` |  |
 | redis.internal.image | string | `"redis:7-alpine"` |  |
+| redis.internal.maxmemory | string | `"256mb"` |  |
 | redis.internal.storage.size | string | `"2Gi"` |  |
 | redis.internal.storage.storageClass | string | `""` |  |
 | services.ai.pdb.enabled | bool | `true` |  |
@@ -150,6 +151,13 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | services.integrations.resources.limits.memory | string | `"256Mi"` |  |
 | services.integrations.resources.requests.cpu | string | `"50m"` |  |
 | services.integrations.resources.requests.memory | string | `"96Mi"` |  |
+| services.kick.pdb.enabled | bool | `true` |  |
+| services.kick.port | int | `4009` |  |
+| services.kick.replicaCount | int | `1` |  |
+| services.kick.resources.limits.cpu | string | `"500m"` |  |
+| services.kick.resources.limits.memory | string | `"256Mi"` |  |
+| services.kick.resources.requests.cpu | string | `"50m"` |  |
+| services.kick.resources.requests.memory | string | `"96Mi"` |  |
 | services.overlays.pdb.enabled | bool | `true` |  |
 | services.overlays.port | int | `4007` |  |
 | services.overlays.replicaCount | int | `1` |  |

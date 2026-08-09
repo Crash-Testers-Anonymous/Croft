@@ -1,3 +1,4 @@
+import { LocalTime } from '@/components/LocalTime';
 import { core } from '@/lib/core';
 
 interface RaffleEntry {
@@ -128,9 +129,7 @@ export default async function RafflePollHistoryPage() {
                           ? r.winners.map((w) => w.displayName ?? w.username).join(', ')
                           : 'no entries'}
                     </td>
-                    <td className="mono">
-                      {r.endedAt ? new Date(r.endedAt).toLocaleString() : '—'}
-                    </td>
+                    <td className="mono">{r.endedAt ? <LocalTime value={r.endedAt} /> : '—'}</td>
                   </tr>
                 ))}
                 {closedRaffles.length === 0 && !error ? (
@@ -184,9 +183,7 @@ export default async function RafflePollHistoryPage() {
                             ? `${winnerIndex + 1}. ${p.options[winnerIndex]}`
                             : 'no votes'}
                       </td>
-                      <td className="mono">
-                        {p.endedAt ? new Date(p.endedAt).toLocaleString() : '—'}
-                      </td>
+                      <td className="mono">{p.endedAt ? <LocalTime value={p.endedAt} /> : '—'}</td>
                     </tr>
                   );
                 })}

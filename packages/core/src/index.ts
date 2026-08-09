@@ -35,6 +35,7 @@ import {
   startScheduledTriggerLoop,
   startWatchTimeLoop,
 } from './scheduler.js';
+import { startWriteBatcher, stopWriteBatcher } from './write-batcher.js';
 import { broadcastEvent, broadcastRaw, createWsServer } from './ws.js';
 
 const log = createLogger('core');
@@ -220,6 +221,7 @@ async function main() {
   const scheduledTriggerLoop = startScheduledTriggerLoop(deps);
   const watchTimeLoop = startWatchTimeLoop(deps);
   const retentionPruneLoop = startRetentionPruneLoop(deps);
+  const writeBatcherLoop = startWriteBatcher(db);
   // DLQ depth + per-group consumer lag, surfaced as OTel gauges (streamtool_events_dlq_depth,
   // streamtool_events_consumer_lag/_pending — see @streamtool/shared's event-stream-metrics.ts)
   // — a no-op when OTEL_ENABLED is unset, same as every other metric in this codebase. Reuses
@@ -244,6 +246,7 @@ async function main() {
       () => clearInterval(scheduledTriggerLoop),
       () => clearInterval(watchTimeLoop),
       () => clearInterval(retentionPruneLoop),
+      () => clearInterval(writeBatcherLoop),
       () => eventStreamMetricsPoller.stop(),
       // Stop taking new inbound events before waiting for whatever's already running/queued to
       // finish — otherwise the subscriber could keep handing eventLimiter more work for the
@@ -263,6 +266,14 @@ async function main() {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected
         await eventLimiter.waitIdle();
+        // H3: drains whatever's still buffered — sequenced inside THIS hook, not a separate
+        // onStop array entry, because registerGracefulShutdown runs every onStop hook
+        // concurrently via Promise.all (see shutdown.ts), not in array order. A separate entry
+        // would race this one instead of reliably running after it, risking a still-in-flight
+        // onInboundEvent (from eventLimiter.waitIdle() above) buffering one more row after the
+        // "final" flush already ran. Awaiting it right here, after eventLimiter.waitIdle()
+        // resolves, is the only way to guarantee nothing buffers after this flush.
+        await stopWriteBatcher();
       },
     ],
     redisClients: [publisher, subscriber, eventsConsumerRedis],
