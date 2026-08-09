@@ -1,6 +1,6 @@
 # streamtool CI — https://ci.ctz.fyi
 #
-# Ten images from one repo (nine backend services + dashboard placeholder).
+# Eleven images from one repo (ten backend services + dashboard placeholder).
 # All Dockerfiles take the repo root as build context (npm workspaces hoist
 # dependencies to the root node_modules), so no `context:` override is needed.
 #
@@ -254,6 +254,14 @@ steps:
     buildx_driver_opt: network=host
     depends_on: [test, test-coverage, trivy-scan, trivy-scan-advisory, npm-audit, sonarqube-scan]
 
+  - template: docker-build-push
+    name: docker-kick
+    image: streamtool-kick
+    dockerfile: packages/kick/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: [test, test-coverage, trivy-scan, trivy-scan-advisory, npm-audit, sonarqube-scan]
+
   # Second wave — this cluster's Woodpecker runs the Kubernetes step
   # executor (every step is its own pod), and firing all 10 docker builds
   # at once means 10 simultaneous pod-creates against an already-loaded
@@ -267,7 +275,7 @@ steps:
     dockerfile: packages/tts/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations, docker-kick]
 
   - template: docker-build-push
     name: docker-ai
@@ -275,7 +283,7 @@ steps:
     dockerfile: packages/ai/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations, docker-kick]
 
   - template: docker-build-push
     name: docker-overlays
@@ -283,7 +291,7 @@ steps:
     dockerfile: packages/overlays/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations, docker-kick]
 
   - template: docker-build-push
     name: docker-public-api
@@ -291,7 +299,7 @@ steps:
     dockerfile: packages/public-api/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations, docker-kick]
 
   - template: docker-build-push
     name: docker-dashboard
@@ -299,7 +307,7 @@ steps:
     dockerfile: packages/dashboard/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations, docker-kick]
 
   # Waits on everything — a broken build or failed image push must never get
   # tagged as a release. The pushed tag this creates triggers
@@ -321,6 +329,7 @@ steps:
         docker-youtube,
         docker-tiktok,
         docker-integrations,
+        docker-kick,
         docker-tts,
         docker-ai,
         docker-overlays,
@@ -349,6 +358,10 @@ steps:
   - template: docker-tag-release
     name: docker-tag-release-integrations
     image: streamtool-integrations
+
+  - template: docker-tag-release
+    name: docker-tag-release-kick
+    image: streamtool-kick
 
   - template: docker-tag-release
     name: docker-tag-release-tts

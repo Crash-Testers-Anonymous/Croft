@@ -164,6 +164,14 @@ services:
       limits: { cpu: 500m, memory: 256Mi }
     pdb:
       enabled: true
+  kick:
+    port: 4009
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
   integrations:
     port: 4004
     replicaCount: 1

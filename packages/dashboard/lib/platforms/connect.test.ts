@@ -60,7 +60,12 @@ describe('buildConnectAuthorizeUrl', () => {
       fakeDbWithAccount({ oauthClientId: 'enc(tcid)', oauthClientSecret: 'enc(tsecret)' }),
     );
     const { buildConnectAuthorizeUrl } = await import('./connect');
-    const url = await buildConnectAuthorizeUrl('twitch', 'streamer', 'http://cb/twitch', 'state1');
+    const { url } = await buildConnectAuthorizeUrl(
+      'twitch',
+      'streamer',
+      'http://cb/twitch',
+      'state1',
+    );
     const parsed = new URL(url);
     expect(parsed.origin + parsed.pathname).toBe('https://id.twitch.tv/oauth2/authorize');
     expect(parsed.searchParams.get('client_id')).toBe('tcid');
@@ -85,7 +90,7 @@ describe('buildConnectAuthorizeUrl', () => {
       fakeDbWithAccount({ oauthClientId: 'enc(ycid)', oauthClientSecret: 'enc(ysecret)' }),
     );
     const { buildConnectAuthorizeUrl } = await import('./connect');
-    const url = await buildConnectAuthorizeUrl(
+    const { url } = await buildConnectAuthorizeUrl(
       'youtube',
       'streamer',
       'http://cb/youtube',
@@ -96,6 +101,26 @@ describe('buildConnectAuthorizeUrl', () => {
     expect(parsed.searchParams.get('client_id')).toBe('ycid');
     expect(parsed.searchParams.get('access_type')).toBe('offline');
     expect(parsed.searchParams.get('prompt')).toBe('consent');
+  });
+
+  it('builds a Kick authorize URL with PKCE code_challenge and returns the verifier', async () => {
+    dbMock.mockReturnValue(
+      fakeDbWithAccount({ oauthClientId: 'enc(kcid)', oauthClientSecret: 'enc(ksecret)' }),
+    );
+    const { buildConnectAuthorizeUrl } = await import('./connect');
+    const { url, codeVerifier } = await buildConnectAuthorizeUrl(
+      'kick',
+      'streamer',
+      'http://cb/kick',
+      'state3',
+    );
+    const parsed = new URL(url);
+    expect(parsed.origin + parsed.pathname).toBe('https://id.kick.com/oauth/authorize');
+    expect(parsed.searchParams.get('client_id')).toBe('kcid');
+    expect(parsed.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(codeVerifier).toBeTruthy();
+    expect(parsed.searchParams.get('code_challenge')).toBeTruthy();
+    expect(parsed.searchParams.get('code_challenge')).not.toBe(codeVerifier);
   });
 });
 
