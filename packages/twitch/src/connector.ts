@@ -22,6 +22,7 @@ import { buildAuth, type TwitchAuth } from './auth.js';
 import { TwitchChatClient } from './chat.js';
 import { type CommandDeps, subscribeToCommands } from './commands.js';
 import { EventSubClient } from './eventsub.js';
+import { StreamReconciler } from './reconcile.js';
 
 const log = createLogger('twitch');
 
@@ -45,6 +46,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
   private publisher: Redis | null = null;
   private subscriber: Redis | null = null;
   private eventSub: EventSubClient | null = null;
+  private reconciler: StreamReconciler | null = null;
   private chat: TwitchChatClient | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private connected = false;
@@ -120,6 +122,14 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
     this.eventSub = new EventSubClient(apiClient, this.publisher, auth.streamerUserId, moderatorId);
     this.eventSub.connect();
 
+    this.reconciler = new StreamReconciler(
+      apiClient,
+      this.publisher,
+      auth.streamerUserId,
+      auth.streamerUsername,
+    );
+    this.reconciler.start();
+
     // The streamer is always a mod of their own channel; a separate bot account's mod
     // status has to be checked — claiming isAlwaysMod incorrectly would make Twurple skip
     // the standard rate limit and get the bot flagged/throttled by Twitch, which is exactly
@@ -148,10 +158,12 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
 
   private async teardown(): Promise<void> {
     this.eventSub?.disconnect();
+    this.reconciler?.stop();
     this.chat?.disconnect();
     await this.subscriber?.quit();
     await this.publisher?.quit();
     this.eventSub = null;
+    this.reconciler = null;
     this.chat = null;
     this.subscriber = null;
     this.publisher = null;

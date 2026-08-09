@@ -12,6 +12,7 @@ import {
   toggleWsInstance,
 } from '@/lib/integrations-actions';
 import { INTEGRATION_TYPES } from '@/lib/integrations-schema';
+import { fetchIntegrationStatuses } from '@/lib/integrations-status';
 
 export default async function IntegrationsPage() {
   let integrations: (typeof schema.integrations.$inferSelect)[] = [];
@@ -27,6 +28,7 @@ export default async function IntegrationsPage() {
   } catch (err) {
     error = err instanceof Error ? err.message : 'Database unreachable';
   }
+  const liveStatus = await fetchIntegrationStatuses();
 
   return (
     <>
@@ -61,6 +63,7 @@ export default async function IntegrationsPage() {
             {INTEGRATION_TYPES.map((t) => {
               const existing = integrations.find((i) => i.name === t.name);
               const config = (existing?.config ?? {}) as Record<string, unknown>;
+              const live = liveStatus.get(t.name);
               return (
                 <div key={t.name} className={`card ${existing?.enabled ? '' : 'off'}`}>
                   <ActionForm action={saveIntegrationCard.bind(null, t.name)}>
@@ -79,7 +82,18 @@ export default async function IntegrationsPage() {
                         />
                         <div className="card-name">{t.label}</div>
                       </label>
+                      {existing?.enabled && live ? (
+                        <span className={`pill ${live.connected ? 'live' : 'off'}`}>
+                          {live.connected ? <span className="dot live" /> : null}
+                          {live.connected ? 'connected' : 'not connected'}
+                        </span>
+                      ) : null}
                     </div>
+                    {existing?.enabled && live && !live.connected && live.lastError ? (
+                      <p className="hint" style={{ margin: '4px 0 10px', color: 'var(--danger)' }}>
+                        {live.lastError}
+                      </p>
+                    ) : null}
                     {t.hint ? (
                       <p className="hint" style={{ margin: '4px 0 10px' }}>
                         {t.hint}

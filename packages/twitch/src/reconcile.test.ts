@@ -1,0 +1,94 @@
+import type { ApiClient } from '@twurple/api';
+import type { Redis } from 'ioredis';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StreamReconciler } from './reconcile.js';
+import * as redisModule from './redis.js';
+
+vi.mock('./redis.js', () => ({ publishEvent: vi.fn() }));
+
+function fakeApi(streamOrNull: unknown): ApiClient {
+  return {
+    streams: {
+      getStreamByUserId: vi.fn().mockResolvedValue(streamOrNull),
+    },
+  } as unknown as ApiClient;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('StreamReconciler', () => {
+  it('publishes stream.online on the first check when the channel is already live', async () => {
+    const api = fakeApi({ id: 'stream-1' });
+    const reconciler = new StreamReconciler(api, {} as Redis, 'broadcaster-1', 'zoe', 1_000_000);
+    reconciler.start();
+    await vi.waitFor(() => expect(redisModule.publishEvent).toHaveBeenCalledTimes(1));
+    expect(redisModule.publishEvent).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ type: 'stream.online', platform: 'twitch' }),
+    );
+    reconciler.stop();
+  });
+
+  it('publishes stream.offline on the first check when the channel is not live', async () => {
+    const api = fakeApi(null);
+    const reconciler = new StreamReconciler(api, {} as Redis, 'broadcaster-1', 'zoe', 1_000_000);
+    reconciler.start();
+    await vi.waitFor(() => expect(redisModule.publishEvent).toHaveBeenCalledTimes(1));
+    expect(redisModule.publishEvent).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ type: 'stream.offline', platform: 'twitch' }),
+    );
+    reconciler.stop();
+  });
+
+  it('does not republish when state is unchanged across checks', async () => {
+    const api = fakeApi({ id: 'stream-1' });
+    const reconciler = new StreamReconciler(api, {} as Redis, 'broadcaster-1', 'zoe', 1_000_000);
+    reconciler.start();
+    await vi.waitFor(() => expect(redisModule.publishEvent).toHaveBeenCalledTimes(1));
+    await (reconciler as unknown as { check(): Promise<void> }).check();
+    expect(redisModule.publishEvent).toHaveBeenCalledTimes(1);
+    reconciler.stop();
+  });
+
+  it('publishes a corrective stream.offline when the channel goes offline between checks', async () => {
+    const api = fakeApi({ id: 'stream-1' });
+    const reconciler = new StreamReconciler(api, {} as Redis, 'broadcaster-1', 'zoe', 1_000_000);
+    reconciler.start();
+    await vi.waitFor(() => expect(redisModule.publishEvent).toHaveBeenCalledTimes(1));
+
+    (api.streams.getStreamByUserId as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    await (reconciler as unknown as { check(): Promise<void> }).check();
+
+    expect(redisModule.publishEvent).toHaveBeenCalledTimes(2);
+    expect(redisModule.publishEvent).toHaveBeenLastCalledWith(
+      {},
+      expect.objectContaining({ type: 'stream.offline' }),
+    );
+    reconciler.stop();
+  });
+
+  it('does not throw and retries on the next interval when the API call fails', async () => {
+    const api = {
+      streams: { getStreamByUserId: vi.fn().mockRejectedValue(new Error('rate limited')) },
+    } as unknown as ApiClient;
+    const reconciler = new StreamReconciler(api, {} as Redis, 'broadcaster-1', 'zoe', 1_000_000);
+    expect(() => reconciler.start()).not.toThrow();
+    await vi.waitFor(() => expect(api.streams.getStreamByUserId).toHaveBeenCalled());
+    expect(redisModule.publishEvent).not.toHaveBeenCalled();
+    reconciler.stop();
+  });
+
+  it('stops checking once stop() is called', async () => {
+    const api = fakeApi(null);
+    const reconciler = new StreamReconciler(api, {} as Redis, 'broadcaster-1', 'zoe', 5);
+    reconciler.start();
+    await vi.waitFor(() => expect(redisModule.publishEvent).toHaveBeenCalledTimes(1));
+    reconciler.stop();
+    const callsAtStop = (redisModule.publishEvent as ReturnType<typeof vi.fn>).mock.calls.length;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(redisModule.publishEvent).toHaveBeenCalledTimes(callsAtStop);
+  });
+});

@@ -27,6 +27,11 @@ export interface RunningIntegration extends Integration {
   registerRoutes?(router: Router): void;
   /** Handle an OutboundCommand whose type is one of this module's commandTypes. */
   handleCommand?(type: string, payload: Record<string, unknown>): Promise<ActionStepResult>;
+  /** The reason the last connect attempt failed, if `isConnected()` is currently false — e.g. a
+   * refused TCP connection, a bad password, a DNS failure. Surfaced by GET /integrations so the
+   * Dashboard's Integrations page can show more than a bare "not connected" pill. Returns null
+   * once connected, or for integrations that don't maintain a persistent connection at all. */
+  lastError?(): string | null;
 }
 
 export interface IntegrationModule {

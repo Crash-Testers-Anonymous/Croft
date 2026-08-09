@@ -77,12 +77,16 @@ export function createHttpApp(
   // to pick up new config today (no live-reload of connections).
   app.get('/integrations', (_req, res) => {
     res.json(
-      MODULES.map((mod) => ({
-        name: mod.name,
-        configSchema: mod.configSchema,
-        enabled: integrations.find((i) => i.name === mod.name)?.enabled ?? false,
-        connected: integrations.find((i) => i.name === mod.name)?.instance.isConnected() ?? false,
-      })),
+      MODULES.map((mod) => {
+        const loaded = integrations.find((i) => i.name === mod.name);
+        return {
+          name: mod.name,
+          configSchema: mod.configSchema,
+          enabled: loaded?.enabled ?? false,
+          connected: loaded?.instance.isConnected() ?? false,
+          lastError: loaded?.instance.lastError?.() ?? null,
+        };
+      }),
     );
   });
 
