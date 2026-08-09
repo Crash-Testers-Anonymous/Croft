@@ -5,50 +5,73 @@ day-to-day. This doc covers plugin trust: what verification exists, what it
 does and doesn't protect against, and how to compute the value you need to
 set.
 
+## Two directories, one trust model
+
+There are **two separate on-disk extension points**, each its own bind
+mount (Compose) / PVC (Helm), scanned by a different service, never
+sharing a directory:
+
+| Directory | Loaded by | Plugin `type` | What goes here |
+|---|---|---|---|
+| `plugins/` | `core` | `action-step` | Small scripted action steps — see `packages/core/src/plugins/discovery.ts` |
+| `user-integrations/` | `integrations` | `integration` | Whole external-service connectors (config schema, webhook routes, connection lifecycle) — see `packages/integrations/src/user-integrations.ts` |
+
+They're kept apart deliberately: an action-step plugin and an integration
+module are different enough kinds of extension — one is a step in an
+Actions chain, the other is a standing connection to an external service —
+that mixing their manifests into one directory would read as confusing
+rather than convenient. Both use the **exact same trust model and
+verification code** underneath (`packages/shared/src/plugin-loader.ts`'s
+`discoverPlugins()`/`verifyEntryChecksum()`/`importPluginEntry()`), just
+pointed at different directories with a `type` filter.
+
 ## Plugin trust and verification
 
-A plugin dropped into the `plugins/` volume with a valid `manifest.json` and
-an `entry` file gets loaded and executed with **full, unsandboxed Node
-privilege** the next time core starts — same process, same permissions, no
-isolation. There is currently no signing, no allowlist, and no sandbox around
-plugin code. This checksum check is a narrow, cheap stopgap against one
-specific risk: **silent tampering or substitution** of a plugin's entry file
-after an operator has already decided to trust its exact content. It does
-**not** make an untrusted plugin safe to run — only verified reproduction of
-a file you already chose to trust.
+An entry dropped into either directory with a valid `manifest.json` and an
+`entry` file gets loaded and executed with **full, unsandboxed Node
+privilege** the next time its owning service starts — same process, same
+permissions, no isolation. There is currently no signing, no allowlist, and
+no sandbox around plugin code. This checksum check is a narrow, cheap
+stopgap against one specific risk: **silent tampering or substitution** of
+an entry file after an operator has already decided to trust its exact
+content. It does **not** make an untrusted plugin safe to run — only
+verified reproduction of a file you already chose to trust.
 
 ### How it works
 
 Every plugin manifest that gets loaded as executable code — `type:
-"action-step"` (loaded by `core`, see `packages/core/src/plugins/discovery.ts`'s
-`LOADABLE_TYPES`) and `type: "integration"` (loaded by the `integrations`
-service, see `packages/integrations/src/plugins.ts`) — must declare a
-`checksum` field: the SHA-256 hex digest of the `entry` file's contents.
+"action-step"` (loaded by `core` from `plugins/`, see
+`packages/core/src/plugins/discovery.ts`'s `LOADABLE_TYPES`) and `type:
+"integration"` (loaded by the `integrations` service from
+`user-integrations/`, see `packages/integrations/src/user-integrations.ts`)
+— must declare a `checksum` field: the SHA-256 hex digest of the `entry`
+file's contents.
 
 - **Missing checksum → refused.** A manifest with no `checksum` field is not
-  loaded. There are zero real third-party plugins shipping today (the
-  `plugins/` volume is empty by default — see `plugins/.gitkeep`), so
-  requiring this from day one costs nothing and closes the "silently trust
-  anything dropped in the folder" gap the check exists to close.
+  loaded. There are zero real third-party plugins shipping today (both
+  volumes are empty by default — see `plugins/.gitkeep` and
+  `user-integrations/.gitkeep`), so requiring this from day one costs
+  nothing and closes the "silently trust anything dropped in the folder"
+  gap the check exists to close.
 - **Mismatch → refused.** If the computed digest doesn't match the declared
   one, the plugin is not loaded — the file changed since the checksum was
   set, whether by an honest edit that forgot to update the manifest or by
   tampering.
 - **One bad plugin doesn't block the others.** A rejected plugin is logged
-  loudly and skipped; every other valid plugin in the same `plugins/`
-  directory still loads normally, and core still starts.
-- **First-party built-in action steps are unaffected.** Built-ins
-  (`packages/core/src/plugins/builtin.ts`) register directly via
-  `registerActionStep()` with a synthetic manifest and never go through
-  `discoverPlugins()`/`plugin-loader.ts` at all — they're a separate,
-  in-repo, trusted-by-definition path, not a directory scan of untrusted
-  input. This checksum requirement only applies to plugins discovered from
-  the `plugins/` volume.
+  loudly and skipped; every other valid entry in the same directory still
+  loads normally, and its owning service still starts.
+- **First-party built-ins are unaffected.** Built-in action steps
+  (`packages/core/src/plugins/builtin.ts`) and built-in integrations
+  (`packages/integrations/src/integrations/index.ts`'s `MODULES`) both
+  register directly in code and never go through `discoverPlugins()` at
+  all — they're a separate, in-repo, trusted-by-definition path, not a
+  directory scan of untrusted input. This checksum requirement only
+  applies to entries discovered from `plugins/` or `user-integrations/`.
 
 ### Computing a plugin's checksum
 
-Before installing a third-party plugin, compute the checksum of its `entry`
-file and put it in the plugin's `manifest.json`:
+Before installing a third-party plugin or integration, compute the
+checksum of its `entry` file and put it in the manifest:
 
 ```bash
 # Node one-liner (no dependencies)
@@ -57,6 +80,9 @@ node -e "console.log(require('crypto').createHash('sha256').update(require('fs')
 # or, on most Unix systems
 sha256sum plugins/my-plugin/index.js
 ```
+
+(Substitute `user-integrations/my-thing/index.js` for an `integration` entry
+— the mechanism is identical, only the directory differs.)
 
 or use the small operator helper script in this repo:
 
@@ -102,7 +128,7 @@ the Dashboard with no code. Write an `integration` plugin instead when you
 need actual protocol logic: parsing a bespoke message format, a non-trivial
 handshake, or anything a config form can't express.
 
-`plugins/my-obs-clone/manifest.json`:
+`user-integrations/my-obs-clone/manifest.json`:
 
 ```json
 {
@@ -119,9 +145,9 @@ handshake, or anything a config form can't express.
 }
 ```
 
-`plugins/my-obs-clone/index.js` — a minimal `IntegrationModule`, compiled to
-plain JS the same way any other plugin entry is (this example is CommonJS;
-`import()` also accepts a `.mjs`/ESM entry):
+`user-integrations/my-obs-clone/index.js` — a minimal `IntegrationModule`,
+compiled to plain JS the same way any other plugin entry is (this example
+is CommonJS; `import()` also accepts a `.mjs`/ESM entry):
 
 ```js
 module.exports = {
@@ -148,10 +174,11 @@ module.exports = {
 };
 ```
 
-Drop both files under `plugins/my-obs-clone/`, restart the `integrations`
-service (or `core` for an `action-step` plugin — neither service hot-reloads
-newly-added plugin files, only config edits to already-loaded ones), and it
-shows up in the Dashboard's Integrations page exactly like a built-in.
+Drop both files under `user-integrations/my-obs-clone/`, restart the
+`integrations` service (or `core` for an `action-step` plugin — neither
+service hot-reloads newly-added plugin files, only config edits to
+already-loaded ones), and it shows up in the Dashboard's Integrations page
+exactly like a built-in.
 
 **Name collisions are refused, not silently shadowed.** If a plugin declares
 the same `name` as a built-in integration (or another already-loaded
@@ -159,14 +186,16 @@ plugin), it's skipped with a loud error at startup rather than replacing or
 being replaced by the existing one — see `packages/integrations/src/registry.ts`'s
 `resolveModules()`.
 
-**This is why plugins live in `plugins/` instead of forking
-`packages/integrations/src/integrations/index.ts`:** that file — and the
-whole `packages/integrations` image — is upstream-owned. A hand-edited copy
-either gets silently overwritten on the next image pull, or turns into a
-permanent merge conflict if you're building from a source fork. The
-`plugins/` volume is a bind mount (Compose) / PVC (Helm) that lives outside
-the versioned image entirely, so a plugin dropped there survives every
-upgrade untouched.
+**This is why integration plugins live in `user-integrations/` instead of
+forking `packages/integrations/src/integrations/index.ts`:** that file —
+and the whole `packages/integrations` image — is upstream-owned. A
+hand-edited copy either gets silently overwritten on the next image pull,
+or turns into a permanent merge conflict if you're building from a source
+fork. `user-integrations/` is a bind mount (Compose) / PVC (Helm) that lives
+outside the versioned image entirely, so an integration dropped there
+survives every upgrade untouched — same reasoning as `plugins/` for
+action-step plugins, just its own directory since the two aren't the same
+kind of extension.
 
 ### What this does not do
 

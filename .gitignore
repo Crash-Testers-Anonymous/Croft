@@ -16,6 +16,8 @@ npm-debug.log*
 # Runtime volumes mounted in dev, not part of the repo
 plugins/*
 !plugins/.gitkeep
+user-integrations/*
+!user-integrations/.gitkeep
 packages/overlays/user/*
 !packages/overlays/user/.gitkeep
 .worktrees/

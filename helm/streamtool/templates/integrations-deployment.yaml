@@ -39,12 +39,12 @@ spec:
           resources:
             {{- toYaml .Values.services.integrations.resources | nindent 12 }}
           volumeMounts:
-            - name: plugins
-              mountPath: /repo/plugins
+            - name: user-integrations
+              mountPath: /repo/user-integrations
       volumes:
-        - name: plugins
+        - name: user-integrations
           persistentVolumeClaim:
-            claimName: {{ include "streamtool.fullname" (merge (dict "service" "plugins") .) }}
+            claimName: {{ include "streamtool.fullname" (merge (dict "service" "user-integrations") .) }}
 
 ---
 {{ include "streamtool.service" $ctx }}

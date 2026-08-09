@@ -114,6 +114,8 @@ persistence:
     size: 2Gi
   plugins:
     size: 512Mi
+  userIntegrations:
+    size: 512Mi
   clips:
     size: 5Gi
 

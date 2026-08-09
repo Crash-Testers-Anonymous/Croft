@@ -124,11 +124,13 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
   deployable service.
 - Plugin loading: of the four types in `packages/shared/src/plugin.ts`
   (`platform`, `integration`, `action-step`, `feature`), **two are actually
-  loaded at runtime**: `action-step` by `core` (see
-  `packages/core/src/plugins/discovery.ts`'s `LOADABLE_TYPES`) and
-  `integration` by the `integrations` service (see
-  `packages/integrations/src/plugins.ts`). `platform` and `feature` show up
-  in the Dashboard's Plugins page but aren't wired to a loading slot yet.
+  loaded at runtime, each from its own directory**: `action-step` by `core`
+  from `plugins/` (see `packages/core/src/plugins/discovery.ts`'s
+  `LOADABLE_TYPES`) and `integration` by the `integrations` service from
+  its own separate `user-integrations/` volume (see
+  `packages/integrations/src/user-integrations.ts`) — the two directories
+  are deliberately not shared. `platform` and `feature` show up in the
+  Dashboard's Plugins page but aren't wired to a loading slot yet.
 - Any `action-step` or `integration` plugin manifest **must** declare a
   `checksum` (SHA-256 of its entry file) or the loading service refuses to
   load it — see `docs/PLUGINS.md`.
