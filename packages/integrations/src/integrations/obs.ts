@@ -38,6 +38,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
   let connected = false;
   let running = false;
   let reconnectTimer: NodeJS.Timeout | null = null;
+  let lastError: string | null = null;
 
   obs.on('CurrentProgramSceneChanged', (data) => {
     deps
@@ -79,20 +80,29 @@ function create(deps: IntegrationDeps): RunningIntegration {
     obs.connect(config.url, config.password).then(
       () => {
         connected = true;
+        lastError = null;
       },
       (err: Error) => {
         // obs-websocket-js doesn't emit ConnectionClosed for a failed
         // initial connect attempt, only for a drop after connecting — retry
         // here too, or "OBS wasn't running yet at container start" becomes
         // permanent instead of self-healing once OBS opens.
-        log.error('obs connect failed', { error: err.message });
+        //
+        // err.message is observed to sometimes be an empty string (e.g. a bare connection-refused
+        // before the WebSocket handshake produces a real reason) — falling back to a generic
+        // message here matters because the Dashboard's Integrations page treats a falsy
+        // lastError as "nothing to show," so an empty string would silently swallow the one
+        // signal a user has that something is actually wrong.
+        lastError = err.message || 'connection failed (no further detail from OBS)';
+        log.error('obs connect failed', { error: lastError, url: config.url });
         if (running) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
       },
     );
   }
 
-  obs.on('ConnectionClosed', () => {
+  obs.on('ConnectionClosed', (err) => {
     connected = false;
+    lastError = err?.message || 'connection closed';
     // OBS restarting is routine, not exceptional — without this the
     // integration stays dead until the whole service restarts.
     if (running) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
@@ -101,7 +111,10 @@ function create(deps: IntegrationDeps): RunningIntegration {
   return {
     name: 'obs',
     async enable() {
-      if (!config.url) return;
+      if (!config.url) {
+        lastError = 'no URL configured';
+        return;
+      }
       running = true;
       connect();
     },
@@ -113,6 +126,9 @@ function create(deps: IntegrationDeps): RunningIntegration {
     },
     isConnected() {
       return connected;
+    },
+    lastError() {
+      return connected ? null : lastError;
     },
     async handleCommand(_type, payload): Promise<ActionStepResult> {
       const action = payload.action as ObsAction;
