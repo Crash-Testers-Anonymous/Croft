@@ -1,8 +1,9 @@
 /**
- * Wires every IntegrationModule in integrations/index.ts into a running
- * instance. This is the only file that knows about "all integrations at
- * once" — everything else (http.ts, commands.ts) is generic over whatever
- * this produces, so adding a new integration never touches those files.
+ * Wires every IntegrationModule — both the built-in MODULES list in integrations/index.ts and any
+ * "integration"-type plugin discovered on the plugins/ volume (see plugins.ts) — into a running
+ * instance. This is the only file that knows about "all integrations at once": everything else
+ * (http.ts, commands.ts) is generic over getActiveModules()'s output, so adding a new built-in
+ * integration or dropping a plugin into plugins/ never touches those files.
  *
  * Each module is loaded independently: a bad config row (unencrypted junk
  * predating this table, hand-edited SQL, whatever) must degrade that one
@@ -15,10 +16,57 @@ import { createLogger } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { decryptFields, getIntegrationRow } from './config.js';
 import { MODULES } from './integrations/index.js';
+import { loadIntegrationPlugins } from './plugins.js';
 import { publishEvent } from './redis.js';
-import type { RunningIntegration } from './types.js';
+import type { IntegrationModule, RunningIntegration } from './types.js';
 
 const log = createLogger('integrations');
+
+// Populated by loadIntegrations() and read by http.ts + watchForConfigChanges() so neither has to
+// re-scan the plugins/ volume or duplicate the built-in-plus-discovered merge logic. Starts as
+// just the built-ins so an import of this module before loadIntegrations() runs (e.g. in a test)
+// still sees something sane rather than an empty list.
+let activeModules: IntegrationModule[] = MODULES;
+
+/** Every currently-loaded IntegrationModule — built-in and plugin-discovered, deduplicated by name. */
+export function getActiveModules(): IntegrationModule[] {
+  return activeModules;
+}
+
+/**
+ * Merges the built-in MODULES with any "integration"-type plugin found on pluginsDir. A plugin
+ * whose name collides with a built-in (or an earlier-discovered plugin) is skipped with a loud
+ * warning rather than silently shadowing it — ambiguity about which "obs" is actually running is
+ * worse than refusing to load the second one.
+ */
+async function resolveModules(pluginsDir: string): Promise<IntegrationModule[]> {
+  const merged: IntegrationModule[] = [...MODULES];
+  const names = new Set(merged.map((mod) => mod.name));
+
+  let discovered: IntegrationModule[] = [];
+  try {
+    discovered = await loadIntegrationPlugins(pluginsDir);
+  } catch (err) {
+    log.error('failed to scan plugins/ for integration plugins — continuing with built-ins only', {
+      pluginsDir,
+      error: err,
+    });
+  }
+
+  for (const mod of discovered) {
+    if (names.has(mod.name)) {
+      log.error(
+        `integration plugin "${mod.name}" has the same name as an existing integration — refusing to load it`,
+        { pluginName: mod.name },
+      );
+      continue;
+    }
+    names.add(mod.name);
+    merged.push(mod);
+  }
+
+  return merged;
+}
 
 export interface LoadedIntegration {
   name: string;
@@ -46,9 +94,13 @@ function stubInstance(name: string): RunningIntegration {
 export async function loadIntegrations(
   db: Database,
   publisher: Redis,
+  pluginsDir: string,
 ): Promise<LoadedIntegration[]> {
+  const modules = await resolveModules(pluginsDir);
+  activeModules = modules;
+
   const loaded: LoadedIntegration[] = [];
-  for (const mod of MODULES) {
+  for (const mod of modules) {
     let config: Record<string, unknown> = {};
     let enabled = false;
     let configOk = true;
@@ -136,8 +188,8 @@ export function watchForConfigChanges(
 
   async function pollOnce(): Promise<void> {
     for (const entry of loaded) {
-      const mod = MODULES.find((m) => m.name === entry.name);
-      if (!mod) continue; // stub/unloadable integrations aren't in MODULES-by-name mismatch territory, but stay defensive
+      const mod = activeModules.find((m) => m.name === entry.name);
+      if (!mod) continue; // stub/unloadable integrations aren't in activeModules-by-name mismatch territory, but stay defensive
       let row: Awaited<ReturnType<typeof getIntegrationRow>>;
       let newConfig: Record<string, unknown>;
       try {

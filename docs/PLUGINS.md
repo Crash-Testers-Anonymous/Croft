@@ -19,10 +19,11 @@ a file you already chose to trust.
 
 ### How it works
 
-Every plugin manifest that core loads as executable code (currently only
-`type: "action-step"` — see `packages/core/src/plugins/discovery.ts`'s
-`LOADABLE_TYPES`) must declare a `checksum` field: the SHA-256 hex digest of
-the `entry` file's contents.
+Every plugin manifest that gets loaded as executable code — `type:
+"action-step"` (loaded by `core`, see `packages/core/src/plugins/discovery.ts`'s
+`LOADABLE_TYPES`) and `type: "integration"` (loaded by the `integrations`
+service, see `packages/integrations/src/plugins.ts`) — must declare a
+`checksum` field: the SHA-256 hex digest of the `entry` file's contents.
 
 - **Missing checksum → refused.** A manifest with no `checksum` field is not
   loaded. There are zero real third-party plugins shipping today (the
@@ -78,7 +79,94 @@ Paste the resulting hex digest into the plugin's `manifest.json`:
 If the plugin's entry file ever changes (an update, a patch), you must
 recompute and update `checksum` — that's the point: an unexpected change
 without a matching manifest update means the file isn't what you last
-verified, and core will refuse to load it rather than run it silently.
+verified, and the loading service will refuse to load it rather than run it
+silently.
+
+### Writing an "integration" plugin
+
+Everything above applies identically to `type: "integration"` — only the
+`entry` file's export shape and which service loads it differ. An
+`action-step` plugin's entry exports an `ActionStep` (`{ type, schema,
+execute }`, loaded by `core`); an `integration` plugin's entry exports an
+`IntegrationModule` (`{ name, create(deps), configSchema?, commandTypes?,
+secretFields? }`, loaded by the `integrations` service — see
+`packages/integrations/src/types.ts` for the full interface, and any file
+under `packages/integrations/src/integrations/` for a first-party example of
+the same shape).
+
+This is the mechanism to reach for when you need a device or service with no
+first-party integration and no existing generic escape hatch — the built-in
+`websocket-client`/`http-poll` integrations already cover "point me at a
+plain WebSocket or HTTP endpoint with some headers," configured entirely from
+the Dashboard with no code. Write an `integration` plugin instead when you
+need actual protocol logic: parsing a bespoke message format, a non-trivial
+handshake, or anything a config form can't express.
+
+`plugins/my-obs-clone/manifest.json`:
+
+```json
+{
+  "name": "my-obs-clone",
+  "type": "integration",
+  "version": "0.1.0",
+  "entry": "index.js",
+  "configSchema": {
+    "type": "object",
+    "properties": { "url": { "type": "string" } },
+    "required": ["url"]
+  },
+  "checksum": "<the sha256 hex digest of index.js>"
+}
+```
+
+`plugins/my-obs-clone/index.js` — a minimal `IntegrationModule`, compiled to
+plain JS the same way any other plugin entry is (this example is CommonJS;
+`import()` also accepts a `.mjs`/ESM entry):
+
+```js
+module.exports = {
+  name: 'my-obs-clone',
+  configSchema: { type: 'object', properties: { url: { type: 'string' } } },
+  create({ config, publish }) {
+    let connected = false;
+    return {
+      name: 'my-obs-clone',
+      async enable(cfg) {
+        // connect to cfg.url, wire up whatever events this device sends, and
+        // call publish({ platform: 'internal', type: 'integration.event', data: {...} })
+        // for anything that should flow into the rest of the pipeline (triggers, overlays, etc).
+        connected = true;
+      },
+      async disable() {
+        connected = false;
+      },
+      isConnected() {
+        return connected;
+      },
+    };
+  },
+};
+```
+
+Drop both files under `plugins/my-obs-clone/`, restart the `integrations`
+service (or `core` for an `action-step` plugin — neither service hot-reloads
+newly-added plugin files, only config edits to already-loaded ones), and it
+shows up in the Dashboard's Integrations page exactly like a built-in.
+
+**Name collisions are refused, not silently shadowed.** If a plugin declares
+the same `name` as a built-in integration (or another already-loaded
+plugin), it's skipped with a loud error at startup rather than replacing or
+being replaced by the existing one — see `packages/integrations/src/registry.ts`'s
+`resolveModules()`.
+
+**This is why plugins live in `plugins/` instead of forking
+`packages/integrations/src/integrations/index.ts`:** that file — and the
+whole `packages/integrations` image — is upstream-owned. A hand-edited copy
+either gets silently overwritten on the next image pull, or turns into a
+permanent merge conflict if you're building from a source fork. The
+`plugins/` volume is a bind mount (Compose) / PVC (Helm) that lives outside
+the versioned image entirely, so a plugin dropped there survives every
+upgrade untouched.
 
 ### What this does not do
 
@@ -89,12 +177,13 @@ It does not:
   bytes match what was declared.
 - Prevent a plugin from doing anything a normal Node process can do (file
   system access, network access, arbitrary code execution) — it still runs
-  in-process with full privilege.
-- Cover plugin `type`s other than `action-step`, since core doesn't load any
-  other type into a running registry today (see the README's Plugins
-  section). If that changes — a `platform` or `integration` type ever gains
-  a real load path via `importPluginEntry()` — the same checksum requirement
-  needs to be extended to it.
+  in-process with full privilege, in whichever service loads its type
+  (`core` for `action-step`, `integrations` for `integration`).
+- Cover the `platform` or `feature` plugin types, since nothing loads either
+  of those into a running registry yet (see the README's Plugins section).
+  If that changes — either type ever gains a real load path via
+  `importPluginEntry()` — the same checksum requirement needs to be extended
+  to it, the same way it was extended from `action-step` to `integration`.
 
 The eventual right fix, tracked as future work and **not** implemented here,
 is running plugin code out-of-process (a separate worker with a narrower

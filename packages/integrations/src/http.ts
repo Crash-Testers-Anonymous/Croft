@@ -16,8 +16,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import type { Redis } from 'ioredis';
 import { requireServiceToken } from './auth.js';
 import { encryptFields, upsertIntegrationRow } from './config.js';
-import { MODULES } from './integrations/index.js';
-import type { LoadedIntegration } from './registry.js';
+import { getActiveModules, type LoadedIntegration } from './registry.js';
 
 const log = createLogger('integrations');
 
@@ -78,7 +77,7 @@ export function createHttpApp(
   // integration within its poll interval — no restart needed.
   app.get('/integrations', (_req, res) => {
     res.json(
-      MODULES.map((mod) => {
+      getActiveModules().map((mod) => {
         const loaded = integrations.find((i) => i.name === mod.name);
         return {
           name: mod.name,
@@ -94,7 +93,7 @@ export function createHttpApp(
   app.put(
     '/integrations/:name/config',
     asyncHandler(async (req, res) => {
-      const mod = MODULES.find((m) => m.name === req.params.name);
+      const mod = getActiveModules().find((m) => m.name === req.params.name);
       if (!mod) {
         res.status(404).json({ error: `unknown integration "${req.params.name}"` });
         return;

@@ -72,22 +72,39 @@ make db-migrate    # run migrations manually, if you ever need to
 
 ## Plugins
 
-`core` discovers plugins from the `plugins/` volume (`./plugins` in
-docker-compose, the `plugins` PVC in Helm) once, at startup — there is no
-file-watch/hot-reload yet, so a plugin added or edited on disk needs a core
-restart to take effect. Of the four plugin types in
-`packages/shared/src/plugin.ts` (`platform`, `integration`, `action-step`,
-`feature`), only `action-step` is actually loaded into a running registry
-today: drop a directory with a `manifest.json` (type `action-step`) and a
-compiled entry file exporting `{ type, schema, execute }` and it registers
-into the same step registry the Actions builder already draws from. The other
-three types are recorded in the Dashboard's Plugins page (so you can see
-what's on disk) but are not activated — there's no connector/integration slot
-for core to load them into yet. See `packages/core/src/plugins/discovery.ts`
-for exactly what happens at startup, and `packages/shared/src/plugin.ts` for
-the manifest format.
+Both `core` and the `integrations` service discover plugins from the same
+`plugins/` volume (`./plugins` in docker-compose, the `plugins` PVC in Helm)
+once, at startup — there is no file-watch/hot-reload yet, so a plugin added
+or edited on disk needs a restart of the service that loads its type to take
+effect. Of the four plugin types in `packages/shared/src/plugin.ts`
+(`platform`, `integration`, `action-step`, `feature`), two are actually
+loaded into a running registry today:
 
-Any `action-step` plugin manifest must declare a `checksum` field (SHA-256 of
-its entry file) or it is refused at load time — see
-[`docs/PLUGINS.md`](docs/PLUGINS.md) for why, how to compute one, and what
-this check does and doesn't protect against.
+- **`action-step`**, loaded by `core`: drop a directory with a
+  `manifest.json` (type `action-step`) and a compiled entry file exporting
+  `{ type, schema, execute }` and it registers into the same step registry
+  the Actions builder already draws from. See
+  `packages/core/src/plugins/discovery.ts`.
+- **`integration`**, loaded by the `integrations` service: drop a directory
+  with a `manifest.json` (type `integration`) and a compiled entry file
+  exporting `{ name, create(deps), configSchema?, commandTypes?,
+  secretFields? }` (an `IntegrationModule` — same shape every first-party
+  integration under `packages/integrations/src/integrations/` implements)
+  and it's merged in alongside the built-ins, shows up in the Dashboard's
+  Integrations page, and gets the same config-hot-reload every built-in
+  integration gets. This is what a custom integration should be — not a fork
+  of `packages/integrations/src/integrations/index.ts`, which is
+  upstream-owned and would either get overwritten on the next image pull or
+  turn into a permanent merge conflict on a source fork. See
+  `packages/integrations/src/plugins.ts`.
+
+`platform` and `feature` are still recorded in the Dashboard's Plugins page
+(so you can see what's on disk) but aren't activated — there's no
+connector/feature slot to load them into yet. See
+`packages/shared/src/plugin.ts` for the manifest format.
+
+Any `action-step` or `integration` plugin manifest must declare a `checksum`
+field (SHA-256 of its entry file) or it is refused at load time — see
+[`docs/PLUGINS.md`](docs/PLUGINS.md) for why, how to compute one, a worked
+example of writing an `integration` plugin, and what this check does and
+doesn't protect against.

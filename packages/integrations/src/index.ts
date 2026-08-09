@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import path from 'node:path';
 import { closeDb, createDb } from '@streamtool/db';
 import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/shared';
 import { Redis } from 'ioredis';
@@ -8,6 +9,9 @@ import { loadIntegrations, watchForConfigChanges } from './registry.js';
 
 const log = createLogger('integrations');
 const PORT = Number(process.env.PORT ?? 4004);
+// Same plugins/ volume core mounts (packages/core/src/index.ts) — see plugins.ts for what this
+// service loads from it ("integration"-type manifests only; action-step is core's job).
+const PLUGINS_DIR = process.env.PLUGINS_DIR ?? path.join(process.cwd(), 'plugins');
 const REDIS_URL = process.env.REDIS_URL;
 // Same SERVICE_TOKEN every other service's HTTP API requires — see packages/shared/src/http-auth.ts.
 // This service's own auth.ts is used instead of that shared middleware because its public-path
@@ -31,7 +35,7 @@ async function main() {
   const publisher = new Redis(REDIS_URL);
   const subscriber = new Redis(REDIS_URL);
 
-  const integrations = await loadIntegrations(db, publisher);
+  const integrations = await loadIntegrations(db, publisher, PLUGINS_DIR);
   subscribeToCommands(subscriber, integrations);
   const stopConfigWatch = watchForConfigChanges(db, integrations);
 
