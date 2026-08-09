@@ -33,7 +33,27 @@ spec:
           # second instead of on every write, so worst case is up to ~1s of lost writes on a
           # crash, not unbounded loss back to the last RDB snapshot. The PVC below already
           # persists /data across pod restarts — this just makes what's on it durable in between.
-          args: ["--appendonly", "yes", "--appendfsync", "everysec"]
+          #
+          # maxmemory/maxmemory-policy: Top 10 #4 in the engineering review, a real gap separate
+          # from C3/C7/C8's fixes (those capped the specific unbounded-growth vectors — stale
+          # consumers, seen-chatters set, untrimmed DLQ — but nothing capped Redis's own memory,
+          # so an unanticipated growth path would consume node RAM without limit rather than hit
+          # a configured, monitorable ceiling). `noeviction` is the CORRECT policy for this
+          # workload, not just Redis's own default made explicit: this instance holds Streams
+          # data (undelivered events, the DLQ) and cooldown state that must not be silently
+          # evicted under memory pressure — an eviction policy would corrupt/lose that data
+          # instead of just refusing new writes, which is strictly worse.
+          args:
+            [
+              "--appendonly",
+              "yes",
+              "--appendfsync",
+              "everysec",
+              "--maxmemory",
+              {{ .Values.redis.internal.maxmemory | default "256mb" | quote }},
+              "--maxmemory-policy",
+              "noeviction",
+            ]
           ports:
             - name: redis
               containerPort: 6379

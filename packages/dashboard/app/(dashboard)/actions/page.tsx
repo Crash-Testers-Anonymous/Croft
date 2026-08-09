@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ActionForm } from '@/components/ActionForm';
+import { LocalTime } from '@/components/LocalTime';
 import { Toggle } from '@/components/Toggle';
 import { createAction, toggleAction } from '@/lib/actions-core';
 import { CoreApiError, core } from '@/lib/core';
@@ -102,7 +103,9 @@ export default async function ActionsPage() {
                         {a.name}
                       </Link>
                     </td>
-                    <td className="mono">{new Date(a.updatedAt).toLocaleString()}</td>
+                    <td className="mono">
+                      <LocalTime value={a.updatedAt} />
+                    </td>
                     <td>
                       <Toggle
                         id={a.id}

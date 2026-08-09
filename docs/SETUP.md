@@ -98,8 +98,8 @@ run `tsx watch` against your local `packages/*` instead of the compiled
 make up
 ```
 
-Both bring up `postgres`, `redis`, and all ten app services
-(`core`, `twitch`, `youtube`, `tiktok`, `integrations`, `tts`, `ai`,
+Both bring up `postgres`, `redis`, and all eleven app services
+(`core`, `twitch`, `youtube`, `tiktok`, `kick`, `integrations`, `tts`, `ai`,
 `overlays`, `public-api`, `dashboard`). `core` applies any pending schema
 migrations itself on startup (see [§10](#10-database-migrations)) — a fresh
 Postgres volume just works, no separate step needed:
@@ -417,6 +417,22 @@ published to the host at all (see `docker-compose.yml`), so a bare
 `npm run db:migrate` on your host will always fail with
 `DATABASE_URL is not set` (or, if you set it manually, `postgres` won't
 resolve as a hostname outside the Compose network either way).
+
+**Heads up on migration `0037` specifically** (M7 in the engineering
+review): it converts every `timestamp` column to `timestamptz` across all 45
+tables, since a bare `timestamp` column's stored value is ambiguous across
+DST/server-`TimeZone`-GUC changes (`defaultNow()` emits `now()` — a
+`timestamptz` — which Postgres silently casts to the session TZ and strips
+before storing). Each `ALTER COLUMN ... TYPE` rewrites that table and holds
+an `ACCESS EXCLUSIVE` lock for the duration — for most columns that's
+instant, but on an install with a long chat history, `chat_messages` and
+`events` can be large enough (the review's live sample had 130k+ rows) that
+this one migration takes noticeably longer than the others and briefly
+blocks reads/writes to those two tables while it runs. Plan for a short
+pause on `core`'s restart if you're upgrading an established install, same
+as any other schema migration — there's no manual step required, this
+applies automatically via the same `runMigrations()` path as every other
+migration.
 
 ## 11. Backup & restore
 

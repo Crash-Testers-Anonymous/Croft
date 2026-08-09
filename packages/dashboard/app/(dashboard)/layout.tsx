@@ -53,7 +53,12 @@ export default async function DashboardLayout({ children }: { children: ReactNod
 
   return (
     <div className="shell">
-      <Sidebar groups={navGroups} username={session.username ?? 'you'} onAir={onAir} />
+      <Sidebar
+        groups={navGroups}
+        username={session.username ?? 'you'}
+        role={current.role}
+        onAir={onAir}
+      />
       <main>{children}</main>
     </div>
   );

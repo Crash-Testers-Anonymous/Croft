@@ -15,6 +15,7 @@ import type { Database } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { isLoggableEvent } from './event-log.js';
 import * as repo from './repo.js';
+import * as batcher from './write-batcher.js';
 
 const log = createLogger('core').child({ module: 'logging' });
 
@@ -74,7 +75,11 @@ async function trackViewerPresence(event: StreamEvent, db: Database): Promise<vo
     } else if (event.type === 'viewer.leave' && event.source.userId) {
       await repo.removeActiveViewer(db, event.platform, event.source.userId);
     } else if (PRESENCE_REFRESH_EVENT_TYPES.has(event.type) && event.source.userId) {
-      await repo.touchActiveViewer(db, event.platform, event.source.userId);
+      // H3 in the engineering review: this fires on nearly every chat message (see
+      // PRESENCE_REFRESH_EVENT_TYPES above), previously a synchronous per-message UPDATE —
+      // buffered and flushed in bulk by write-batcher.ts instead. Not awaited: buffering is a
+      // synchronous in-memory push (see bufferViewerTouch), there is nothing here to await.
+      batcher.bufferViewerTouch(event.platform, event.source.userId);
     }
   } catch (err) {
     log.error('failed to track viewer presence', { eventId: event.id, error: err });
@@ -116,7 +121,10 @@ export async function logInboundEvent(event: StreamEvent, db: Database): Promise
             : typeof event.data.rawText === 'string'
               ? event.data.rawText
               : '';
-      await repo.insertChatMessage(db, {
+      // H3 in the engineering review: buffered and flushed in bulk by write-batcher.ts instead
+      // of one INSERT per message — see that module's own doc comment for the full rationale
+      // (raid-burst write amplification). Not awaited: buffering is a synchronous in-memory push.
+      batcher.bufferChatMessage({
         platform: event.platform,
         sessionId,
         userId: event.source.userId,
@@ -127,7 +135,7 @@ export async function logInboundEvent(event: StreamEvent, db: Database): Promise
     }
 
     if (settings.eventLoggingEnabled && isLoggableEvent(event.type)) {
-      await repo.insertEventLog(db, {
+      batcher.bufferEventLog({
         platform: event.platform,
         type: event.type,
         sourceUserId: event.source.userId || null,

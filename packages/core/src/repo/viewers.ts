@@ -42,6 +42,31 @@ export async function touchActiveViewer(db: Database, platform: string, userId: 
     .where(and(eq(activeViewers.platform, platform), eq(activeViewers.userId, userId)));
 }
 
+/** Multi-row variant of touchActiveViewer — one UPDATE for the whole batch instead of one
+ * round-trip per viewer touch (H3 in the engineering review — this is the "~2 Postgres writes
+ * per chat message" the review measured, alongside insertChatMessage; see write-batcher.ts for
+ * the buffering that feeds this). Still UPDATE-only, matching touchActiveViewer's own doc
+ * comment above: a viewer with no active_viewers row (no prior viewer.join) simply matches zero
+ * rows here, same as the singular version. Uses a VALUES-list join rather than looping N
+ * individual UPDATEs, so this is one round-trip no matter how many distinct (platform, userId)
+ * pairs are in `touches`. */
+export async function touchActiveViewers(
+  db: Database,
+  touches: Array<{ platform: string; userId: string }>,
+): Promise<void> {
+  if (touches.length === 0) return;
+  const values = sql.join(
+    touches.map(({ platform, userId }) => sql`(${platform}, ${userId})`),
+    sql`, `,
+  );
+  await db.execute(sql`
+    UPDATE active_viewers AS av
+    SET last_seen_at = now()
+    FROM (VALUES ${values}) AS touched(platform, user_id)
+    WHERE av.platform = touched.platform AND av.user_id = touched.user_id
+  `);
+}
+
 /** Evicts active_viewers rows that have gone quiet longer than staleMs — see touchActiveViewer's
  * doc comment for why this matters specifically for platforms with no viewer.leave event. */
 export async function pruneStaleActiveViewers(db: Database, staleMs: number): Promise<number> {

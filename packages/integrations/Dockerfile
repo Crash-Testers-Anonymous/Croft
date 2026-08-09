@@ -15,6 +15,7 @@ RUN npm run build --workspace @streamtool/shared \
 # it gets copied into the runtime image below — build already happened, they
 # have no reason to ship.
 RUN npm prune --omit=dev
+RUN mkdir -p packages/integrations/node_modules
 
 FROM node:24-alpine AS runtime
 WORKDIR /repo
@@ -32,6 +33,7 @@ COPY --from=build --chown=streamtool:nodejs /repo/package.json ./
 COPY --from=build --chown=streamtool:nodejs /repo/packages/shared ./packages/shared
 COPY --from=build --chown=streamtool:nodejs /repo/packages/db ./packages/db
 COPY --from=build --chown=streamtool:nodejs /repo/packages/integrations/dist ./packages/integrations/dist
+COPY --from=build --chown=streamtool:nodejs /repo/packages/integrations/node_modules ./packages/integrations/node_modules
 COPY --from=build --chown=streamtool:nodejs /repo/packages/integrations/package.json ./packages/integrations/
 
 USER streamtool

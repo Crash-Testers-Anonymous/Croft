@@ -32,7 +32,7 @@ async function upsertAccount(
 }
 
 export async function saveOAuthApp(
-  platform: 'twitch' | 'youtube',
+  platform: 'twitch' | 'youtube' | 'kick',
   role: 'streamer' | 'bot',
   formData: FormData,
 ) {

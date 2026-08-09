@@ -20,6 +20,7 @@
     { "path": "packages/twitch" },
     { "path": "packages/youtube" },
     { "path": "packages/tiktok" },
+    { "path": "packages/kick" },
     { "path": "packages/integrations" },
     { "path": "packages/tts" },
     { "path": "packages/ai" },

@@ -1,5 +1,6 @@
 import { schema } from '@streamtool/db';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { LocalTime } from '@/components/LocalTime';
 import { db } from '@/lib/db';
 
 async function loadRecap(sessionId: number) {
@@ -104,7 +105,7 @@ export default async function AnalyticsPage({
           <select name="session" defaultValue={selectedId ?? ''}>
             {sessions.map((s) => (
               <option value={s.id} key={s.id}>
-                {s.platform} · {new Date(s.startedAt).toLocaleString()}
+                {s.platform} · <LocalTime value={s.startedAt} />
                 {s.endedAt ? '' : ' (live)'}
               </option>
             ))}

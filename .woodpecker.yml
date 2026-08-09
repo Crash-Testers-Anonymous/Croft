@@ -1,6 +1,6 @@
 # streamtool CI — https://ci.ctz.fyi
 #
-# Ten images from one repo (nine backend services + dashboard placeholder).
+# Eleven images from one repo (ten backend services + dashboard placeholder).
 # All Dockerfiles take the repo root as build context (npm workspaces hoist
 # dependencies to the root node_modules), so no `context:` override is needed.
 #
@@ -38,15 +38,16 @@
 # needed on the docker steps.
 #
 # H5 in the engineering review: previously nothing validated a change before it landed on main —
-# `when.event` had no `pull_request` at all, so `lint`/`build`/`test`/`typecheck-dashboard`/
-# `npm-audit` only ever ran *after* a push to main. Those five steps now carry their own `when`
-# override adding `pull_request` (see each step below) so a PR gets the same fast-fail signal
-# before merge instead of after. The image-build/push/tag-release steps deliberately do NOT get
-# that override — they keep inheriting this file's top-level `when` (push/tag/manual only), so a
-# PR from a fork never triggers a registry push or a release tag. The Playwright/e2e half of the
-# original CI ask, and a coverage-percentage gate, remain out of scope here — see
-# docs/ci-e2e-testing.md for why (needs a same-cluster docker-in-docker decision that's an
-# infra/ci-templates.i.ctz.fyi conversation, not a change this file can make alone).
+# `when.event` had no `pull_request` at all, so `lint`/`build`/`test`/`test-coverage`/
+# `typecheck-dashboard`/`trivy-scan`/`npm-audit` only ever ran *after* a push to main. Those
+# steps now carry their own `when` override adding `pull_request` (see each step below) so a PR
+# gets the same fast-fail signal before merge instead of after. The image-build/push/tag-release
+# steps deliberately do NOT get that override — they keep inheriting this file's top-level `when`
+# (push/tag/manual only), so a PR from a fork never triggers a registry push or a release tag.
+# The Playwright/e2e half of the original CI ask (and an image smoke test, which needs the same
+# infra) remains out of scope here — see docs/ci-e2e-testing.md for why (needs a same-cluster
+# docker-in-docker decision that's an infra/ci-templates.i.ctz.fyi conversation, not a change
+# this file can make alone).
 
 when:
   event: [push, tag, manual]
@@ -103,6 +104,23 @@ steps:
     commands:
       - npx vitest run
 
+  # H5 in the engineering review's "should fix" list: a coverage gate at a realistic floor. Own
+  # step, not folded into `test` above — a separate `vitest run --coverage` invocation (coverage
+  # instrumentation has real overhead; keeping it isolated means a coverage-threshold failure
+  # reads as its own clearly-labeled failure rather than being buried in `test`'s own output, and
+  # `test` above stays the fast/cheap path for the common case of just wanting pass/fail). See
+  # vitest.config.ts's `coverage` block for the actual threshold and the dist/src double-count fix
+  # that had to land first (v8's coverage provider was reporting every built packages/*/dist/*.js
+  # file as a separate 0%-covered file alongside its real packages/*/src/*.ts counterpart).
+  - name: test-coverage
+    image: node:24-alpine
+    depends_on: [build]
+    when:
+      - event: [push, pull_request, manual]
+        branch: main
+    commands:
+      - npm run test:coverage
+
   # H5 in the engineering review: packages/dashboard is a Next.js app deliberately excluded from
   # the root tsconfig's `references` (it uses its own tsconfig with the Next.js TS plugin, not the
   # NodeNext project-reference setup every other package shares) — which meant `npm run typecheck`
@@ -119,12 +137,35 @@ steps:
     commands:
       - cd packages/dashboard && npx tsc --noEmit
 
-  # Advisory, not a gate (--exit-code 0) until the backlog's triaged. Depends on `build` (not
-  # independent, unlike before) so it runs as part of the same "tests + security" phase as `test`/
-  # `sonarqube-scan` rather than racing ahead of `lint` — costs a little wall-clock (Trivy reads
-  # package-lock.json + source directly, it never actually needed `build`'s output) in exchange
-  # for a pipeline that reads top-to-bottom in the order steps actually run.
+  # H5 in the engineering review's "should fix" list: "make Trivy a gate for CRITICAL." Split into
+  # two steps rather than one: `trivy-scan` below is now a REAL gate (--exit-code 1) but scoped to
+  # CRITICAL only — verified clean first (`trivy fs --scanners secret,misconfig` against this repo
+  # found 0 findings; `npm audit --omit=dev` — this file's own `npm-audit` step — already covers
+  # the dependency-CVE half `--scanners vuln` would otherwise duplicate) before flipping this to a
+  # gate, so the first red run means a real new finding, not a backlog nobody triaged yet.
+  # `trivy-scan-advisory` keeps the wider HIGH-severity sweep non-blocking, on the same reasoning
+  # H6/H4 elsewhere in this file follow: gate on what's been verified safe to gate on, keep
+  # everything else visible-but-not-blocking rather than silently dropping it. Depends on `build`
+  # (not independent) so both run as part of the same "tests + security" phase as `test`/
+  # `sonarqube-scan`/`npm-audit` rather than racing ahead of `lint`.
   - name: trivy-scan
+    image: aquasec/trivy
+    depends_on: [build]
+    when:
+      - event: [push, pull_request, manual]
+        branch: main
+    commands:
+      - >-
+        trivy fs
+        --scanners secret,misconfig
+        --severity CRITICAL
+        --no-progress
+        --exit-code 1
+        --skip-dirs node_modules
+        --skip-dirs dist
+        .
+
+  - name: trivy-scan-advisory
     image: aquasec/trivy
     depends_on: [build]
     when:
@@ -134,7 +175,7 @@ steps:
       - >-
         trivy fs
         --scanners vuln,secret,misconfig
-        --severity CRITICAL,HIGH
+        --severity HIGH
         --no-progress
         --exit-code 0
         --skip-dirs node_modules
@@ -179,7 +220,7 @@ steps:
     dockerfile: packages/core/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [test, trivy-scan, npm-audit, sonarqube-scan]
+    depends_on: [test, test-coverage, trivy-scan, trivy-scan-advisory, npm-audit, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-twitch
@@ -187,7 +228,7 @@ steps:
     dockerfile: packages/twitch/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [test, trivy-scan, npm-audit, sonarqube-scan]
+    depends_on: [test, test-coverage, trivy-scan, trivy-scan-advisory, npm-audit, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-youtube
@@ -195,7 +236,7 @@ steps:
     dockerfile: packages/youtube/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [test, trivy-scan, npm-audit, sonarqube-scan]
+    depends_on: [test, test-coverage, trivy-scan, trivy-scan-advisory, npm-audit, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-tiktok
@@ -203,7 +244,7 @@ steps:
     dockerfile: packages/tiktok/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [test, trivy-scan, npm-audit, sonarqube-scan]
+    depends_on: [test, test-coverage, trivy-scan, trivy-scan-advisory, npm-audit, sonarqube-scan]
 
   - template: docker-build-push
     name: docker-integrations
@@ -211,7 +252,15 @@ steps:
     dockerfile: packages/integrations/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [test, trivy-scan, npm-audit, sonarqube-scan]
+    depends_on: [test, test-coverage, trivy-scan, trivy-scan-advisory, npm-audit, sonarqube-scan]
+
+  - template: docker-build-push
+    name: docker-kick
+    image: streamtool-kick
+    dockerfile: packages/kick/Dockerfile
+    platforms: linux/amd64
+    buildx_driver_opt: network=host
+    depends_on: [test, test-coverage, trivy-scan, trivy-scan-advisory, npm-audit, sonarqube-scan]
 
   # Second wave — this cluster's Woodpecker runs the Kubernetes step
   # executor (every step is its own pod), and firing all 10 docker builds
@@ -226,7 +275,7 @@ steps:
     dockerfile: packages/tts/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations, docker-kick]
 
   - template: docker-build-push
     name: docker-ai
@@ -234,7 +283,7 @@ steps:
     dockerfile: packages/ai/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations, docker-kick]
 
   - template: docker-build-push
     name: docker-overlays
@@ -242,7 +291,7 @@ steps:
     dockerfile: packages/overlays/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations, docker-kick]
 
   - template: docker-build-push
     name: docker-public-api
@@ -250,7 +299,7 @@ steps:
     dockerfile: packages/public-api/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations, docker-kick]
 
   - template: docker-build-push
     name: docker-dashboard
@@ -258,7 +307,7 @@ steps:
     dockerfile: packages/dashboard/Dockerfile
     platforms: linux/amd64
     buildx_driver_opt: network=host
-    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations]
+    depends_on: [docker-core, docker-twitch, docker-youtube, docker-tiktok, docker-integrations, docker-kick]
 
   # Waits on everything — a broken build or failed image push must never get
   # tagged as a release. The pushed tag this creates triggers
@@ -269,8 +318,10 @@ steps:
         build,
         lint,
         test,
+        test-coverage,
         typecheck-dashboard,
         trivy-scan,
+        trivy-scan-advisory,
         npm-audit,
         sonarqube-scan,
         docker-core,
@@ -278,6 +329,7 @@ steps:
         docker-youtube,
         docker-tiktok,
         docker-integrations,
+        docker-kick,
         docker-tts,
         docker-ai,
         docker-overlays,
@@ -306,6 +358,10 @@ steps:
   - template: docker-tag-release
     name: docker-tag-release-integrations
     image: streamtool-integrations
+
+  - template: docker-tag-release
+    name: docker-tag-release-kick
+    image: streamtool-kick
 
   - template: docker-tag-release
     name: docker-tag-release-tts
