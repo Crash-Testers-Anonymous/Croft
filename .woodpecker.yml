@@ -45,23 +45,34 @@
 # steps deliberately do NOT get that override — they keep inheriting this file's top-level `when`
 # (push/tag/manual only), so a PR from a fork never triggers a registry push or a release tag.
 #
-# Each of those steps' `when:` is TWO list entries, not one combined condition — this matters:
-# `- event: [push, pull_request, manual]` + `branch: main` in a single entry silently drops every
-# PR (confirmed live via `kubectl logs -n woodpecker woodpecker-server-0`: "ignoring hook: 'when'
-# filters filtered out all steps" — no pipeline was ever created for a PR against this repo before
-# this fix, meaning `event: pull_request` + `branch: main` had NEVER actually matched on this
-# cluster's Woodpecker). This Woodpecker's `branch` filter evaluates against a pull_request event's
-# HEAD/source branch, not its target — `branch: main` can never match a PR from any other branch,
-# so combining it with `pull_request` in one `when` entry excludes every PR unconditionally.
-# Splitting into `{event: pull_request}` (no branch restriction — trust the repo-level "only build
-# PRs targeting main" setting instead) and `{event: [push, manual], branch: main}` (unchanged for
-# the push/manual case, where `branch` correctly means the pushed branch) fixes it. If this ever
-# needs re-diagnosing: a PR with zero Woodpecker check runs at all (not even a red one) means this
-# regressed again.
+# Each of those steps' `when:` is TWO list entries, not one combined condition —
+# `- event: [push, pull_request, manual]` + `branch: main` in a single entry is at minimum
+# fragile for the pull_request case (unclear here whether this Woodpecker's per-step `branch`
+# filter means the PR's source or target branch — never actually isolated, see below) and
+# splitting into `{event: pull_request}` (no branch restriction) + `{event: [push, manual],
+# branch: main}` (unchanged for push/manual, where `branch` unambiguously means the pushed
+# branch) sidesteps the question entirely. NOTE: the real, CONFIRMED reason no PR against this
+# repo had ever gotten a single Woodpecker check run turned out to be one layer up — see the
+# top-level `when:` block below, which is what actually gates pipeline creation before any
+# per-step `when` is evaluated at all. This per-step split is still correct/needed, just wasn't
+# the actual fix by itself. If this ever needs re-diagnosing: a PR with zero Woodpecker check
+# runs at all (not even a red one) means the TOP-LEVEL `when` regressed again — check that first.
 
+# This top-level `when` gates whether Woodpecker creates a pipeline AT ALL for an incoming
+# webhook — it runs BEFORE any individual step's own `when:` override is ever evaluated. Missing
+# `pull_request` here (only push/tag/manual) meant the per-step pull_request overrides added by H5
+# below were dead code the whole time: a PR's webhook got rejected at this outer gate
+# ("ignoring hook: 'when' filters filtered out all steps") before Woodpecker ever looked at any
+# step's own `when:` block. Confirmed live via `kubectl logs -n woodpecker woodpecker-server-0` —
+# zero pipelines were ever created for a PR against this repo until this line changed, meaning no
+# PR opened against this repo before now had ever gotten a single Woodpecker check run, not even a
+# red one. Split into two entries, same reasoning as every per-step `when` below: `branch: [main]`
+# only makes sense for push/tag/manual (branch = the pushed branch); a PR is scoped by the
+# repo-level "only build PRs targeting main" setting instead, not this file.
 when:
-  event: [push, tag, manual]
-  branch: [main]
+  - event: pull_request
+  - event: [push, tag, manual]
+    branch: [main]
 
 # Sidecar containers available to every step for this whole pipeline run — only the `e2e` step
 # below actually uses these, but Woodpecker's `services:` are pipeline-scoped, not per-step. The
