@@ -8,6 +8,19 @@ COPY packages/db/package.json packages/db/
 COPY packages/dashboard/package.json packages/dashboard/
 RUN npm ci --ignore-scripts
 COPY . .
+# NEXT_PUBLIC_* vars are inlined into the client bundle at `next build` time, not read at
+# container runtime — so Faro RUM config (packages/dashboard/components/faro-init.tsx) has to
+# arrive as build ARGs, unlike every other service's plain runtime env vars. Pass via
+# `docker compose build --build-arg` or a build.args block; unset ones simply compile to
+# `undefined`, which faro-init.tsx already treats as disabled.
+ARG NEXT_PUBLIC_FARO_ENABLED
+ARG NEXT_PUBLIC_FARO_APP_NAME
+ARG NEXT_PUBLIC_FARO_APP_VERSION
+ARG NEXT_PUBLIC_FARO_ENVIRONMENT
+ENV NEXT_PUBLIC_FARO_ENABLED=${NEXT_PUBLIC_FARO_ENABLED}
+ENV NEXT_PUBLIC_FARO_APP_NAME=${NEXT_PUBLIC_FARO_APP_NAME}
+ENV NEXT_PUBLIC_FARO_APP_VERSION=${NEXT_PUBLIC_FARO_APP_VERSION}
+ENV NEXT_PUBLIC_FARO_ENVIRONMENT=${NEXT_PUBLIC_FARO_ENVIRONMENT}
 RUN npm run build --workspace @streamtool/shared \
  && npm run build --workspace @streamtool/db \
  && npm run build --workspace @streamtool/dashboard

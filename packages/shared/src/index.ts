@@ -11,6 +11,7 @@ export * from './net-guard.js';
 export * from './otel.js';
 export * from './plugin.js';
 export * from './plugin-loader.js';
+export * from './pyroscope.js';
 export * from './rate-limit.js';
 export * from './readiness.js';
 export * from './redis-bus.js';

@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { createLogger, initOtel, intEnv, registerGracefulShutdown } from '@streamtool/shared';
+import {
+  createLogger,
+  initOtel,
+  initPyroscope,
+  intEnv,
+  registerGracefulShutdown,
+} from '@streamtool/shared';
 import { handleAiCommand } from './commands.js';
 import { loadEngineConfigFromEnv, resolveChatEngine } from './engines/index.js';
 import { handleStreamEvent } from './events.js';
@@ -35,6 +41,7 @@ const EVENTS_CONSUMER_NAME = resolveEventsConsumerName('AI_CONSUMER_NAME');
 
 async function main() {
   await initOtel('ai');
+  await initPyroscope('ai');
   const db = createDb();
   const { publisher, subscriber } = createRedisClients();
   // Dedicated connection for the events consumer-group loop — XREADGROUP's BLOCK occupies
