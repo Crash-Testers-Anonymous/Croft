@@ -4,7 +4,7 @@ import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/sh
 import { Redis } from 'ioredis';
 import { subscribeToCommands } from './commands.js';
 import { createHttpApp } from './http.js';
-import { loadIntegrations } from './registry.js';
+import { loadIntegrations, watchForConfigChanges } from './registry.js';
 
 const log = createLogger('integrations');
 const PORT = Number(process.env.PORT ?? 4004);
@@ -33,6 +33,7 @@ async function main() {
 
   const integrations = await loadIntegrations(db, publisher);
   subscribeToCommands(subscriber, integrations);
+  const stopConfigWatch = watchForConfigChanges(db, integrations);
 
   const app = createHttpApp(integrations, db, SERVICE_TOKEN, publisher);
   const server = createServer(app);
@@ -48,6 +49,7 @@ async function main() {
     serviceName: 'integrations',
     server,
     onStop: [
+      () => stopConfigWatch(),
       () => Promise.all(integrations.map((i) => i.instance.disable().catch(() => undefined))),
     ],
     redisClients: [publisher, subscriber],

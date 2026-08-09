@@ -140,4 +140,64 @@ describe('obs integration', () => {
     expect(instance.lastError?.()).toBeNull();
     await instance.disable();
   });
+
+  describe('reconnect scheduling (regression: exponential timer pileup)', () => {
+    const RECONNECT_DELAY_MS = 5000;
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('schedules exactly one retry even when connect() rejection AND ConnectionClosed both fire for the same failure', async () => {
+      vi.useFakeTimers();
+      const instance = obsModule.create(deps({ url: 'ws://localhost:4455' }));
+      const socket = latestSocket();
+      // Mirrors obs-websocket-js's real behavior: connect() internally races on the same
+      // ConnectionClosed event this module also listens to separately, so a single failure
+      // fires both the connect().then() rejection handler AND the 'ConnectionClosed' listener.
+      socket.connectMock.mockImplementation(() => {
+        queueMicrotask(() => socket.emit('ConnectionClosed', new Error('refused')));
+        return Promise.reject(new Error('refused'));
+      });
+
+      await instance.enable({});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(socket.connectMock).toHaveBeenCalledTimes(1);
+
+      // If both handlers had independently scheduled a retry (the bug), two connect() calls
+      // would land here instead of one, and the count would keep doubling on every subsequent
+      // failure — exactly the exponential pileup observed live.
+      await vi.advanceTimersByTimeAsync(RECONNECT_DELAY_MS);
+      expect(socket.connectMock).toHaveBeenCalledTimes(2);
+
+      await vi.advanceTimersByTimeAsync(RECONNECT_DELAY_MS);
+      expect(socket.connectMock).toHaveBeenCalledTimes(3);
+
+      await instance.disable();
+    });
+
+    it('still reconnects on a later failure after a disable()/enable() cycle (regression: stale reconnectTimer handle)', async () => {
+      vi.useFakeTimers();
+      const instance = obsModule.create(deps({ url: 'ws://localhost:4455' }));
+      const socket = latestSocket();
+      socket.connectMock.mockRejectedValue(new Error('refused'));
+
+      await instance.enable({});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(socket.connectMock).toHaveBeenCalledTimes(1);
+
+      // registry.ts's watchForConfigChanges does exactly this on every config reload — disable()
+      // must not leave a stale non-null reconnectTimer handle that permanently blocks
+      // scheduleReconnect()'s "already scheduled" guard on every subsequent enable().
+      await instance.disable();
+      await instance.enable({});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(socket.connectMock).toHaveBeenCalledTimes(2);
+
+      await vi.advanceTimersByTimeAsync(RECONNECT_DELAY_MS);
+      expect(socket.connectMock).toHaveBeenCalledTimes(3);
+
+      await instance.disable();
+    });
+  });
 });
