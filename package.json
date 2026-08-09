@@ -1,7 +1,7 @@
 {
   "name": "streamtool",
   "private": true,
-  "version": "0.1.31",
+  "version": "0.1.32",
   "license": "UNLICENSED",
   "type": "module",
   "workspaces": [

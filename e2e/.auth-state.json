@@ -1,0 +1,15 @@
+{
+  "cookies": [
+    {
+      "name": "streamtool_dashboard_session",
+      "value": "Fe26.2*1*840baa676b1e4a57b03fb82a6682a373b414108080b068e3dd357c508c704ddd*PaYCTxxtxXbOVM_iASrJ4w*Wx9UNbTEvRqQdUelFlaBLunfn1GwxYm3cJymA9UU-c5o1XalD9IrpdZvbdwRETeC*1787448709849*b19ab75f315840fcd1b57d72abe1615db24529b0b6d8fb4b27683b70535d2f9c*lWjo_vuTWUx_eNytTFIN8YIgAXCCzuC_PVPl45e5uSw~2",
+      "domain": "localhost",
+      "path": "/",
+      "expires": 1787448649.854573,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": []
+}
