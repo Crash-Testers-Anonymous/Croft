@@ -12,6 +12,7 @@ import { discordModule } from './discord.js';
 import { donorDriveModule } from './donordrive.js';
 import { httpPollModule } from './http-poll.js';
 import { kofiModule } from './kofi.js';
+import { liveProfessorModule } from './liveprofessor.js';
 import { midiModule } from './midi.js';
 import { minecraftModule } from './minecraft.js';
 import { obsModule } from './obs.js';
@@ -25,6 +26,7 @@ import { titsModule } from './tits.js';
 import { voicemodModule } from './voicemod.js';
 import { vtubeStudioModule } from './vtubestudio.js';
 import { websocketClientModule } from './websocket-client.js';
+import { x32Module } from './x32.js';
 
 export const MODULES: IntegrationModule[] = [
   streamElementsModule,
@@ -45,4 +47,6 @@ export const MODULES: IntegrationModule[] = [
   websocketClientModule,
   httpPollModule,
   minecraftModule,
+  liveProfessorModule,
+  x32Module,
 ];
