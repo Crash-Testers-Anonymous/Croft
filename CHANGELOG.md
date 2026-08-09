@@ -1,3 +1,7 @@
+### Version 0.1.31
+
+- Merge pull request 'fix: on-air auto-recovery, OBS connection diagnostics, counter labeling' (#73) from fix-on-air-obs-counters into main
+
 ### Version 0.1.30
 
 - Merge pull request 'Engineering review: High/Medium fixes + CI hardening (H2-H6, M2-M16)' (#71) from fix/high-medium-h5 into main
