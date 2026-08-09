@@ -127,18 +127,19 @@ spec:
 
 {{/*
 Fails the chart render if a service that cannot safely run more than one
-replica is configured for more than one. Every service in this chart except
-dashboard subscribes to the shared Redis pub/sub fan-out (PUBLISH/PSUBSCRIBE,
-no consumer groups) and/or owns some other de-dup responsibility (a
-process-local queue, an in-memory session, a DB accumulator) — running a
-second replica means every message/event is processed twice, not
-load-balanced. See REVIEW-main.md R2/R3 and the comment above hpa.core in
-values.yaml. Expects .service and .replicas in context, e.g.:
+replica is configured for more than one. Every guarded service either
+subscribes to the shared Redis pub/sub command fan-out (PUBLISH/PSUBSCRIBE,
+no load-balancing) and/or owns a single-instance responsibility (a
+process-local queue, an in-memory session, a DB accumulator, single-tenant
+business logic). Running a second replica means every command/message is
+processed twice, not load-balanced. See docs/ENGINEERING-REVIEW-2026-08-07.md
+H1 and the comment above the matching hpa.<service> in values.yaml.
+Expects .service and .replicas in context, e.g.:
   {{- include "streamtool.guardSingleReplica" (dict "service" "tts" "replicas" .Values.services.tts.replicaCount) }}
 */}}
 {{- define "streamtool.guardSingleReplica" -}}
 {{- if gt (.replicas | int) 1 -}}
-{{- fail (printf "services.%s.replicaCount (and hpa.%s.maxReplicas, if set) must stay 1 — %s subscribes to the shared Redis pub/sub fan-out with no consumer groups (or otherwise owns de-dup responsibility that assumes a single instance), so every replica processes every message/event. Scaling past one replica duplicates work rather than distributing it. See REVIEW-main.md R2/R3." .service .service .service) -}}
+{{- fail (printf "services.%s.replicaCount (and hpa.%s.maxReplicas, if set) must stay 1 — %s subscribes to the shared Redis pub/sub fan-out with no load-balancing (or otherwise owns a single-instance responsibility), so every replica processes every command/message. Scaling past one replica duplicates work rather than distributing it. See docs/ENGINEERING-REVIEW-2026-08-07.md H1." .service .service .service) -}}
 {{- end -}}
 {{- end -}}
 
