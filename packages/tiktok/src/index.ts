@@ -4,6 +4,7 @@ import {
   createLogger,
   createReadinessHandler,
   initOtel,
+  initPyroscope,
   type ReadinessCheck,
   registerGracefulShutdown,
   STREAM_EVENTS_STREAM,
@@ -19,6 +20,7 @@ const CONFIG_POLL_MS = Number(process.env.TIKTOK_CONFIG_POLL_MS ?? 30_000);
 
 async function main() {
   await initOtel('tiktok');
+  await initPyroscope('tiktok');
   const db = createDb();
   const connector = new TikTokConnector();
 

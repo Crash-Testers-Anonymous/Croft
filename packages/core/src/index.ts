@@ -7,6 +7,7 @@ import { runMigrations } from '@streamtool/db/run-migrations';
 import {
   createLogger,
   initOtel,
+  initPyroscope,
   intEnv,
   recordEventProcessing,
   registerGracefulShutdown,
@@ -73,6 +74,7 @@ async function main() {
   // pipeline running, but full http/pg/ioredis auto-instrumentation needs the preload. No-op
   // (and no dynamic import at all) when OTEL_ENABLED is unset.
   await initOtel('core');
+  await initPyroscope('core');
 
   const db = createDb();
   // Applies any pending Drizzle migrations before anything else touches the schema — a brand-new

@@ -4,6 +4,7 @@
  * loyalty/games.
  */
 import { type Database, polls, pollVotes, raffleEntries, raffles } from '@streamtool/db';
+import { recordPollVote, recordRaffleEntry } from '@streamtool/shared';
 import { desc, eq, not } from 'drizzle-orm';
 
 /** Postgres' unique_violation SQLSTATE — used to distinguish "lost the race to a partial unique
@@ -113,6 +114,7 @@ export async function addRaffleEntry(
     })
     .returning({ id: raffleEntries.id });
   if (!row) return { ok: false, error: 'Already entered.' };
+  recordRaffleEntry(entry.platform);
   return { ok: true };
 }
 
@@ -201,6 +203,7 @@ export async function addPollVote(
     .onConflictDoNothing({ target: [pollVotes.pollId, pollVotes.platform, pollVotes.userId] })
     .returning({ id: pollVotes.id });
   if (!row) return { ok: false, error: 'Already voted.' };
+  recordPollVote(vote.platform);
   return { ok: true };
 }
 

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
-import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/shared';
+import { createLogger, initOtel, initPyroscope, registerGracefulShutdown } from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { KickConnector } from './connector.js';
 import { createHttpApp } from './http.js';
@@ -11,6 +11,7 @@ const log = createLogger('kick');
 
 async function main() {
   await initOtel('kick');
+  await initPyroscope('kick');
   const db = createDb();
   const connector = new KickConnector();
 

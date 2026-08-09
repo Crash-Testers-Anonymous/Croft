@@ -3,6 +3,7 @@ import { closeDb, createDb } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
+  initPyroscope,
   intEnv,
   type OutboundCommand,
   registerGracefulShutdown,
@@ -80,6 +81,7 @@ function handleCommand(command: OutboundCommand): void {
 
 async function main() {
   await initOtel('overlays');
+  await initPyroscope('overlays');
   const db = createDb();
   const { eventsConsumerRedis, commandsSubscriber } = createRedisClients();
 

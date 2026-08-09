@@ -3,6 +3,7 @@ import { closeDb, createDb } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
+  initPyroscope,
   recordTtsPlaybackFailure,
   registerGracefulShutdown,
   setTtsQueueDepth,
@@ -65,6 +66,7 @@ function throttle<T>(fn: (arg: T) => void, intervalMs: number): (arg: T) => void
 
 async function main() {
   await initOtel('tts');
+  await initPyroscope('tts');
   await ensureAudioDirs();
   await sweepOrphanedCacheFiles();
 

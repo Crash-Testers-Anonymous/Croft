@@ -4,6 +4,7 @@ import {
   createLogger,
   createReadinessHandler,
   initOtel,
+  initPyroscope,
   registerGracefulShutdown,
   STREAM_EVENTS_STREAM,
 } from '@streamtool/shared';
@@ -17,6 +18,7 @@ const REDIS_URL = process.env.REDIS_URL;
 
 async function main() {
   await initOtel('youtube');
+  await initPyroscope('youtube');
   if (!REDIS_URL) throw new Error('REDIS_URL is not set.');
 
   const db = createDb();
