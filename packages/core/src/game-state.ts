@@ -1,6 +1,6 @@
 /**
- * Redis-backed pending state for duel and votekick (#31 in STREAMER_FEATURE_BACKLOG.md) — both
- * are inherently short-lived (a duel challenge expires in 60s, a votekick's window is a few
+ * Redis-backed pending state for duel and votekick — both are inherently
+ * short-lived (a duel challenge expires in 60s, a votekick's window is a few
  * minutes at most) and don't need to survive a restart, so this is TTL'd Redis state rather than
  * a DB table, same reasoning as packages/shared/src/first-time-chatters.ts and
  * packages/integrations/src/webhook-dedupe.ts. Unlike first-time-chatters.ts, this lives in

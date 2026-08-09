@@ -37,8 +37,9 @@ finish draining) until an operator does one of:
   - `kubectl delete pdb <name>` (or scale replicas to 0) to let the drain
     proceed, accepting the resulting downtime for that service, or
   - moves the pod pre-emptively during a planned maintenance window and
-    accepts the (currently unavoidable, given no consumer-group/leader-
-    election support — see REVIEW-main.md H4/R2/R3) downtime anyway.
+    accepts the currently unavoidable downtime anyway (core and several
+    consumers remain single-tenant singletons — see
+    docs/ENGINEERING-REVIEW-2026-08-07.md H1/H2).
 
 This is a DELIBERATE trade-off, not an oversight: the alternative (no PDB at
 all) lets `kubectl drain --force` silently evict these single-instance,
