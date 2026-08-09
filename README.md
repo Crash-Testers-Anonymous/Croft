@@ -72,31 +72,35 @@ make db-migrate    # run migrations manually, if you ever need to
 
 ## Plugins
 
-Both `core` and the `integrations` service discover plugins from the same
-`plugins/` volume (`./plugins` in docker-compose, the `plugins` PVC in Helm)
-once, at startup — there is no file-watch/hot-reload yet, so a plugin added
-or edited on disk needs a restart of the service that loads its type to take
-effect. Of the four plugin types in `packages/shared/src/plugin.ts`
-(`platform`, `integration`, `action-step`, `feature`), two are actually
-loaded into a running registry today:
+`core` and the `integrations` service each discover their own plugin type
+from their own dedicated volume once, at startup — there is no
+file-watch/hot-reload yet, so a plugin added or edited on disk needs a
+restart of the owning service to take effect. Of the four plugin types in
+`packages/shared/src/plugin.ts` (`platform`, `integration`, `action-step`,
+`feature`), two are actually loaded into a running registry today:
 
-- **`action-step`**, loaded by `core`: drop a directory with a
+- **`action-step`**, loaded by `core` from the `plugins/` volume (`./plugins`
+  in docker-compose, the `plugins` PVC in Helm): drop a directory with a
   `manifest.json` (type `action-step`) and a compiled entry file exporting
   `{ type, schema, execute }` and it registers into the same step registry
   the Actions builder already draws from. See
   `packages/core/src/plugins/discovery.ts`.
-- **`integration`**, loaded by the `integrations` service: drop a directory
-  with a `manifest.json` (type `integration`) and a compiled entry file
-  exporting `{ name, create(deps), configSchema?, commandTypes?,
-  secretFields? }` (an `IntegrationModule` — same shape every first-party
-  integration under `packages/integrations/src/integrations/` implements)
-  and it's merged in alongside the built-ins, shows up in the Dashboard's
-  Integrations page, and gets the same config-hot-reload every built-in
-  integration gets. This is what a custom integration should be — not a fork
-  of `packages/integrations/src/integrations/index.ts`, which is
+- **`integration`**, loaded by the `integrations` service from its own
+  `user-integrations/` volume (`./user-integrations` in docker-compose, the
+  `user-integrations` PVC in Helm — deliberately **not** the same volume as
+  `plugins/`, since these are a different enough kind of extension that
+  sharing one directory would just be confusing): drop a directory with a
+  `manifest.json` (type `integration`) and a compiled entry file exporting
+  `{ name, create(deps), configSchema?, commandTypes?, secretFields? }` (an
+  `IntegrationModule` — same shape every first-party integration under
+  `packages/integrations/src/integrations/` implements) and it's merged in
+  alongside the built-ins, shows up in the Dashboard's Integrations page,
+  and gets the same config-hot-reload every built-in integration gets. This
+  is what a custom integration should be — not a fork of
+  `packages/integrations/src/integrations/index.ts`, which is
   upstream-owned and would either get overwritten on the next image pull or
   turn into a permanent merge conflict on a source fork. See
-  `packages/integrations/src/plugins.ts`.
+  `packages/integrations/src/user-integrations.ts`.
 
 `platform` and `feature` are still recorded in the Dashboard's Plugins page
 (so you can see what's on disk) but aren't activated — there's no

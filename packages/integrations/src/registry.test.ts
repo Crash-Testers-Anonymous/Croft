@@ -4,17 +4,17 @@
  * that makes a Dashboard config edit take effect without restarting this service, added after a
  * live bug: a user changed the OBS URL, saved it, and the running service kept using the old
  * value indefinitely because nothing ever re-read the DB after boot — plus loadIntegrations'
- * built-in/plugin merge-and-collision-guard behavior (see plugins.ts for the discovery side,
- * covered separately in plugins.test.ts).
+ * built-in/user-integration merge-and-collision-guard behavior (see user-integrations.ts for the
+ * discovery side, covered separately in user-integrations.test.ts).
  */
 import type { Database } from '@streamtool/db';
 import type { Redis } from 'ioredis';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as configModule from './config.js';
-import * as pluginsModule from './plugins.js';
 import type { LoadedIntegration } from './registry.js';
 import { getActiveModules, loadIntegrations, watchForConfigChanges } from './registry.js';
 import type { IntegrationModule, RunningIntegration } from './types.js';
+import * as userIntegrationsModule from './user-integrations.js';
 
 vi.mock('./integrations/index.js', () => ({
   MODULES: [{ name: 'fake', secretFields: [] }],
@@ -23,8 +23,8 @@ vi.mock('./config.js', () => ({
   getIntegrationRow: vi.fn(),
   decryptFields: (config: Record<string, unknown>) => ({ ...config }),
 }));
-vi.mock('./plugins.js', () => ({
-  loadIntegrationPlugins: vi.fn().mockResolvedValue([]),
+vi.mock('./user-integrations.js', () => ({
+  loadUserIntegrations: vi.fn().mockResolvedValue([]),
 }));
 
 function fakeInstance(): RunningIntegration & {
@@ -56,8 +56,8 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe('loadIntegrations — built-in + plugin module merge', () => {
-  function fakePluginModule(name: string): IntegrationModule {
+describe('loadIntegrations — built-in + user-integration module merge', () => {
+  function fakeUserIntegrationModule(name: string): IntegrationModule {
     return {
       name,
       create: () => ({
@@ -70,12 +70,12 @@ describe('loadIntegrations — built-in + plugin module merge', () => {
   }
 
   it('merges built-in MODULES with plugin-discovered modules', async () => {
-    vi.mocked(pluginsModule.loadIntegrationPlugins).mockResolvedValue([
-      fakePluginModule('custom-thing'),
+    vi.mocked(userIntegrationsModule.loadUserIntegrations).mockResolvedValue([
+      fakeUserIntegrationModule('custom-thing'),
     ]);
     vi.mocked(configModule.getIntegrationRow).mockResolvedValue(undefined);
 
-    const loaded = await loadIntegrations({} as Database, {} as Redis, '/plugins');
+    const loaded = await loadIntegrations({} as Database, {} as Redis, '/user-integrations');
 
     expect(loaded.map((l) => l.name).sort()).toEqual(['custom-thing', 'fake']);
     expect(
@@ -85,21 +85,25 @@ describe('loadIntegrations — built-in + plugin module merge', () => {
     ).toEqual(['custom-thing', 'fake']);
   });
 
-  it('refuses to load a plugin module whose name collides with a built-in, keeping the built-in', async () => {
-    vi.mocked(pluginsModule.loadIntegrationPlugins).mockResolvedValue([fakePluginModule('fake')]);
+  it('refuses to load a user integration whose name collides with a built-in, keeping the built-in', async () => {
+    vi.mocked(userIntegrationsModule.loadUserIntegrations).mockResolvedValue([
+      fakeUserIntegrationModule('fake'),
+    ]);
     vi.mocked(configModule.getIntegrationRow).mockResolvedValue(undefined);
 
-    const loaded = await loadIntegrations({} as Database, {} as Redis, '/plugins');
+    const loaded = await loadIntegrations({} as Database, {} as Redis, '/user-integrations');
 
     expect(loaded).toHaveLength(1);
     expect(loaded[0].name).toBe('fake');
   });
 
-  it('still loads built-ins if plugin discovery itself throws', async () => {
-    vi.mocked(pluginsModule.loadIntegrationPlugins).mockRejectedValue(new Error('disk error'));
+  it('still loads built-ins if user-integration discovery itself throws', async () => {
+    vi.mocked(userIntegrationsModule.loadUserIntegrations).mockRejectedValue(
+      new Error('disk error'),
+    );
     vi.mocked(configModule.getIntegrationRow).mockResolvedValue(undefined);
 
-    const loaded = await loadIntegrations({} as Database, {} as Redis, '/plugins');
+    const loaded = await loadIntegrations({} as Database, {} as Redis, '/user-integrations');
 
     expect(loaded.map((l) => l.name)).toEqual(['fake']);
   });

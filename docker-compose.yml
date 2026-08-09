@@ -238,11 +238,13 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      # Same plugins/ volume core mounts — this service scans it for "integration"-type manifests
-      # at startup (packages/integrations/src/plugins.ts), so a custom integration dropped in here
-      # survives an image upgrade instead of requiring a fork of integrations/index.ts. See
-      # docs/PLUGINS.md.
-      - ./plugins:/repo/plugins
+      # A dedicated volume, NOT core's ./plugins — this service scans it for "integration"-type
+      # manifests at startup (packages/integrations/src/user-integrations.ts), so a custom
+      # integration dropped in here survives an image upgrade instead of requiring a fork of
+      # integrations/index.ts. Kept separate from core's plugins/ since action-step plugins and
+      # integration modules are different enough extension points that sharing one directory would
+      # just be confusing. See docs/PLUGINS.md.
+      - ./user-integrations:/repo/user-integrations
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:4004/ready || exit 1"]
       interval: 10s

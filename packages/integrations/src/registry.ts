@@ -1,9 +1,9 @@
 /**
  * Wires every IntegrationModule — both the built-in MODULES list in integrations/index.ts and any
- * "integration"-type plugin discovered on the plugins/ volume (see plugins.ts) — into a running
- * instance. This is the only file that knows about "all integrations at once": everything else
- * (http.ts, commands.ts) is generic over getActiveModules()'s output, so adding a new built-in
- * integration or dropping a plugin into plugins/ never touches those files.
+ * "integration"-type entry discovered on the user-integrations/ volume (see user-integrations.ts)
+ * — into a running instance. This is the only file that knows about "all integrations at once":
+ * everything else (http.ts, commands.ts) is generic over getActiveModules()'s output, so adding a
+ * new built-in integration or dropping one into user-integrations/ never touches those files.
  *
  * Each module is loaded independently: a bad config row (unencrypted junk
  * predating this table, hand-edited SQL, whatever) must degrade that one
@@ -16,48 +16,48 @@ import { createLogger } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { decryptFields, getIntegrationRow } from './config.js';
 import { MODULES } from './integrations/index.js';
-import { loadIntegrationPlugins } from './plugins.js';
 import { publishEvent } from './redis.js';
 import type { IntegrationModule, RunningIntegration } from './types.js';
+import { loadUserIntegrations } from './user-integrations.js';
 
 const log = createLogger('integrations');
 
 // Populated by loadIntegrations() and read by http.ts + watchForConfigChanges() so neither has to
-// re-scan the plugins/ volume or duplicate the built-in-plus-discovered merge logic. Starts as
+// re-scan user-integrations/ or duplicate the built-in-plus-discovered merge logic. Starts as
 // just the built-ins so an import of this module before loadIntegrations() runs (e.g. in a test)
 // still sees something sane rather than an empty list.
 let activeModules: IntegrationModule[] = MODULES;
 
-/** Every currently-loaded IntegrationModule — built-in and plugin-discovered, deduplicated by name. */
+/** Every currently-loaded IntegrationModule — built-in and user-discovered, deduplicated by name. */
 export function getActiveModules(): IntegrationModule[] {
   return activeModules;
 }
 
 /**
- * Merges the built-in MODULES with any "integration"-type plugin found on pluginsDir. A plugin
- * whose name collides with a built-in (or an earlier-discovered plugin) is skipped with a loud
+ * Merges the built-in MODULES with any "integration" entry found on userIntegrationsDir. An entry
+ * whose name collides with a built-in (or an earlier-discovered entry) is skipped with a loud
  * warning rather than silently shadowing it — ambiguity about which "obs" is actually running is
  * worse than refusing to load the second one.
  */
-async function resolveModules(pluginsDir: string): Promise<IntegrationModule[]> {
+async function resolveModules(userIntegrationsDir: string): Promise<IntegrationModule[]> {
   const merged: IntegrationModule[] = [...MODULES];
   const names = new Set(merged.map((mod) => mod.name));
 
   let discovered: IntegrationModule[] = [];
   try {
-    discovered = await loadIntegrationPlugins(pluginsDir);
+    discovered = await loadUserIntegrations(userIntegrationsDir);
   } catch (err) {
-    log.error('failed to scan plugins/ for integration plugins — continuing with built-ins only', {
-      pluginsDir,
-      error: err,
-    });
+    log.error(
+      'failed to scan user-integrations/ for user integrations — continuing with built-ins only',
+      { userIntegrationsDir, error: err },
+    );
   }
 
   for (const mod of discovered) {
     if (names.has(mod.name)) {
       log.error(
-        `integration plugin "${mod.name}" has the same name as an existing integration — refusing to load it`,
-        { pluginName: mod.name },
+        `user integration "${mod.name}" has the same name as an existing integration — refusing to load it`,
+        { integrationName: mod.name },
       );
       continue;
     }
@@ -94,9 +94,9 @@ function stubInstance(name: string): RunningIntegration {
 export async function loadIntegrations(
   db: Database,
   publisher: Redis,
-  pluginsDir: string,
+  userIntegrationsDir: string,
 ): Promise<LoadedIntegration[]> {
-  const modules = await resolveModules(pluginsDir);
+  const modules = await resolveModules(userIntegrationsDir);
   activeModules = modules;
 
   const loaded: LoadedIntegration[] = [];

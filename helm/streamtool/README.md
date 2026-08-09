@@ -107,6 +107,7 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | persistence.plugins.size | string | `"512Mi"` |  |
 | persistence.sfx.size | string | `"2Gi"` |  |
 | persistence.storageClass | string | `""` |  |
+| persistence.userIntegrations.size | string | `"512Mi"` |  |
 | postgres.auth.database | string | `"streamtool"` |  |
 | postgres.auth.username | string | `"streamtool"` |  |
 | postgres.externalDatabaseUrl | string | `""` |  |
