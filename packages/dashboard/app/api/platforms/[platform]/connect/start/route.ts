@@ -24,7 +24,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
     // handlers (this one and callback/route.ts) the outlier that let any signed-in viewer/mod
     // connect a platform account.
     await requireRole('editor');
-    const authorizeUrl = await buildConnectAuthorizeUrl(
+    const { url: authorizeUrl, codeVerifier } = await buildConnectAuthorizeUrl(
       platform as ConnectPlatform,
       role,
       redirectUri,
@@ -33,6 +33,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
     const jar = await cookies();
     jar.set('platform_connect_state', state, { httpOnly: true, maxAge: 300, path: '/' });
     jar.set('platform_connect_role', role, { httpOnly: true, maxAge: 300, path: '/' });
+    if (codeVerifier) {
+      jar.set('platform_connect_pkce_verifier', codeVerifier, {
+        httpOnly: true,
+        maxAge: 300,
+        path: '/',
+      });
+    }
     return NextResponse.redirect(authorizeUrl);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Could not start authorization';

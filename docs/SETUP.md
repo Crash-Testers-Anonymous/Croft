@@ -98,8 +98,8 @@ run `tsx watch` against your local `packages/*` instead of the compiled
 make up
 ```
 
-Both bring up `postgres`, `redis`, and all ten app services
-(`core`, `twitch`, `youtube`, `tiktok`, `integrations`, `tts`, `ai`,
+Both bring up `postgres`, `redis`, and all eleven app services
+(`core`, `twitch`, `youtube`, `tiktok`, `kick`, `integrations`, `tts`, `ai`,
 `overlays`, `public-api`, `dashboard`). `core` applies any pending schema
 migrations itself on startup (see [§10](#10-database-migrations)) — a fresh
 Postgres volume just works, no separate step needed:

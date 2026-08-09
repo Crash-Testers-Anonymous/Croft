@@ -19,11 +19,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
   const jar = await cookies();
   const expectedState = jar.get('platform_connect_state')?.value;
   const role = (jar.get('platform_connect_role')?.value ?? 'streamer') as AccountRole;
+  const codeVerifier = jar.get('platform_connect_pkce_verifier')?.value;
   const state = url.searchParams.get('state');
   const code = url.searchParams.get('code');
 
   jar.delete('platform_connect_state');
   jar.delete('platform_connect_role');
+  jar.delete('platform_connect_pkce_verifier');
 
   if (!code || !state || !expectedState || state !== expectedState) {
     return NextResponse.redirect(
@@ -44,6 +46,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
       role,
       code,
       redirectUri,
+      codeVerifier,
     );
 
     await db()
