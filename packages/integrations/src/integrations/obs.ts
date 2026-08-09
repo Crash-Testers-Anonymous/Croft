@@ -76,6 +76,25 @@ function create(deps: IntegrationDeps): RunningIntegration {
       .catch((err) => log.error('failed to publish obs.scene.change event', { error: err }));
   });
 
+  // Single choke point for scheduling a retry. obs-websocket-js's own connect() internally races
+  // against the SAME 'ConnectionClosed' event this module also listens to below (see its
+  // dist/chunk source: connect() rejects via an internalEventPromise("ConnectionClosed") — it is
+  // NOT a separate "drop after connecting" signal, contrary to what an earlier version of this
+  // comment claimed). That means a single failed attempt fires BOTH the connect().then() rejection
+  // handler AND the 'ConnectionClosed' listener — without this guard, each independently scheduled
+  // its own setTimeout(connect, ...), so one failure became two scheduled retries, each of which
+  // fails and schedules two more, and so on: an exponential timer/socket pileup that was observed
+  // live to OOM-crash this entire service (all 18 integrations, not just OBS) within minutes of
+  // OBS being unreachable. Guarding on `reconnectTimer` already being set makes the second call a
+  // no-op.
+  function scheduleReconnect(): void {
+    if (!running || reconnectTimer) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, RECONNECT_DELAY_MS);
+  }
+
   function connect() {
     obs.connect(config.url, config.password).then(
       () => {
@@ -83,11 +102,6 @@ function create(deps: IntegrationDeps): RunningIntegration {
         lastError = null;
       },
       (err: Error) => {
-        // obs-websocket-js doesn't emit ConnectionClosed for a failed
-        // initial connect attempt, only for a drop after connecting — retry
-        // here too, or "OBS wasn't running yet at container start" becomes
-        // permanent instead of self-healing once OBS opens.
-        //
         // err.message is observed to sometimes be an empty string (e.g. a bare connection-refused
         // before the WebSocket handshake produces a real reason) — falling back to a generic
         // message here matters because the Dashboard's Integrations page treats a falsy
@@ -95,7 +109,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
         // signal a user has that something is actually wrong.
         lastError = err.message || 'connection failed (no further detail from OBS)';
         log.error('obs connect failed', { error: lastError, url: config.url });
-        if (running) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
+        scheduleReconnect();
       },
     );
   }
@@ -105,7 +119,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
     lastError = err?.message || 'connection closed';
     // OBS restarting is routine, not exceptional — without this the
     // integration stays dead until the whole service restarts.
-    if (running) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
+    scheduleReconnect();
   });
 
   return {
@@ -120,7 +134,15 @@ function create(deps: IntegrationDeps): RunningIntegration {
     },
     async disable() {
       running = false;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        // Must null this out, not just clear the timer — scheduleReconnect() treats a non-null
+        // reconnectTimer as "already scheduled" and no-ops, so leaving a stale handle here would
+        // permanently block every future reconnect after the next enable() (e.g. every config
+        // reload via registry.ts's watchForConfigChanges, which disable()s then enable()s the
+        // same instance).
+        reconnectTimer = null;
+      }
       await obs.disconnect();
       connected = false;
     },

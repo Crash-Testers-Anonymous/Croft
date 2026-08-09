@@ -73,8 +73,9 @@ export function createHttpApp(
 
   // Generic config CRUD, shared by every integration — the Dashboard reads
   // `configSchema` to render a form and PUTs back to this same route
-  // regardless of which integration it's configuring. A restart is required
-  // to pick up new config today (no live-reload of connections).
+  // regardless of which integration it's configuring. registry.ts's
+  // watchForConfigChanges polls this same table and reloads the affected
+  // integration within its poll interval — no restart needed.
   app.get('/integrations', (_req, res) => {
     res.json(
       MODULES.map((mod) => {
@@ -106,7 +107,7 @@ export function createHttpApp(
         enabled,
         config: encryptFields(config ?? {}, mod.secretFields ?? []),
       });
-      res.json({ ok: true, restartRequired: true });
+      res.json({ ok: true });
     }),
   );
 
