@@ -17,7 +17,11 @@ x-common-env: &common-env
   # OTel traces/metrics/logs — strictly opt-in (packages/shared/src/otel.ts). Every var below is
   # standard OTel SDK autoconfiguration except OTEL_ENABLED itself.
   OTEL_ENABLED: ${OTEL_ENABLED:-false}
-  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  # Defaults to the local `alloy` service (below) — it carries Basic Auth to the real homelab
+  # LGTM stack centrally, so OTEL_EXPORTER_OTLP_HEADERS is normally unset here. Override
+  # OTEL_EXPORTER_OTLP_ENDPOINT directly (and set OTEL_EXPORTER_OTLP_HEADERS) to bypass Alloy and
+  # push straight to a remote collector instead.
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://alloy:4318}
   OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
   OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
   OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-deployment.environment=development}
@@ -30,8 +34,11 @@ x-common-env: &common-env
   # Continuous profiling — strictly opt-in (packages/shared/src/pyroscope.ts).
   PYROSCOPE_ENABLED: ${PYROSCOPE_ENABLED:-false}
   PYROSCOPE_SERVER_ADDRESS: ${PYROSCOPE_SERVER_ADDRESS:-}
-  PYROSCOPE_BASIC_AUTH_USER: ${PYROSCOPE_BASIC_AUTH_USER:-}
-  PYROSCOPE_BASIC_AUTH_PASSWORD: ${PYROSCOPE_BASIC_AUTH_PASSWORD:-}
+  # Same "alloy" credentials the local `alloy` service (below) uses for its own upstream auth —
+  # PYROSCOPE_BASIC_AUTH_* default from ALLOY_BASIC_AUTH_* since it's the same collector auth
+  # proxy, but can be overridden independently if Pyroscope ever sits behind different auth.
+  PYROSCOPE_BASIC_AUTH_USER: ${PYROSCOPE_BASIC_AUTH_USER:-${ALLOY_BASIC_AUTH_USER:-}}
+  PYROSCOPE_BASIC_AUTH_PASSWORD: ${PYROSCOPE_BASIC_AUTH_PASSWORD:-${ALLOY_BASIC_AUTH_PASSWORD:-}}
 
 services:
   postgres:
@@ -90,6 +97,32 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # Local OTel collector — every service's OTEL_EXPORTER_OTLP_ENDPOINT (in x-common-env below)
+  # points here instead of straight at the homelab LGTM stack, so Basic Auth lives in one place
+  # (docker/alloy/config.alloy) instead of every service carrying OTEL_EXPORTER_OTLP_HEADERS.
+  # Optional: only relevant when OTEL_ENABLED=true — otherwise this container just idles with
+  # nothing pointed at it. Comment out this service (and unset OTEL_ENABLED) if you'd rather run
+  # with zero observability containers locally.
+  alloy:
+    image: grafana/alloy:latest
+    restart: unless-stopped
+    volumes:
+      - ./docker/alloy/config.alloy:/etc/alloy/config.alloy:ro
+    command:
+      [
+        "run",
+        "--server.http.listen-addr=0.0.0.0:12345",
+        "--storage.path=/var/lib/alloy/data",
+        "/etc/alloy/config.alloy",
+      ]
+    environment:
+      ALLOY_BASIC_AUTH_USER: ${ALLOY_BASIC_AUTH_USER:-alloy}
+      ALLOY_BASIC_AUTH_PASSWORD: ${ALLOY_BASIC_AUTH_PASSWORD:-}
+    ports:
+      # Alloy's own UI (Explore http://localhost:12345 → Components/Graph) — handy for confirming
+      # the OTLP pipeline is actually receiving/forwarding during a test session.
+      - "127.0.0.1:12345:12345"
 
   # Every app service below binds its published port to 127.0.0.1, not 0.0.0.0 — these are
   # internal services meant to be reached over the compose network (by `dashboard`, by each
@@ -421,6 +454,13 @@ services:
       <<: *common-env
       PORT: 3000
       OTEL_SERVICE_NAME: dashboard
+      # Overrides x-common-env's NODE_OPTIONS to empty — the preload path there
+      # (packages/shared/dist/otel-preload.js) doesn't exist in this image: dashboard's Dockerfile
+      # copies Next's `.next/standalone` output only, not packages/shared/dist as a standalone
+      # directory the way every other service's Dockerfile does. The dashboard still gets
+      # initOtel()'s best-effort fallback (no --import preload) if it ever calls it directly;
+      # today it doesn't instrument itself server-side at all — only Faro RUM covers it, client-side.
+      NODE_OPTIONS: ""
       CORE_URL: http://core:4000
       # Server-side Faro collector proxy target (app/api/faro-collect/route.ts) — kept out of
       # NEXT_PUBLIC_* on purpose so the Basic Auth credentials in front of faro.monitoring.ctz.fyi

@@ -1,0 +1,50 @@
+// Local Grafana Alloy — receives OTLP from every streamtool service on the compose network
+// (http://alloy:4318, http://alloy:4317) and forwards to the homelab LGTM stack, carrying Basic
+// Auth centrally so individual services never need OTEL_EXPORTER_OTLP_HEADERS at all. Same role
+// Alloy plays for every other homelab client — see helm-charts/charts/grafana-stack's
+// collectionIngress — this is just a local instance of the same pattern for docker-compose dev.
+//
+// Credentials come from env vars (ALLOY_BASIC_AUTH_USER/PASSWORD, set in docker-compose.yml from
+// .env) — never hardcoded here.
+
+otelcol.auth.basic "lgtm" {
+  username = sys.env("ALLOY_BASIC_AUTH_USER")
+  password = sys.env("ALLOY_BASIC_AUTH_PASSWORD")
+}
+
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+  output {
+    traces  = [otelcol.exporter.otlphttp.tempo.input]
+    metrics = [otelcol.exporter.otlphttp.mimir.input]
+    logs    = [otelcol.exporter.otlphttp.loki.input]
+  }
+}
+
+// otelcol.exporter.otlphttp appends the standard /v1/traces|metrics|logs suffix to `endpoint`
+// itself — don't add it here, or requests double up on the path.
+otelcol.exporter.otlphttp "tempo" {
+  client {
+    endpoint = "https://tempo.monitoring.ctz.fyi"
+    auth     = otelcol.auth.basic.lgtm.handler
+  }
+}
+
+otelcol.exporter.otlphttp "mimir" {
+  client {
+    endpoint = "https://mimir.monitoring.ctz.fyi/otlp"
+    auth     = otelcol.auth.basic.lgtm.handler
+  }
+}
+
+otelcol.exporter.otlphttp "loki" {
+  client {
+    endpoint = "https://loki.monitoring.ctz.fyi/otlp"
+    auth     = otelcol.auth.basic.lgtm.handler
+  }
+}
