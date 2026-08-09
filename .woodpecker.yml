@@ -39,19 +39,44 @@
 #
 # H5 in the engineering review: previously nothing validated a change before it landed on main —
 # `when.event` had no `pull_request` at all, so `lint`/`build`/`test`/`test-coverage`/
-# `typecheck-dashboard`/`trivy-scan`/`npm-audit` only ever ran *after* a push to main. Those
+# `typecheck-dashboard`/`trivy-scan`/`npm-audit`/`e2e` only ever ran *after* a push to main. Those
 # steps now carry their own `when` override adding `pull_request` (see each step below) so a PR
 # gets the same fast-fail signal before merge instead of after. The image-build/push/tag-release
 # steps deliberately do NOT get that override — they keep inheriting this file's top-level `when`
 # (push/tag/manual only), so a PR from a fork never triggers a registry push or a release tag.
-# The Playwright/e2e half of the original CI ask (and an image smoke test, which needs the same
-# infra) remains out of scope here — see docs/ci-e2e-testing.md for why (needs a same-cluster
-# docker-in-docker decision that's an infra/ci-templates.i.ctz.fyi conversation, not a change
-# this file can make alone).
+#
+# Each of those steps' `when:` is TWO list entries, not one combined condition — this matters:
+# `- event: [push, pull_request, manual]` + `branch: main` in a single entry silently drops every
+# PR (confirmed live via `kubectl logs -n woodpecker woodpecker-server-0`: "ignoring hook: 'when'
+# filters filtered out all steps" — no pipeline was ever created for a PR against this repo before
+# this fix, meaning `event: pull_request` + `branch: main` had NEVER actually matched on this
+# cluster's Woodpecker). This Woodpecker's `branch` filter evaluates against a pull_request event's
+# HEAD/source branch, not its target — `branch: main` can never match a PR from any other branch,
+# so combining it with `pull_request` in one `when` entry excludes every PR unconditionally.
+# Splitting into `{event: pull_request}` (no branch restriction — trust the repo-level "only build
+# PRs targeting main" setting instead) and `{event: [push, manual], branch: main}` (unchanged for
+# the push/manual case, where `branch` correctly means the pushed branch) fixes it. If this ever
+# needs re-diagnosing: a PR with zero Woodpecker check runs at all (not even a red one) means this
+# regressed again.
 
 when:
   event: [push, tag, manual]
   branch: [main]
+
+# Sidecar containers available to every step for this whole pipeline run — only the `e2e` step
+# below actually uses these, but Woodpecker's `services:` are pipeline-scoped, not per-step. The
+# minor waste (idle Postgres/Redis containers during lint/build/docker-build-push) is the
+# accepted tradeoff for not needing a second pipeline or a docker-in-docker step just to stand
+# these up — see .woodpecker.yml's e2e step doc comment and docs/ci-e2e-testing.md.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: e2e
+      POSTGRES_PASSWORD: e2e
+      POSTGRES_DB: e2e
+  redis:
+    image: redis:7-alpine
 
 steps:
   # Templated, not inlined — expand_steps() on ci-templates.i.ctz.fyi used to silently drop an
@@ -70,7 +95,8 @@ steps:
     image: node:24-alpine
     depends_on: []
     when:
-      - event: [push, pull_request, manual]
+      - event: pull_request
+      - event: [push, manual]
         branch: main
 
   - template: node-build
@@ -78,7 +104,8 @@ steps:
     image: node:24-alpine
     depends_on: [lint]
     when:
-      - event: [push, pull_request, manual]
+      - event: pull_request
+      - event: [push, manual]
         branch: main
     commands:
       - npm ci
@@ -99,7 +126,8 @@ steps:
     image: node:24-alpine
     depends_on: [build]
     when:
-      - event: [push, pull_request, manual]
+      - event: pull_request
+      - event: [push, manual]
         branch: main
     commands:
       - npx vitest run
@@ -116,7 +144,8 @@ steps:
     image: node:24-alpine
     depends_on: [build]
     when:
-      - event: [push, pull_request, manual]
+      - event: pull_request
+      - event: [push, manual]
         branch: main
     commands:
       - npm run test:coverage
@@ -132,10 +161,63 @@ steps:
     image: node:24-alpine
     depends_on: [build]
     when:
-      - event: [push, pull_request, manual]
+      - event: pull_request
+      - event: [push, manual]
         branch: main
     commands:
       - cd packages/dashboard && npx tsc --noEmit
+
+  # Smoke-level Playwright e2e — see docs/ci-e2e-testing.md for the scoping decisions and
+  # playwright.config.ts's own doc comment. Deliberately avoids the docker-in-docker question that
+  # doc raised entirely: `core` and `dashboard` run here as plain `node`/`next start` processes
+  # (reusing `build`'s already-compiled dist/.next output and hoisted node_modules from the shared
+  # workspace, same as `test`/`typecheck-dashboard` above do) against the `postgres`/`redis`
+  # `services:` below — no compose, no image build, no privileged step needed. `core` applies its
+  # own migrations on startup (see docs/SETUP.md), and the Dashboard's login page's own "no
+  # account exists yet" first-run setup form is what seeds the test's admin account — see
+  # e2e/smoke.spec.ts, no separate seed script.
+  #
+  # The playwright/*-noble image ships Chromium prebuilt at the exact version matching this repo's
+  # @playwright/test — keep those two in lockstep (bump the image tag whenever package.json's
+  # @playwright/test version changes) or `npx playwright test` will refuse to run against a
+  # mismatched browser build.
+  - name: e2e
+    image: mcr.microsoft.com/playwright:v1.62.1-noble
+    depends_on: [build]
+    when:
+      - event: pull_request
+      - event: [push, manual]
+        branch: main
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://e2e:e2e@postgres:5432/e2e
+      REDIS_URL: redis://redis:6379
+      CORE_URL: http://localhost:4000
+      E2E_BASE_URL: http://localhost:3000
+      # bcryptjs at the real cost factor is unnecessarily slow for a throwaway account created and
+      # torn down within one pipeline run — see vitest.config.ts's identical BCRYPT_COST=4
+      # override for the same reasoning.
+      BCRYPT_COST: '4'
+    commands:
+      # Ephemeral secrets, generated fresh every run against a Postgres/Redis pair that never
+      # outlives the pipeline — nothing here is worth sourcing from Woodpecker's secret store.
+      - export SECRETS_KEY=$(openssl rand -hex 32)
+      - export SERVICE_TOKEN=$(openssl rand -hex 32)
+      - export CORE_WS_TOKEN=$(openssl rand -hex 32)
+      - export DASHBOARD_SESSION_SECRET=$(openssl rand -hex 32)
+      - PORT=4000 node packages/core/dist/index.js > /tmp/core.log 2>&1 &
+      - >-
+        for i in $(seq 1 60); do
+        node -e "require('http').get('http://localhost:4000/ready',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))" && break;
+        sleep 1;
+        done
+      - (cd packages/dashboard && npx next start -p 3000 > /tmp/dashboard.log 2>&1 &)
+      - >-
+        for i in $(seq 1 60); do
+        node -e "require('http').get('http://localhost:3000/api/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))" && break;
+        sleep 1;
+        done
+      - npx playwright test || (echo '--- core.log ---'; cat /tmp/core.log; echo '--- dashboard.log ---'; cat /tmp/dashboard.log; exit 1)
 
   # H5 in the engineering review's "should fix" list: "make Trivy a gate for CRITICAL." Split into
   # two steps rather than one: `trivy-scan` below is now a REAL gate (--exit-code 1) but scoped to
@@ -152,7 +234,8 @@ steps:
     image: aquasec/trivy
     depends_on: [build]
     when:
-      - event: [push, pull_request, manual]
+      - event: pull_request
+      - event: [push, manual]
         branch: main
     commands:
       - >-
@@ -192,7 +275,8 @@ steps:
     image: node:24-alpine
     depends_on: [build]
     when:
-      - event: [push, pull_request, manual]
+      - event: pull_request
+      - event: [push, manual]
         branch: main
     commands:
       - npm audit --audit-level=high --omit=dev

@@ -1,81 +1,61 @@
-# CI: Playwright UI testing — design questions, not yet implemented
+# CI: Playwright UI testing
 
-Backlog item #10 (see `TESTING_BACKLOG.md`) asked for two things in the Woodpecker pipeline:
+The original testing backlog asked for two things in the Woodpecker pipeline:
 1. Actually run the test suite and gate releases on it — **done**, see `.woodpecker.yml`'s `test`
    step (`npx vitest run`, wired into `git-tag-bump`'s `depends_on`).
-2. A Playwright stage for UI/e2e testing against the real Dashboard — **not done**. This doc is
-   the scoping for that second half, explicitly called out by the repo owner as something to
-   design deliberately rather than bolt on.
+2. A Playwright stage for UI/e2e testing against the real Dashboard — **done**, see `.woodpecker.yml`'s
+   `e2e` step and `playwright.config.ts`/`e2e/smoke.spec.ts`.
 
-## Why this doesn't have an obvious "just add a step" answer
+## How it avoids needing docker-in-docker
 
-Every other check in `.woodpecker.yml` operates on the repo checkout alone (lint reads source,
-`vitest run` mocks its dependencies, Trivy reads the filesystem). Playwright needs something
-qualitatively different: a **running Dashboard, backed by a running `core`, Postgres, and Redis**,
-reachable over HTTP, before a single test can execute. That's a different category of CI job.
+The original scoping question here was "does this cluster's Kubernetes step executor allow
+docker-in-docker for a `docker compose up`-style step?" — turned out to be moot. Every other check
+in `.woodpecker.yml` operates on the repo checkout alone; Playwright needs a running Dashboard
+backed by a running `core`, Postgres, and Redis, but none of that requires spinning up this
+project's actual Docker images:
 
-Open questions, in the order they need deciding:
+- **Postgres/Redis** are Woodpecker `services:` (top-level, pipeline-scoped sidecar containers —
+  a native, unprivileged feature, not docker-in-docker).
+- **`core` and `dashboard`** run as plain `node`/`next start` processes directly inside the `e2e`
+  step's container, reusing the `build` step's already-compiled `dist`/`.next` output and hoisted
+  `node_modules` from the shared pipeline workspace — the same thing `test` and
+  `typecheck-dashboard` already do. `core` applies its own migrations on startup (see
+  docs/SETUP.md), so no separate migration step is needed either.
 
-### 1. What does "a running stack in CI" mean on this cluster?
+This sidesteps the "is dind available" cluster-policy question entirely — no image builds, no
+compose, no privileged step.
 
-Woodpecker here runs the Kubernetes step executor (see `.woodpecker.yml`'s comment on why the
-`docker-*` steps are staggered into two waves — "every step is its own pod"). Two real options:
+One gotcha worth flagging if this ever gets touched again: `packages/dashboard`'s `next.config.ts`
+sets `output: 'standalone'` (for the production Docker image). Running `next start` against a
+standalone build prints `⚠ "next start" does not work with "output: standalone" configuration` —
+that warning is safe to ignore here specifically because the `e2e` step still has the full
+workspace `node_modules` on disk (unlike the pruned image), so `next start` serves correctly
+despite the warning. Don't "fix" this by switching to `node .next/standalone/server.js` — that
+runs against the standalone build's own pruned `node_modules`, which is missing `ws` (see
+`next.config.ts`'s own doc comment on why) and will fail at runtime the same way the production
+Docker image would have without the Dockerfile's explicit `ws` copy step.
 
-- **`docker compose up` inside a CI step.** Needs a docker-in-docker (or a mounted host socket)
-  capable step image, which the Kubernetes executor may or may not be configured to allow — this
-  is a cluster-policy question, not a repo-code one. If it's allowed, the step brings up
-  `postgres`, `redis`, `core`, `dashboard` (the minimum needed for Playwright to hit real pages —
-  `twitch`/`youtube`/`tiktok`/etc. probably aren't needed for most Dashboard UI flows and can stay
-  down, keeping the stack smaller/faster than a full `make up`).
-- **A dedicated `ci-templates.i.ctz.fyi` template** (matching how `docker-build-push` /
-  `docker-tag-release` / `git-tag-bump` already work) — e.g. something like
-  `compose-up-and-test`, taking a compose file + a list of services to wait healthy + a test
-  command to run against it. This keeps the "how do we run a throwaway stack in this cluster's CI"
-  knowledge centralized in the template service instead of duplicated per-repo, matching the
-  pattern every other step here already follows. **This is out-of-repo work** — scoping it is a
-  ci-templates.i.ctz.fyi conversation, not something this repo's `.woodpecker.yml` can resolve
-  alone.
+## Test scope: smoke-level, on purpose
 
-Recommendation: ask in the ci-templates repo/channel whether docker-in-docker is available to
-Woodpecker steps on this cluster before designing either path further — it decides which of the
-two is even on the table.
+`e2e/smoke.spec.ts` covers:
+- The first-run "no account exists yet" owner-setup flow on `/login` (this is also how the test's
+  own admin account gets seeded — no separate seed script).
+- Creating one sample counter and one sample variable through their real forms, so the page-render
+  sweep below exercises populated-state rendering too, not just empty tables.
+- Every top-level Dashboard nav page, authenticated, asserting each responds with a non-error
+  status and doesn't render Next's error boundary.
 
-### 2. What do the Playwright tests actually cover?
+Deliberately NOT covered: deeper interaction flows (toggling a platform account through OAuth,
+saving an integration's real config, exercising individual server actions beyond the two used for
+seeding above). Those are real, valuable coverage, but need more elaborate seed data and are a
+separate, higher-effort follow-up — this was scoped smoke-first because it's the highest
+value-per-effort ratio and already catches the exact class of bug (a page silently 500ing from a
+bad import or a broken server action) that showed up repeatedly during manual sanity passes this
+project's history.
 
-No Playwright test files exist in this repo yet (checked — `find . -iname "*.spec.ts"` under
-`packages/dashboard` returns nothing, and there's no `@playwright/test` dependency anywhere in the
-workspace). This isn't just a CI-wiring task, it's also greenfield test authoring. Worth deciding
-scope before writing the CI step around it:
+## Status
 
-- Smoke-level only (does `/login`, `/actions`, `/commands`, `/platforms` render without 500s,
-  can a local-auth login succeed) — cheap, fast, catches the class of bug this session hit
-  repeatedly (a page silently 500ing because of a bad import or a broken server action).
-- Real interaction flows (create a command, toggle a platform account, save an integration) —
-  much higher value, much higher authoring cost, and needs seeded test data (a throwaway Postgres
-  with a known admin user, not a blank one) since most Dashboard pages require auth.
-
-Recommendation: start smoke-level. It's the highest value-per-effort ratio and is exactly the kind
-of regression this session's login/plugins/chat-command bugs would have been caught by, without
-needing to author dozens of interaction scripts up front.
-
-### 3. Where do test credentials/seed data come from?
-
-Every meaningful Dashboard page requires a logged-in session (see `packages/dashboard/app/login/
-page.tsx`'s `needsSetup` bootstrap flow). A CI run needs either:
-- A migration + a scripted first-admin creation (`createFirstAdmin`, already exists at
-  `packages/dashboard/lib/auth/local.ts` — reusable directly, no new code needed there), run once
-  the throwaway stack is up and before Playwright starts, or
-- A fixture/seed SQL file checked into the repo, restored into the throwaway Postgres on startup.
-
-The first option reuses more existing code and needs no new fixture-maintenance burden — probably
-the better default unless the interaction-flow tests (see above) need more seeded state than "an
-admin exists" (test actions, test platform accounts, etc.), in which case a proper seed script
-becomes worth it.
-
-## Suggested next step
-
-Not a `.woodpecker.yml` change — a short conversation (repo owner + whoever owns
-ci-templates.i.ctz.fyi) covering the three questions above, specifically #1 first since it gates
-whether this is even a same-repo change or needs new CI infrastructure. Once that's answered, the
-actual implementation (a handful of smoke-level `*.spec.ts` files + one new pipeline step) is
-comparatively small.
+Not yet wired into `git-tag-bump`'s release gate — it runs and reports on every push/PR (`when:`
+matches every other test/lint step), but isn't release-blocking yet. Once it's proven stable
+across a handful of real pipeline runs, add `e2e` to `git-tag-bump`'s `depends_on` list the same
+way `test`/`typecheck-dashboard`/etc. already are.
