@@ -1,10 +1,11 @@
-import { createLogger, initOtel, registerGracefulShutdown } from '@streamtool/shared';
+import { createLogger, initOtel, initPyroscope, registerGracefulShutdown } from '@streamtool/shared';
 import { config } from './config.js';
 import { createHttpApp } from './http.js';
 
 const log = createLogger('public-api');
 
 await initOtel('public-api');
+await initPyroscope('public-api');
 
 const app = createHttpApp();
 

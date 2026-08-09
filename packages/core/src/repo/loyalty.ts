@@ -13,6 +13,11 @@ import {
   redemptionStoreItems,
   songRequests,
 } from '@streamtool/db';
+import {
+  recordLoyaltyPointsDelta,
+  recordRedemption,
+  recordSongRequest,
+} from '@streamtool/shared';
 import { and, asc, desc, eq, ilike, sql } from 'drizzle-orm';
 
 export async function getLoyaltyBalance(
@@ -59,6 +64,7 @@ export async function adjustLoyaltyBalance(
       .returning({ balance: loyaltyPoints.balance });
     if (delta !== 0) {
       await tx.insert(loyaltyLedger).values({ platform, userId, delta, reason });
+      recordLoyaltyPointsDelta(platform, reason, delta);
     }
     return row.balance;
   });
@@ -140,6 +146,8 @@ export async function transferLoyaltyPoints(
       { platform, userId: from.userId, delta: -amount, reason: 'gift-sent' },
       { platform, userId: to.userId, delta: amount, reason: 'gift-received' },
     ]);
+    recordLoyaltyPointsDelta(platform, 'gift-sent', -amount);
+    recordLoyaltyPointsDelta(platform, 'gift-received', amount);
 
     return { fromBalance: sender.balance, toBalance: recipient.balance };
   });
@@ -228,6 +236,7 @@ export async function redeemStoreItem(
     await tx
       .insert(loyaltyLedger)
       .values({ platform, userId, delta: -item.cost, reason: 'redeem' });
+    recordLoyaltyPointsDelta(platform, 'redeem', -item.cost);
     await tx.insert(redemptionLog).values({
       itemId,
       platform,
@@ -235,6 +244,7 @@ export async function redeemStoreItem(
       username,
       status: item.fulfillmentType === 'manual' ? 'pending' : 'fulfilled',
     });
+    recordRedemption(item.name);
     return { ok: true, item };
   });
 }
@@ -281,8 +291,10 @@ export async function addSongRequest(
       await tx
         .insert(loyaltyLedger)
         .values({ platform, userId, delta: -cost, reason: 'songrequest' });
+      recordLoyaltyPointsDelta(platform, 'songrequest', -cost);
     }
     await tx.insert(songRequests).values({ platform, userId, username, query });
+    recordSongRequest(platform);
     const queue = await tx
       .select()
       .from(songRequests)

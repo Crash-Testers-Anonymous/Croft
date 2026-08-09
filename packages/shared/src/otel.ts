@@ -88,13 +88,34 @@ export async function initOtel(serviceName?: string): Promise<void> {
     { ExpressInstrumentation },
     { PgInstrumentation },
     { IORedisInstrumentation },
+    { LoggerProvider, BatchLogRecordProcessor },
+    { OTLPLogExporter },
+    { logs },
+    { Resource },
   ] = await Promise.all([
     import('@opentelemetry/sdk-node'),
     import('@opentelemetry/instrumentation-http'),
     import('@opentelemetry/instrumentation-express'),
     import('@opentelemetry/instrumentation-pg'),
     import('@opentelemetry/instrumentation-ioredis'),
+    import('@opentelemetry/sdk-logs'),
+    import('@opentelemetry/exporter-logs-otlp-http'),
+    import('@opentelemetry/api-logs'),
+    import('@opentelemetry/resources'),
   ]);
+
+  // Logs pipeline — separate from NodeSDK because NodeSDK itself doesn't accept a
+  // logRecordProcessors option across the SDK versions this repo pins. OTLPLogExporter with no
+  // args reads the same standard OTEL_EXPORTER_OTLP_ENDPOINT / OTEL_EXPORTER_OTLP_LOGS_ENDPOINT /
+  // OTEL_EXPORTER_OTLP_HEADERS env vars as the trace/metric exporters (see this file's header
+  // comment on "no custom env var names") — Loki's OTLP ingest is the target, see
+  // docs/observability.md. logger.ts's emitOtelLogRecord bridges every structured log line here
+  // once this LoggerProvider is registered; before this runs it's a no-op, same as metrics.
+  const loggerProvider = new LoggerProvider({
+    ...(serviceName ? { resource: new Resource({ 'service.name': serviceName }) } : {}),
+  });
+  loggerProvider.addLogRecordProcessor(new BatchLogRecordProcessor(new OTLPLogExporter()));
+  logs.setGlobalLoggerProvider(loggerProvider);
 
   // No explicit traceExporter/metricReaders passed — NodeSDK reads OTEL_EXPORTER_OTLP_ENDPOINT,
   // OTEL_EXPORTER_OTLP_PROTOCOL, OTEL_TRACES_EXPORTER, OTEL_METRICS_EXPORTER, etc. itself (see
@@ -125,6 +146,7 @@ export async function initOtel(serviceName?: string): Promise<void> {
   // in flight get exported before the process actually exits, rather than being dropped.
   const shutdown = () => {
     void sdk.shutdown().catch(() => {});
+    void loggerProvider.shutdown().catch(() => {});
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);

@@ -19,7 +19,7 @@
  * `triggerConfig.moderationAssist` toggle, publishes `moderation.flag` for a streamer's own
  * Action to act on) — this module is the missing rule-engine half, not a replacement for it.
  */
-import type { UserLevel } from '@streamtool/shared';
+import { recordAutomodAction, type UserLevel } from '@streamtool/shared';
 import { USER_LEVEL_RANK } from '../../conditions.js';
 import { publishCommand } from '../../redis.js';
 import type { AutomodAction, AutomodRule, AutomodRuleType } from '../../repo/automod.js';
@@ -211,6 +211,7 @@ export function registerAutomodSteps(deps: BuiltinStepDeps): void {
           event,
           `${username}, that message violated the "${tripped.name}" rule.`,
         );
+        recordAutomodAction(tripped.name, 'warn');
         return {
           ok: true,
           output: { ruleId: tripped.id, ruleName: tripped.name, action: tripped.action },
@@ -259,6 +260,7 @@ export function registerAutomodSteps(deps: BuiltinStepDeps): void {
           },
         });
       }
+      recordAutomodAction(tripped.name, tripped.action);
       await repo.clearAutomodWarnings(publisher, event.platform, event.source.userId);
 
       await sendChatMessage(

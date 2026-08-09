@@ -11,6 +11,28 @@ x-common-env: &common-env
   # (including the code.execute action step) from ever running open on a reachable port again.
   SERVICE_TOKEN: ${SERVICE_TOKEN:?SERVICE_TOKEN must be set — see .env.example}
 
+  # --- Observability (see docs/observability.md) --------------------------------------------
+  # Layered log level (debug/info/warn/error) — see packages/shared/src/logger.ts.
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  # OTel traces/metrics/logs — strictly opt-in (packages/shared/src/otel.ts). Every var below is
+  # standard OTel SDK autoconfiguration except OTEL_ENABLED itself.
+  OTEL_ENABLED: ${OTEL_ENABLED:-false}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+  OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-deployment.environment=development}
+  OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+  OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1.0}
+  # Preloads OTel's ESM instrumentation hook before app code loads — required for full
+  # http/express/pg/ioredis auto-instrumentation in this full-ESM codebase (see otel-preload.ts's
+  # header comment). Harmless when OTEL_ENABLED=false (initOtel() no-ops immediately).
+  NODE_OPTIONS: ${NODE_OPTIONS:---import=/repo/packages/shared/dist/otel-preload.js}
+  # Continuous profiling — strictly opt-in (packages/shared/src/pyroscope.ts).
+  PYROSCOPE_ENABLED: ${PYROSCOPE_ENABLED:-false}
+  PYROSCOPE_SERVER_ADDRESS: ${PYROSCOPE_SERVER_ADDRESS:-}
+  PYROSCOPE_BASIC_AUTH_USER: ${PYROSCOPE_BASIC_AUTH_USER:-}
+  PYROSCOPE_BASIC_AUTH_PASSWORD: ${PYROSCOPE_BASIC_AUTH_PASSWORD:-}
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -91,6 +113,7 @@ services:
     environment:
       <<: *common-env
       PORT: 4000
+      OTEL_SERVICE_NAME: core
       CORE_WS_TOKEN: ${CORE_WS_TOKEN:?CORE_WS_TOKEN must be set — see .env.example}
       # Redis-backed per-IP rate limit on core's REST API (H6 in docs/ENGINEERING-REVIEW-2026-08-07.md)
       CORE_RATE_LIMIT_WINDOW_MS: ${CORE_RATE_LIMIT_WINDOW_MS:-60000}
@@ -123,6 +146,7 @@ services:
     environment:
       <<: *common-env
       PORT: 4001
+      OTEL_SERVICE_NAME: twitch
     ports:
       - "127.0.0.1:4001:4001"
     depends_on:
@@ -145,6 +169,7 @@ services:
     environment:
       <<: *common-env
       PORT: 4002
+      OTEL_SERVICE_NAME: youtube
       # AdaptivePoller's floor/ceiling (packages/youtube/src/quota.ts) — see docs/SETUP.md §5's
       # quota math for why the default floor can exceed a fresh Google Cloud project's default
       # daily quota even for a single channel.
@@ -172,6 +197,7 @@ services:
     environment:
       <<: *common-env
       PORT: 4003
+      OTEL_SERVICE_NAME: tiktok
     ports:
       - "127.0.0.1:4003:4003"
     depends_on:
@@ -194,6 +220,7 @@ services:
     environment:
       <<: *common-env
       PORT: 4009
+      OTEL_SERVICE_NAME: kick
     ports:
       - "127.0.0.1:4009:4009"
     depends_on:
@@ -216,6 +243,7 @@ services:
     environment:
       <<: *common-env
       PORT: 4004
+      OTEL_SERVICE_NAME: integrations
     # Several integrations (OBS, Voicemod, VTube Studio, MIDI-adjacent local tools) run on the
     # HOST machine, not in this container. `localhost` from inside this container means the
     # container itself, not the host — a config field suggesting `ws://localhost:...` will never
@@ -260,6 +288,7 @@ services:
     environment:
       <<: *common-env
       PORT: 4005
+      OTEL_SERVICE_NAME: tts
     ports:
       - "127.0.0.1:4005:4005"
     depends_on:
@@ -284,6 +313,7 @@ services:
     environment:
       <<: *common-env
       PORT: 4006
+      OTEL_SERVICE_NAME: ai
       # All optional — unset AI_BASE_URL/OLLAMA_URL and the service still
       # starts, just without persona chat/commentary/moderation. Point at
       # whatever Ollama/OpenAI-compatible endpoint you already run; this repo
@@ -313,6 +343,7 @@ services:
     environment:
       <<: *common-env
       PORT: 4007
+      OTEL_SERVICE_NAME: overlays
       OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:?OVERLAYS_TOKEN must be set — see .env.example}
       # Reached to merge Twitch's own clips into the clips-overlay pool (D5) — SERVICE_TOKEN
       # (already in common-env) is the shared bearer token every service's HTTP API requires, see
@@ -346,6 +377,7 @@ services:
       # read — this is the one service with no code path to Postgres/Redis at all (Phase 14).
       <<: *common-env
       PORT: 4008
+      OTEL_SERVICE_NAME: public-api
       CORE_URL: ${CORE_URL:-http://core:4000}
       # Signs the viewer session cookie issued after Twitch OAuth — separate from SERVICE_TOKEN
       # since this service may run on a lower-trust, internet-facing host.
@@ -377,11 +409,25 @@ services:
     build:
       context: .
       dockerfile: packages/dashboard/Dockerfile
+      # NEXT_PUBLIC_* vars must be present at `next build` time (see Dockerfile's own comment) —
+      # `environment:` below is too late for these four, unlike every other var there.
+      args:
+        NEXT_PUBLIC_FARO_ENABLED: ${NEXT_PUBLIC_FARO_ENABLED:-false}
+        NEXT_PUBLIC_FARO_APP_NAME: ${NEXT_PUBLIC_FARO_APP_NAME:-streamtool-dashboard}
+        NEXT_PUBLIC_FARO_APP_VERSION: ${NEXT_PUBLIC_FARO_APP_VERSION:-dev}
+        NEXT_PUBLIC_FARO_ENVIRONMENT: ${NEXT_PUBLIC_FARO_ENVIRONMENT:-development}
     restart: unless-stopped
     environment:
       <<: *common-env
       PORT: 3000
+      OTEL_SERVICE_NAME: dashboard
       CORE_URL: http://core:4000
+      # Server-side Faro collector proxy target (app/api/faro-collect/route.ts) — kept out of
+      # NEXT_PUBLIC_* on purpose so the Basic Auth credentials in front of git.example.com
+      # never reach the browser bundle. See that route's own doc comment.
+      FARO_COLLECTOR_URL: ${FARO_COLLECTOR_URL:-}
+      FARO_BASIC_AUTH_USER: ${FARO_BASIC_AUTH_USER:-}
+      FARO_BASIC_AUTH_PASSWORD: ${FARO_BASIC_AUTH_PASSWORD:-}
       # Bridges core's own /ws (packages/core/src/ws.ts) into a live push for the Overview page's
       # "Recent activity" feed (see lib/core-ws-bridge.ts) — replaces that page's old 5s polling
       # loop. Same token core itself requires; the dashboard's Next.js SERVER holds this (never
