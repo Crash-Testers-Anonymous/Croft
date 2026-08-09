@@ -37,6 +37,7 @@ services:
     command: ["npx", "tsx", "watch", "packages/integrations/src/index.ts"]
     volumes:
       - ./packages:/repo/packages
+      - ./plugins:/repo/plugins
       - /repo/node_modules
 
   tts:

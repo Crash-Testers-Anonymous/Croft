@@ -237,6 +237,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    volumes:
+      # Same plugins/ volume core mounts — this service scans it for "integration"-type manifests
+      # at startup (packages/integrations/src/plugins.ts), so a custom integration dropped in here
+      # survives an image upgrade instead of requiring a fork of integrations/index.ts. See
+      # docs/PLUGINS.md.
+      - ./plugins:/repo/plugins
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:4004/ready || exit 1"]
       interval: 10s

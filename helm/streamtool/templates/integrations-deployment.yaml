@@ -38,6 +38,13 @@ spec:
           {{- include "streamtool.probes" $ctx | nindent 10 }}
           resources:
             {{- toYaml .Values.services.integrations.resources | nindent 12 }}
+          volumeMounts:
+            - name: plugins
+              mountPath: /repo/plugins
+      volumes:
+        - name: plugins
+          persistentVolumeClaim:
+            claimName: {{ include "streamtool.fullname" (merge (dict "service" "plugins") .) }}
 
 ---
 {{ include "streamtool.service" $ctx }}

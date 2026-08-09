@@ -3,14 +3,18 @@
  * test file exercising create() + enable(). This focuses on watchForConfigChanges — the piece
  * that makes a Dashboard config edit take effect without restarting this service, added after a
  * live bug: a user changed the OBS URL, saved it, and the running service kept using the old
- * value indefinitely because nothing ever re-read the DB after boot.
+ * value indefinitely because nothing ever re-read the DB after boot — plus loadIntegrations'
+ * built-in/plugin merge-and-collision-guard behavior (see plugins.ts for the discovery side,
+ * covered separately in plugins.test.ts).
  */
 import type { Database } from '@streamtool/db';
+import type { Redis } from 'ioredis';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as configModule from './config.js';
+import * as pluginsModule from './plugins.js';
 import type { LoadedIntegration } from './registry.js';
-import { watchForConfigChanges } from './registry.js';
-import type { RunningIntegration } from './types.js';
+import { getActiveModules, loadIntegrations, watchForConfigChanges } from './registry.js';
+import type { IntegrationModule, RunningIntegration } from './types.js';
 
 vi.mock('./integrations/index.js', () => ({
   MODULES: [{ name: 'fake', secretFields: [] }],
@@ -18,6 +22,9 @@ vi.mock('./integrations/index.js', () => ({
 vi.mock('./config.js', () => ({
   getIntegrationRow: vi.fn(),
   decryptFields: (config: Record<string, unknown>) => ({ ...config }),
+}));
+vi.mock('./plugins.js', () => ({
+  loadIntegrationPlugins: vi.fn().mockResolvedValue([]),
 }));
 
 function fakeInstance(): RunningIntegration & {
@@ -47,6 +54,55 @@ function entry(initial: {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe('loadIntegrations — built-in + plugin module merge', () => {
+  function fakePluginModule(name: string): IntegrationModule {
+    return {
+      name,
+      create: () => ({
+        name,
+        async enable() {},
+        async disable() {},
+        isConnected: () => false,
+      }),
+    };
+  }
+
+  it('merges built-in MODULES with plugin-discovered modules', async () => {
+    vi.mocked(pluginsModule.loadIntegrationPlugins).mockResolvedValue([
+      fakePluginModule('custom-thing'),
+    ]);
+    vi.mocked(configModule.getIntegrationRow).mockResolvedValue(undefined);
+
+    const loaded = await loadIntegrations({} as Database, {} as Redis, '/plugins');
+
+    expect(loaded.map((l) => l.name).sort()).toEqual(['custom-thing', 'fake']);
+    expect(
+      getActiveModules()
+        .map((m) => m.name)
+        .sort(),
+    ).toEqual(['custom-thing', 'fake']);
+  });
+
+  it('refuses to load a plugin module whose name collides with a built-in, keeping the built-in', async () => {
+    vi.mocked(pluginsModule.loadIntegrationPlugins).mockResolvedValue([fakePluginModule('fake')]);
+    vi.mocked(configModule.getIntegrationRow).mockResolvedValue(undefined);
+
+    const loaded = await loadIntegrations({} as Database, {} as Redis, '/plugins');
+
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0].name).toBe('fake');
+  });
+
+  it('still loads built-ins if plugin discovery itself throws', async () => {
+    vi.mocked(pluginsModule.loadIntegrationPlugins).mockRejectedValue(new Error('disk error'));
+    vi.mocked(configModule.getIntegrationRow).mockResolvedValue(undefined);
+
+    const loaded = await loadIntegrations({} as Database, {} as Redis, '/plugins');
+
+    expect(loaded.map((l) => l.name)).toEqual(['fake']);
+  });
 });
 
 describe('watchForConfigChanges', () => {
