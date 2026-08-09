@@ -1,3 +1,7 @@
+### Version 0.1.32
+
+- feat(integrations): give user integrations their own volume, separate from plugins/
+
 ### Version 0.1.31
 
 - Merge pull request 'fix: on-air auto-recovery, OBS connection diagnostics, counter labeling' (#73) from fix-on-air-obs-counters into main
