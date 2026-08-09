@@ -45,7 +45,7 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
 | `twitch` | 4001 | EventSub, chat, moderation, predictions/polls/hype train | No |
 | `youtube` | 4002 | Live Chat API polling, superchats, memberships, timed bans | No |
 | `tiktok` | 4003 | tiktok-live-connector wrapper (gifts, likes, shares) | No |
-| `integrations` | 4004 | StreamElements, Pulsoid, Ko-fi, Patreon, PayPal, Throne, OBS WS, VTube Studio, OSC, MIDI, Discord, DonorDrive (also covers Extra Life/St Jude PLAY Live), CrowdControl, TITS, Voicemod, Minecraft (RCON), generic WS/HTTP-poll | No |
+| `integrations` | 4004 | StreamElements, Pulsoid, Ko-fi, Patreon, PayPal, Throne, OBS WS, VTube Studio, OSC, MIDI, Discord, DonorDrive (also covers Extra Life/St Jude PLAY Live), CrowdControl, TITS, Voicemod, Minecraft (RCON), Audioström LiveProfessor (OSC), Behringer/Midas X32 (OSC, up to 2 consoles), generic WS/HTTP-poll | No |
 | `tts` | 4005 | TTS/SFX/media playback queue (Azure, ElevenLabs, Google, Piper engines) | No |
 | `ai` | 4006 | Ollama/OpenAI-compatible persona/commentary/moderation-assist system | No |
 | `overlays` | 4007 | Browser-source overlay WS server + `streamtool.js` (alerts, bingo, raffles/polls, tip cup, counters, clips, credits, game queue, chat-box + chat-box-horizontal) | No |

@@ -263,7 +263,10 @@ config fields right there. Each toggles independently.
 | `tits` | `url`, `authToken` (if required) | T.I.T.S.'s local WebSocket — ⚠️ best-effort/unverified, community-documented API, no officially published spec |
 | `voicemod` | `url` | Voicemod's local WebSocket — command-dispatch only, ⚠️ exact action names unverified against a live instance |
 | `minecraft` | `host`, `port` (default 25575), `password` | RCON command dispatch — run raw server commands (`whitelist add`, `say`, `kick`, ...) from an Action step, e.g. wire a channel-point redemption to whitelist the redeemer |
-| `kick` | `clientId`, `clientSecret`, `webhookSecret` | ⚠️ **best-effort, needs verification** — Kick's public webhook API is real but several specifics (exact event-type strings, signature-verification mechanism, delivery-id header) weren't confirmable against a live account when this was built. Test carefully before relying on it |
+| `liveprofessor` | `host`, `port` | Audioström LiveProfessor, outbound OSC — global snapshot/view set/cue recall, selected-plugin bypass. No fixed OSC port; add a matching OSC controller entry in LiveProfessor itself (Options → Hardware Controllers) with the same port |
+| `x32` | `mixers[]` (`name`, `host`, `port`, defaults to 10023) | Behringer/Midas X32 or M32, outbound OSC — channel/main mute/fader, scene/cue/snippet recall. Supports up to two consoles at once, addressed by `name` per Action step (e.g. a front-of-house desk and a separate stream-mix desk) |
+
+Kick moved to the **Platforms** page (`/platforms`) — it's a full platform connector (OAuth, its own service), not a generic webhook integration. See `packages/kick/` and `docs/ci-e2e-testing.md`'s neighbor docs for details; the earlier best-effort webhook-only module that used to live here was replaced.
 
 ### PayPal
 
