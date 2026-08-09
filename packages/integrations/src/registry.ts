@@ -25,6 +25,11 @@ export interface LoadedIntegration {
   commandTypes: string[];
   instance: RunningIntegration;
   enabled: boolean;
+  /** The exact object passed into this integration's create({ config, ... }) — every integration
+   * module closes over this reference (`const config = deps.config`) rather than re-reading its
+   * enable(config) parameter, so mutating this object's keys in place (see watchForConfigChanges)
+   * is what makes a config edit on the Dashboard take effect without restarting this service. */
+  configRef: Record<string, unknown>;
 }
 
 function stubInstance(name: string): RunningIntegration {
@@ -78,6 +83,7 @@ export async function loadIntegrations(
         commandTypes: mod.commandTypes ?? [],
         instance,
         enabled: false,
+        configRef: config,
       });
       continue;
     }
@@ -91,7 +97,116 @@ export async function loadIntegrations(
         enabled = false;
       }
     }
-    loaded.push({ name: mod.name, commandTypes: mod.commandTypes ?? [], instance, enabled });
+    loaded.push({
+      name: mod.name,
+      commandTypes: mod.commandTypes ?? [],
+      instance,
+      enabled,
+      configRef: config,
+    });
   }
   return loaded;
+}
+
+const DEFAULT_CONFIG_POLL_MS = 15_000;
+
+/**
+ * Live-reload for integration config: without this, saving a new OBS URL (or any other
+ * integration's config) on the Dashboard only updates the `integrations` DB row — this service
+ * keeps running with whatever it read at boot until someone restarts the container, which is not
+ * obvious from the UI and reads as "the config change didn't work." Mirrors the
+ * platform-account-polling pattern packages/twitch|youtube|tiktok|kick's connectors already use
+ * for the identical reason (a streamer reconnecting via the Dashboard shouldn't need a restart
+ * either) — same 15-30s poll-and-diff shape, just watching the `integrations` table instead of
+ * `platform_accounts`.
+ *
+ * On a detected change: disable() the running instance (stop its old connection/timers), mutate
+ * its `configRef` object's keys in place — critical, since every integration module closes over
+ * that exact object rather than reading enable()'s own config parameter — then enable() again if
+ * the (possibly just-changed) enabled flag is true. Every integration already implements
+ * enable/disable for its own connection lifecycle, so this needs no per-integration code.
+ */
+export function watchForConfigChanges(
+  db: Database,
+  loaded: LoadedIntegration[],
+  intervalMs = DEFAULT_CONFIG_POLL_MS,
+): () => void {
+  let stopped = false;
+  let timer: NodeJS.Timeout | null = null;
+
+  async function pollOnce(): Promise<void> {
+    for (const entry of loaded) {
+      const mod = MODULES.find((m) => m.name === entry.name);
+      if (!mod) continue; // stub/unloadable integrations aren't in MODULES-by-name mismatch territory, but stay defensive
+      let row: Awaited<ReturnType<typeof getIntegrationRow>>;
+      let newConfig: Record<string, unknown>;
+      try {
+        row = await getIntegrationRow(db, mod.name);
+        newConfig = decryptFields(row?.config ?? {}, mod.secretFields ?? []);
+      } catch (err) {
+        log.error(`${mod.name}: failed to poll config, keeping current state`, {
+          integration: mod.name,
+          error: err,
+        });
+        continue;
+      }
+      const newEnabled = row?.enabled ?? false;
+      const configChanged = JSON.stringify(newConfig) !== JSON.stringify(entry.configRef);
+      if (!configChanged && newEnabled === entry.enabled) continue;
+
+      log.info(`${mod.name}: config change detected, reloading`, {
+        integration: mod.name,
+        enabledChanged: newEnabled !== entry.enabled,
+        configChanged,
+      });
+
+      if (entry.enabled) {
+        try {
+          await entry.instance.disable();
+        } catch (err) {
+          log.error(`${mod.name}: error disabling before reload`, {
+            integration: mod.name,
+            error: err,
+          });
+        }
+      }
+
+      // Mutate in place — replacing `entry.configRef` with a new object would leave every
+      // integration module's own closure pointing at the stale one.
+      for (const key of Object.keys(entry.configRef)) delete entry.configRef[key];
+      Object.assign(entry.configRef, newConfig);
+
+      if (newEnabled) {
+        try {
+          await entry.instance.enable(entry.configRef);
+          log.info(`${mod.name}: reloaded and re-enabled`, { integration: mod.name });
+        } catch (err) {
+          log.error(`${mod.name}: failed to re-enable after config reload`, {
+            integration: mod.name,
+            error: err,
+          });
+          entry.enabled = false;
+          continue;
+        }
+      }
+      entry.enabled = newEnabled;
+    }
+  }
+
+  function schedule(): void {
+    if (stopped) return;
+    timer = setTimeout(() => {
+      pollOnce()
+        .catch((err) => log.error('config watch loop error', { error: err }))
+        .finally(schedule);
+    }, intervalMs);
+    timer.unref();
+  }
+
+  schedule();
+
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  };
 }
