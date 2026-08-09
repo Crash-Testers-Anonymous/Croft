@@ -1,4 +1,9 @@
-import { createLogger, initOtel, initPyroscope, registerGracefulShutdown } from '@streamtool/shared';
+import {
+  createLogger,
+  initOtel,
+  initPyroscope,
+  registerGracefulShutdown,
+} from '@streamtool/shared';
 import { config } from './config.js';
 import { createHttpApp } from './http.js';
 

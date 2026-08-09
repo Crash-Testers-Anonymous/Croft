@@ -1,7 +1,12 @@
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { closeDb, createDb } from '@streamtool/db';
-import { createLogger, initOtel, initPyroscope, registerGracefulShutdown } from '@streamtool/shared';
+import {
+  createLogger,
+  initOtel,
+  initPyroscope,
+  registerGracefulShutdown,
+} from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { subscribeToCommands } from './commands.js';
 import { createHttpApp } from './http.js';
