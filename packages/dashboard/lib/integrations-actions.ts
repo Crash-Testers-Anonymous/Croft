@@ -192,3 +192,45 @@ export async function deleteHttpPollInstance(id: number) {
   await db().delete(schema.httpPollInstances).where(eq(schema.httpPollInstances.id, id));
   revalidatePath(PATH);
 }
+
+export async function toggleDonorDriveInstance(id: number, on: boolean) {
+  await requireRole('editor');
+  await db()
+    .update(schema.donorDriveInstances)
+    .set({ enabled: on, updatedAt: new Date() })
+    .where(eq(schema.donorDriveInstances.id, id));
+  revalidatePath(PATH);
+}
+
+export async function createDonorDriveInstance(formData: FormData) {
+  await requireRole('editor');
+  const name = String(formData.get('name') ?? '').trim();
+  const domain = String(formData.get('domain') ?? '').trim();
+  const participantId = String(formData.get('participantId') ?? '').trim();
+  const pollIntervalMs = Number(formData.get('pollIntervalMs') ?? 30000);
+  if (!name || !domain || !participantId) return;
+  await db()
+    .insert(schema.donorDriveInstances)
+    .values({ name, domain, participantId, pollIntervalMs, enabled: true });
+  // The donordrive module itself (packages/integrations/src/integrations/donordrive.ts) is
+  // gated by its own `integrations` row's `enabled` flag, same as every other integration — but
+  // unlike the fixed-card integrations, there's no master on/off card for it anymore (per-drive
+  // `enabled` in the table below is the only on/off control a streamer has now), so this is the
+  // only place that ever sets that row. Always force it true on every add rather than
+  // onConflictDoNothing: with no UI path left to flip it back on, leaving a stale `false` in
+  // place would silently strand every drive already in the table.
+  await db()
+    .insert(schema.integrations)
+    .values({ name: 'donordrive', enabled: true, config: {} })
+    .onConflictDoUpdate({
+      target: schema.integrations.name,
+      set: { enabled: true, updatedAt: new Date() },
+    });
+  revalidatePath(PATH);
+}
+
+export async function deleteDonorDriveInstance(id: number) {
+  await requireRole('editor');
+  await db().delete(schema.donorDriveInstances).where(eq(schema.donorDriveInstances.id, id));
+  revalidatePath(PATH);
+}

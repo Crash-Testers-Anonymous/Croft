@@ -92,6 +92,11 @@ body {
   background: #010101;
 }
 
+.badge-kick {
+  background: #53fc18;
+  color: #000;
+}
+
 .badge-unknown {
   background: #666;
 }

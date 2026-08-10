@@ -18,15 +18,20 @@ export default async function LoginPage({
   let needsSetup = false;
   let twitchAvailable = false;
   let youtubeAvailable = false;
+
   try {
-    [needsSetup, twitchAvailable, youtubeAvailable] = await Promise.all([
-      hasAnyUser().then((v) => !v),
-      loginProviderAvailable('twitch'),
-      loginProviderAvailable('youtube'),
-    ]);
+    needsSetup = !(await hasAnyUser());
   } catch {
     error = error ?? 'Database unreachable — check DATABASE_URL and that Postgres is running.';
   }
+
+  // Failures here (e.g. a misconfigured/rotated SECRETS_KEY breaking decryption of a stored
+  // OAuth client secret) are unrelated to DB connectivity — just hide that provider's button
+  // rather than misreporting the database as down.
+  [twitchAvailable, youtubeAvailable] = await Promise.all([
+    loginProviderAvailable('twitch').catch(() => false),
+    loginProviderAvailable('youtube').catch(() => false),
+  ]);
 
   async function setupAction(formData: FormData) {
     'use server';

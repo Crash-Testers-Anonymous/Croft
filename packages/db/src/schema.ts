@@ -586,6 +586,27 @@ export const websocketClientInstances = pgTable('websocket_client_instances', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+/**
+ * Multiple named DonorDrive fundraisers — same "generic named instances" shape as
+ * websocketClientInstances/httpPollInstances above, so a streamer running e.g. a personal Extra
+ * Life page alongside a team St Jude PLAY Live page (or just wanting two independently
+ * toggle-able drives) doesn't need to pick one. Per-instance donation dedupe state
+ * (lastDonationId) stays in Redis, keyed by this row's id — matches the existing donordrive.ts
+ * convention rather than adding a column here that would need a write on every single donation.
+ */
+export const donorDriveInstances = pgTable('donor_drive_instances', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull().unique(),
+  enabled: boolean('enabled').default(true).notNull(),
+  /** The org's DonorDrive host, e.g. "www.extra-life.org" — API is hosted per-organization. */
+  domain: varchar('domain', { length: 255 }).notNull(),
+  /** Numeric participantID or urlAlias, found in the participant's Fundraising Page URL. */
+  participantId: varchar('participant_id', { length: 255 }).notNull(),
+  pollIntervalMs: integer('poll_interval_ms').default(30000).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 /** lastValue caches the last extracted value per instance, needed to diff on the next poll. */
 export const httpPollInstances = pgTable('http_poll_instances', {
   id: serial('id').primaryKey(),

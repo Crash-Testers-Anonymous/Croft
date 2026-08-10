@@ -46,9 +46,10 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
   {
     name: 'streamelements',
     label: 'StreamElements',
+    hint: 'Tips/donations only — follows, subs, and cheers already come from the platform APIs directly.',
     helpUrl: 'https://streamelements.com/dashboard/account/channels',
-    helpLabel: 'Get your webhook secret',
-    fields: [{ key: 'secret', label: 'Webhook Secret', type: 'password', secret: true }],
+    helpLabel: 'Get your JWT token (Show secrets)',
+    fields: [{ key: 'jwt', label: 'JWT Token', type: 'password', secret: true }],
   },
   {
     name: 'pulsoid',
@@ -103,18 +104,6 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     helpUrl: 'https://throne.com/settings',
     helpLabel: 'Get your webhook secret',
     fields: [{ key: 'secret', label: 'Webhook Secret', type: 'password', secret: true }],
-  },
-  {
-    name: 'donordrive',
-    label: 'DonorDrive (Extra Life, St Jude PLAY Live, etc.)',
-    hint: 'Powers Extra Life, St Jude PLAY Live, and any other DonorDrive-hosted charity platform — no secret needed, campaign donation data is public. Find domain and participantId on your Fundraising Page URL.',
-    helpUrl: 'https://github.com/DonorDrive/PublicAPI',
-    helpLabel: 'DonorDrive Public API docs',
-    fields: [
-      { key: 'domain', label: 'Domain', type: 'text', placeholder: 'testdrive.donordrive.com' },
-      { key: 'participantId', label: 'Participant ID', type: 'text', placeholder: '19265' },
-      { key: 'pollIntervalMs', label: 'Poll Interval (ms)', type: 'number', placeholder: '30000' },
-    ],
   },
   {
     name: 'obs',
