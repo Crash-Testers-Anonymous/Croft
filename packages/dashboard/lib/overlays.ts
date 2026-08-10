@@ -98,15 +98,26 @@ export const overlaysApi = {
  *    non-localhost/Helm deployment should still set OVERLAYS_PUBLIC_URL explicitly — this
  *    fallback only carries the common local-dev path.
  */
-export function overlayPublicUrl(path: string) {
+// Every browser-source URL shown to the streamer must carry OVERLAYS_TOKEN as a query param —
+// ws-server.ts's WS upgrade handler destroys the socket on a token mismatch (and http.ts refuses
+// to boot in production without OVERLAYS_TOKEN set at all), so a URL missing it connects and gets
+// dropped instantly. Centralized here so every call site gets it automatically instead of each
+// one having to remember to append it.
+export function overlayPublicUrl(path: string, extraParams?: Record<string, string>) {
   const configured = process.env.OVERLAYS_PUBLIC_URL?.trim();
-  if (configured) return `${configured}${path}`;
+  const base = (() => {
+    if (configured) return `${configured}${path}`;
+    try {
+      const local = new URL(OVERLAYS_URL);
+      local.hostname = 'localhost';
+      return `${local.origin}${path}`;
+    } catch {
+      return `${OVERLAYS_URL}${path}`;
+    }
+  })();
 
-  try {
-    const local = new URL(OVERLAYS_URL);
-    local.hostname = 'localhost';
-    return `${local.origin}${path}`;
-  } catch {
-    return `${OVERLAYS_URL}${path}`;
-  }
+  const params = new URLSearchParams(extraParams);
+  if (OVERLAYS_TOKEN) params.set('token', OVERLAYS_TOKEN);
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
 }

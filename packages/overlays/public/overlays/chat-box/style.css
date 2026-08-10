@@ -13,6 +13,16 @@ body {
   left: 0;
   width: 480px;
   max-height: 100vh;
+  /* max-height alone only caps the box — it doesn't clip what's inside it. Without overflow:
+   * hidden, a flex column growing past that cap (MAX_VISIBLE in script.js allows up to 40
+   * stacked messages) just renders past the box's own edge unclipped, spilling over whatever OBS
+   * Browser Source size the streamer configured instead of staying confined to it.
+   * justify-content: flex-end packs messages against the bottom edge, so once the stack is
+   * taller than the box, the overflow spills off the TOP (the oldest messages, correct — a chat
+   * overlay should always keep the newest ones in view) rather than clipping the newest ones off
+   * the bottom, which is what plain overflow: hidden with top-down flow would do instead. */
+  overflow: hidden;
+  justify-content: flex-end;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -80,6 +90,11 @@ body {
 
 .badge-tiktok {
   background: #010101;
+}
+
+.badge-kick {
+  background: #53fc18;
+  color: #000;
 }
 
 .badge-unknown {

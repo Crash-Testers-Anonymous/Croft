@@ -255,7 +255,7 @@ config fields right there. Each toggles independently.
 | `kofi` | `verificationToken` | Ko-fi → Settings → API, webhook URL is `<integrations origin>/integrations/kofi/webhook` |
 | `patreon` | `webhookSecret` | Patreon's creator webhook settings, same URL pattern: `/integrations/patreon/webhook` |
 | `paypal` | `sandbox` (optional) | No secret to paste — see below |
-| `streamelements` | `secret` | SE's webhook signing secret: `/integrations/streamelements/webhook` |
+| `streamelements` | `jwt` | Tips/donations only — StreamElements Account → Channels → "Show secrets" for the JWT. Outbound connection, no webhook URL to configure |
 | `throne` | `secret` | `/integrations/throne/webhook` |
 | `pulsoid` | `accessToken` | Heart-rate overlay data, token from your Pulsoid account |
 | `donordrive` | `domain`, `participantId` | Powers **Extra Life**, **St Jude PLAY Live**, and any other DonorDrive-hosted charity platform — no secret needed, campaign donation data is public. Find `domain`/`participantId` on your own org's Fundraising Page URL |

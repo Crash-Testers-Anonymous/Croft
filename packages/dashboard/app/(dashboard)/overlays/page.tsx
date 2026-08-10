@@ -175,9 +175,10 @@ export default async function OverlaysPage() {
                     { label: 'YouTube only', platforms: 'youtube' },
                     { label: 'TikTok only', platforms: 'tiktok' },
                   ].map((variant) => {
-                    const url = `${overlayPublicUrl('/overlays/chat-box')}${
-                      variant.platforms ? `?platforms=${variant.platforms}` : ''
-                    }`;
+                    const url = overlayPublicUrl(
+                      '/overlays/chat-box',
+                      variant.platforms ? { platforms: variant.platforms } : undefined,
+                    );
                     return (
                       <tr key={variant.label}>
                         <td>{variant.label}</td>
@@ -217,7 +218,11 @@ export default async function OverlaysPage() {
               <code>&amp;text=ffcc00</code> — text color, hex without <code>#</code>. Combine with{' '}
               <code>&amp;</code>, e.g.{' '}
               <code className="mono">
-                {overlayPublicUrl('/overlays/alert-box')}?duration=8&amp;bg=1a1a2e&amp;text=ffcc00
+                {overlayPublicUrl('/overlays/alert-box', {
+                  duration: '8',
+                  bg: '1a1a2e',
+                  text: 'ffcc00',
+                })}
               </code>
             </p>
           </div>
@@ -239,8 +244,11 @@ export default async function OverlaysPage() {
               <code>#</code>. <code>&amp;text=ffcc00</code> — text color, hex without <code>#</code>
               . Combine with <code>&amp;</code>, e.g.{' '}
               <code className="mono">
-                {overlayPublicUrl('/overlays/first-time-chatter')}
-                ?duration=8&amp;bg=1a1a2e&amp;text=ffcc00
+                {overlayPublicUrl('/overlays/first-time-chatter', {
+                  duration: '8',
+                  bg: '1a1a2e',
+                  text: 'ffcc00',
+                })}
               </code>
             </p>
           </div>

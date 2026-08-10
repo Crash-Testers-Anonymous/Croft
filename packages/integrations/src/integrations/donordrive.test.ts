@@ -1,6 +1,6 @@
 import { guardedFetch } from '@streamtool/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type DonorDriveDonation, findNewDonations } from './donordrive.js';
+import { type DonorDriveDonation, donorDriveModule, findNewDonations } from './donordrive.js';
 
 // donordrive.ts routes its request through net-guard.ts's guardedFetch (C4 — SSRF-guarded,
 // backed by undici's own fetch rather than global fetch) instead of a plain global fetch call,
@@ -68,7 +68,7 @@ describe('findNewDonations (DonorDrive newest-first donations diff)', () => {
   });
 });
 
-describe('donordrive poll() integration behavior', () => {
+describe('donordrive poll() integration behavior (multi-instance)', () => {
   const FAKE_DOMAIN = 'testdrive.donordrive.com';
   const FAKE_PARTICIPANT_ID = '19265';
 
@@ -81,12 +81,16 @@ describe('donordrive poll() integration behavior', () => {
     vi.useRealTimers();
   });
 
-  async function loadModule() {
-    const { donorDriveModule } = await import('./donordrive.js');
-    return donorDriveModule;
+  /** Fakes the exact chained shape donordrive.ts calls: `db.select().from(table).where(cond)`,
+   * resolving to whatever rows this test seeded — real filtering happens in Postgres, this fake
+   * doesn't need to interpret `cond` to be a faithful stand-in for it. */
+  function fakeDb(rows: Array<Record<string, unknown>>) {
+    return {
+      select: () => ({ from: () => ({ where: () => Promise.resolve(rows) }) }),
+    } as never;
   }
 
-  function fakeDeps() {
+  function fakeDeps(rows: Array<Record<string, unknown>>) {
     const publish = vi.fn();
     const redisStore = new Map<string, string>();
     const redis = {
@@ -98,8 +102,8 @@ describe('donordrive poll() integration behavior', () => {
     };
     return {
       deps: {
-        db: {} as never,
-        config: { domain: FAKE_DOMAIN, participantId: FAKE_PARTICIPANT_ID, pollIntervalMs: 15_000 },
+        db: fakeDb(rows),
+        config: {},
         publish,
         redis: redis as never,
       },
@@ -108,9 +112,17 @@ describe('donordrive poll() integration behavior', () => {
     };
   }
 
+  const ROW = {
+    id: 1,
+    name: 'extra-life',
+    domain: FAKE_DOMAIN,
+    participantId: FAKE_PARTICIPANT_ID,
+    pollIntervalMs: 15_000,
+    enabled: true,
+  };
+
   it('on first enable, establishes a baseline without publishing any donations', async () => {
-    const donorDriveModule = await loadModule();
-    const { deps, publish, redis } = fakeDeps();
+    const { deps, publish, redis } = fakeDeps([ROW]);
     vi.mocked(guardedFetch).mockResolvedValue(
       new Response(
         JSON.stringify([
@@ -122,19 +134,18 @@ describe('donordrive poll() integration behavior', () => {
     );
 
     const instance = donorDriveModule.create(deps);
-    await instance.enable(deps.config);
+    await instance.enable({});
     await vi.waitFor(() => expect(redis.set).toHaveBeenCalled());
 
     expect(publish).not.toHaveBeenCalled();
-    expect(redis.set).toHaveBeenCalledWith(expect.stringContaining(FAKE_PARTICIPANT_ID), 'D2');
+    expect(redis.set).toHaveBeenCalledWith('integrations:donordrive:lastDonationId:1', 'D2');
     await instance.disable();
   });
 
   it('publishes a donation StreamEvent for each new donation found on a later poll', async () => {
-    const donorDriveModule = await loadModule();
-    const { deps, publish, redis } = fakeDeps();
+    const { deps, publish, redis } = fakeDeps([ROW]);
     // Seed as if a previous poll already saw up through D1.
-    await redis.set(`integrations:donordrive:lastDonationId:${FAKE_PARTICIPANT_ID}`, 'D1');
+    await redis.set('integrations:donordrive:lastDonationId:1', 'D1');
 
     vi.mocked(guardedFetch).mockResolvedValue(
       new Response(
@@ -147,7 +158,7 @@ describe('donordrive poll() integration behavior', () => {
     );
 
     const instance = donorDriveModule.create(deps);
-    await instance.enable(deps.config);
+    await instance.enable({});
     await vi.waitFor(() => expect(publish).toHaveBeenCalled());
 
     expect(publish).toHaveBeenCalledTimes(1);
@@ -159,16 +170,15 @@ describe('donordrive poll() integration behavior', () => {
           userId: 'donordrive:ABC',
           displayName: 'Jane Donor',
         }),
-        data: expect.objectContaining({ amount: 25, donationId: 'D2' }),
+        data: expect.objectContaining({ amount: 25, donationId: 'D2', instanceName: 'extra-life' }),
       }),
     );
     await instance.disable();
   });
 
   it('falls back to a synthetic userId when the donation has no donorID (anonymous donor)', async () => {
-    const donorDriveModule = await loadModule();
-    const { deps, publish, redis } = fakeDeps();
-    await redis.set(`integrations:donordrive:lastDonationId:${FAKE_PARTICIPANT_ID}`, 'D1');
+    const { deps, publish, redis } = fakeDeps([ROW]);
+    await redis.set('integrations:donordrive:lastDonationId:1', 'D1');
     vi.mocked(guardedFetch).mockResolvedValue(
       new Response(
         JSON.stringify([
@@ -180,7 +190,7 @@ describe('donordrive poll() integration behavior', () => {
     );
 
     const instance = donorDriveModule.create(deps);
-    await instance.enable(deps.config);
+    await instance.enable({});
     await vi.waitFor(() => expect(publish).toHaveBeenCalled());
 
     const [event] = publish.mock.calls[0];
@@ -190,12 +200,11 @@ describe('donordrive poll() integration behavior', () => {
   });
 
   it('does not publish anything when the poll request fails', async () => {
-    const donorDriveModule = await loadModule();
-    const { deps, publish } = fakeDeps();
+    const { deps, publish } = fakeDeps([ROW]);
     vi.mocked(guardedFetch).mockResolvedValue(new Response('', { status: 500 }));
 
     const instance = donorDriveModule.create(deps);
-    await instance.enable(deps.config);
+    await instance.enable({});
     await vi.waitFor(() => expect(guardedFetch).toHaveBeenCalled());
 
     expect(publish).not.toHaveBeenCalled();
@@ -203,12 +212,11 @@ describe('donordrive poll() integration behavior', () => {
   });
 
   it('stops polling after disable() is called', async () => {
-    const donorDriveModule = await loadModule();
-    const { deps } = fakeDeps();
+    const { deps } = fakeDeps([ROW]);
     vi.mocked(guardedFetch).mockResolvedValue(new Response('[]', { status: 200 }));
 
     const instance = donorDriveModule.create(deps);
-    await instance.enable(deps.config);
+    await instance.enable({});
     await vi.waitFor(() => expect(guardedFetch).toHaveBeenCalledTimes(1));
     await instance.disable();
 
@@ -218,15 +226,37 @@ describe('donordrive poll() integration behavior', () => {
   });
 
   it('reports isConnected() correctly across enable/disable', async () => {
-    const donorDriveModule = await loadModule();
-    const { deps } = fakeDeps();
+    const { deps } = fakeDeps([ROW]);
     vi.mocked(guardedFetch).mockResolvedValue(new Response('[]', { status: 200 }));
 
     const instance = donorDriveModule.create(deps);
     expect(instance.isConnected()).toBe(false);
-    await instance.enable(deps.config);
+    await instance.enable({});
     expect(instance.isConnected()).toBe(true);
     await instance.disable();
     expect(instance.isConnected()).toBe(false);
+  });
+
+  it('polls multiple instances independently, each with its own dedupe baseline', async () => {
+    const rowB = { ...ROW, id: 2, name: 'st-jude', participantId: '77777' };
+    const { deps, publish } = fakeDeps([ROW, rowB]);
+
+    vi.mocked(guardedFetch).mockImplementation(async (url) => {
+      const isRowB = String(url).includes('77777');
+      return new Response(
+        JSON.stringify([
+          makeDonation({ donationID: isRowB ? 'B1' : 'A1', amount: isRowB ? 5 : 50 }),
+        ]),
+        { status: 200 },
+      );
+    });
+
+    const instance = donorDriveModule.create(deps);
+    await instance.enable({});
+    await vi.waitFor(() => expect(guardedFetch).toHaveBeenCalledTimes(2));
+
+    // First poll of each instance only establishes a baseline (no prior lastSeenId) — no publish yet.
+    expect(publish).not.toHaveBeenCalled();
+    await instance.disable();
   });
 });
