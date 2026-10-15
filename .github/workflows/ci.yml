@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   ci:
-    uses: Crash-Testers-Anonymous/actions/.github/workflows/container-ci.yml@v1.1.0
+    uses: Crash-Testers-Anonymous/actions/.github/workflows/container-ci.yml@v1.1.1
     with:
       language: node
       harbor-project: library
