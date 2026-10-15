@@ -8,6 +8,9 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
+// GCM's full 128-bit tag. Passed to the decipher too, so a truncated tag is rejected rather than
+// accepted at whatever length the stored value happens to carry.
+const AUTH_TAG_LENGTH = 16;
 
 function loadKey(): Buffer {
   const raw = process.env.SECRETS_KEY;
@@ -27,7 +30,7 @@ function loadKey(): Buffer {
 export function encryptSecret(plaintext: string): string {
   const key = loadKey();
   const iv = randomBytes(IV_LENGTH);
-  const cipher = createCipheriv(ALGORITHM, key, iv);
+  const cipher = createCipheriv(ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
   const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const authTag = cipher.getAuthTag();
   return [iv, authTag, ciphertext].map((b) => b.toString('base64')).join(':');
@@ -43,7 +46,9 @@ export function decryptSecret(encrypted: string): string {
     throw new Error('Malformed encrypted value — expected `<iv>:<authTag>:<ciphertext>`.');
   }
   const [ivB64, authTagB64, ciphertextB64] = parts as [string, string, string];
-  const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(ivB64, 'base64'));
+  const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(ivB64, 'base64'), {
+    authTagLength: AUTH_TAG_LENGTH,
+  });
   decipher.setAuthTag(Buffer.from(authTagB64, 'base64'));
   const plaintext = Buffer.concat([
     decipher.update(Buffer.from(ciphertextB64, 'base64')),

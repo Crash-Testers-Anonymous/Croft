@@ -1,7 +1,10 @@
 # Build from the repo root: docker build -f packages/integrations/Dockerfile .
-FROM node:24-alpine AS build
+FROM node:24.22.0-alpine3.24 AS build
 WORKDIR /repo
-RUN apk add --no-cache libc6-compat
+# libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
+# renovate: datasource=repology depName=alpine_3_24/gcompat versioning=loose
+ARG GCOMPAT_VERSION=1.1.0-r4
+RUN apk add --no-cache "gcompat=${GCOMPAT_VERSION}"
 COPY package.json package-lock.json* ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/db/package.json packages/db/
@@ -14,17 +17,19 @@ RUN npm run build --workspace @streamtool/shared \
 # Strip devDependencies (typescript, vitest, etc.) out of node_modules before
 # it gets copied into the runtime image below — build already happened, they
 # have no reason to ship.
-RUN npm prune --omit=dev
-RUN mkdir -p packages/integrations/node_modules
+RUN npm prune --omit=dev \
+ && mkdir -p packages/integrations/node_modules
 
-FROM node:24-alpine AS runtime
+FROM node:24.22.0-alpine3.24 AS runtime
 WORKDIR /repo
 # alsa-lib: @julusian/midi ships a prebuilt native binary (no compiler
 # needed at build time), but that binary still dynamically links against
 # libasound.so.2 at runtime — confirmed via a real container run, which
 # fails with ERR_DLOPEN_FAILED without this. Do not remove.
-RUN apk add --no-cache alsa-lib
-RUN addgroup -g 1001 -S nodejs && adduser -S streamtool -u 1001
+# renovate: datasource=repology depName=alpine_3_24/alsa-lib versioning=loose
+ARG ALSA_LIB_VERSION=1.2.15.3-r0
+RUN apk add --no-cache "alsa-lib=${ALSA_LIB_VERSION}" \
+ && addgroup -g 1001 -S nodejs && adduser -S streamtool -u 1001
 ENV NODE_ENV=production
 EXPOSE 4004
 
@@ -36,5 +41,6 @@ COPY --from=build --chown=streamtool:nodejs /repo/packages/integrations/dist ./p
 COPY --from=build --chown=streamtool:nodejs /repo/packages/integrations/node_modules ./packages/integrations/node_modules
 COPY --from=build --chown=streamtool:nodejs /repo/packages/integrations/package.json ./packages/integrations/
 
-USER streamtool
+# Numeric uid so Kubernetes runAsNonRoot can verify it without a passwd lookup.
+USER 1001
 CMD ["node", "packages/integrations/dist/index.js"]

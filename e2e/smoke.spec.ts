@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
  * interaction-flow coverage (creating actions, toggling integrations, etc.) — that's real, but
  * needs seeded test data and is a separate, higher-effort follow-up.
  *
- * Runs against a freshly-migrated, empty Postgres (see .woodpecker.yml's `e2e` step and
+ * Runs against a freshly-migrated, empty Postgres (see scripts/ci-test.sh and
  * playwright.config.ts's own doc comment) — so the login page's built-in "no account exists yet"
  * setup form IS the seed mechanism, exercised as a real user flow rather than a bypass script.
  */

@@ -92,6 +92,7 @@ async function evaluateClause(
       // heuristic below; see isLikelyCatastrophicRegex.
       const bounded = text.slice(0, MAX_REGEX_INPUT_LENGTH);
       try {
+        // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- user-defined condition regex; input is capped at MAX_REGEX_INPUT_LENGTH and a bad pattern fails closed
         return new RegExp(clause.pattern, clause.flags).test(bounded);
       } catch {
         return false; // malformed regex saved by a user — fail closed, don't crash the engine

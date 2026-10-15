@@ -244,7 +244,7 @@ assuming a stale Dashboard cache.
 Dashboard's Integrations page first — it now shows the actual underlying
 error (`lastError`) next to the disconnected pill, not just "disconnected."
 If you're running Docker Compose and OBS is on the host (the common case),
-confirm the config uses `ws://host.docker.internal:4455`, not
+confirm the config uses `ws://host.docker.internal:4455`, not <!-- nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- documents a LAN-only ws:// endpoint (OBS/T.I.T.S./core run without TLS on the local network) -->
 `ws://localhost:4455` — `localhost` inside the `integrations` container
 means the container itself, not your host machine.
 

@@ -1,0 +1,35 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: Crash-Testers-Anonymous/actions/.github/workflows/container-ci.yml@v1.1.0
+    with:
+      language: node
+      harbor-project: library
+      # Build, unit tests + coverage, dashboard typecheck, npm audit, then Playwright e2e
+      # against core + dashboard. See scripts/ci-test.sh. The image's Playwright version must
+      # match @playwright/test in package-lock.json.
+      test-container: mcr.microsoft.com/playwright:v1.64.1-noble
+      test-command: scripts/ci-test.sh
+      test-services: >-
+        {"postgres": {"image": "postgres:16.15-alpine3.24",
+                      "env": {"POSTGRES_USER": "e2e", "POSTGRES_PASSWORD": "e2e", "POSTGRES_DB": "e2e"}},
+         "valkey": {"image": "valkey/valkey:9.1.2-alpine"}}
+      images: >-
+        [{"name": "streamtool-core", "file": "packages/core/Dockerfile"},
+         {"name": "streamtool-twitch", "file": "packages/twitch/Dockerfile"},
+         {"name": "streamtool-youtube", "file": "packages/youtube/Dockerfile"},
+         {"name": "streamtool-tiktok", "file": "packages/tiktok/Dockerfile"},
+         {"name": "streamtool-integrations", "file": "packages/integrations/Dockerfile"},
+         {"name": "streamtool-kick", "file": "packages/kick/Dockerfile"},
+         {"name": "streamtool-tts", "file": "packages/tts/Dockerfile"},
+         {"name": "streamtool-ai", "file": "packages/ai/Dockerfile"},
+         {"name": "streamtool-overlays", "file": "packages/overlays/Dockerfile"},
+         {"name": "streamtool-public-api", "file": "packages/public-api/Dockerfile"},
+         {"name": "streamtool-dashboard", "file": "packages/dashboard/Dockerfile"}]
+    permissions: {contents: write, id-token: write, packages: read}

@@ -226,12 +226,14 @@ export function createHttpApp(deps: HttpDeps): Express {
   // --- Static audio serving ---
 
   app.get('/audio/:filename', (req, res) => {
+    // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile -- filename is stripped of path separators and served with a fixed root directory
     res.sendFile(sanitizedFilename(req.params.filename), { root: AUDIO_CACHE_DIR }, (err) => {
       if (err && !res.headersSent) res.status(404).json({ error: 'not found' });
     });
   });
 
   app.get('/sfx-files/:filename', (req, res) => {
+    // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile -- filename is stripped of path separators and served with a fixed root directory
     res.sendFile(sanitizedFilename(req.params.filename), { root: SFX_DIR }, (err) => {
       if (err && !res.headersSent) res.status(404).json({ error: 'not found' });
     });

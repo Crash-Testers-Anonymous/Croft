@@ -49,13 +49,18 @@ describe('assertPublicUrl', () => {
     expect(mockedLookup).not.toHaveBeenCalled();
   });
 
+  // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
   it('defaults to HTTP_PROTOCOLS (rejects ws:// unless the caller opts in)', async () => {
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     await expect(assertPublicUrl('ws://example.com')).rejects.toThrow(/unsupported protocol/);
   });
 
+  // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
   it('accepts ws:// when the caller passes WS_PROTOCOLS, returning the parsed URL and a lookup fn', async () => {
     mockedLookup.mockResolvedValue(oneAddress('93.184.216.34'));
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     const result = await assertPublicUrl('ws://example.com', WS_PROTOCOLS);
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     expect(result.url.href).toBe('ws://example.com/');
     expect(typeof result.lookup).toBe('function');
   });
