@@ -6,7 +6,6 @@
 FROM node:24.22.0-alpine3.24 AS build
 WORKDIR /repo
 # libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
-# renovate: datasource=repology depName=alpine_3_24/gcompat versioning=loose
 ARG GCOMPAT_VERSION=1.1.0-r4
 RUN apk add --no-cache "gcompat=${GCOMPAT_VERSION}"
 COPY package.json package-lock.json* ./

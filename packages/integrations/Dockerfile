@@ -2,7 +2,6 @@
 FROM node:24.22.0-alpine3.24 AS build
 WORKDIR /repo
 # libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
-# renovate: datasource=repology depName=alpine_3_24/gcompat versioning=loose
 ARG GCOMPAT_VERSION=1.1.0-r4
 RUN apk add --no-cache "gcompat=${GCOMPAT_VERSION}"
 COPY package.json package-lock.json* ./
@@ -26,7 +25,6 @@ WORKDIR /repo
 # needed at build time), but that binary still dynamically links against
 # libasound.so.2 at runtime — confirmed via a real container run, which
 # fails with ERR_DLOPEN_FAILED without this. Do not remove.
-# renovate: datasource=repology depName=alpine_3_24/alsa-lib versioning=loose
 ARG ALSA_LIB_VERSION=1.2.15.3-r0
 RUN apk add --no-cache "alsa-lib=${ALSA_LIB_VERSION}" \
  && addgroup -g 1001 -S nodejs && adduser -S streamtool -u 1001

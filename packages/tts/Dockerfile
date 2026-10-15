@@ -2,7 +2,6 @@
 FROM node:24.22.0-alpine3.24 AS build
 WORKDIR /repo
 # libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
-# renovate: datasource=repology depName=alpine_3_24/gcompat versioning=loose
 ARG GCOMPAT_VERSION=1.1.0-r4
 RUN apk add --no-cache "gcompat=${GCOMPAT_VERSION}"
 COPY package.json package-lock.json* ./
@@ -38,7 +37,6 @@ RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared
 FROM node:24.22.0-trixie-slim AS runtime
 WORKDIR /repo
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-# renovate: datasource=github-releases depName=rhasspy/piper
 ARG PIPER_VERSION=2023.11.14-2
 ARG PIPER_VOICE=en_US-lessac-medium
 # Pinned so every rebuild produces the same image instead of silently
@@ -46,7 +44,6 @@ ARG PIPER_VOICE=en_US-lessac-medium
 # YouTube extraction changes frequently and breaks old yt-dlp releases
 # silently (playback just fails), so this pin needs periodic refreshing —
 # check https://pypi.org/project/yt-dlp/ for the current stable release.
-# renovate: datasource=pypi depName=yt-dlp
 ARG YTDLP_VERSION=2026.8.19
 
 # Hashes captured from a verified download of the exact pinned versions
@@ -57,17 +54,11 @@ ARG PIPER_VOICE_ONNX_SHA256=5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1
 ARG PIPER_VOICE_CONFIG_SHA256=efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0
 
 # Debian trixie package pins (bump with the base image).
-# renovate: datasource=repology depName=debian_13/curl versioning=loose
 ARG CURL_VERSION=8.14.1-2+deb13u5
-# renovate: datasource=repology depName=debian_13/wget versioning=loose
 ARG WGET_VERSION=1.25.0-2
-# renovate: datasource=repology depName=debian_13/ca-certificates versioning=loose
 ARG CA_CERTIFICATES_VERSION=20250419
-# renovate: datasource=repology depName=debian_13/tar versioning=loose
 ARG TAR_VERSION=1.35+dfsg-3.1
-# renovate: datasource=repology depName=debian_13/ffmpeg versioning=loose
 ARG FFMPEG_VERSION=7:7.1.5-0+deb13u1
-# renovate: datasource=repology depName=debian_13/python3 versioning=loose
 ARG PYTHON3_VERSION=3.13.5-1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
