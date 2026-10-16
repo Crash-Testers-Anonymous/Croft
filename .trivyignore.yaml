@@ -1,0 +1,8 @@
+secrets:
+  - id: aws-access-key-id
+    paths:
+      - "opt/yt-dlp-venv/**/yt_dlp/extractor/shahid.py"
+    statement: >-
+      yt-dlp's Shahid extractor embeds the public AWS API Gateway client key of
+      the Shahid web player, not a credential of ours. Third-party code in the
+      pinned yt-dlp wheel (YTDLP_VERSION).
