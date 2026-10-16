@@ -2,9 +2,10 @@ import { defineConfig, devices } from '@playwright/test';
 
 /**
  * Smoke-level Dashboard e2e — see docs/ci-e2e-testing.md for the scoping decisions behind this
- * (why smoke-level first, why no docker-in-docker, why no seed script). CI (.woodpecker.yml's
- * `e2e` step) starts `core` and `dashboard` itself as plain `node`/`next start` processes against
- * Woodpecker `services:` Postgres/Redis, then points this config at the result via E2E_BASE_URL.
+ * (why smoke-level first, why no docker-in-docker, why no seed script). CI (scripts/ci-test.sh,
+ * run by .github/workflows/ci.yml in the Playwright image) starts `core` and `dashboard` itself as
+ * plain `node`/`next start` processes against Postgres/Valkey sidecars, then points this config at
+ * the result via E2E_BASE_URL.
  * Locally, run `npm run e2e` after `docker compose up` (or `make dev`) — it defaults to the
  * dashboard's usual local port.
  */

@@ -85,7 +85,7 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | hpa.tts.targetCPUUtilizationPercentage | int | `75` |  |
 | image.pullPolicy | string | `"IfNotPresent"` |  |
 | image.pullSecrets | list | `[]` |  |
-| image.registry | string | `"git.example.com/library"` |  |
+| image.registry | string | `"registry.example.com/library"` |  |
 | image.tag | string | `""` |  |
 | ingress.annotations."cert-manager.io/cluster-issuer" | string | `"letsencrypt-prod"` |  |
 | ingress.className | string | `"traefik"` |  |

@@ -3,9 +3,11 @@
 # Deliberately does NOT depend on @streamtool/db — this is the one service meant to run on a
 # separate, internet-facing host with no network path to Postgres/Redis at all (see Phase 14).
 # It talks to core exclusively over its authenticated HTTP API.
-FROM node:24-alpine AS build
+FROM node:24.22.0-alpine3.24 AS build
 WORKDIR /repo
-RUN apk add --no-cache libc6-compat
+# libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
+ARG GCOMPAT_VERSION=1.1.0-r4
+RUN apk add --no-cache "gcompat=${GCOMPAT_VERSION}"
 COPY package.json package-lock.json* ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/public-api/package.json packages/public-api/
@@ -27,10 +29,10 @@ RUN npm run build --workspace @streamtool/shared \
 # monorepo dependency tree from disk and re-adds `midi` right back in,
 # which then fails to rebuild its native addon (no python3/make/g++/alsa
 # toolchain in this image, nor should there be — this service doesn't use midi).
-RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/public-api
-RUN mkdir -p packages/public-api/node_modules
+RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/public-api \
+ && mkdir -p packages/public-api/node_modules
 
-FROM node:24-alpine AS runtime
+FROM node:24.22.0-alpine3.24 AS runtime
 WORKDIR /repo
 RUN addgroup -g 1001 -S nodejs && adduser -S streamtool -u 1001
 ENV NODE_ENV=production
@@ -43,7 +45,8 @@ COPY --from=build --chown=streamtool:nodejs /repo/packages/public-api/dist ./pac
 COPY --from=build --chown=streamtool:nodejs /repo/packages/public-api/node_modules ./packages/public-api/node_modules
 COPY --from=build --chown=streamtool:nodejs /repo/packages/public-api/package.json ./packages/public-api/
 
-USER streamtool
+# Numeric uid so Kubernetes runAsNonRoot can verify it without a passwd lookup.
+USER 1001
 HEALTHCHECK --interval=10s --timeout=5s --retries=5 --start-period=10s \
-  CMD wget -qO- http://localhost:4008/health || exit 1
+  CMD ["wget", "-qO-", "http://localhost:4008/health"]
 CMD ["node", "packages/public-api/dist/index.js"]

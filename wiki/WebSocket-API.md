@@ -21,7 +21,7 @@ SB-targeting tools to be adaptable with minimal changes.
 
 ### Connecting and auth
 
-Connect to `ws://<core host>:4000/ws`. If `CORE_WS_TOKEN` is set (required
+Connect to `ws://<core host>:4000/ws`. If `CORE_WS_TOKEN` is set (required <!-- nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- documents a LAN-only ws:// endpoint (OBS/T.I.T.S./core run without TLS on the local network) -->
 in production — see [Environment Variables](Environment-Variables)), you
 must authenticate before anything else works:
 
@@ -92,10 +92,8 @@ fixed, server-side event-type filter (see [Overlays](Overlays)).
 
 ### Connecting
 
-```
-ws://<overlays host>:4007/overlays/alert-box/ws
-ws://<overlays host>:4007/overlays/user/<custom-name>/ws
-```
+- `ws://<overlays host>:4007/overlays/alert-box/ws` <!-- nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- documents a LAN-only ws:// endpoint (OBS/T.I.T.S./core run without TLS on the local network) -->
+- `ws://<overlays host>:4007/overlays/user/<custom-name>/ws` <!-- nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- documents a LAN-only ws:// endpoint (OBS/T.I.T.S./core run without TLS on the local network) -->
 
 Append `?token=<OVERLAYS_TOKEN>` if that's set. Two other checks happen at
 the WS upgrade, both closing the raw socket (no JSON error, just a TCP

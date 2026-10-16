@@ -35,7 +35,7 @@ deploying with an empty/guessable secret.
 
 | Key | Default | What it's for |
 |---|---|---|
-| `image.registry` | `git.example.com/library` | **You must override this** for any deployment that isn't the maintainer's own — it's their private registry. See [Installation: Kubernetes](Installation-Kubernetes). |
+| `image.registry` | `registry.example.com/library` | **You must override this** for any deployment that isn't the maintainer's own — it's their private registry. See [Installation: Kubernetes](Installation-Kubernetes). |
 | `image.tag` | `""` (falls back to `Chart.AppVersion`) | Pin a specific build instead of the chart's bundled version |
 | `image.pullPolicy` | `IfNotPresent` | Set `Always` if you're iterating on `:latest` |
 | `image.pullSecrets` | `[]` | Needed if `image.registry` requires auth |

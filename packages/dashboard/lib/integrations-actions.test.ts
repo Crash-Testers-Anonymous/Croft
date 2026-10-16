@@ -134,20 +134,17 @@ describe('saveIntegrationCard', () => {
     const fake = fakeDb();
     dbMock.mockReturnValue(fake);
     const { saveIntegrationCard } = await import('./integrations-actions');
-    await saveIntegrationCard(
-      'streamelements',
-      formData({ enabled: 'on', secret: 'plain-secret' }),
-    );
-    expect(fake.insertCalls[0].values.config).toEqual({ secret: 'enc(plain-secret)' });
+    await saveIntegrationCard('streamelements', formData({ enabled: 'on', jwt: 'plain-jwt' }));
+    expect(fake.insertCalls[0].values.config).toEqual({ jwt: 'enc(plain-jwt)' });
     expect(fake.insertCalls[0].values.enabled).toBe(true);
   });
 
   it('leaves an existing secret untouched when the field is left blank', async () => {
-    const fake = fakeDb({ id: 3, config: { secret: 'enc(already-there)' } });
+    const fake = fakeDb({ id: 3, config: { jwt: 'enc(already-there)' } });
     dbMock.mockReturnValue(fake);
     const { saveIntegrationCard } = await import('./integrations-actions');
-    await saveIntegrationCard('streamelements', formData({ enabled: 'on', secret: '' }));
-    expect(fake.insertCalls[0].values.config).toEqual({ secret: 'enc(already-there)' });
+    await saveIntegrationCard('streamelements', formData({ enabled: 'on', jwt: '' }));
+    expect(fake.insertCalls[0].values.config).toEqual({ jwt: 'enc(already-there)' });
   });
 
   it('checkbox fields (paypal sandbox) are always set from the form, never "unchanged"', async () => {

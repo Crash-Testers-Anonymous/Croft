@@ -170,6 +170,7 @@ describe('resolveViewer (Twitch Extension JWT path)', () => {
 
   it('never resolves an extension JWT when no extension secret is configured', () => {
     config.twitchExtensionSecret = undefined;
+    // nosemgrep: javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret -- test signs a throwaway JWT to prove it is rejected when no secret is configured
     const token = jwt.sign({ user_id: '555' }, 'irrelevant', { algorithm: 'HS256' });
     const { req, res, next } = fakeReqRes({ bearer: token });
 

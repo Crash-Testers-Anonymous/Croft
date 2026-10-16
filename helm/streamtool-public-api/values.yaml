@@ -11,7 +11,7 @@ namespace: streamtool-public-api
 replicaCount: 1
 
 image:
-  registry: git.example.com/library
+  registry: registry.example.com/library
   repository: streamtool-public-api
   tag: ""
   pullPolicy: IfNotPresent

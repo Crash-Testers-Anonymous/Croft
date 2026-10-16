@@ -173,7 +173,7 @@ export function subscribeToCommands(
   onCommand: (command: OutboundCommand) => void,
 ): void {
   subscriber.subscribe(COMMANDS_CHANNEL, (err) => {
-    if (err) console.error(`failed to subscribe to ${COMMANDS_CHANNEL}:`, err);
+    if (err) console.error('failed to subscribe to %s:', COMMANDS_CHANNEL, err);
   });
   subscriber.on('message', (channel, message) => {
     if (channel !== COMMANDS_CHANNEL) return;

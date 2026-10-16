@@ -4,7 +4,7 @@ A standalone Node script that connects to `core`'s WebSocket API (see
 [WebSocket API](WebSocket-API)), authenticates, subscribes to Twitch/Kick
 follow and subscribe events, and prints them — plus a second, shorter
 example that triggers an existing action on demand. This is the general
-event/command API (`ws://<core host>:4000/ws`), not the overlay-only feed
+event/command API (`ws://<core host>:4000/ws`), not the overlay-only feed <!-- nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- documents a LAN-only ws:// endpoint (OBS/T.I.T.S./core run without TLS on the local network) -->
 (`packages/overlays`) — if you're building a browser-source overlay
 instead, use `streamtool.js` per [Overlays](Overlays); this page is for
 anything else (a bot, a Discord relay you're building outside this repo, a

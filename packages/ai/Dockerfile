@@ -1,7 +1,9 @@
 # Build from the repo root: docker build -f packages/ai/Dockerfile .
-FROM node:24-alpine AS build
+FROM node:24.22.0-alpine3.24 AS build
 WORKDIR /repo
-RUN apk add --no-cache libc6-compat
+# libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
+ARG GCOMPAT_VERSION=1.1.0-r4
+RUN apk add --no-cache "gcompat=${GCOMPAT_VERSION}"
 COPY package.json package-lock.json* ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/db/package.json packages/db/
@@ -25,10 +27,10 @@ RUN npm run build --workspace @streamtool/shared \
 # monorepo dependency tree from disk and re-adds `midi` right back in,
 # which then fails to rebuild its native addon (no python3/make/g++/alsa
 # toolchain in this image, nor should there be — this service doesn't use midi).
-RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/ai
-RUN mkdir -p packages/ai/node_modules
+RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/ai \
+ && mkdir -p packages/ai/node_modules
 
-FROM node:24-alpine AS runtime
+FROM node:24.22.0-alpine3.24 AS runtime
 WORKDIR /repo
 RUN addgroup -g 1001 -S nodejs && adduser -S streamtool -u 1001
 ENV NODE_ENV=production
@@ -42,5 +44,6 @@ COPY --from=build --chown=streamtool:nodejs /repo/packages/ai/dist ./packages/ai
 COPY --from=build --chown=streamtool:nodejs /repo/packages/ai/node_modules ./packages/ai/node_modules
 COPY --from=build --chown=streamtool:nodejs /repo/packages/ai/package.json ./packages/ai/
 
-USER streamtool
+# Numeric uid so Kubernetes runAsNonRoot can verify it without a passwd lookup.
+USER 1001
 CMD ["node", "packages/ai/dist/index.js"]

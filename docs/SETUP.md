@@ -333,7 +333,7 @@ Two charts, in `helm/`:
 
 ### Push images to your own registry
 
-The chart's default `image.registry` is `git.example.com/library` — the
+The chart's default `image.registry` is `registry.example.com/library` — the
 maintainer's private registry. **You must override this** with a registry
 you control:
 

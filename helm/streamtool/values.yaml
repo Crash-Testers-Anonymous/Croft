@@ -6,7 +6,7 @@
 namespace: streamtool
 
 image:
-  registry: git.example.com/library
+  registry: registry.example.com/library
   # Per-service repository names default to "streamtool-<service>" via
   # _helpers.tpl; override image.tag to pin a release instead of the
   # chart's appVersion default.
