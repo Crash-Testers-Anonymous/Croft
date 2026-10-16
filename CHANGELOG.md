@@ -1,3 +1,16 @@
+### Version 0.2.0
+
+- fix(docker): drop npm from the runtime images (#2)
+- ci: move CI from Woodpecker to GitHub Actions (#1)
+- docs: mirror the wiki into a wiki/ directory for GitHub mirroring
+- fix: fixes for minor bugs found so far
+- Merge pull request 'feat(observability): traces/metrics/logs/profiles/RUM rollout + engagement metrics' (#79) from feat/observability-pyroscope-faro-rum into main
+- style: fix formatting on pre-existing tracked test artifacts (CI lint)
+- style: fix biome formatting (CI lint failure)
+- feat(observability): add local Alloy collector, centralize OTLP Basic Auth
+- ci: add optional CI-metrics-to-Mimir push step
+- feat(observability): layered log levels, OTel logs export, Pyroscope profiling, Faro RUM, engagement metrics
+
 ### Version 0.1.32
 
 - feat(integrations): give user integrations their own volume, separate from plugins/
