@@ -21,3 +21,8 @@ user-integrations/*
 packages/overlays/user/*
 !packages/overlays/user/.gitkeep
 .worktrees/
+
+# Test output
+coverage/
+test-results/
+playwright-report/

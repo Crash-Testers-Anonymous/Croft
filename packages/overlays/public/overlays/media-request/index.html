@@ -10,6 +10,7 @@
       <div id="player"></div>
       <div class="now-playing" id="now-playing"></div>
     </div>
+    <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity -- YouTube IFrame API is a moving first-party loader with no fixed hash; SRI cannot be pinned -->
     <script src="https://www.youtube.com/iframe_api"></script>
     <script src="/overlays/media-request/script.js"></script>
   </body>

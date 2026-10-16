@@ -26,7 +26,7 @@ export default defineConfig({
     },
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'text-summary'],
+      reporter: ['text', 'text-summary', 'lcov'],
       // Scoped explicitly to this repo's real source, not v8 coverage's default broad include —
       // without this, the "untested files" pass wanders into unrelated directories on this
       // machine (e.g. .claude/worktrees/** from past Claude Code sessions, each its own full

@@ -66,6 +66,7 @@ describe('ensureCoreWsBridgeStarted', () => {
     ensureCoreWsBridgeStarted();
     ensureCoreWsBridgeStarted();
     expect(FakeWebSocket.instances).toHaveLength(1);
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     expect(latestSocket().url).toBe('ws://core-test:4000/ws');
   });
 });

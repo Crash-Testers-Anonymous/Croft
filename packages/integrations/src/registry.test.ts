@@ -111,9 +111,11 @@ describe('loadIntegrations — built-in + user-integration module merge', () => 
 
 describe('watchForConfigChanges', () => {
   it('does nothing when the DB row matches the in-memory state', async () => {
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     const e = entry({ enabled: true, config: { url: 'ws://a' } });
     vi.mocked(configModule.getIntegrationRow).mockResolvedValue({
       enabled: true,
+      // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
       config: { url: 'ws://a' },
     });
     const stop = watchForConfigChanges({} as Database, [e], 5);
@@ -124,9 +126,11 @@ describe('watchForConfigChanges', () => {
   });
 
   it('disables, mutates configRef in place, and re-enables when config changes', async () => {
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     const e = entry({ enabled: true, config: { url: 'ws://old' } });
     vi.mocked(configModule.getIntegrationRow).mockResolvedValue({
       enabled: true,
+      // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
       config: { url: 'ws://new' },
     });
     const stop = watchForConfigChanges({} as Database, [e], 5);
@@ -135,14 +139,17 @@ describe('watchForConfigChanges', () => {
     expect(e.instance.disable).toHaveBeenCalledTimes(1);
     // Same object reference — mutated in place, not replaced, so any integration module's own
     // closure over the original configRef sees the update too.
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     expect(e.configRef).toEqual({ url: 'ws://new' });
     expect(e.instance.enable).toHaveBeenCalledWith(e.configRef);
   });
 
   it('enables a newly-toggled-on integration without touching a prior disable', async () => {
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     const e = entry({ enabled: false, config: { url: 'ws://a' } });
     vi.mocked(configModule.getIntegrationRow).mockResolvedValue({
       enabled: true,
+      // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
       config: { url: 'ws://a' },
     });
     const stop = watchForConfigChanges({} as Database, [e], 5);
@@ -153,9 +160,11 @@ describe('watchForConfigChanges', () => {
   });
 
   it('disables a newly-toggled-off integration without re-enabling', async () => {
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     const e = entry({ enabled: true, config: { url: 'ws://a' } });
     vi.mocked(configModule.getIntegrationRow).mockResolvedValue({
       enabled: false,
+      // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
       config: { url: 'ws://a' },
     });
     const stop = watchForConfigChanges({} as Database, [e], 5);
@@ -166,9 +175,11 @@ describe('watchForConfigChanges', () => {
   });
 
   it('keeps polling on subsequent ticks after a no-op poll', async () => {
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     const e = entry({ enabled: true, config: { url: 'ws://a' } });
     vi.mocked(configModule.getIntegrationRow).mockResolvedValue({
       enabled: true,
+      // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
       config: { url: 'ws://a' },
     });
     const stop = watchForConfigChanges({} as Database, [e], 5);
@@ -179,9 +190,11 @@ describe('watchForConfigChanges', () => {
   });
 
   it('stops polling once the returned stop function is called', async () => {
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     const e = entry({ enabled: true, config: { url: 'ws://a' } });
     vi.mocked(configModule.getIntegrationRow).mockResolvedValue({
       enabled: true,
+      // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
       config: { url: 'ws://a' },
     });
     const stop = watchForConfigChanges({} as Database, [e], 5);
@@ -193,6 +206,7 @@ describe('watchForConfigChanges', () => {
   });
 
   it('does not throw and keeps the prior state when the DB read fails', async () => {
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- test fixture URL, no connection is made
     const e = entry({ enabled: true, config: { url: 'ws://a' } });
     vi.mocked(configModule.getIntegrationRow).mockRejectedValue(new Error('db down'));
     const stop = watchForConfigChanges({} as Database, [e], 5);

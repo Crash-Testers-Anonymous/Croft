@@ -1,7 +1,9 @@
 # Build from the repo root: docker build -f packages/tts/Dockerfile .
-FROM node:24-alpine AS build
+FROM node:24.22.0-alpine3.24 AS build
 WORKDIR /repo
-RUN apk add --no-cache libc6-compat
+# libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
+ARG GCOMPAT_VERSION=1.1.0-r4
+RUN apk add --no-cache "gcompat=${GCOMPAT_VERSION}"
 COPY package.json package-lock.json* ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/db/package.json packages/db/
@@ -25,15 +27,16 @@ RUN npm run build --workspace @streamtool/shared \
 # monorepo dependency tree from disk and re-adds `midi` right back in,
 # which then fails to rebuild its native addon (no python3/make/g++/alsa
 # toolchain in this image, nor should there be — this service doesn't use midi).
-RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/tts
-RUN mkdir -p packages/tts/node_modules
+RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/tts \
+ && mkdir -p packages/tts/node_modules
 
 # Runtime needs piper's prebuilt binary (glibc) and yt-dlp/ffmpeg (Python +
 # a real interpreter) — alpine/musl makes both fights not worth having, so
 # this service is the one deliberate exception to the alpine convention the
 # other services use.
-FROM node:24-bookworm-slim AS runtime
+FROM node:24.22.0-trixie-slim AS runtime
 WORKDIR /repo
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG PIPER_VERSION=2023.11.14-2
 ARG PIPER_VOICE=en_US-lessac-medium
 # Pinned so every rebuild produces the same image instead of silently
@@ -41,7 +44,7 @@ ARG PIPER_VOICE=en_US-lessac-medium
 # YouTube extraction changes frequently and breaks old yt-dlp releases
 # silently (playback just fails), so this pin needs periodic refreshing —
 # check https://pypi.org/project/yt-dlp/ for the current stable release.
-ARG YTDLP_VERSION=2026.7.4
+ARG YTDLP_VERSION=2026.8.19
 
 # Hashes captured from a verified download of the exact pinned versions
 # above (2026-08-04) — bump these alongside PIPER_VERSION/PIPER_VOICE, never
@@ -50,8 +53,18 @@ ARG PIPER_TARBALL_SHA256=a50cb45f355b7af1f6d758c1b360717877ba0a398cc8cbe6d2a7a3a
 ARG PIPER_VOICE_ONNX_SHA256=5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f
 ARG PIPER_VOICE_CONFIG_SHA256=efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0
 
+# Debian trixie package pins (bump with the base image).
+ARG CURL_VERSION=8.14.1-2+deb13u7
+ARG WGET_VERSION=1.25.0-2
+ARG CA_CERTIFICATES_VERSION=20250419
+ARG TAR_VERSION=1.35+dfsg-3.1
+ARG FFMPEG_VERSION=7:7.1.5-0+deb13u1
+ARG PYTHON3_VERSION=3.13.5-1
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      curl wget ca-certificates tar ffmpeg python3 python3-venv \
+      "curl=${CURL_VERSION}" "wget=${WGET_VERSION}" "ca-certificates=${CA_CERTIFICATES_VERSION}" \
+      "tar=${TAR_VERSION}" "ffmpeg=${FFMPEG_VERSION}" \
+      "python3=${PYTHON3_VERSION}" "python3-venv=${PYTHON3_VERSION}" \
     && python3 -m venv /opt/yt-dlp-venv \
     && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp==${YTDLP_VERSION}" \
     && ln -s /opt/yt-dlp-venv/bin/yt-dlp /usr/local/bin/yt-dlp \
@@ -86,5 +99,6 @@ COPY --from=build --chown=streamtool:nodejs /repo/packages/tts/package.json ./pa
 RUN mkdir -p /repo/packages/tts/sfx /repo/packages/tts/audio \
     && chown -R streamtool:nodejs /repo/packages/tts/sfx /repo/packages/tts/audio
 
-USER streamtool
+# Numeric uid so Kubernetes runAsNonRoot can verify it without a passwd lookup.
+USER 1001
 CMD ["node", "packages/tts/dist/index.js"]

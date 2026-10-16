@@ -1,7 +1,9 @@
 # Build from the repo root: docker build -f packages/kick/Dockerfile .
-FROM node:24-alpine AS build
+FROM node:24.22.0-alpine3.24 AS build
 WORKDIR /repo
-RUN apk add --no-cache libc6-compat
+# libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
+ARG GCOMPAT_VERSION=1.1.0-r4
+RUN apk add --no-cache "gcompat=${GCOMPAT_VERSION}"
 COPY package.json package-lock.json* ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/db/package.json packages/db/
@@ -14,10 +16,10 @@ COPY . .
 RUN npm run build --workspace @streamtool/shared \
  && npm run build --workspace @streamtool/db \
  && npm run build --workspace @streamtool/kick
-RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/kick
-RUN mkdir -p packages/kick/node_modules
+RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/kick \
+ && mkdir -p packages/kick/node_modules
 
-FROM node:24-alpine AS runtime
+FROM node:24.22.0-alpine3.24 AS runtime
 WORKDIR /repo
 RUN addgroup -g 1001 -S nodejs && adduser -S streamtool -u 1001
 ENV NODE_ENV=production
@@ -31,5 +33,6 @@ COPY --from=build --chown=streamtool:nodejs /repo/packages/kick/dist ./packages/
 COPY --from=build --chown=streamtool:nodejs /repo/packages/kick/node_modules ./packages/kick/node_modules
 COPY --from=build --chown=streamtool:nodejs /repo/packages/kick/package.json ./packages/kick/
 
-USER streamtool
+# Numeric uid so Kubernetes runAsNonRoot can verify it without a passwd lookup.
+USER 1001
 CMD ["node", "packages/kick/dist/index.js"]

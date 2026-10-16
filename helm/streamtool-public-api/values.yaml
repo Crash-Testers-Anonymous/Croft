@@ -11,7 +11,7 @@ namespace: streamtool-public-api
 replicaCount: 1
 
 image:
-  registry: harbor.ctz.fyi/library
+  registry: hub.myhosted.site/library
   repository: streamtool-public-api
   tag: ""
   pullPolicy: IfNotPresent
