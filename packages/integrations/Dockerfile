@@ -20,6 +20,9 @@ RUN npm prune --omit=dev \
  && mkdir -p packages/integrations/node_modules
 
 FROM node:24.22.0-alpine3.24 AS runtime
+# npm is not needed at runtime; dropping it removes its bundled dependencies
+# (brace-expansion, undici) from the image and from the image scan.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /repo
 # alsa-lib: @julusian/midi ships a prebuilt native binary (no compiler
 # needed at build time), but that binary still dynamically links against
