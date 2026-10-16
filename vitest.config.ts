@@ -5,6 +5,10 @@ export default defineConfig({
   test: {
     include: ['packages/*/src/**/*.test.ts', 'packages/dashboard/lib/**/*.test.ts'],
     environment: 'node',
+    // Worker threads, not child processes: in the ARC job container, killing a forked vitest
+    // worker (tinypool ProcessWorker.terminate) fails with EACCES and fails the run after the
+    // tests have passed. Threads have no child process to signal.
+    pool: 'threads',
     // vitest's 5s default has repeatedly proven too tight on Woodpecker's CPU-limited CI
     // container — see BCRYPT_COST below for the first round of this (bcryptjs cost-12 starving
     // the whole worker pool via CPU contention, dragging unrelated instant tests over the same

@@ -35,6 +35,9 @@ RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared
 # this service is the one deliberate exception to the alpine convention the
 # other services use.
 FROM node:24.22.0-trixie-slim AS runtime
+# npm is not needed at runtime; dropping it removes its bundled dependencies
+# (brace-expansion, undici) from the image and from the image scan.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /repo
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG PIPER_VERSION=2023.11.14-2
