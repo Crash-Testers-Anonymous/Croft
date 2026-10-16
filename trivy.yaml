@@ -1,0 +1,3 @@
+# Picked up automatically by trivy (default --config). Points at the
+# path-scoped ignore file, which plain .trivyignore cannot express.
+ignorefile: .trivyignore.yaml

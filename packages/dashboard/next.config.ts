@@ -16,6 +16,11 @@ const nextConfig: NextConfig = {
   // packages/dashboard/Dockerfile copies node_modules/ws into the standalone image explicitly
   // after the build, the same way this file's own tracer would have included it if it worked.
   serverExternalPackages: ['ws'],
+  // Build workers as threads, not child processes. At the end of `next build` Next sends SIGINT
+  // to each worker child (next/dist/lib/worker.js cleanupWorkers); in the ARC job container that
+  // kill fails with EACCES and fails the build after it has compiled and generated every page.
+  // Threads have no child to signal.
+  experimental: { workerThreads: true },
 };
 
 export default nextConfig;

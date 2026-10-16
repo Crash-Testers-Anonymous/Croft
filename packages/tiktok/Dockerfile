@@ -31,6 +31,9 @@ RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared
  && mkdir -p packages/tiktok/node_modules
 
 FROM node:24.22.0-alpine3.24 AS runtime
+# npm is not needed at runtime; dropping it removes its bundled dependencies
+# (brace-expansion, undici) from the image and from the image scan.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /repo
 RUN addgroup -g 1001 -S nodejs && adduser -S streamtool -u 1001
 ENV NODE_ENV=production
