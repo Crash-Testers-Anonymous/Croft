@@ -1,3 +1,8 @@
+### Version 0.2.1
+
+- chore(deps): update testcontainers-node monorepo to v12.2.1 (#6)
+- fix(deps): update nextjs monorepo to v16.4.2 (#5)
+
 ### Version 0.2.0
 
 - fix(docker): drop npm from the runtime images (#2)
