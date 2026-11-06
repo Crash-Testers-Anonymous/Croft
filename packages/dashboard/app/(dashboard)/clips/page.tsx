@@ -1,4 +1,5 @@
 import { ActionForm } from '@/components/ActionForm';
+import { getCurrentUserRole } from '@/lib/authz';
 import { deleteClip, uploadClip } from '@/lib/clips-actions';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
 
@@ -21,6 +22,11 @@ export default async function ClipsPage() {
     error = err instanceof Error ? err.message : 'Could not reach the overlays service.';
   }
 
+  // Mods can delete clips (clips-actions.ts), so this page stays open to them — but the
+  // browser-source URLs below embed OVERLAYS_TOKEN (see overlayPublicUrl), which authorises every
+  // overlay write route, so only roles that can already write overlays get to see them.
+  const current = await getCurrentUserRole();
+  const canSeeUrls = current?.role === 'owner' || current?.role === 'editor';
   const horizontalUrl = overlayPublicUrl('/overlays/clips?orientation=horizontal');
   const verticalUrl = overlayPublicUrl('/overlays/clips?orientation=vertical');
   const anyUrl = overlayPublicUrl('/overlays/clips');
@@ -56,30 +62,36 @@ export default async function ClipsPage() {
           <div className="section-head">
             <h2>Browser Source URLs</h2>
           </div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>scene type</th>
-                  <th>url</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Landscape (16:9)</td>
-                  <td className="mono">{horizontalUrl}</td>
-                </tr>
-                <tr>
-                  <td>Vertical / Shorts (9:16)</td>
-                  <td className="mono">{verticalUrl}</td>
-                </tr>
-                <tr>
-                  <td>Either / no preference</td>
-                  <td className="mono">{anyUrl}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          {!canSeeUrls ? (
+            <div className="empty-note">
+              Only owners and editors can see these URLs — they carry the overlays write token.
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>scene type</th>
+                    <th>url</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Landscape (16:9)</td>
+                    <td className="mono">{horizontalUrl}</td>
+                  </tr>
+                  <tr>
+                    <td>Vertical / Shorts (9:16)</td>
+                    <td className="mono">{verticalUrl}</td>
+                  </tr>
+                  <tr>
+                    <td>Either / no preference</td>
+                    <td className="mono">{anyUrl}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         <div className="section">

@@ -12,10 +12,10 @@
  * dynamically rather than mutating an already-captured value.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Database } from '@streamtool/db';
 import type { Redis } from 'ioredis';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -123,6 +123,51 @@ describe('overlays http auth (C9 — fail-closed OVERLAYS_TOKEN)', () => {
         body: JSON.stringify({ html: '<p>hi</p>' }),
       });
       expect(correct.status).toBe(201);
+    } finally {
+      await closeServer(server);
+    }
+  });
+
+  it('POST /overlays/user/:name/upload with a traversal name and no files does not delete outside USER_OVERLAYS_DIR', async () => {
+    process.env.OVERLAYS_TOKEN = 'test-token';
+    process.env.NODE_ENV = 'development';
+    // A sibling of the user-overlays dir: join(USER_OVERLAYS_DIR, '../<victim>') resolves here.
+    const victimDir = mkdtempSync(join(tmpdir(), 'streamtool-overlays-victim-'));
+    writeFileSync(join(victimDir, 'keep.txt'), 'keep');
+    const traversalName = encodeURIComponent(`../${basename(victimDir)}`);
+    const { server, baseUrl } = await bootApp();
+    try {
+      const res = await fetch(`${baseUrl}/overlays/user/${traversalName}/upload`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-token' },
+        body: new FormData(), // multipart with zero file parts — multer never runs destination()
+      });
+      expect(res.status).toBe(400);
+      expect(existsSync(join(victimDir, 'keep.txt'))).toBe(true);
+    } finally {
+      await closeServer(server);
+      rmSync(victimDir, { recursive: true, force: true });
+    }
+  });
+
+  it('POST /overlays/user/:name/upload without index.html keeps the existing overlay on disk', async () => {
+    process.env.OVERLAYS_TOKEN = 'test-token';
+    process.env.NODE_ENV = 'development';
+    const existing = join(tmpUserOverlaysDir, 'legit');
+    mkdirSync(existing, { recursive: true });
+    writeFileSync(join(existing, 'index.html'), '<p>hi</p>');
+    const form = new FormData();
+    form.append('files', new Blob(['body{}'], { type: 'text/css' }), 'style.css');
+    const { server, baseUrl } = await bootApp();
+    try {
+      const res = await fetch(`${baseUrl}/overlays/user/legit/upload`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-token' },
+        body: form,
+      });
+      expect(res.status).toBe(415);
+      expect(existsSync(join(existing, 'index.html'))).toBe(true);
+      expect(existsSync(join(existing, 'style.css'))).toBe(false);
     } finally {
       await closeServer(server);
     }
