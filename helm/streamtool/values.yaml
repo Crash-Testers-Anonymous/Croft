@@ -34,7 +34,7 @@ ingress:
 postgres:
   internal:
     enabled: true
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     storage:
       size: 8Gi
       storageClass: ""
