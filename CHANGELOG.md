@@ -1,3 +1,7 @@
+### Version 0.2.5
+
+- fix(deps): update react monorepo to v19.3.1 (#9)
+
 ### Version 0.2.4
 
 - fix(deps): update nextjs monorepo to v16.4.5 (#17)
