@@ -1,3 +1,7 @@
+### Version 0.2.4
+
+- fix(deps): update nextjs monorepo to v16.4.5 (#17)
+
 ### Version 0.2.3
 
 - fix(overlays): guard upload cleanup and hide write token from mods (#18)
