@@ -35,7 +35,7 @@
   streamtool.ready(() => {
     void init();
 
-    streamtool.on('queue.update', (_event, data) => {
+    streamtool.on('queue.update', ({ data }) => {
       render(data);
     });
   });

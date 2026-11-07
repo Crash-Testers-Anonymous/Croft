@@ -186,15 +186,17 @@ export function registerActionRoutes(app: Express, deps: ExecutorDeps): void {
         : (await deps.db.insert(triggers).values(values).returning())[0];
 
       if (values.triggerType === 'timer') {
+        const scheduled = {
+          intervalMs: req.body.intervalMs,
+          cronExpr: req.body.cronExpr,
+          enabled: true,
+        };
         await deps.db
           .insert(scheduledTriggers)
-          .values({
-            actionId,
-            intervalMs: req.body.intervalMs,
-            cronExpr: req.body.cronExpr,
-            enabled: true,
-          })
-          .onConflictDoNothing();
+          .values({ actionId, ...scheduled })
+          .onConflictDoUpdate({ target: scheduledTriggers.actionId, set: scheduled });
+      } else {
+        await deps.db.delete(scheduledTriggers).where(eq(scheduledTriggers.actionId, actionId));
       }
       await invalidateActions(deps);
       res.json(row);

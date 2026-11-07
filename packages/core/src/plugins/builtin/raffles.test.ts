@@ -173,6 +173,16 @@ describe('raffle.enter', () => {
     expect(lastChatMessage()).toBe("someviewer, you're already entered.");
   });
 
+  it('does not charge the entry cost again for a viewer who already entered', async () => {
+    vi.spyOn(repo, 'getOpenRaffle').mockResolvedValue({ ...raffleBase, entryCost: 50 });
+    vi.spyOn(repo, 'getLoyaltyBalance').mockResolvedValue(100);
+    const adjustSpy = vi.spyOn(repo, 'adjustLoyaltyBalance').mockResolvedValue(50);
+    vi.spyOn(repo, 'addRaffleEntry').mockResolvedValue({ ok: false, error: 'Already entered.' });
+    await step.execute(makeContext(makeEvent()), {});
+    expect(lastChatMessage()).toBe("someviewer, you're already entered.");
+    expect(adjustSpy).not.toHaveBeenCalled();
+  });
+
   it('applies the sub multiplier as entry weight for subscribers', async () => {
     vi.spyOn(repo, 'getOpenRaffle').mockResolvedValue({ ...raffleBase, subMultiplier: 3 });
     const addSpy = vi.spyOn(repo, 'addRaffleEntry').mockResolvedValue({ ok: true });

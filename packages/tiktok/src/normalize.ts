@@ -46,7 +46,7 @@ export function normalizeChat(event: TikTokChatEvent): UnsentStreamEvent {
   return build(
     isCommand ? 'chat.command' : 'chat.message',
     source(event.user),
-    isCommand ? { command: commandName, args, rawText: text } : { message: event.content },
+    isCommand ? { command: commandName, args, rawText: text } : { text: event.content },
   );
 }
 

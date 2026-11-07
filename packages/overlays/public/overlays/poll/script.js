@@ -71,11 +71,11 @@
   streamtool.ready(() => {
     void init();
 
-    streamtool.on('poll.open', (_event, data) => {
+    streamtool.on('poll.open', ({ data }) => {
       renderPoll(data);
     });
 
-    streamtool.on('poll.update', (_event, data) => {
+    streamtool.on('poll.update', ({ data }) => {
       if (data.options && Array.isArray(data.options)) {
         currentOptions = data.options;
       }
@@ -83,7 +83,7 @@
       root.classList.remove('hidden');
     });
 
-    streamtool.on('poll.close', (_event, data) => {
+    streamtool.on('poll.close', ({ data }) => {
       renderClosed(data);
     });
 

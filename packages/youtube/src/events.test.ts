@@ -39,3 +39,11 @@ describe('mapLiveChatMessageToEvent — userLevel', () => {
     expect(event?.data).toMatchObject({ userLevel: 'moderator' });
   });
 });
+
+describe('mapLiveChatMessageToEvent — chat text', () => {
+  it('publishes the message under data.text, the field Twitch/Kick use and chat-TTS/AI read', () => {
+    const event = mapLiveChatMessageToEvent(textMessageItem({}, 'hello chat'));
+    expect(event?.type).toBe('chat.message');
+    expect(event?.data).toMatchObject({ text: 'hello chat' });
+  });
+});

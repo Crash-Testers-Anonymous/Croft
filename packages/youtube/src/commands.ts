@@ -95,7 +95,7 @@ export function createCommandHandler(
         const activeChatIds = deps.poller.currentLiveChatIds;
         const userId = String(command.payload.userId ?? '');
         const username = String(command.payload.username ?? userId);
-        const durationSec = Number(command.payload.durationSec ?? 300);
+        const durationSec = Number(command.payload.durationSeconds ?? 300);
         if (activeChatIds.length === 0 || !userId) {
           log.warn('mod.timeout dropped — missing active liveChatId or userId');
           return;
