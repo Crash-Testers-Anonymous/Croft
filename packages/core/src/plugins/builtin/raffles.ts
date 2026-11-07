@@ -125,16 +125,10 @@ export function registerRafflePollSteps(deps: BuiltinStepDeps): void {
           );
           return { ok: true };
         }
-        await repo.adjustLoyaltyBalance(
-          db,
-          context.event.platform,
-          source.userId,
-          source.username,
-          -raffle.entryCost,
-          'raffle-entry',
-        );
       }
 
+      // Insert the entry before charging: a viewer who is already entered must not pay again, and
+      // an entry that fails for any other reason must not cost points either.
       const result = await repo.addRaffleEntry(db, raffle.id, {
         platform: context.event.platform,
         userId: source.userId,
@@ -152,6 +146,17 @@ export function registerRafflePollSteps(deps: BuiltinStepDeps): void {
           );
         }
         return { ok: true };
+      }
+
+      if (raffle.entryCost && raffle.entryCost > 0) {
+        await repo.adjustLoyaltyBalance(
+          db,
+          context.event.platform,
+          source.userId,
+          source.username,
+          -raffle.entryCost,
+          'raffle-entry',
+        );
       }
 
       const entries = await repo.getRaffleEntries(db, raffle.id);
