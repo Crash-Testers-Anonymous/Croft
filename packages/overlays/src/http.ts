@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { type Database, pingDb } from '@streamtool/db';
@@ -504,15 +504,30 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
   app.post(
     '/overlays/user/:name/upload',
     requireToken,
+    // Validate the name BEFORE multer runs: its destination() callback validates too, but only
+    // per file, so a multipart body with zero file parts used to reach the cleanup below with
+    // the raw, URL-decoded `:name` — `..%2F..%2F<dir>` escaped USER_OVERLAYS_DIR.
+    (req, _res, next) => {
+      try {
+        assertValidUserOverlayName(req.params.name);
+        next();
+      } catch (err) {
+        next(err);
+      }
+    },
     upload.array('files', 30),
     asyncHandler(async (req, res) => {
       const { name } = req.params;
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
       if (!files.some((f) => f.originalname === 'index.html')) {
-        // Multer already wrote whatever DID pass validation to disk — clean up rather than leave
-        // a half-uploaded overlay directory that discovery.ts would reject anyway (no index.html
-        // means resolveEntry() finds nothing, so it'd never actually appear, just linger on disk).
-        rmSync(join(USER_OVERLAYS_DIR, name), { recursive: true, force: true });
+        // Multer already wrote whatever DID pass validation to disk — remove only what THIS
+        // request wrote, so a partial upload (say, a replacement style.css) can't wipe an overlay
+        // that already existed. A directory this leaves empty was created by this request's
+        // destination() and would never appear anyway (no index.html means resolveEntry() finds
+        // nothing), so drop it rather than let it linger.
+        for (const f of files) rmSync(f.path, { force: true });
+        const dir = join(USER_OVERLAYS_DIR, name);
+        if (existsSync(dir) && readdirSync(dir).length === 0) rmSync(dir, { recursive: true });
         throw new UnsupportedOverlayFileError('upload must include an index.html');
       }
       res.status(201).json({ ok: true, name, files: files.map((f) => f.originalname) });

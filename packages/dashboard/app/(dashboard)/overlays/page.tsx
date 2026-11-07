@@ -1,4 +1,6 @@
+import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
+import { getCurrentUserRole } from '@/lib/authz';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
 import {
   createOverlayFromHtml,
@@ -37,6 +39,15 @@ interface CreditsConfig {
 }
 
 export default async function OverlaysPage() {
+  // Page-level gate, same shape as the Settings/Users pages. Every action in overlays-actions.ts
+  // already re-checks requireRole('editor') on its own — what those checks DON'T cover is the
+  // page's own content: overlayPublicUrl() embeds OVERLAYS_TOKEN in every browser-source URL,
+  // and that token authorises every overlay write route (upload HTML/JS that OBS executes,
+  // fake alerts, tip-cup reset, delete). Rendering it to a viewer/mod handed them an editor's
+  // authority through the back door.
+  const current = await getCurrentUserRole();
+  if (current?.role !== 'owner' && current?.role !== 'editor') redirect('/');
+
   let overlays: OverlayEntry[] = [];
   let tipCupConfig: TipCupConfig | null = null;
   let tipCupTotal: TipCupTotal | null = null;
