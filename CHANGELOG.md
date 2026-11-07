@@ -1,3 +1,8 @@
+### Version 0.2.2
+
+- fix: five verified correctness bugs from the 2026-11-06 review (#20)
+- fix(deps): bump multer, undici, body-parser, follow-redirects, zod (#19)
+
 ### Version 0.2.1
 
 - chore(deps): update testcontainers-node monorepo to v12.2.1 (#6)
