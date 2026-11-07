@@ -1,3 +1,7 @@
+### Version 0.2.3
+
+- fix(overlays): guard upload cleanup and hide write token from mods (#18)
+
 ### Version 0.2.2
 
 - fix: five verified correctness bugs from the 2026-11-06 review (#20)
