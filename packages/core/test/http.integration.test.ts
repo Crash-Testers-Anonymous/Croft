@@ -8,7 +8,8 @@
  */
 import type { AddressInfo } from 'node:net';
 import type { Database } from '@streamtool/db';
-import { platformAccounts } from '@streamtool/db';
+import { platformAccounts, scheduledTriggers } from '@streamtool/db';
+import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
@@ -217,6 +218,42 @@ describe('core http API (real Postgres via Testcontainers)', () => {
       });
       const fetched = await (await get(`/actions/${action.id}/trigger`)).json();
       expect(fetched.scheduled).toMatchObject({ intervalMs: 60_000, enabled: true });
+    });
+
+    it('re-saving a timer trigger updates its scheduled_triggers row instead of adding one', async () => {
+      const action = await (await post('/actions', { name: 'Timer Edit' })).json();
+      await put(`/actions/${action.id}/trigger`, {
+        triggerType: 'timer',
+        conditionTree: null,
+        intervalMs: 60_000,
+      });
+      await put(`/actions/${action.id}/trigger`, {
+        triggerType: 'timer',
+        conditionTree: null,
+        intervalMs: 30_000,
+      });
+      const rows = await db
+        .select()
+        .from(scheduledTriggers)
+        .where(eq(scheduledTriggers.actionId, action.id));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ intervalMs: 30_000, enabled: true });
+    });
+
+    it('switching a timer trigger to another type removes its scheduled_triggers row', async () => {
+      const action = await (await post('/actions', { name: 'Timer To Event' })).json();
+      await put(`/actions/${action.id}/trigger`, {
+        triggerType: 'timer',
+        conditionTree: null,
+        intervalMs: 60_000,
+      });
+      await put(`/actions/${action.id}/trigger`, {
+        triggerType: 'event',
+        conditionTree: { kind: 'and', children: [] },
+      });
+      const fetched = await (await get(`/actions/${action.id}/trigger`)).json();
+      expect(fetched.triggerType).toBe('event');
+      expect(fetched.scheduled).toBeNull();
     });
   });
 

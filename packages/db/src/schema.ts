@@ -109,7 +109,7 @@ export const scheduledTriggers = pgTable(
     lastRunAt: timestamp('last_run_at', { withTimezone: true }),
     enabled: boolean('enabled').default(true).notNull(),
   },
-  (t) => [index('scheduled_triggers_action_idx').on(t.actionId)],
+  (t) => [uniqueIndex('scheduled_triggers_action_idx').on(t.actionId)],
 );
 
 // --- Variables ---

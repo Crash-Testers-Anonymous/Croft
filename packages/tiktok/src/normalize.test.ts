@@ -13,10 +13,10 @@ function chatEvent(content: string): TikTokChatEvent {
 }
 
 describe('tiktok normalizeChat', () => {
-  it('maps a plain message to chat.message with the raw text under data.message', () => {
+  it('maps a plain message to chat.message with the raw text under data.text — the field Twitch/Kick publish and chat-TTS/AI read', () => {
     const draft = normalizeChat(chatEvent('hello everyone'));
     expect(draft.type).toBe('chat.message');
-    expect(draft.data).toEqual({ message: 'hello everyone' });
+    expect(draft.data).toEqual({ text: 'hello everyone' });
   });
 
   it('maps a "!command" message to chat.command with a parsed command/args/rawText — same shape core\'s trigger matching (conditions.ts extractField, field: "command") expects from every platform', () => {

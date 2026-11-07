@@ -95,6 +95,19 @@ describe('evaluateConditionTree', () => {
     ).toBe(false);
   });
 
+  it('keyword clause reads the chat text Twitch/Kick publish under data.text', async () => {
+    const tree = {
+      kind: 'clause' as const,
+      clause: { kind: 'keyword' as const, pattern: 'WORLD' },
+    };
+    expect(
+      await evaluateConditionTree(tree, {
+        event: makeEvent({ data: { text: 'hello world' } }),
+        getVariable: noopGetVariable,
+      }),
+    ).toBe(true);
+  });
+
   it('regex clause fails closed on a malformed pattern instead of throwing', async () => {
     const tree = {
       kind: 'clause' as const,

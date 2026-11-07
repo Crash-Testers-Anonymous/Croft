@@ -96,3 +96,18 @@ describe('youtube handleCommand — youtube.accountage', () => {
     expect(insert).not.toHaveBeenCalled();
   });
 });
+
+describe('youtube handleCommand — mod.timeout', () => {
+  it('passes the durationSeconds core publishes through to the ban manager', async () => {
+    const { deps } = fakeDeps({});
+    const timeoutUser = vi.fn(() => Promise.resolve());
+    deps.banManager = { timeoutUser } as never;
+    const handler = createCommandHandler(deps);
+    await handler({
+      target: 'youtube',
+      type: 'mod.timeout',
+      payload: { userId: 'u1', username: 'SomeViewer', durationSeconds: 120 },
+    });
+    expect(timeoutUser).toHaveBeenCalledWith(deps.streamerAuth, 'chat1', 'u1', 'SomeViewer', 120);
+  });
+});

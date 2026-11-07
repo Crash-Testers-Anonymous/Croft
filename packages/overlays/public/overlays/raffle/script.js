@@ -58,19 +58,19 @@
   streamtool.ready(() => {
     void init();
 
-    streamtool.on('raffle.open', (_event, data) => {
+    streamtool.on('raffle.open', ({ data }) => {
       renderRaffle(data);
     });
 
-    streamtool.on('raffle.update', (_event, data) => {
+    streamtool.on('raffle.update', ({ data }) => {
       renderRaffle(data);
     });
 
-    streamtool.on('raffle.winner', (_event, data) => {
+    streamtool.on('raffle.winner', ({ data }) => {
       renderWinners(data);
     });
 
-    streamtool.on('raffle.close', (_event, data) => {
+    streamtool.on('raffle.close', ({ data }) => {
       renderClosed(data);
     });
 

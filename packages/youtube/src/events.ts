@@ -68,7 +68,7 @@ export function mapLiveChatMessageToEvent(
           platform: 'youtube',
           type: 'chat.message',
           source,
-          data: { message: text, messageId: item.id, userLevel, ...ctx },
+          data: { text, messageId: item.id, userLevel, ...ctx },
           raw: item,
         };
       }

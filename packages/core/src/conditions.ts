@@ -111,7 +111,9 @@ async function evaluateClause(
 }
 
 function extractField(event: StreamEvent, field?: string): unknown {
-  if (!field || field === 'message') return event.data?.message ?? event.data?.content;
+  if (!field || field === 'message') {
+    return event.data?.text ?? event.data?.message ?? event.data?.content;
+  }
   return (event.data as Record<string, unknown> | undefined)?.[field];
 }
 
