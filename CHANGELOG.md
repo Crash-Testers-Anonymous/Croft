@@ -1,3 +1,9 @@
+### Version 0.3.1
+
+- fix(dashboard): OIDC callback lost its PKCE verifier (#29)
+- chore(deps): update testcontainers-node monorepo to v12.2.2 (#26)
+- fix(overlays): own Redis connection for the /ready check (#28)
+
 ### Version 0.3.0
 
 - feat(dashboard): LOCAL_LOGIN_ENABLED switch for OIDC-only installs (#27)
