@@ -24,5 +24,9 @@ export function createRedisClients(url = process.env.REDIS_URL) {
   if (!url) throw new Error('REDIS_URL is not set.');
   const eventsConsumerRedis = new Redis(url);
   const commandsSubscriber = new Redis(url);
-  return { eventsConsumerRedis, commandsSubscriber };
+  // For /ready's PING only. It cannot share eventsConsumerRedis: a PING queued behind an
+  // XREADGROUP BLOCK waits up to blockMs (5 s), past the readiness check's 3 s timeout, so the
+  // pod never went ready. Nor commandsSubscriber, which is in pub/sub mode.
+  const healthRedis = new Redis(url);
+  return { eventsConsumerRedis, commandsSubscriber, healthRedis };
 }

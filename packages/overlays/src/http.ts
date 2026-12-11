@@ -198,7 +198,7 @@ const uploadClip = multer({
   },
 });
 
-export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
+export function createHttpApp(db: Database, healthRedis: Redis): Express {
   assertOverlaysTokenConfigured();
 
   const app = express();
@@ -222,7 +222,7 @@ export function createHttpApp(db: Database, redisSubscriber: Redis): Express {
     '/ready',
     createReadinessHandler([
       { name: 'postgres', check: () => pingDb() },
-      { name: 'redis', check: () => redisSubscriber.ping() },
+      { name: 'redis', check: () => healthRedis.ping() },
     ]),
   );
 
