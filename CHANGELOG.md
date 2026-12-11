@@ -1,3 +1,10 @@
+### Version 0.3.0
+
+- feat(dashboard): LOCAL_LOGIN_ENABLED switch for OIDC-only installs (#27)
+- chore(deps): update dependency eslint to v10 (#13)
+- chore(deps): update dependency electron to v45 (#16)
+- chore(deps): update dependency @types/multer to v2 (#10)
+
 ### Version 0.2.5
 
 - fix(deps): update react monorepo to v19.3.1 (#9)
