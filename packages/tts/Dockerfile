@@ -63,10 +63,13 @@ ARG CA_CERTIFICATES_VERSION=20250419+deb13u1
 ARG TAR_VERSION=1.35+dfsg-3.1
 ARG FFMPEG_VERSION=7:7.1.6-0+deb13u1
 ARG PYTHON3_VERSION=3.13.5-1
+# glibc security update (CVE-2026-136270); the node image still ships deb13u5.
+ARG GLIBC_VERSION=2.41-12+deb13u6
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       "curl=${CURL_VERSION}" "wget=${WGET_VERSION}" "ca-certificates=${CA_CERTIFICATES_VERSION}" \
       "tar=${TAR_VERSION}" "ffmpeg=${FFMPEG_VERSION}" \
+      "libc6=${GLIBC_VERSION}" "libc-bin=${GLIBC_VERSION}" \
       "python3=${PYTHON3_VERSION}" "python3-venv=${PYTHON3_VERSION}" \
     && python3 -m venv /opt/yt-dlp-venv \
     && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp==${YTDLP_VERSION}" \
