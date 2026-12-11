@@ -36,11 +36,12 @@
   },
   "overrides": {
     "osc": {
-      "ws": "^8.21.0"
+      "ws": "^8.23.0"
     },
     "@esbuild-kit/core-utils": {
       "esbuild": "^0.25.0"
     },
-    "gaxios": "^7.3.0"
+    "gaxios": "^7.3.0",
+    "ws": "^8.23.0"
   }
 }

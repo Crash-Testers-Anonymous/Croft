@@ -1,5 +1,5 @@
 # Build from the repo root: docker build -f packages/tts/Dockerfile .
-FROM node:24.22.2-alpine3.24 AS build
+FROM node:24.24.0-alpine3.25 AS build
 WORKDIR /repo
 # libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
 ARG GCOMPAT_VERSION=1.1.0-r4
@@ -34,7 +34,7 @@ RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared
 # a real interpreter) — alpine/musl makes both fights not worth having, so
 # this service is the one deliberate exception to the alpine convention the
 # other services use.
-FROM node:24.22.2-trixie-slim AS runtime
+FROM node:24.24.0-trixie-slim AS runtime
 # npm is not needed at runtime; dropping it removes its bundled dependencies
 # (brace-expansion, undici) from the image and from the image scan.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
