@@ -1,5 +1,5 @@
 # Build from the repo root: docker build -f packages/tts/Dockerfile .
-FROM node:24.22.2-alpine3.24 AS build
+FROM node:24.24.0-alpine3.24 AS build
 WORKDIR /repo
 # libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
 ARG GCOMPAT_VERSION=1.1.0-r4
@@ -34,7 +34,7 @@ RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared
 # a real interpreter) — alpine/musl makes both fights not worth having, so
 # this service is the one deliberate exception to the alpine convention the
 # other services use.
-FROM node:24.22.2-trixie-slim AS runtime
+FROM node:24.24.0-trixie-slim AS runtime
 # npm is not needed at runtime; dropping it removes its bundled dependencies
 # (brace-expansion, undici) from the image and from the image scan.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
@@ -59,14 +59,19 @@ ARG PIPER_VOICE_CONFIG_SHA256=efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb
 # Debian trixie package pins (bump with the base image).
 ARG CURL_VERSION=8.14.1-2+deb13u7
 ARG WGET_VERSION=1.25.0-2
-ARG CA_CERTIFICATES_VERSION=20250419
+ARG CA_CERTIFICATES_VERSION=20250419+deb13u1
 ARG TAR_VERSION=1.35+dfsg-3.1
-ARG FFMPEG_VERSION=7:7.1.5-0+deb13u1
+ARG FFMPEG_VERSION=7:7.1.6-0+deb13u1
 ARG PYTHON3_VERSION=3.13.5-1
+# Security updates the node image does not carry yet (Trivy HIGH): glibc
+# (CVE-2026-136270), zstd (CVE-2026-124851). Drop once the base image has them.
+ARG GLIBC_VERSION=2.41-12+deb13u6
+ARG ZSTD_VERSION=1.5.7+dfsg-1+deb13u1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       "curl=${CURL_VERSION}" "wget=${WGET_VERSION}" "ca-certificates=${CA_CERTIFICATES_VERSION}" \
       "tar=${TAR_VERSION}" "ffmpeg=${FFMPEG_VERSION}" \
+      "libc6=${GLIBC_VERSION}" "libc-bin=${GLIBC_VERSION}" "libzstd1=${ZSTD_VERSION}" \
       "python3=${PYTHON3_VERSION}" "python3-venv=${PYTHON3_VERSION}" \
     && python3 -m venv /opt/yt-dlp-venv \
     && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp==${YTDLP_VERSION}" \

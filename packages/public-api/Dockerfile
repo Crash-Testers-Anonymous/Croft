@@ -3,7 +3,7 @@
 # Deliberately does NOT depend on @streamtool/db — this is the one service meant to run on a
 # separate, internet-facing host with no network path to Postgres/Redis at all (see Phase 14).
 # It talks to core exclusively over its authenticated HTTP API.
-FROM node:24.22.2-alpine3.24 AS build
+FROM node:24.24.0-alpine3.24 AS build
 WORKDIR /repo
 # libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
 ARG GCOMPAT_VERSION=1.1.0-r4
@@ -32,10 +32,17 @@ RUN npm run build --workspace @streamtool/shared \
 RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/public-api \
  && mkdir -p packages/public-api/node_modules
 
-FROM node:24.22.2-alpine3.24 AS runtime
+FROM node:24.24.0-alpine3.24 AS runtime
+# Security fixes the node image does not carry yet (Trivy HIGH): busybox
+# 1.37.0-r32 (CVE-2026-140044), OpenSSL 3.5.10 (CVE-2026-107494). Drop these
+# pins once the base image ships these versions or later.
+ARG BUSYBOX_VERSION=1.37.0-r32
+ARG OPENSSL_VERSION=3.5.10-r0
 # npm is not needed at runtime; dropping it removes its bundled dependencies
 # (brace-expansion, undici) from the image and from the image scan.
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+RUN apk add --no-cache "busybox=${BUSYBOX_VERSION}" \
+      "libcrypto3=${OPENSSL_VERSION}" "libssl3=${OPENSSL_VERSION}" \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /repo
 RUN addgroup -g 1001 -S nodejs && adduser -S streamtool -u 1001
 ENV NODE_ENV=production
