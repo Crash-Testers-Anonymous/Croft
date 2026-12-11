@@ -57,7 +57,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     restart: unless-stopped
     # appendonly/appendfsync: AOF durability, added alongside the Redis Streams dual-write
     # (docs/redis-streams-migration.md Phase 1) — without it, a Redis crash between RDB
