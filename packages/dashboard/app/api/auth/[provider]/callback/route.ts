@@ -14,7 +14,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ provider
   const url = new URL(req.url);
   const origin = resolveOrigin(req);
   const jar = await cookies();
+  // Read both one-shot cookies before deleting them: Next's cookie store reflects a delete in
+  // later reads, so reading the verifier after the delete always got undefined.
   const expectedState = jar.get('oauth_state')?.value;
+  const codeVerifier = jar.get('oauth_pkce_verifier')?.value;
   const state = url.searchParams.get('state');
   const code = url.searchParams.get('code');
 
@@ -35,9 +38,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ provider
       const identity = await completeLoginCallback(provider as LoginProvider, code, redirectUri);
       user = await findOrLinkUserByIdentity(provider as LoginProvider, identity);
     } else if (provider === 'oidc') {
-      const codeVerifier = jar.get('oauth_pkce_verifier')?.value;
       if (!codeVerifier) throw new Error('Missing PKCE verifier — try again.');
-      const identity = await completeOidcCallback(url, codeVerifier, state);
+      // openid-client sends this URL (minus query) as the token request's redirect_uri, which must
+      // equal the one /start used. Behind a proxy req.url can carry the pod's own origin, so build
+      // it from the resolved public origin, the same way /start does.
+      const identity = await completeOidcCallback(
+        new URL(`${redirectUri}${url.search}`),
+        codeVerifier,
+        state,
+      );
       user = await findOrLinkOidcUser(identity);
     } else {
       throw new Error(`Unknown provider ${provider}`);
