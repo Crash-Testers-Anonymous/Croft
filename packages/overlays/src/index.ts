@@ -83,14 +83,14 @@ async function main() {
   await initOtel('overlays');
   await initPyroscope('overlays');
   const db = createDb();
-  const { eventsConsumerRedis, commandsSubscriber } = createRedisClients();
+  const { eventsConsumerRedis, commandsSubscriber, healthRedis } = createRedisClients();
 
   markSessionStart();
   await startUserOverlayDiscovery(db);
   await ensureClipsDir();
   const alertsGateTimer = startAlertsGatePolling(db);
 
-  const app = createHttpApp(db, eventsConsumerRedis);
+  const app = createHttpApp(db, healthRedis);
   const server = createServer(app);
   createOverlayWsServer(server);
 
@@ -173,7 +173,7 @@ async function main() {
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected
       },
     ],
-    redisClients: [eventsConsumerRedis, commandsSubscriber],
+    redisClients: [eventsConsumerRedis, commandsSubscriber, healthRedis],
     pgPool: { end: closeDb },
   });
 }
