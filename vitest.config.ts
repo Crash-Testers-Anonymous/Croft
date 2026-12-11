@@ -3,7 +3,11 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['packages/*/src/**/*.test.ts', 'packages/dashboard/lib/**/*.test.ts'],
+    include: [
+      'packages/*/src/**/*.test.ts',
+      'packages/dashboard/lib/**/*.test.ts',
+      'packages/dashboard/app/**/*.test.ts',
+    ],
     environment: 'node',
     // Worker threads, not child processes: in the ARC job container, killing a forked vitest
     // worker (tinypool ProcessWorker.terminate) fails with EACCES and fails the run after the
