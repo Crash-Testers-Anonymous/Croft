@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
-import { createFirstOwner, hasAnyUser } from '@/lib/auth/local';
+import { createFirstOwner, hasAnyUser, localLoginEnabled } from '@/lib/auth/local';
 import { oidcEnabled } from '@/lib/auth/oidc';
 import { loginProviderAvailable } from '@/lib/auth/platform-oauth-login';
 import { getSession } from '@/lib/session';
@@ -15,12 +15,14 @@ export default async function LoginPage({
 
   const { error: queryError } = await searchParams;
   let error = queryError;
+  const localLogin = localLoginEnabled();
   let needsSetup = false;
   let twitchAvailable = false;
   let youtubeAvailable = false;
 
   try {
-    needsSetup = !(await hasAnyUser());
+    // OIDC-only installs have no first-owner form: the first SSO login becomes owner.
+    needsSetup = localLogin && !(await hasAnyUser());
   } catch {
     error = error ?? 'Database unreachable — check DATABASE_URL and that Postgres is running.';
   }
@@ -99,25 +101,27 @@ export default async function LoginPage({
           </>
         ) : (
           <>
-            <form action="/api/auth/local" method="post">
-              <div className="field">
-                <label htmlFor="username">Username</label>
-                <input id="username" name="username" required />
-              </div>
-              <div className="field">
-                <label htmlFor="password">Password</label>
-                <input id="password" name="password" type="password" required />
-              </div>
-              <button
-                type="submit"
-                className="btn primary"
-                style={{ width: '100%', justifyContent: 'center' }}
-              >
-                Sign in
-              </button>
-            </form>
+            {localLogin && (
+              <form action="/api/auth/local" method="post">
+                <div className="field">
+                  <label htmlFor="username">Username</label>
+                  <input id="username" name="username" required />
+                </div>
+                <div className="field">
+                  <label htmlFor="password">Password</label>
+                  <input id="password" name="password" type="password" required />
+                </div>
+                <button
+                  type="submit"
+                  className="btn primary"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  Sign in
+                </button>
+              </form>
+            )}
 
-            {(twitchAvailable || youtubeAvailable || oidcEnabled()) && (
+            {localLogin && (twitchAvailable || youtubeAvailable || oidcEnabled()) && (
               <div className="login-divider">or continue with</div>
             )}
             {twitchAvailable && (
