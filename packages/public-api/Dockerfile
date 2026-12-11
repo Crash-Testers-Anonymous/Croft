@@ -3,7 +3,7 @@
 # Deliberately does NOT depend on @streamtool/db — this is the one service meant to run on a
 # separate, internet-facing host with no network path to Postgres/Redis at all (see Phase 14).
 # It talks to core exclusively over its authenticated HTTP API.
-FROM node:24.24.0-alpine3.25 AS build
+FROM node:24.24.0-alpine3.24 AS build
 WORKDIR /repo
 # libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
 ARG GCOMPAT_VERSION=1.1.0-r4
@@ -32,7 +32,7 @@ RUN npm run build --workspace @streamtool/shared \
 RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/public-api \
  && mkdir -p packages/public-api/node_modules
 
-FROM node:24.24.0-alpine3.25 AS runtime
+FROM node:24.24.0-alpine3.24 AS runtime
 # npm is not needed at runtime; dropping it removes its bundled dependencies
 # (brace-expansion, undici) from the image and from the image scan.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx

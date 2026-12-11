@@ -1,5 +1,5 @@
 # Build from the repo root: docker build -f packages/tts/Dockerfile .
-FROM node:24.24.0-alpine3.25 AS build
+FROM node:24.24.0-alpine3.24 AS build
 WORKDIR /repo
 # libc6-compat is a virtual package provided by gcompat on Alpine 3.24.
 ARG GCOMPAT_VERSION=1.1.0-r4
