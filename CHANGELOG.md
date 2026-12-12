@@ -1,3 +1,9 @@
+### Version 0.3.2
+
+- fix(deps): update dependency @googleapis/youtube to v42 (#32)
+- chore(deps): update dependency eslint to v10.17.0 (#30)
+- chore(deps): update redis docker tag to v8 (#23)
+
 ### Version 0.3.1
 
 - fix(dashboard): OIDC callback lost its PKCE verifier (#29)
