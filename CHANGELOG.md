@@ -1,3 +1,8 @@
+### Version 0.3.3
+
+- fix(deps): update dependency bcryptjs to v3 (#33)
+- chore(deps): update postgres docker tag to v19 (#31)
+
 ### Version 0.3.2
 
 - fix(deps): update dependency @googleapis/youtube to v42 (#32)
