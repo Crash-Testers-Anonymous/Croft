@@ -14,7 +14,7 @@
     "@streamtool/shared": "*",
     "@streamtool/db": "*",
     "drizzle-orm": "^0.45.2",
-    "ioredis": "^5.4.1",
+    "ioredis": "^6.0.0",
     "tiktok-live-connector": "^2.4.3"
   },
   "devDependencies": {
