@@ -16,7 +16,7 @@
     "drizzle-orm": "^0.45.2",
     "@googleapis/youtube": "^42.0.0",
     "gaxios": "^8.0.0",
-    "ioredis": "^5.4.1"
+    "ioredis": "^6.0.0"
   },
   "devDependencies": {
     "tsx": "^4.19.2",
