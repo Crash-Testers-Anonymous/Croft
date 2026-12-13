@@ -1,3 +1,7 @@
+### Version 0.3.6
+
+- fix(deps): update dependency iron-session to v9 (#37)
+
 ### Version 0.3.5
 
 - fix(deps): update dependency ioredis to v6 (#36)
