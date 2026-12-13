@@ -1,3 +1,7 @@
+### Version 0.3.4
+
+- fix(deps): update dependency gaxios to v8 (#35)
+
 ### Version 0.3.3
 
 - fix(deps): update dependency bcryptjs to v3 (#33)
