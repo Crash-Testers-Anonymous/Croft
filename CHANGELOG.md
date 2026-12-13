@@ -1,3 +1,7 @@
+### Version 0.3.5
+
+- fix(deps): update dependency ioredis to v6 (#36)
+
 ### Version 0.3.4
 
 - fix(deps): update dependency gaxios to v8 (#35)
