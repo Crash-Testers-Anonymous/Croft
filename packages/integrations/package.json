@@ -17,7 +17,7 @@
     "discord.js": "^14.16.3",
     "drizzle-orm": "^0.45.2",
     "express": "^4.21.1",
-    "ioredis": "^5.4.1",
+    "ioredis": "^6.0.0",
     "jsonpath-plus": "10.4.0",
     "obs-websocket-js": "^5.0.6",
     "osc": "^2.4.5",

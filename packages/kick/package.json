@@ -15,7 +15,7 @@
     "@streamtool/shared": "*",
     "drizzle-orm": "^0.45.2",
     "express": "^4.21.1",
-    "ioredis": "^5.4.1"
+    "ioredis": "^6.0.0"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
