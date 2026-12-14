@@ -17,7 +17,7 @@
     "express": "^4.21.1",
     "ioredis": "^6.0.0",
     "multer": "^2.5.0",
-    "music-metadata": "^11.14.0"
+    "music-metadata": "^13.0.0"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
