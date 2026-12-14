@@ -1,3 +1,8 @@
+### Version 0.3.7
+
+- fix(deps): update dependency music-metadata to v13 (#39)
+- fix(deps): update dependency jsonpath-plus to v11 (#38)
+
 ### Version 0.3.6
 
 - fix(deps): update dependency iron-session to v9 (#37)
