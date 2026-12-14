@@ -1,3 +1,7 @@
+### Version 0.3.8
+
+- fix(deps): update dependency p-limit to v7 (#40)
+
 ### Version 0.3.7
 
 - fix(deps): update dependency music-metadata to v13 (#39)
