@@ -1,3 +1,8 @@
+### Version 0.3.9
+
+- fix(deps): update dependency undici to v8 (#43)
+- chore(deps): update testcontainers-node monorepo to v12.2.3 (#41)
+
 ### Version 0.3.8
 
 - fix(deps): update dependency p-limit to v7 (#40)
