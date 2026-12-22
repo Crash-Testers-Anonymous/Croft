@@ -34,9 +34,9 @@ RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared
 
 FROM node:24.24.0-alpine3.24 AS runtime
 # Security fixes the node image does not carry yet (Trivy HIGH): busybox
-# 1.37.0-r32 (CVE-2026-140044), OpenSSL 3.5.10 (CVE-2026-107494). Drop these
+# 1.37.0-r35 (CVE-2026-140044, CVE-2026-124747), OpenSSL 3.5.10 (CVE-2026-107494). Drop these
 # pins once the base image ships these versions or later.
-ARG BUSYBOX_VERSION=1.37.0-r32
+ARG BUSYBOX_VERSION=1.37.0-r35
 ARG OPENSSL_VERSION=3.5.10-r0
 # npm is not needed at runtime; dropping it removes its bundled dependencies
 # (brace-expansion, undici) from the image and from the image scan.

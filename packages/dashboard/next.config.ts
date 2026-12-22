@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
   // which traces fine, has one). Worked around at the Dockerfile level instead:
   // packages/dashboard/Dockerfile copies node_modules/ws into the standalone image explicitly
   // after the build, the same way this file's own tracer would have included it if it worked.
-  serverExternalPackages: ['ws'],
+  serverExternalPackages: ['ws', '@sentry/node', '@sentry/server-runtime-injection'],
   // Build workers as threads, not child processes. At the end of `next build` Next sends SIGINT
   // to each worker child (next/dist/lib/worker.js cleanupWorkers); in the ARC job container that
   // kill fails with EACCES and fails the build after it has compiled and generated every page.
