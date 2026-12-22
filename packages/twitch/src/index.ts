@@ -2,10 +2,12 @@ import { createServer } from 'node:http';
 import { closeDb, createDb } from '@streamtool/db';
 import {
   createLogger,
+  flushErrorSink,
   initOtel,
   initPyroscope,
   registerGracefulShutdown,
 } from '@streamtool/shared';
+import { initErrorReporting } from '@streamtool/shared/errreport';
 import { ApiClient } from '@twurple/api';
 import { TwitchConnector } from './connector.js';
 import { createHttpApp, type HttpDeps } from './http.js';
@@ -15,6 +17,7 @@ const REDIS_URL = process.env.REDIS_URL;
 const log = createLogger('twitch');
 
 async function main() {
+  initErrorReporting({ component: 'twitch' });
   await initOtel('twitch');
   await initPyroscope('twitch');
   const db = createDb();
@@ -54,7 +57,8 @@ async function main() {
   });
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   log.error('fatal error during startup', { error: err });
+  await flushErrorSink();
   process.exit(1);
 });

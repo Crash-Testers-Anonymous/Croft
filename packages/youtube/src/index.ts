@@ -3,11 +3,13 @@ import { closeDb, createDb, pingDb } from '@streamtool/db';
 import {
   createLogger,
   createReadinessHandler,
+  flushErrorSink,
   initOtel,
   initPyroscope,
   registerGracefulShutdown,
   STREAM_EVENTS_STREAM,
 } from '@streamtool/shared';
+import { initErrorReporting } from '@streamtool/shared/errreport';
 import { Redis } from 'ioredis';
 import { PORT } from './config.js';
 import { YoutubeConnector } from './connector.js';
@@ -17,6 +19,7 @@ const log = createLogger('youtube');
 const REDIS_URL = process.env.REDIS_URL;
 
 async function main() {
+  initErrorReporting({ component: 'youtube' });
   await initOtel('youtube');
   await initPyroscope('youtube');
   if (!REDIS_URL) throw new Error('REDIS_URL is not set.');
@@ -91,7 +94,8 @@ async function main() {
   });
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   log.error('fatal error during startup', { error: err });
+  await flushErrorSink();
   process.exit(1);
 });

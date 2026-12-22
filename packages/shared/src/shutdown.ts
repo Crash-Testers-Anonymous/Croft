@@ -21,7 +21,7 @@
  *      rolling deploy into a hung pod k8s has to SIGKILL anyway).
  */
 import type { Server } from 'node:http';
-import { createLogger } from './logger.js';
+import { createLogger, flushErrorSink } from './logger.js';
 
 export interface RedisLike {
   quit: () => Promise<unknown>;
@@ -69,7 +69,7 @@ export function registerGracefulShutdown(opts: ShutdownOptions): void {
     // Redis QUIT, or an onStop hook that never resolves.
     const forceExitTimer = setTimeout(() => {
       log.error('graceful shutdown deadline exceeded — forcing exit', { deadlineMs });
-      process.exit(1);
+      void flushErrorSink().finally(() => process.exit(1));
     }, deadlineMs);
     forceExitTimer.unref();
 
@@ -100,10 +100,12 @@ export function registerGracefulShutdown(opts: ShutdownOptions): void {
 
       clearTimeout(forceExitTimer);
       log.info('shutdown complete');
+      await flushErrorSink();
       process.exit(0);
     } catch (err) {
       clearTimeout(forceExitTimer);
       log.error('error during shutdown', { error: err });
+      await flushErrorSink();
       process.exit(1);
     }
   }

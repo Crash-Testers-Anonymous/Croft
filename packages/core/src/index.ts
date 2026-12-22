@@ -6,6 +6,7 @@ import { closeDb, createDb } from '@streamtool/db';
 import { runMigrations } from '@streamtool/db/run-migrations';
 import {
   createLogger,
+  flushErrorSink,
   initOtel,
   initPyroscope,
   intEnv,
@@ -16,6 +17,7 @@ import {
   setEventBacklogSize,
   startEventStreamMetricsPoller,
 } from '@streamtool/shared';
+import { initErrorReporting } from '@streamtool/shared/errreport';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { createHttpApp } from './http.js';
@@ -73,6 +75,7 @@ async function main() {
   // @streamtool/shared's otel-preload.ts/otel.ts) — still gets the SDK/resource/custom-metrics
   // pipeline running, but full http/pg/ioredis auto-instrumentation needs the preload. No-op
   // (and no dynamic import at all) when OTEL_ENABLED is unset.
+  initErrorReporting({ component: 'core' });
   await initOtel('core');
   await initPyroscope('core');
 
@@ -283,7 +286,8 @@ async function main() {
   });
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   log.error('fatal error during startup', { error: err });
+  await flushErrorSink();
   process.exit(1);
 });
