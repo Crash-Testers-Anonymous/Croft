@@ -1,3 +1,7 @@
+### Version 0.4.0
+
+- feat: report errors to GlitchTip (OBS-94) (#45)
+
 ### Version 0.3.9
 
 - fix(deps): update dependency undici to v8 (#43)
