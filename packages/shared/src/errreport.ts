@@ -10,8 +10,8 @@
  *
  * No personal data (this app handles stream-account tokens and chat content): the SDK's data
  * collection is switched off, no tracing, no local variables, and scrubEvent removes request
- * bodies, headers, cookies, query strings and the user from every event and masks e-mail
- * addresses before it is sent. Of a log line only the error (or the message) is sent, never its
+ * bodies, headers, cookies, query strings, the user and console output (breadcrumbs) from every
+ * event and masks e-mail addresses before it is sent. Of a log line only the error (or the message) is sent, never its
  * fields.
  */
 
@@ -104,12 +104,24 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
       f.post_context = f.post_context?.map((l) => maskEmails(l) ?? '');
     }
   }
-  for (const b of event.breadcrumbs ?? []) scrubBreadcrumb(b);
+  if (event.breadcrumbs) {
+    event.breadcrumbs = event.breadcrumbs.map(scrubBreadcrumb).filter((b): b is Breadcrumb => !!b);
+  }
   return event;
 }
 
-export function scrubBreadcrumb(b: Breadcrumb): Breadcrumb {
+// Breadcrumb data kept: an HTTP call's URL (query stripped), method and status.
+// Everything else (the query and fragment, log fields) is dropped.
+const CRUMB_KEYS = new Set(['url', 'http.request.method', 'method', 'status_code']);
+
+/** beforeBreadcrumb hook. Console breadcrumbs are dropped: they are whole log lines (a chat
+ * library's included), with their fields in data.arguments. */
+export function scrubBreadcrumb(b: Breadcrumb): Breadcrumb | null {
+  if (b.category === 'console') return null;
   b.message = maskEmails(b.message);
-  if (b.data && typeof b.data.url === 'string') b.data.url = stripQuery(b.data.url);
+  if (b.data) {
+    b.data = Object.fromEntries(Object.entries(b.data).filter(([k]) => CRUMB_KEYS.has(k)));
+    if (typeof b.data.url === 'string') b.data.url = stripQuery(b.data.url);
+  }
   return b;
 }

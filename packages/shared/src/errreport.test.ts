@@ -3,7 +3,13 @@ import type { AddressInfo } from 'node:net';
 import type { ErrorEvent } from '@sentry/node';
 import * as Sentry from '@sentry/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { flushErrorReporting, initErrorReporting, reportError, scrubEvent } from './errreport.js';
+import {
+  flushErrorReporting,
+  initErrorReporting,
+  reportError,
+  scrubBreadcrumb,
+  scrubEvent,
+} from './errreport.js';
 import { createLogger } from './logger.js';
 
 // A fake GlitchTip: accepts Sentry envelopes over HTTP and keeps the bodies.
@@ -110,6 +116,19 @@ describe('error reporting', () => {
     expect(all).toContain('plain failure');
     for (const s of [token, quiet, chat]) expect(all, s).not.toContain(s);
   });
+
+  it('sends no console output (a library logging chat or tokens) as breadcrumbs', async () => {
+    received.length = 0;
+    const token = ['console', 'secret'].join('-');
+    // The real console.error: the SDK records it through its own wrapper.
+    console.error('irc message', { from: 'someone@example.com', token });
+    reportError(new Error('after a console line'));
+    await flushErrorReporting(5000);
+    const all = received.join('\n');
+    expect(all).toContain('after a console line');
+    expect(all).not.toContain(token);
+    expect(all).not.toContain('someone@example.com');
+  });
 });
 
 describe('scrubEvent', () => {
@@ -160,5 +179,35 @@ describe('scrubEvent', () => {
     }
     expect(ev.request?.url).toBe('https://dash.example/api/clusters');
     expect(ev.request?.method).toBe('POST');
+  });
+});
+
+describe('scrubBreadcrumb', () => {
+  it('drops console breadcrumbs: they are whole log lines with their fields', () => {
+    const b = {
+      category: 'console',
+      message: 'irc message token=log-secret',
+      data: { arguments: ['irc message', { token: 'log-secret' }], logger: 'console' },
+    };
+    expect(scrubBreadcrumb(b)).toBeNull();
+  });
+
+  it('keeps only the URL path, method and status of an HTTP breadcrumb', () => {
+    const b = {
+      category: 'http',
+      data: {
+        url: 'https://u:pw@api.example/p?token=q-secret#frag',
+        'http.request.method': 'GET',
+        status_code: 500,
+        'url.query': 'token=q-secret',
+        'url.fragment': 'frag',
+        extra: 'someone@example.com',
+      },
+    };
+    expect(scrubBreadcrumb(b)?.data).toEqual({
+      url: 'https://api.example/p',
+      'http.request.method': 'GET',
+      status_code: 500,
+    });
   });
 });
