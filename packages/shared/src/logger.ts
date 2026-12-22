@@ -174,6 +174,28 @@ function serializeError(err: unknown): unknown {
   return err;
 }
 
+type ErrorSink = (message: string, error: unknown) => void;
+let errorSink: ErrorSink | null = null;
+let errorFlush: (() => Promise<void>) | null = null;
+
+/** Registers where error-level lines go besides stdout/stderr (errreport.ts, error reporting).
+ * Only the message and the `error` field are handed over, never the other fields, which can
+ * carry chat text or account data. A registry rather than an import keeps the error-reporting
+ * SDK out of every process that does not use it. */
+export function setErrorSink(sink: ErrorSink | null, flush?: () => Promise<void>): void {
+  errorSink = sink;
+  errorFlush = flush ?? null;
+}
+
+/** Waits for reported errors to leave the process; call before process.exit. Never throws. */
+export async function flushErrorSink(): Promise<void> {
+  try {
+    await errorFlush?.();
+  } catch {
+    // Nothing useful left to do on the way out.
+  }
+}
+
 export interface Logger {
   debug(message: string, fields?: LogFields): void;
   info(message: string, fields?: LogFields): void;
@@ -214,6 +236,14 @@ function write(service: string, level: LogLevel, message: string, fields: LogFie
   // same safe-by-default pattern as metrics.ts's meter calls. Emitting the already-redacted
   // `record` means secrets never reach the OTel pipeline either.
   emitOtelLogRecord(record);
+
+  if (level === 'error' && errorSink) {
+    try {
+      errorSink(message, fields?.error);
+    } catch {
+      // Reporting must never break logging.
+    }
+  }
 }
 
 function mergeFields(base: LogFields, extra?: LogFields): LogFields {
