@@ -1,3 +1,7 @@
+### Version 0.5.0
+
+- feat: desktop overlay installers, TTS playback, pokeball overlay (STREAM-11, 16, 18) (#48)
+
 ### Version 0.4.0
 
 - feat: report errors to GlitchTip (OBS-94) (#45)
