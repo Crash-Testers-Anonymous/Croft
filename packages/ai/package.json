@@ -11,8 +11,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@streamtool/shared": "*",
+    "@flipt-io/flipt-client-js": "^0.7.0",
     "@streamtool/db": "*",
+    "@streamtool/shared": "*",
     "drizzle-orm": "^0.45.2",
     "express": "^4.21.1",
     "ioredis": "^6.0.0",

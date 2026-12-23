@@ -3,6 +3,7 @@ import { createLogger, intEnv, type StreamEvent } from '@streamtool/shared';
 import pLimit from 'p-limit';
 import { generateCommentary } from './commentary.js';
 import { isOnCooldown, markFired } from './cooldown.js';
+import { type Flags, staticFlags } from './flags.js';
 import { runModerationAssist } from './moderation.js';
 import { activateMood } from './mood.js';
 import type { Persona } from './repo.js';
@@ -27,6 +28,7 @@ export async function handleStreamEvent(
   deps: RespondDeps,
   event: StreamEvent,
   sessionId: string,
+  flags: Flags = staticFlags,
 ): Promise<void> {
   const personas = await repo.listEnabledPersonas(deps.db);
 
@@ -38,7 +40,9 @@ export async function handleStreamEvent(
 
   if (event.type === 'chat.message' || event.type === 'chat.command') {
     await Promise.all(
-      personas.map((persona) => limit(() => handleChatEvent(deps, persona, event, sessionId))),
+      personas.map((persona) =>
+        limit(() => handleChatEvent(deps, persona, event, sessionId, flags)),
+      ),
     );
     return;
   }
@@ -61,8 +65,14 @@ async function handleChatEvent(
   persona: Persona,
   event: StreamEvent,
   sessionId: string,
+  flags: Flags,
 ): Promise<void> {
-  if (event.type === 'chat.message' && isModerationAssistEnabled(persona)) {
+  if (
+    event.type === 'chat.message' &&
+    isModerationAssistEnabled(persona) &&
+    // Kill switch: on = no AI moderation calls (noisy or slow model mid-stream).
+    !flags.bool('ops-ai-moderation-pause', false)
+  ) {
     await runModerationAssist(deps, persona, event);
   }
 

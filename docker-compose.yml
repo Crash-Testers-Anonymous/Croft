@@ -355,6 +355,12 @@ services:
       AI_PROVIDER: ${AI_PROVIDER:-ollama}
       AI_BASE_URL: ${AI_BASE_URL:-${OLLAMA_URL:-}}
       AI_API_KEY: ${AI_API_KEY:-}
+      # Feature flags; unset FLIPT_URL = every flag keeps its default behaviour.
+      FLIPT_URL: ${FLIPT_URL:-}
+      FLIPT_ENVIRONMENT: ${FLIPT_ENVIRONMENT:-production}
+      FLIPT_NAMESPACE: ${FLIPT_NAMESPACE:-croft}
+      FLIPT_CLIENT_TOKEN: ${FLIPT_CLIENT_TOKEN:-}
+      FLIPT_UPDATE_INTERVAL: ${FLIPT_UPDATE_INTERVAL:-30}
     ports:
       - "127.0.0.1:4006:4006"
     depends_on:
