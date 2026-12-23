@@ -18,6 +18,7 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'raffle.open',
   'poll.open',
   'queue.update',
+  'pokeball.active',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {

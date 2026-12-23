@@ -1104,3 +1104,51 @@ td.num {
   width: 15px;
   height: 15px;
 }
+
+/* Pokeball page picker, in the ctz house colours. */
+.pokemon-picker .pokemon-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pokemon-picker input[type="search"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.pokemon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.pokemon-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px;
+  background: #24103a;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pokemon-tile:hover,
+.pokemon-tile:focus-visible {
+  border-color: #ff6ade;
+}
+
+.pokemon-tile.active {
+  border-color: #58e830;
+  box-shadow: 0 0 0 2px #b542fe;
+}
+
+.pokemon-tile img {
+  image-rendering: pixelated;
+}

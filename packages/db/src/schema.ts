@@ -803,6 +803,16 @@ export const creditsConfig = pgTable('credits_config', {
   scrollSpeedPxPerSec: integer('scroll_speed_px_per_sec').default(40).notNull(),
 });
 
+// --- Pokeball overlay ---
+
+/** The one Pokemon the pokeball overlay is showing (single row, id 1); a null pokemon_id means
+ * the ball is closed. */
+export const pokeballState = pgTable('pokeball_state', {
+  id: serial('id').primaryKey(),
+  pokemonId: integer('pokemon_id'),
+  name: varchar('name', { length: 64 }),
+});
+
 // --- Auto-moderation rule engine (Tier 3 D3) ---
 
 /**

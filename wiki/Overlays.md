@@ -80,6 +80,19 @@ toggle on `chat-box` — add whichever one (or both) as its own Browser
 Source depending on whether you want a vertical list or a horizontal
 ticker-style strip.
 
+## `pokeball`
+
+A capture ball that releases the active Pokemon. Pick it on the dashboard's
+Pokeball page (search by name or number; **Recall** closes the ball). The
+choice is saved and survives a restart.
+
+Names come from [PokeAPI](https://pokeapi.co) and sprites from
+[PokeAPI/sprites](https://github.com/PokeAPI/sprites), fetched by `overlays` at
+run time (it needs internet egress); none are stored in this repository. Pokemon
+and its artwork belong to Nintendo / Game Freak / The Pokemon Company. To use
+another source, set `POKEAPI_URL` and `POKEMON_SPRITE_BASE_URL`
+(`<base>/<id>.png`) on `overlays`.
+
 ## `tts-player` — see [TTS and SFX](TTS-and-SFX)
 
 The audio sink for the TTS/SFX/media queue. Draws nothing.
