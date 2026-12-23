@@ -10,8 +10,8 @@
     "lint": "eslint"
   },
   "dependencies": {
-    "@grafana/faro-web-sdk": "^1.18.2",
-    "@grafana/faro-web-tracing": "^1.18.2",
+    "@grafana/faro-web-sdk": "^2.0.0",
+    "@grafana/faro-web-tracing": "^2.0.0",
     "@streamtool/db": "*",
     "@streamtool/shared": "*",
     "bcryptjs": "^3.0.0",
