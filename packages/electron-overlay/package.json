@@ -14,7 +14,7 @@
   "devDependencies": {
     "electron": "^45.0.0",
     "electron-builder": "^26.15.3",
-    "typescript": "^5.7.3"
+    "typescript": "^7.0.0"
   },
   "build": {
     "appId": "fyi.ctz.streamtool.overlay",
