@@ -1,3 +1,7 @@
+### Version 0.6.1
+
+- fix(deps): minor/patch and OpenTelemetry updates, lock regenerated (#50)
+
 ### Version 0.6.0
 
 - feat(ai): add Flipt feature flags with a moderation-assist kill switch (#49)
