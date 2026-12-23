@@ -91,7 +91,7 @@ export async function initOtel(serviceName?: string): Promise<void> {
     { LoggerProvider, BatchLogRecordProcessor },
     { OTLPLogExporter },
     { logs },
-    { Resource },
+    { resourceFromAttributes },
   ] = await Promise.all([
     import('@opentelemetry/sdk-node'),
     import('@opentelemetry/instrumentation-http'),
@@ -112,9 +112,9 @@ export async function initOtel(serviceName?: string): Promise<void> {
   // docs/observability.md. logger.ts's emitOtelLogRecord bridges every structured log line here
   // once this LoggerProvider is registered; before this runs it's a no-op, same as metrics.
   const loggerProvider = new LoggerProvider({
-    ...(serviceName ? { resource: new Resource({ 'service.name': serviceName }) } : {}),
+    ...(serviceName ? { resource: resourceFromAttributes({ 'service.name': serviceName }) } : {}),
+    processors: [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter() })],
   });
-  loggerProvider.addLogRecordProcessor(new BatchLogRecordProcessor(new OTLPLogExporter()));
   logs.setGlobalLoggerProvider(loggerProvider);
 
   // No explicit traceExporter/metricReaders passed — NodeSDK reads OTEL_EXPORTER_OTLP_ENDPOINT,
