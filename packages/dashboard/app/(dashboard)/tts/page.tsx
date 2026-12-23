@@ -105,6 +105,10 @@ export default async function TtsPage() {
             <h2>Queue</h2>
             <span className="meta">{queue?.pending.length ?? 0} pending</span>
           </div>
+          <p className="hint">
+            To hear the queue, add the <code className="mono">tts-player</code> browser source from
+            the Overlays page.
+          </p>
           <div className="flowcard" style={{ marginBottom: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>

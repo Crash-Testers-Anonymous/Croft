@@ -64,6 +64,8 @@ export class OverlayWindowManager {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        // The tts-player overlay must be audible; a click-through window can't be clicked.
+        autoplayPolicy: 'no-user-gesture-required',
       },
     });
 

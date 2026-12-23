@@ -1,0 +1,23 @@
+/* Invisible while audio works; only the autoplay prompt is ever drawn. */
+body {
+  margin: 0;
+  background: transparent;
+}
+
+#unlock {
+  margin: 12px;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 12px;
+  background: #58e830;
+  color: #24103a;
+  font:
+    600 16px Montserrat,
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+
+#unlock[hidden] {
+  display: none;
+}

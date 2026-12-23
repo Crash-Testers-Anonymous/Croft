@@ -80,6 +80,10 @@ toggle on `chat-box` — add whichever one (or both) as its own Browser
 Source depending on whether you want a vertical list or a horizontal
 ticker-style strip.
 
+## `tts-player` — see [TTS and SFX](TTS-and-SFX)
+
+The audio sink for the TTS/SFX/media queue. Draws nothing.
+
 ## `tip-cup`
 
 A running-total overlay with its own state, separate from the generic

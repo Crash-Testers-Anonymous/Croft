@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
+import { pipeline } from 'node:stream';
 import { type Database, pingDb } from '@streamtool/db';
 import {
   asyncHandler,
@@ -44,6 +45,7 @@ import {
   resetTotal,
   updateTipCupConfig,
 } from './tip-cup.js';
+import { ackPlayed, fetchCurrentItem, fetchMedia } from './tts-player.js';
 import { pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
@@ -318,6 +320,39 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
   app.get('/overlays/queue/state', async (_req, res) => {
     res.json(await getQueueSnapshot(db));
   });
+
+  // --- TTS player (see tts-player.ts) ---
+
+  app.get(
+    '/overlays/tts-player/current',
+    requireToken,
+    asyncHandler(async (_req, res) => {
+      res.json({ current: await fetchCurrentItem() });
+    }),
+  );
+
+  app.post(
+    '/overlays/tts-player/ack',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = req.body?.id;
+      if (typeof id !== 'string') return res.status(400).json({ error: 'id is required' });
+      res.json({ advanced: await ackPlayed(id) });
+    }),
+  );
+
+  app.get(
+    '/overlays/tts-player/media/:kind/:filename',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const media = await fetchMedia(req.params.kind, req.params.filename, req.get('range'));
+      if (!media) return res.status(404).json({ error: 'not found' });
+      res.status(media.status).set(media.headers);
+      if (!media.body) return res.end();
+      // The file can vanish mid-stream (skip deletes it) and the player can navigate away.
+      pipeline(media.body, res, () => {});
+    }),
+  );
 
   // --- Tip-cup / support-meter ---
 

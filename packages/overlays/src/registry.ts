@@ -39,6 +39,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   // top comment for the full rationale.
   'chat-box-horizontal': ['chat.message', 'chat.command'],
   'first-time-chatter': ['chat.message', 'chat.command'],
+  'tts-player': [], // the TTS/SFX/media queue's audio sink — fed by tts-player.ts, not StreamEvents
   'media-request': [], // driven entirely by overlay.trigger commands, not StreamEvents
   counter: [], // same — driven by counter.increment/decrement/reset action steps' overlay.trigger
   bingo: [], // same — driven entirely by game.bingo_mark/game.bingo_new's overlay.trigger pushes

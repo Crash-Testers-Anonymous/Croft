@@ -19,6 +19,7 @@ import {
   resolveEventsConsumerName,
   type StreamEvent,
   subscribeToCommands,
+  TTS_QUEUE_CHANNEL,
 } from './redis.js';
 import { BUILTIN_OVERLAY_NAMES } from './registry.js';
 import {
@@ -29,6 +30,7 @@ import {
   getTipCupConfig,
   markSessionStart,
 } from './tip-cup.js';
+import { TTS_PLAYER_OVERLAY, toPlayerItem } from './tts-player.js';
 import { broadcastStreamEvent, createOverlayWsServer, pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
@@ -155,6 +157,20 @@ async function main() {
       handleCommand(command);
     } catch (err) {
       log.error('command handling failed', { error: err });
+    }
+  });
+
+  commandsSubscriber.subscribe(TTS_QUEUE_CHANNEL, (err) => {
+    if (err) log.error('failed to subscribe to the tts queue channel', { error: err });
+  });
+  commandsSubscriber.on('message', (channel, message) => {
+    if (channel !== TTS_QUEUE_CHANNEL) return;
+    try {
+      pushToOverlay(TTS_PLAYER_OVERLAY, 'tts.now-playing', {
+        current: toPlayerItem(JSON.parse(message).current),
+      });
+    } catch (err) {
+      log.error('bad tts queue update', { error: err });
     }
   });
 
