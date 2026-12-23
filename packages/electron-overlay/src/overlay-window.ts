@@ -1,8 +1,20 @@
 import { BrowserWindow } from 'electron';
 import type { ConfigStore } from './config-store.js';
-import type { OverlayWindowConfig } from './types.js';
+import type { Bounds, OverlayWindowConfig } from './types.js';
+import { resolveOverlayUrl } from './url.js';
 
 const BOUNDS_SAVE_DEBOUNCE_MS = 500;
+
+// Injected while click-through is off. The windows are frameless and the overlay pages know
+// nothing about Electron, so without this there is no way to grab and move one. The dashed
+// outline also shows where an otherwise fully transparent window is.
+const EDIT_MODE_CSS = `
+  html, body { -webkit-app-region: drag; }
+  body::after {
+    content: ''; position: fixed; inset: 0; z-index: 2147483647;
+    border: 2px dashed #58e830; -webkit-app-region: drag;
+  }
+`;
 
 /**
  * Owns the live BrowserWindow for each configured overlay. ConfigStore owns
@@ -11,6 +23,7 @@ const BOUNDS_SAVE_DEBOUNCE_MS = 500;
  */
 export class OverlayWindowManager {
   private readonly windows = new Map<string, BrowserWindow>();
+  private readonly editCss = new Map<string, string>();
   private readonly saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly store: ConfigStore) {}
@@ -75,10 +88,18 @@ export class OverlayWindowManager {
       }
     });
 
-    win.on('moved', () => this.scheduleBoundsSave(overlay.id, win));
-    win.on('resized', () => this.scheduleBoundsSave(overlay.id, win));
+    // 'move'/'resize', not 'moved'/'resized': the past-tense events never fire on Linux.
+    win.on('move', () => this.scheduleBoundsSave(overlay.id, win));
+    win.on('resize', () => this.scheduleBoundsSave(overlay.id, win));
+    // Inserted CSS does not survive a navigation, so (re)apply on every load.
+    win.webContents.on('did-finish-load', () => {
+      this.editCss.delete(overlay.id);
+      const current = this.store.getOverlays().find((o) => o.id === overlay.id);
+      void this.setEditMode(overlay.id, win, !current?.clickThrough);
+    });
     win.on('closed', () => {
       this.windows.delete(overlay.id);
+      this.editCss.delete(overlay.id);
     });
 
     this.load(win, overlay.path);
@@ -99,7 +120,24 @@ export class OverlayWindowManager {
 
   setClickThrough(id: string, clickThrough: boolean): void {
     const win = this.windows.get(id);
-    if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(clickThrough, { forward: true });
+    if (!win || win.isDestroyed()) return;
+    win.setIgnoreMouseEvents(clickThrough, { forward: true });
+    void this.setEditMode(id, win, !clickThrough);
+  }
+
+  setBounds(id: string, bounds: Bounds): void {
+    const win = this.windows.get(id);
+    if (win && !win.isDestroyed()) win.setBounds(bounds);
+  }
+
+  private async setEditMode(id: string, win: BrowserWindow, on: boolean): Promise<void> {
+    const key = this.editCss.get(id);
+    if (on && !key) {
+      this.editCss.set(id, await win.webContents.insertCSS(EDIT_MODE_CSS));
+    } else if (!on && key) {
+      this.editCss.delete(id);
+      await win.webContents.removeInsertedCSS(key);
+    }
   }
 
   /** Reloads every open window against the current base URL — used after the base URL changes. */
@@ -116,30 +154,12 @@ export class OverlayWindowManager {
    * rejection in the settings renderer instead of something the streamer can act on.
    */
   private load(win: BrowserWindow, path: string): void {
-    const url = this.resolveUrl(path);
+    const url = resolveOverlayUrl(this.store.getBaseUrl(), path, this.store.getToken());
     if (!url) {
       console.warn(`[overlay] refusing to load "${path}" — outside the configured overlays origin`);
       return;
     }
     win.loadURL(url);
-  }
-
-  /**
-   * `new URL(path, base)` silently ignores `base` when `path` is itself absolute, so a stored
-   * path of "https://elsewhere/" would escape the configured overlays service entirely. The
-   * overlays service only ever returns relative paths today ("/overlays/<name>"), so this isn't
-   * reachable through the normal add flow — but the stored config is a plain JSON file and the
-   * available-overlays list comes off the network, so neither is a source worth trusting blindly.
-   */
-  private resolveUrl(path: string): string | null {
-    try {
-      const base = this.store.getBaseUrl();
-      const resolved = new URL(path, base);
-      if (resolved.origin !== new URL(base).origin) return null;
-      return resolved.toString();
-    } catch {
-      return null;
-    }
   }
 
   /** Shared by the will-navigate guard; tolerates an unparseable URL by refusing it. */

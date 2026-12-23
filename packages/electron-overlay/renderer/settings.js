@@ -1,4 +1,5 @@
 const baseUrlInput = document.getElementById('base-url');
+const tokenInput = document.getElementById('token');
 const baseUrlStatus = document.getElementById('base-url-status');
 const availableSelect = document.getElementById('available-overlays');
 const availableStatus = document.getElementById('available-status');
@@ -13,6 +14,9 @@ function setStatus(el, message, isError) {
 function renderState(state) {
   if (document.activeElement !== baseUrlInput) {
     baseUrlInput.value = state.baseUrl;
+  }
+  if (document.activeElement !== tokenInput) {
+    tokenInput.value = state.token;
   }
 
   overlayList.innerHTML = '';
@@ -52,7 +56,34 @@ function renderState(state) {
       renderState(await window.streamtool.removeOverlay(overlay.id));
     });
 
-    li.append(name, visibleBtn, clickThroughBtn, removeBtn);
+    const bounds = document.createElement('form');
+    bounds.className = 'bounds';
+    for (const key of ['x', 'y', 'width', 'height']) {
+      const field = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.name = key;
+      input.value = overlay[key];
+      input.required = true;
+      field.append(document.createTextNode(key), input);
+      bounds.append(field);
+    }
+    const apply = document.createElement('button');
+    apply.textContent = 'Apply';
+    bounds.append(apply);
+    bounds.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const values = Object.fromEntries(
+        [...new FormData(bounds)].map(([key, value]) => [key, Number(value)]),
+      );
+      try {
+        renderState(await window.streamtool.setBounds(overlay.id, values));
+      } catch (err) {
+        setStatus(availableStatus, err.message ?? String(err), true);
+      }
+    });
+
+    li.append(name, visibleBtn, clickThroughBtn, removeBtn, bounds);
     overlayList.append(li);
   }
 }
@@ -60,7 +91,10 @@ function renderState(state) {
 document.getElementById('save-base-url').addEventListener('click', async () => {
   setStatus(baseUrlStatus, 'Saving…', false);
   try {
-    const state = await window.streamtool.setBaseUrl(baseUrlInput.value.trim());
+    const state = await window.streamtool.setConnection(
+      baseUrlInput.value.trim(),
+      tokenInput.value.trim(),
+    );
     renderState(state);
     setStatus(baseUrlStatus, 'Saved. Reloaded any open overlay windows.', false);
   } catch (err) {

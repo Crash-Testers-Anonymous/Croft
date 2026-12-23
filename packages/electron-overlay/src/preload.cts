@@ -1,15 +1,22 @@
+// CommonJS on purpose (.cts -> dist/preload.cjs): a sandboxed renderer cannot load an ES module
+// preload, and this package is "type": "module". As ESM the bridge silently never appeared and
+// the whole settings window was dead.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AvailableOverlay, RendererState } from './types.js';
+import type { AvailableOverlay, Bounds, RendererState } from './types.js' with {
+  'resolution-mode': 'import',
+};
 
 const api = {
   getState: (): Promise<RendererState> => ipcRenderer.invoke('state:get'),
-  setBaseUrl: (baseUrl: string): Promise<RendererState> =>
-    ipcRenderer.invoke('base-url:set', baseUrl),
+  setConnection: (baseUrl: string, token: string): Promise<RendererState> =>
+    ipcRenderer.invoke('connection:set', baseUrl, token),
   fetchAvailableOverlays: (): Promise<{ overlays?: AvailableOverlay[]; error?: string }> =>
     ipcRenderer.invoke('overlays:fetch-available'),
   addOverlay: (path: string, label: string): Promise<RendererState> =>
     ipcRenderer.invoke('overlays:add', path, label),
   removeOverlay: (id: string): Promise<RendererState> => ipcRenderer.invoke('overlays:remove', id),
+  setBounds: (id: string, bounds: Bounds): Promise<RendererState> =>
+    ipcRenderer.invoke('overlays:set-bounds', id, bounds),
   toggleVisible: (id: string): Promise<RendererState> =>
     ipcRenderer.invoke('overlays:toggle-visible', id),
   toggleClickThrough: (id: string): Promise<RendererState> =>
@@ -20,7 +27,5 @@ const api = {
     return () => ipcRenderer.removeListener('state:changed', listener);
   },
 };
-
-export type StreamtoolApi = typeof api;
 
 contextBridge.exposeInMainWorld('streamtool', api);

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow } from 'electron';
 
-const PRELOAD_PATH = fileURLToPath(new URL('./preload.js', import.meta.url));
+const PRELOAD_PATH = fileURLToPath(new URL('./preload.cjs', import.meta.url));
 const SETTINGS_HTML_PATH = fileURLToPath(new URL('../renderer/settings.html', import.meta.url));
 
 let settingsWindow: BrowserWindow | null = null;
