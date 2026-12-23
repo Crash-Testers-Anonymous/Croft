@@ -39,6 +39,8 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   // top comment for the full rationale.
   'chat-box-horizontal': ['chat.message', 'chat.command'],
   'first-time-chatter': ['chat.message', 'chat.command'],
+  'tts-player': [], // the TTS/SFX/media queue's audio sink — fed by tts-player.ts, not StreamEvents
+  pokeball: [], // the active Pokemon, set from the dashboard (pokeball.ts)
   'media-request': [], // driven entirely by overlay.trigger commands, not StreamEvents
   counter: [], // same — driven by counter.increment/decrement/reset action steps' overlay.trigger
   bingo: [], // same — driven entirely by game.bingo_mark/game.bingo_new's overlay.trigger pushes
@@ -96,6 +98,7 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
       },
     },
     'emote-wall': { type: 'chat.message', data: {} },
+    pokeball: { type: 'pokeball.active', data: { pokemon: { id: 25, name: 'Pikachu' } } },
     'heart-rate': { type: 'heartrate.update', data: { bpm: 92 } },
     'tip-cup': { type: 'tip-cup.update', data: { total: 42, goal: 100, unitLabel: '$' } },
     counter: { type: 'counter.update', data: { counterId: 0, name: 'Deaths', value: 7 } },

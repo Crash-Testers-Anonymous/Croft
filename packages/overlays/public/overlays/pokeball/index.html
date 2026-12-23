@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pokeball Overlay</title>
+    <link rel="stylesheet" href="/overlays/pokeball/style.css" />
+  </head>
+  <body>
+    <div id="stage">
+      <img id="sprite" alt="" />
+      <div id="name"></div>
+      <div id="flash"></div>
+      <!-- Original artwork: a two-shell capture ball in the stream's own colours. -->
+      <svg id="ball" viewBox="0 0 100 100" aria-hidden="true">
+        <g id="lid">
+          <path d="M4 50a46 46 0 0 1 92 0Z" fill="#ff6ade" stroke="#24103a" stroke-width="4" />
+          <path d="M20 34a34 34 0 0 1 22-18" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".7" />
+        </g>
+        <path id="base" d="M4 50a46 46 0 0 0 92 0Z" fill="#fff" stroke="#24103a" stroke-width="4" />
+        <g id="latch">
+          <rect x="3" y="46" width="94" height="8" rx="4" fill="#24103a" />
+          <circle cx="50" cy="50" r="15" fill="#24103a" />
+          <circle id="button" cx="50" cy="50" r="9" fill="#58e830" />
+        </g>
+      </svg>
+    </div>
+    <script src="/overlays/pokeball/script.js"></script>
+  </body>
+</html>

@@ -2,6 +2,12 @@
   "name": "@streamtool/electron-overlay",
   "version": "0.1.0",
   "private": true,
+  "description": "Transparent, always-on-top desktop windows for StreamTool overlay URLs",
+  "author": {
+    "name": "Crash Testers Anonymous",
+    "email": "noreply@crashtestersanonymous.com"
+  },
+  "homepage": "https://github.com/Crash-Testers-Anonymous/Croft",
   "type": "module",
   "main": "./dist/main.js",
   "scripts": {
@@ -12,7 +18,7 @@
     "clean": "rm -rf dist release"
   },
   "devDependencies": {
-    "electron": "^45.0.0",
+    "electron": "45.2.3",
     "electron-builder": "^26.15.3",
     "typescript": "^5.7.3"
   },
@@ -24,24 +30,55 @@
     },
     "files": [
       "dist/**/*",
+      "!dist/**/*.{test.js,d.ts,d.cts}",
       "renderer/**/*",
       "assets/**/*",
       "package.json"
     ],
     "icon": "build/icon.png",
     "mac": {
-      "target": "dmg",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
       "category": "public.app-category.utilities"
     },
     "win": {
-      "target": "nsis"
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     },
     "linux": {
+      "executableName": "streamtool-overlay",
       "target": [
-        "AppImage",
-        "deb"
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "category": "Utility"
-    }
+    },
+    "artifactName": "StreamTool-Overlay-${version}-${os}-${arch}.${ext}",
+    "publish": null
   }
 }

@@ -23,6 +23,7 @@ function makeDeps(overrides: Partial<PlaybackQueueDeps> = {}): {
     resolveAudio: async () => resolvedAudio(),
     onHistory: (item) => history.push(item),
     onUpdate: () => {},
+    ackGraceMs: 0, // the grace for a player's ack would only slow the timer-driven tests
     ...overrides,
   };
   return { deps, history };
@@ -200,6 +201,25 @@ describe('PlaybackQueue', () => {
       // after) to also finish its own 300ms.
       await idle;
       expect(queue.getState().current?.item.payload.n).toBe(2);
+    });
+  });
+
+  describe('ack', () => {
+    it('advances on the ack of the current item and ignores stale ids', async () => {
+      const { deps } = makeDeps({
+        resolveAudio: async () => resolvedAudio({ durationMs: 10_000 }),
+      });
+      const queue = new PlaybackQueue(deps);
+      const first = queue.enqueue('tts', 'chat', { n: 1 });
+      queue.enqueue('tts', 'chat', { n: 2 });
+      await vi.waitFor(() => expect(queue.getState().current?.item.payload.n).toBe(1));
+
+      expect(queue.ack('nope')).toBe(false);
+      expect(queue.ack(first.id)).toBe(true);
+      await vi.waitFor(() => expect(queue.getState().current?.item.payload.n).toBe(2));
+      expect(queue.ack(first.id)).toBe(false);
+      expect(queue.getState().current?.item.payload.n).toBe(2);
+      queue.skip();
     });
   });
 });

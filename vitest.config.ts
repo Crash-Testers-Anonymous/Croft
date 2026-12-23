@@ -59,7 +59,7 @@ export default defineConfig({
         '**/*.d.ts',
         'packages/dashboard/.next/**',
         'packages/dashboard/app/**', // Next.js pages/route handlers — no coverage instrumentation attempted here yet, unlike lib/ (which IS covered and IS included)
-        'packages/electron-overlay/**', // Electron shell, no test suite
+        'packages/electron-overlay/**', // Electron shell; only its pure URL helper is unit tested
       ],
       // Floor, not a target — measured 50.79% statements against this exact config before
       // setting this (see the commit that added this block for the full before/after numbers).

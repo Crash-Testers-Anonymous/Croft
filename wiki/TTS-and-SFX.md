@@ -35,6 +35,19 @@ All three share the same ordered queue — `GET /queue` for current state,
 `DELETE /queue/:id` to remove an item, `POST /queue/skip` to skip
 whatever's playing.
 
+## Hearing it
+
+Add the `tts-player` overlay (`/overlays/tts-player`, URL on the dashboard's
+Overlays page) as a browser source in OBS or in the desktop overlay app. It
+plays each queued item and acks it (`POST /queue/ack`), so the queue advances
+when playback ends; with no player, it advances 5 s after the item's duration.
+
+In an ordinary browser tab, autoplay is blocked until you click the
+"Click to enable audio" button.
+
+`media.play` audio is played here too. If you also use the `media-request`
+overlay for the video, mute that browser source, or you hear the song twice.
+
 ## Live queue state
 
 `tts` publishes queue state on the `streamtool:tts:queue` Redis channel

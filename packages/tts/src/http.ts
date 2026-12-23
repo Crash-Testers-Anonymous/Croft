@@ -106,6 +106,13 @@ export function createHttpApp(deps: HttpDeps): Express {
     res.json(deps.queue.getState());
   });
 
+  // A player reports that it finished playing an item (see queue.ts's ack()).
+  app.post('/queue/ack', (req, res) => {
+    const id = req.body?.id;
+    if (typeof id !== 'string') return res.status(400).json({ error: 'id is required' });
+    res.json({ advanced: deps.queue.ack(id) });
+  });
+
   // --- SFX library ---
 
   app.get(

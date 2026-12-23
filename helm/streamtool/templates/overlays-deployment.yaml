@@ -47,6 +47,9 @@ spec:
             # needs overriding if the twitch Service is named/namespaced differently.
             - name: TWITCH_URL
               value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "twitch") .)) .Values.services.twitch.port | quote }}
+            # The tts-player overlay relays the queue's audio from here.
+            - name: TTS_URL
+              value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "tts") .)) .Values.services.tts.port | quote }}
           {{- include "streamtool.probes" $ctx | nindent 10 }}
           resources:
             {{- toYaml .Values.services.overlays.resources | nindent 12 }}

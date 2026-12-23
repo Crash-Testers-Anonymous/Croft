@@ -8,6 +8,7 @@ export {
   resolveEventsConsumerName,
   type StreamEvent,
   subscribeToCommands,
+  TTS_QUEUE_CHANNEL,
 } from '@streamtool/shared';
 
 // overlays never publishes to STREAM_EVENTS_CHANNEL/COMMANDS_CHANNEL (it only consumes both), so

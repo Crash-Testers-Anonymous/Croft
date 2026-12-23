@@ -15,6 +15,9 @@ const PRIORITY_RANK: Record<QueuePriority, number> = { alert: 0, event: 1, chat:
 const DEFAULT_RESOLVE_TIMEOUT_MS = 90_000;
 const DEFAULT_MAX_DURATION_MS = 120_000;
 const DEFAULT_MAX_PENDING = 200;
+/** How long past an item's duration the queue waits for a player's ack before advancing by itself
+ * (no player connected, or autoplay blocked). Covers the player's start-up latency. */
+const ACK_GRACE_MS = 5_000;
 /** How often waitForIdle() re-checks queue state while polling for shutdown draining. */
 const IDLE_POLL_INTERVAL_MS = 50;
 
@@ -63,6 +66,8 @@ export interface PlaybackQueueDeps {
   onDropped?: (item: QueueItem) => void;
   /** Hard cap in case duration probing is wildly wrong — never blocks the queue forever. Default 2 minutes. */
   maxDurationMs?: number;
+  /** See ACK_GRACE_MS. */
+  ackGraceMs?: number;
   /** Backstop timeout around resolveAudio in case an engine/spawn hangs without honoring its own timeout. Default 90s. */
   resolveTimeoutMs?: number;
   /** Caps `pending` — past this, the oldest lowest-priority item is dropped to make room. Default 200. */
@@ -172,6 +177,15 @@ export class PlaybackQueue {
     }
   }
 
+  /** A player finished this item: advance now. A stale id (already skipped or timed out) is
+   * ignored, so a late or second player's ack can never cut off the next item. */
+  ack(id: string): boolean {
+    if (this.current?.item.id !== id) return false;
+    this.clearTimer();
+    this.advance();
+    return true;
+  }
+
   /** Inserts keeping priority order (alert < event < chat) while preserving FIFO within a tier — O(n) shift, no full re-sort. */
   private insertSorted(item: QueueItem): void {
     const rank = PRIORITY_RANK[item.priority];
@@ -251,7 +265,10 @@ export class PlaybackQueue {
     };
     this.currentCleanup = resolved.cleanup ?? null;
     this.emit();
-    this.timer = setTimeout(() => this.advance(), durationMs);
+    this.timer = setTimeout(
+      () => this.advance(),
+      durationMs + (this.deps.ackGraceMs ?? ACK_GRACE_MS),
+    );
   }
 
   private advance(): void {

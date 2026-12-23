@@ -383,6 +383,8 @@ services:
       # (already in common-env) is the shared bearer token every service's HTTP API requires, see
       # packages/overlays/src/twitch-client.ts.
       TWITCH_URL: ${TWITCH_URL:-http://twitch:4001}
+      # The tts-player overlay relays the queue's audio from here.
+      TTS_URL: ${TTS_URL:-http://tts:4005}
     ports:
       - "127.0.0.1:4007:4007"
     depends_on:
