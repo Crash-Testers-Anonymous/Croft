@@ -21,7 +21,7 @@
     "jsonpath-plus": "11.3.0",
     "obs-websocket-js": "^5.0.6",
     "osc": "^2.4.5",
-    "rcon-client": "^4.2.5",
+    "rcon-client": "^5.0.0",
     "socket.io-client": "^4.8.1",
     "ws": "^8.18.0"
   },
