@@ -70,6 +70,27 @@ make db-push       # push schema directly (dev convenience)
 make db-migrate    # run migrations manually, if you ever need to
 ```
 
+## Feature flags
+
+The `ai` service reads feature flags from [Flipt](https://flipt.io). All settings are optional;
+without `FLIPT_URL` every flag keeps its default behaviour, and Flipt is never needed to start.
+
+| Variable | Default | |
+|---|---|---|
+| `FLIPT_URL` | unset | Flipt server |
+| `FLIPT_ENVIRONMENT` | `production` | Flipt environment |
+| `FLIPT_NAMESPACE` | `croft` | Flipt namespace |
+| `FLIPT_CLIENT_TOKEN` | unset | evaluate-only client token |
+| `FLIPT_UPDATE_INTERVAL` | `30` | seconds between refreshes |
+
+In Helm, set these under `flipt:` in the chart values.
+
+| Flag | When on |
+|---|---|
+| `ops-ai-moderation-pause` | Kill switch: the AI persona moderation-assist stops checking chat messages (no `moderation.flag` events). Persona chat replies and commentary carry on. |
+
+New features go in behind a flag (wiki: Flipt - feature flags).
+
 ## Plugins
 
 `core` and the `integrations` service each discover their own plugin type

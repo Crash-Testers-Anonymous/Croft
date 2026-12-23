@@ -66,6 +66,19 @@ redis:
 ollama:
   url: http://ollama:11434
 
+# --- Feature flags (Flipt) ---
+# Read by the ai service. Leave url blank to run without Flipt (every flag keeps
+# its default behaviour).
+flipt:
+  url: ""
+  environment: production
+  namespace: croft
+  updateInterval: 30
+  # Existing Secret holding the evaluate-only client token.
+  tokenSecret:
+    name: ""
+    key: production
+
 # --- Secrets ---
 # By default this chart creates a Secret from the values below (secrets.yaml).
 # Set externalSecrets.enabled to source everything from an ExternalSecret

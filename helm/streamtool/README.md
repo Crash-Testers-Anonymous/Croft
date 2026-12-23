@@ -75,6 +75,12 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | externalSecrets.remoteRefKey | string | `"streamtool/production"` |  |
 | externalSecrets.secretStoreRef.kind | string | `"ClusterSecretStore"` |  |
 | externalSecrets.secretStoreRef.name | string | `"openbao-backend"` |  |
+| flipt.environment | string | `"production"` |  |
+| flipt.namespace | string | `"croft"` |  |
+| flipt.tokenSecret.key | string | `"production"` |  |
+| flipt.tokenSecret.name | string | `""` |  |
+| flipt.updateInterval | int | `30` |  |
+| flipt.url | string | `""` |  |
 | hpa.core.enabled | bool | `true` |  |
 | hpa.core.maxReplicas | int | `1` |  |
 | hpa.core.minReplicas | int | `1` |  |

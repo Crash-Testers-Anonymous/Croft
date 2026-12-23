@@ -11,6 +11,7 @@ import {
 import { handleAiCommand } from './commands.js';
 import { loadEngineConfigFromEnv, resolveChatEngine } from './engines/index.js';
 import { handleStreamEvent } from './events.js';
+import { createFlags } from './flags.js';
 import { createHttpApp } from './http.js';
 import {
   consumeEventsGroup,
@@ -42,6 +43,7 @@ const EVENTS_CONSUMER_NAME = resolveEventsConsumerName('AI_CONSUMER_NAME');
 async function main() {
   await initOtel('ai');
   await initPyroscope('ai');
+  const flags = await createFlags(process.env, (msg) => log.warn(msg));
   const db = createDb();
   const { publisher, subscriber } = createRedisClients();
   // Dedicated connection for the events consumer-group loop — XREADGROUP's BLOCK occupies
@@ -109,7 +111,7 @@ async function main() {
       // consumeEventsGroup's doc comment in @streamtool/shared): still acked, not redelivered,
       // since retrying a chat-commentary response after the fact wouldn't be meaningful anyway.
       try {
-        await handleStreamEvent(deps, event, SESSION_ID);
+        await handleStreamEvent(deps, event, SESSION_ID, flags);
       } catch (err) {
         log.error('error handling inbound event', { error: err });
       }
@@ -149,6 +151,7 @@ async function main() {
     server,
     onStop: [
       () => subscriber.unsubscribe(),
+      () => flags.close(),
       async () => {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected

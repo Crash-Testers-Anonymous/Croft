@@ -32,6 +32,25 @@ spec:
             {{- include "streamtool.commonEnv" $ctx | nindent 12 }}
             - name: OLLAMA_URL
               value: {{ .Values.ollama.url | quote }}
+            {{- with .Values.flipt }}
+            {{- if .url }}
+            - name: FLIPT_URL
+              value: {{ .url | quote }}
+            - name: FLIPT_ENVIRONMENT
+              value: {{ .environment | quote }}
+            - name: FLIPT_NAMESPACE
+              value: {{ .namespace | quote }}
+            - name: FLIPT_UPDATE_INTERVAL
+              value: {{ .updateInterval | quote }}
+            {{- if .tokenSecret.name }}
+            - name: FLIPT_CLIENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .tokenSecret.name }}
+                  key: {{ .tokenSecret.key }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
           {{- include "streamtool.probes" $ctx | nindent 10 }}
           resources:
             {{- toYaml .Values.services.ai.resources | nindent 12 }}
