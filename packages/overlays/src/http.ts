@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
+import { pipeline } from 'node:stream';
 import { type Database, pingDb } from '@streamtool/db';
 import {
   asyncHandler,
@@ -27,6 +28,13 @@ import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } f
 import { getCounterSnapshot } from './counters.js';
 import { getCreditsSnapshot, updateCreditsConfig } from './credits.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
+import {
+  getActivePokemon,
+  getSprite,
+  listSpecies,
+  setActivePokemon,
+  UnknownPokemonError,
+} from './pokeball.js';
 import { getQueueSnapshot } from './queue.js';
 import { getPollSnapshot, getRaffleSnapshot } from './raffles.js';
 import {
@@ -44,6 +52,7 @@ import {
   resetTotal,
   updateTipCupConfig,
 } from './tip-cup.js';
+import { ackPlayed, fetchCurrentItem, fetchMedia } from './tts-player.js';
 import { pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
@@ -318,6 +327,85 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
   app.get('/overlays/queue/state', async (_req, res) => {
     res.json(await getQueueSnapshot(db));
   });
+
+  // --- Pokeball (see pokeball.ts) ---
+
+  app.get(
+    '/overlays/pokeball/state',
+    asyncHandler(async (_req, res) => {
+      res.json({ pokemon: await getActivePokemon(db) });
+    }),
+  );
+
+  app.post(
+    '/overlays/pokeball/active',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = req.body?.pokemonId;
+      if (id !== null && !(Number.isInteger(id) && id > 0)) {
+        return res.status(400).json({ error: 'pokemonId must be a positive integer or null' });
+      }
+      try {
+        const pokemon = await setActivePokemon(db, id);
+        pushToOverlay('pokeball', 'pokeball.active', { pokemon });
+        res.json({ pokemon });
+      } catch (err) {
+        if (err instanceof UnknownPokemonError) {
+          return res.status(404).json({ error: err.message });
+        }
+        throw err;
+      }
+    }),
+  );
+
+  app.get(
+    '/overlays/pokeball/species',
+    asyncHandler(async (_req, res) => {
+      res.json(await listSpecies());
+    }),
+  );
+
+  app.get(
+    '/overlays/pokeball/sprite/:id',
+    asyncHandler(async (req, res) => {
+      const sprite = await getSprite(Number(req.params.id));
+      if (!sprite) return res.status(404).json({ error: 'not found' });
+      res.set('cache-control', 'public, max-age=86400').type('png').send(sprite);
+    }),
+  );
+
+  // --- TTS player (see tts-player.ts) ---
+
+  app.get(
+    '/overlays/tts-player/current',
+    requireToken,
+    asyncHandler(async (_req, res) => {
+      res.json({ current: await fetchCurrentItem() });
+    }),
+  );
+
+  app.post(
+    '/overlays/tts-player/ack',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = req.body?.id;
+      if (typeof id !== 'string') return res.status(400).json({ error: 'id is required' });
+      res.json({ advanced: await ackPlayed(id) });
+    }),
+  );
+
+  app.get(
+    '/overlays/tts-player/media/:kind/:filename',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const media = await fetchMedia(req.params.kind, req.params.filename, req.get('range'));
+      if (!media) return res.status(404).json({ error: 'not found' });
+      res.status(media.status).set(media.headers);
+      if (!media.body) return res.end();
+      // The file can vanish mid-stream (skip deletes it) and the player can navigate away.
+      pipeline(media.body, res, () => {});
+    }),
+  );
 
   // --- Tip-cup / support-meter ---
 

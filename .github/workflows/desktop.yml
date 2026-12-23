@@ -1,0 +1,67 @@
+# Installers for packages/electron-overlay (Windows, macOS, Linux). Pull requests that touch the
+# app only check that all three still build; on a release, ci.yml calls this and the installers are
+# attached to that GitHub release. Self-hosted runners are Linux only, so this uses GitHub's.
+# The builds are UNSIGNED (macOS: ad-hoc signature, not notarized).
+name: desktop
+on:
+  pull_request:
+    paths:
+      - packages/electron-overlay/**
+      - package-lock.json
+      - tsconfig.json
+      - .github/workflows/desktop.yml
+  workflow_call:
+    inputs:
+      version:
+        description: Released version (without the v) to stamp and attach the installers to
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  package:
+    name: package (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: linux, runner: ubuntu-latest, flag: --linux}
+          - {target: windows, runner: windows-latest, flag: --win}
+          - {target: macos, runner: macos-latest, flag: --mac}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write # attach the installers to the release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+      - name: Install the desktop app's workspace
+        run: npm ci --ignore-scripts --include-workspace-root --workspace @streamtool/electron-overlay
+      - name: Build
+        run: npm run build --workspace @streamtool/electron-overlay
+      - name: Package
+        working-directory: packages/electron-overlay
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          args=(${{ matrix.flag }} --publish never)
+          if [ -n "$VERSION" ]; then args+=("-c.extraMetadata.version=$VERSION"); fi
+          npx --no-install electron-builder "${args[@]}"
+          ls -l release
+      - name: Attach to the release
+        if: inputs.version != ''
+        working-directory: packages/electron-overlay/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ inputs.version }}
+        run: |
+          shopt -s nullglob
+          files=(*.dmg *.exe *.AppImage *.deb)
+          [ ${#files[@]} -gt 0 ] || { echo '::error::no installers were built'; exit 1; }
+          gh release upload "$TAG" "${files[@]}" --clobber

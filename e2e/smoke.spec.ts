@@ -21,6 +21,7 @@ const NAV_PAGES = [
   '/integrations',
   '/plugins',
   '/overlays',
+  '/pokeball',
   '/tts',
   '/clips',
   '/personas',

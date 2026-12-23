@@ -112,14 +112,14 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | postgres.auth.username | string | `"streamtool"` |  |
 | postgres.externalDatabaseUrl | string | `""` |  |
 | postgres.internal.enabled | bool | `true` |  |
-| postgres.internal.image | string | `"postgres:16-alpine"` |  |
+| postgres.internal.image | string | `"postgres:19-alpine"` |  |
 | postgres.internal.storage.size | string | `"8Gi"` |  |
 | postgres.internal.storage.storageClass | string | `""` |  |
 | prometheusRule.additionalLabels | object | `{}` |  |
 | prometheusRule.enabled | bool | `false` |  |
 | redis.externalUrl | string | `""` |  |
 | redis.internal.enabled | bool | `true` |  |
-| redis.internal.image | string | `"redis:7-alpine"` |  |
+| redis.internal.image | string | `"redis:8-alpine"` |  |
 | redis.internal.maxmemory | string | `"256mb"` |  |
 | redis.internal.storage.size | string | `"2Gi"` |  |
 | redis.internal.storage.storageClass | string | `""` |  |

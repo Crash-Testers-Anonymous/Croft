@@ -3,7 +3,10 @@ import { ConfigStore } from './config-store.js';
 import { OverlayWindowManager } from './overlay-window.js';
 import { getSettingsWindow, openSettingsWindow } from './settings-window.js';
 import { AppTray } from './tray.js';
-import type { RendererState } from './types.js';
+import type { Bounds, RendererState } from './types.js';
+
+// Transparent windows need this on many Linux compositors.
+if (process.platform === 'linux') app.commandLine.appendSwitch('enable-transparent-visuals');
 
 const gotLock = app.requestSingleInstanceLock();
 
@@ -45,7 +48,11 @@ if (!gotLock) {
   });
 
   function getRendererState(): RendererState {
-    return { baseUrl: store.getBaseUrl(), overlays: store.getOverlays() };
+    return {
+      baseUrl: store.getBaseUrl(),
+      token: store.getToken() ?? '',
+      overlays: store.getOverlays(),
+    };
   }
 
   function broadcastState(): void {
@@ -80,12 +87,35 @@ if (!gotLock) {
   function registerIpcHandlers(): void {
     ipcMain.handle('state:get', () => getRendererState());
 
-    ipcMain.handle('base-url:set', async (_event: IpcMainInvokeEvent, baseUrl: string) => {
-      await store.setBaseUrl(baseUrl);
-      manager.reloadAll();
-      broadcastState();
-      return getRendererState();
-    });
+    ipcMain.handle(
+      'connection:set',
+      async (_event: IpcMainInvokeEvent, baseUrl: string, token: string) => {
+        await store.setConnection(baseUrl, token);
+        manager.reloadAll();
+        broadcastState();
+        return getRendererState();
+      },
+    );
+
+    ipcMain.handle(
+      'overlays:set-bounds',
+      async (_event: IpcMainInvokeEvent, id: string, bounds: Bounds) => {
+        const { x, y, width, height } = bounds;
+        if (![x, y, width, height].every(Number.isFinite) || width < 50 || height < 50) {
+          throw new Error('Position and size must be numbers, at least 50x50.');
+        }
+        const next = {
+          x: Math.round(x),
+          y: Math.round(y),
+          width: Math.round(width),
+          height: Math.round(height),
+        };
+        manager.setBounds(id, next);
+        await store.updateOverlay(id, next);
+        broadcastState();
+        return getRendererState();
+      },
+    );
 
     ipcMain.handle('overlays:fetch-available', async () => {
       try {

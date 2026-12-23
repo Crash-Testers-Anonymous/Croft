@@ -1,3 +1,10 @@
+export interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface OverlayWindowConfig {
   id: string;
   /** Path on the overlays service, e.g. "/overlays/alert-box" or "/overlays/user/my-overlay". */
@@ -13,6 +20,8 @@ export interface OverlayWindowConfig {
 
 export interface AppConfig {
   baseUrl: string;
+  /** The overlays service's OVERLAYS_TOKEN, appended to every overlay URL. */
+  token?: string;
   overlays: OverlayWindowConfig[];
 }
 
@@ -26,5 +35,6 @@ export interface AvailableOverlay {
 
 export interface RendererState {
   baseUrl: string;
+  token: string;
   overlays: OverlayWindowConfig[];
 }

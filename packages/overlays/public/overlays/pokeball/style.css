@@ -1,0 +1,154 @@
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: Archivo, Montserrat, system-ui, sans-serif;
+}
+
+#stage {
+  position: relative;
+  width: 320px;
+  height: 360px;
+}
+
+#ball {
+  position: absolute;
+  left: 110px;
+  bottom: 40px;
+  width: 100px;
+  height: 100px;
+  overflow: visible;
+  transform-origin: 50% 100%;
+}
+
+#lid {
+  transform-origin: 4px 50px;
+  transition: transform 0.25s ease-out;
+}
+
+#stage.open #lid {
+  transform: rotate(-70deg);
+}
+
+#stage.open #latch {
+  opacity: 0;
+}
+
+#stage.wobble #ball {
+  animation: wobble 0.9s ease-in-out;
+}
+
+#stage.open #ball {
+  animation: settle 0.35s ease-out;
+}
+
+#button {
+  animation: blink 2s ease-in-out infinite;
+}
+
+#sprite {
+  position: absolute;
+  left: 32px;
+  bottom: 96px;
+  width: 256px;
+  height: 256px;
+  image-rendering: pixelated;
+  transform-origin: 50% 100%;
+  transform: scale(0);
+  opacity: 0;
+  transition:
+    transform 0.45s cubic-bezier(0.2, 1.6, 0.4, 1),
+    opacity 0.2s;
+}
+
+#stage.open #sprite {
+  transform: scale(1);
+  opacity: 1;
+  animation: float 3s ease-in-out 0.45s infinite;
+}
+
+#name {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 4px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 2px solid #6366f1;
+  color: #fff;
+  font-weight: 700;
+  font-size: 20px;
+  transition: opacity 0.3s;
+}
+
+#stage:not(.open) #name {
+  opacity: 0;
+}
+
+#flash {
+  position: absolute;
+  left: 60px;
+  bottom: 40px;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #fbbf24 35%, transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+#stage.open #flash {
+  animation: flash 0.6s ease-out;
+}
+
+@keyframes wobble {
+  20% {
+    transform: rotate(-22deg);
+  }
+  45% {
+    transform: rotate(18deg);
+  }
+  70% {
+    transform: rotate(-10deg);
+  }
+  85% {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes settle {
+  0% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-18px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes flash {
+  0% {
+    transform: scale(0.2);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+@keyframes float {
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.45;
+  }
+}
