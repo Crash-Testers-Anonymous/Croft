@@ -18,7 +18,7 @@
     "clean": "rm -rf dist release"
   },
   "devDependencies": {
-    "electron": "45.8.0",
+    "electron": "45.8.1",
     "electron-builder": "^26.15.3",
     "typescript": "^5.7.3"
   },
