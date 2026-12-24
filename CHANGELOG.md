@@ -1,3 +1,8 @@
+### Version 0.6.2
+
+- chore(deps): update dependency node to v26 (#52)
+- fix(deps): update minor and patch updates (#51)
+
 ### Version 0.6.1
 
 - fix(deps): minor/patch and OpenTelemetry updates, lock regenerated (#50)
