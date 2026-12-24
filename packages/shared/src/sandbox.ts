@@ -200,8 +200,9 @@ export async function runSandboxedCode(
       }
     });
 
-    worker.on('error', (err) => {
-      finish({ ok: false, error: err.message, logs: [] });
+    // A worker can throw any value, not only an Error.
+    worker.on('error', (err: unknown) => {
+      finish({ ok: false, error: err instanceof Error ? err.message : String(err), logs: [] });
     });
 
     worker.on('exit', (exitCode) => {
