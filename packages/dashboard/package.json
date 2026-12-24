@@ -17,7 +17,7 @@
     "bcryptjs": "^3.0.0",
     "drizzle-orm": "^0.45.2",
     "iron-session": "^9.0.0",
-    "next": "16.5.2",
+    "next": "16.5.3",
     "openid-client": "^6.1.7",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -30,7 +30,7 @@
     "@types/react-dom": "^19",
     "@types/ws": "^8.5.13",
     "eslint": "^10.0.0",
-    "eslint-config-next": "16.5.2",
+    "eslint-config-next": "16.5.3",
     "typescript": "^5"
   }
 }
