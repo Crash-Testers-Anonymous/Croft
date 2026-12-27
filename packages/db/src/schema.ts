@@ -1178,3 +1178,117 @@ export const gamePlays = pgTable(
   },
   (t) => [index('game_plays_viewer_idx').on(t.game, t.platform, t.userId, t.createdAt)],
 );
+
+// --- Twitch tools: ad breaks, raid out, panic button, temporary VIP ---
+
+/** One JSON settings (or small state) blob per feature, e.g. 'ads', 'ads-state', 'raid'. */
+export const featureSettings = pgTable('feature_settings', {
+  feature: varchar('feature', { length: 64 }).primaryKey(),
+  settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const adBreaks = pgTable('ad_breaks', {
+  id: serial('id').primaryKey(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  durationSeconds: integer('duration_seconds').notNull(),
+  automatic: boolean('automatic').default(false).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+});
+
+export const raids = pgTable(
+  'raids',
+  {
+    id: serial('id').primaryKey(),
+    status: varchar('status', { length: 16 }).notNull(), // voting|starting|started|cancelled|failed
+    candidates: jsonb('candidates').$type<Record<string, unknown>[]>().notNull(),
+    targetLogin: varchar('target_login', { length: 64 }),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    error: text('error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('raids_one_voting_idx').on(t.status).where(sql`status = 'voting'`)],
+);
+
+export const raidVotes = pgTable(
+  'raid_votes',
+  {
+    id: serial('id').primaryKey(),
+    raidId: integer('raid_id')
+      .notNull()
+      .references(() => raids.id, { onDelete: 'cascade' }),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    choice: integer('choice').notNull(),
+  },
+  (t) => [uniqueIndex('raid_votes_voter_idx').on(t.raidId, t.platform, t.userId)],
+);
+
+export const panics = pgTable(
+  'panics',
+  {
+    id: serial('id').primaryKey(),
+    reason: varchar('reason', { length: 255 }).notNull(),
+    /** What was there before, so undo can put it back. Written before anything is changed. */
+    snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull(),
+    warnings: jsonb('warnings').$type<string[]>().default([]).notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  () => [
+    uniqueIndex('panics_one_active_idx').on(sql`(ended_at IS NULL)`).where(sql`ended_at IS NULL`),
+  ],
+);
+
+export const panicAccounts = pgTable(
+  'panic_accounts',
+  {
+    id: serial('id').primaryKey(),
+    panicId: integer('panic_id')
+      .notNull()
+      .references(() => panics.id, { onDelete: 'cascade' }),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    reason: varchar('reason', { length: 32 }).notNull(), // follow|burst|flood
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+    removal: varchar('removal', { length: 8 }), // timeout|ban: what Croft did, so it can lift it
+    pending: varchar('pending', { length: 8 }), // timeout|ban|lift still to be done
+    error: text('error'),
+  },
+  (t) => [uniqueIndex('panic_accounts_user_idx').on(t.panicId, t.platform, t.userId)],
+);
+
+/** Accounts Croft has seen, so the panic button never lists somebody it already knows. */
+export const knownAccounts = pgTable(
+  'known_accounts',
+  {
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull(),
+    privileged: boolean('privileged').default(false).notNull(), // sub, VIP, mod or supporter
+  },
+  (t) => [uniqueIndex('known_accounts_user_idx').on(t.platform, t.userId)],
+);
+
+/** Only VIPs Croft gave itself are ever in here, so only those can be taken away. */
+export const tempVips = pgTable(
+  'temp_vips',
+  {
+    id: serial('id').primaryKey(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    status: varchar('status', { length: 16 }).notNull(), // pending|active|removed|revoked
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    /** How to give the viewer their points back if Twitch never gave the VIP. */
+    refund: jsonb('refund').$type<Record<string, unknown>>(),
+    lastError: text('last_error'),
+    grantedAt: timestamp('granted_at', { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('temp_vips_one_open_idx').on(t.userId).where(sql`status IN ('pending', 'active')`),
+  ],
+);

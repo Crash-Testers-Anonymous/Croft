@@ -95,6 +95,11 @@ New features go in behind a flag (wiki: Flipt - feature flags).
 
 Overlay settings, uploaded files and how to add an overlay: [docs/OVERLAYS.md](docs/OVERLAYS.md).
 
+## Twitch tools
+
+Raid out, ad break warnings, a hate raid panic button and temporary VIP:
+[docs/SETUP.md](docs/SETUP.md#19-raid-out-ad-breaks-panic-button-temporary-vip).
+
 ## Plugins
 
 `core` and the `integrations` service each discover their own plugin type

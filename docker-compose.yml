@@ -155,6 +155,8 @@ services:
       # — see packages/core/src/write-batcher.ts)
       CORE_WRITE_BATCH_INTERVAL_MS: ${CORE_WRITE_BATCH_INTERVAL_MS:-500}
       CORE_WRITE_BATCH_MAX_SIZE: ${CORE_WRITE_BATCH_MAX_SIZE:-200}
+      # Raid out, panic button and temporary VIP ask the twitch service to act on Twitch.
+      TWITCH_URL: ${TWITCH_URL:-http://twitch:4001}
     ports:
       - "127.0.0.1:4000:4000"
     depends_on:

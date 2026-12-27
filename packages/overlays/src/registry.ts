@@ -75,6 +75,8 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   catch: [], // catching game, pushed by core via overlay.trigger (screen-games.ts)
   drop: [], // parachute and plinko drops, same
   avatars: [], // chatters' characters, same
+  // --- Twitch tools ---
+  'ad-break': ['ad.warning', 'ad.begin', 'ad.end'],
 };
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
@@ -279,6 +281,8 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
       },
     },
     avatars: { type: 'avatar.seen', data: { id: 'test:1', name: 'TestUser', outfit: 'crown' } },
+    // --- Twitch tools ---
+    'ad-break': { type: 'ad.begin', data: { durationSeconds: 30 } },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -353,5 +357,23 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
   avatars: [
     { key: 'scale', type: 'number', label: 'Size', default: 1, min: 0.5, max: 2 },
     { key: 'names', type: 'switch', label: 'Show names', default: true },
+  ],
+  // --- Twitch tools ---
+  'ad-break': [
+    { key: 'title', type: 'text', label: 'Countdown title', default: 'Ad break', maxLength: 60 },
+    {
+      key: 'subtitle',
+      type: 'text',
+      label: 'Line under the title',
+      default: 'Back in a moment',
+      maxLength: 100,
+    },
+    {
+      key: 'showWarning',
+      type: 'switch',
+      label: 'Also show the warning on screen',
+      default: false,
+    },
+    { key: 'chime', type: 'switch', label: 'Chime when the ads are over', default: false },
   ],
 };

@@ -31,7 +31,9 @@ import { registerRunRoutes } from './routes/runs.js';
 import { registerScreenGameRoutes } from './routes/screen-games.js';
 import { registerSongQueueRoutes } from './routes/songqueue.js';
 import { registerStreamRoutes } from './routes/stream.js';
+import { registerTwitchToolRoutes } from './routes/twitch-tools.js';
 import { registerVariableRoutes } from './routes/variables.js';
+import type { TwitchToolsService } from './twitch-tools/index.js';
 
 const log = createLogger('core');
 
@@ -44,7 +46,7 @@ const log = createLogger('core');
 const RATE_LIMIT_WINDOW_MS = intEnv('CORE_RATE_LIMIT_WINDOW_MS', 60_000);
 const RATE_LIMIT_MAX = intEnv('CORE_RATE_LIMIT_MAX', 600);
 
-export function createHttpApp(deps: ExecutorDeps): Express {
+export function createHttpApp(deps: ExecutorDeps, twitchTools?: TwitchToolsService): Express {
   const app = express();
   app.use(securityHeaders({ contentSecurityPolicy: JSON_API_CSP }));
   app.use(requireServiceToken(resolveServiceToken(), { serviceName: 'core' }));
@@ -84,6 +86,7 @@ export function createHttpApp(deps: ExecutorDeps): Express {
   registerRunRoutes(app, deps);
   registerScreenGameRoutes(app, deps);
   registerGameRoutes(app, deps);
+  if (twitchTools) registerTwitchToolRoutes(app, twitchTools);
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled
   // rejection from any route above would terminate the process (see packages/twitch/src/http.ts).

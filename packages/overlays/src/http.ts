@@ -13,6 +13,7 @@ import {
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
 import multer, { MulterError } from 'multer';
+import { getAdBreakSnapshot } from './ad-break.js';
 import { twitchAvatarUrl } from './avatar-lookup.js';
 import { getBingoBoardSnapshot } from './bingo.js';
 import {
@@ -306,6 +307,13 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
       return;
     }
     res.json(snapshot);
+  });
+
+  // --- Ad break overlay (snapshot on connect; live updates are ad.* events) ---
+
+  app.get('/overlays/ad-break/state', async (_req, res) => {
+    // null rather than 404: "no ad running" is the normal answer
+    res.json({ ad: await getAdBreakSnapshot(db) });
   });
 
   // --- Raffle + poll overlays (initial snapshots only — live updates arrive via overlay.trigger pushes) ---
