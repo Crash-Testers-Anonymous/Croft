@@ -50,7 +50,8 @@ export async function loadEmotes(
   custom: CustomEmote[],
   twitchId: string | null,
 ): Promise<GameEmote[]> {
-  if (custom.length > 0) return custom;
+  // Rebuilt field by field: nothing typed into the settings can mark itself trusted.
+  if (custom.length > 0) return custom.map(({ name, url }) => ({ name, url }));
   const [global7, globalBttv, channel7, channelBttv] = await Promise.all([
     getJson<{ emotes?: SevenTvEmote[] }>(`${sevenTvUrl()}/emote-sets/global`, {}),
     getJson<BttvEmote[]>(`${bttvUrl()}/cached/emotes/global`, []),

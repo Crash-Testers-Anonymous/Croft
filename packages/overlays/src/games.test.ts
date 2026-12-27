@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import type { Database } from '@streamtool/db';
+import { GAMES } from '@streamtool/shared';
 import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 import { getGameImage, getGameOverlayState, silhouette } from './games.js';
@@ -66,5 +68,20 @@ describe('pictures', () => {
     expect(await getGameImage(db, 4)).toBeNull();
     expect(await getGameImage(db, 1e12)).toBeNull();
     expect(await getGameImage(db, Number.NaN)).toBeNull();
+  });
+});
+
+describe('overlay pages', () => {
+  // The page is served at /overlays/<name> with no trailing slash, so a relative "script.js"
+  // would be asked for one level too high.
+  it('loads its own files by absolute path', () => {
+    for (const { overlay } of Object.values(GAMES)) {
+      const html = readFileSync(
+        new URL(`../public/overlays/${overlay}/index.html`, import.meta.url),
+        'utf8',
+      );
+      expect(html).toContain(`src="/overlays/${overlay}/script.js"`);
+      expect(html).not.toMatch(/(src|href)="(?!\/)/);
+    }
   });
 });

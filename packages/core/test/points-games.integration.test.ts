@@ -305,6 +305,20 @@ describe('heist', () => {
     expect(await balance('ana')).toBe(100);
   });
 
+  it('applies the per-viewer limit to joining', async () => {
+    await enable('heist', { minCrew: 1, restSeconds: 0, maxPerHour: 1 });
+    await give('ana', 100);
+    await joinHeist(deps, chat('ana'), '10');
+    later(60);
+    dice = 0.999;
+    await settleHeist(deps);
+    later(12);
+    await settleHeist(deps);
+    await joinHeist(deps, chat('ana'), '10');
+    expect(await balance('ana')).toBe(90);
+    expect(await rounds('heist')).toHaveLength(1);
+  });
+
   it('leaves no empty heist behind for someone who cannot afford it', async () => {
     await enable('heist');
     await give('ana', 5);
@@ -366,6 +380,15 @@ describe('guessing games', () => {
   });
 });
 
+describe('guess the emote', () => {
+  it('never treats a custom address as trusted', async () => {
+    const custom = { name: 'Mine', url: 'https://example.com/a.png', trusted: true };
+    await saveSettings(deps, 'emote', { enabled: true, emotes: [custom] });
+    await startGuessGame(deps, dashboard, 'emote');
+    expect((await rounds('emote'))[0].secret).toMatchObject({ answer: 'Mine', trusted: false });
+  });
+});
+
 describe('prize wheel', () => {
   const addWheel = (values: Partial<typeof prizeWheels.$inferInsert> = {}) =>
     testDb.db
@@ -410,6 +433,14 @@ describe('prize wheel', () => {
     expect(await promoteSpin(deps)).toBeNull(); // the result is still on screen
     later(8);
     expect(await promoteSpin(deps)).toMatchObject({ status: 'open' });
+  });
+
+  it('limits chat spins but never turns away a redemption', async () => {
+    await enable('wheel', { maxPerHour: 1 });
+    await addWheel();
+    await spinWheel(deps, chat('ana'));
+    expect((await spinWheel(deps, chat('ana'))).ok).toBe(false);
+    expect((await spinWheel(deps, { ...chat('ana'), type: 'redeem' })).ok).toBe(true);
   });
 
   it('spins the raffle entrants, leaving out anyone banned', async () => {

@@ -24,10 +24,13 @@ import {
   pickWeighted,
   pushRound,
   type Round,
+  recordPlay,
   roll,
   say,
   screenName,
   updateRound,
+  viewerFrom,
+  withinLimits,
 } from './common.js';
 
 export type Wheel = typeof prizeWheels.$inferSelect;
@@ -116,6 +119,20 @@ export async function spinWheel(
           ? 'Nobody has entered the open raffle.'
           : 'That wheel has no entries.',
     };
+  }
+
+  // The per-viewer limits are for chat spins. A redemption has already been paid for, so it is
+  // never turned away here.
+  const viewer = viewerFrom(event);
+  const command = (event.data as { command?: string } | undefined)?.command;
+  if (viewer && event.type === 'chat.command' && command !== 'redeem') {
+    const allowed = await deps.db.transaction(async (tx) => {
+      const now = clock(deps);
+      if (!(await withinLimits(tx, 'wheel', viewer, settings, now))) return false;
+      await recordPlay(tx, 'wheel', viewer, now);
+      return true;
+    });
+    if (!allowed) return { ok: false };
   }
 
   const drawn = pickWeighted(deps, all);
