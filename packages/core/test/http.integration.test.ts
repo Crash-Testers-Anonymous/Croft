@@ -339,6 +339,16 @@ describe('core http API (real Postgres via Testcontainers)', () => {
       expect(body.updated.sort()).toEqual(['twitch', 'youtube']);
       expect(publisher.publish).toHaveBeenCalledTimes(2);
     });
+
+    it('takes an optional title for the vertical stream', async () => {
+      await db
+        .insert(platformAccounts)
+        .values({ platform: 'youtube', role: 'streamer', connectedAt: new Date(), enabled: true });
+      const res = await post('/stream/title', { title: 'Wide', verticalTitle: 'Tall' });
+      expect(res.status).toBe(200);
+      const [, message] = vi.mocked(publisher.publish).mock.calls.at(-1) as [string, string];
+      expect(JSON.parse(message).payload.youtube.verticalTitle).toBe('Tall');
+    });
   });
 
   describe('/variables', () => {
