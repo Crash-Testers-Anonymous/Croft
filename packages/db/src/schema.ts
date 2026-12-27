@@ -1292,3 +1292,59 @@ export const tempVips = pgTable(
     uniqueIndex('temp_vips_one_open_idx').on(t.userId).where(sql`status IN ('pending', 'active')`),
   ],
 );
+
+/** Alert box variants: what one alert type looks and sounds like from `minAmount` up. */
+export const alertVariants = pgTable('alert_variants', {
+  id: serial('id').primaryKey(),
+  eventType: varchar('event_type', { length: 32 }).notNull(),
+  name: varchar('name', { length: 80 }).notNull(),
+  minAmount: real('min_amount').default(0).notNull(),
+  enabled: boolean('enabled').default(true).notNull(),
+  config: jsonb('config').$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Shoutout cards waiting for the overlay, one playing at a time. */
+export const shoutoutQueue = pgTable(
+  'shoutout_queue',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    login: varchar('login', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+    avatarUrl: text('avatar_url'),
+    reason: varchar('reason', { length: 16 }).notNull(), // 'raid' | 'friend' | 'manual'
+    status: varchar('status', { length: 16 }).default('queued').notNull(), // 'queued' | 'playing' | 'done'
+    /** What the overlay shows, filled in when the card starts. */
+    card: jsonb('card').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+  },
+  (t) => [index('shoutout_queue_status_idx').on(t.status, t.id)],
+);
+
+/** People seen chatting (one row each), so a streamer friend can be picked by display name. */
+export const seenChatters = pgTable(
+  'seen_chatters',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+  },
+  (t) => [uniqueIndex('seen_chatters_platform_user_idx').on(t.platform, t.userId)],
+);
+
+/** Streamer friends, shouted out on their first message of a stream. */
+export const shoutoutFriends = pgTable(
+  'shoutout_friends',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+  },
+  (t) => [uniqueIndex('shoutout_friends_platform_user_idx').on(t.platform, t.userId)],
+);

@@ -71,6 +71,9 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   ],
   'emote-wall': ['chat.message'],
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
+  // Kappagen, emote combos and confetti/fireworks/hearts (fx.start pushes from action steps).
+  'emote-fx': ['chat.message', 'chat.command'],
+  shoutout: [], // one card at a time, pushed by shoutout.ts
   custom: '*',
   catch: [], // catching game, pushed by core via overlay.trigger (screen-games.ts)
   drop: [], // parachute and plinko drops, same
@@ -283,6 +286,19 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     avatars: { type: 'avatar.seen', data: { id: 'test:1', name: 'TestUser', outfit: 'crown' } },
     // --- Twitch tools ---
     'ad-break': { type: 'ad.begin', data: { durationSeconds: 30 } },
+    'emote-fx': { type: 'fx.start', data: { effect: 'kappagen' } },
+    shoutout: {
+      type: 'shoutout.show',
+      data: {
+        card: {
+          platform: 'twitch',
+          displayName: 'TestStreamer',
+          avatarUrl: null,
+          game: 'Just Chatting',
+          clip: null,
+        },
+      },
+    },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -327,6 +343,84 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
   trivia: gameOverlaySettings(10),
   'guess-emote': gameOverlaySettings(8),
   'whos-that-pokemon': gameOverlaySettings(8),
+  // Alert box defaults. Variants (sounds, pictures, texts, tiers) are on the Alerts page.
+  'alert-box': [
+    { key: 'duration', type: 'number', label: 'Seconds on screen', default: 5, min: 1, max: 60 },
+    { key: 'volume', type: 'number', label: 'Volume %', default: 80, min: 0, max: 100 },
+    {
+      key: 'filter',
+      type: 'switch',
+      label: 'Run names and messages of the built-in alerts through auto-mod',
+      default: false,
+      hint: 'Alert types with a variant are always checked.',
+    },
+    { key: 'bg', type: 'colour', label: 'Card colour', default: '#14141e' },
+    { key: 'bgOpacity', type: 'number', label: 'Card opacity %', default: 85, min: 0, max: 100 },
+    { key: 'text', type: 'colour', label: 'Text colour', default: '#ffffff' },
+  ],
+  'emote-fx': [
+    { key: 'combo', type: 'switch', label: 'Count emote combos', default: true },
+    {
+      key: 'comboThreshold',
+      type: 'number',
+      label: 'Messages for a combo',
+      default: 5,
+      min: 2,
+      max: 100,
+    },
+    {
+      key: 'comboSeconds',
+      type: 'number',
+      label: 'Seconds a combo stays open',
+      default: 10,
+      min: 2,
+      max: 120,
+    },
+    { key: 'count', type: 'number', label: 'Emotes per kappagen', default: 60, min: 5, max: 150 },
+    { key: 'size', type: 'number', label: 'Emote size (px)', default: 72, min: 24, max: 200 },
+    { key: 'seconds', type: 'number', label: 'Effect seconds', default: 6, min: 2, max: 30 },
+    {
+      key: 'channel',
+      type: 'text',
+      label: 'Twitch channel name',
+      default: '',
+      maxLength: 25,
+      hint: 'For FFZ emotes.',
+    },
+    {
+      key: 'twitchUserId',
+      type: 'text',
+      label: 'Twitch user id',
+      default: '',
+      maxLength: 20,
+      hint: 'For 7TV and BTTV emotes.',
+    },
+  ],
+  shoutout: [
+    {
+      key: 'raiders',
+      type: 'switch',
+      label: 'Shout out raiders by itself (Twitch)',
+      default: false,
+    },
+    { key: 'clips', type: 'switch', label: 'Play one of their clips', default: true },
+    {
+      key: 'seconds',
+      type: 'number',
+      label: 'Longest clip, seconds',
+      default: 30,
+      min: 5,
+      max: 60,
+    },
+    {
+      key: 'cardSeconds',
+      type: 'number',
+      label: 'Seconds without a clip',
+      default: 8,
+      min: 3,
+      max: 30,
+    },
+  ],
   // The example overlay. Every default matches how it looked before it had settings.
   custom: [
     { key: 'title', type: 'text', label: 'Banner title', default: '', maxLength: 80 },

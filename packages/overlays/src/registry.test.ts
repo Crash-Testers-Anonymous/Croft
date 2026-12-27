@@ -24,6 +24,8 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'avatar.seen',
   'game.state',
   'game.play',
+  'fx.start',
+  'shoutout.show',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {
