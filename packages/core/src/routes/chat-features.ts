@@ -138,7 +138,15 @@ export function registerChatFeatureRoutes(app: Express, deps: ExecutorDeps): voi
     '/chat-badges',
     asyncHandler(async (_req, res) => {
       const [badges, grants] = await Promise.all([repo.listBadges(db), repo.listGrants(db)]);
-      res.json({ badges, grants });
+      const names = new Map(badges.map((b) => [b.id, b.name]));
+      res.json({
+        badges,
+        grants: grants.map((g) => ({
+          badge: names.get(g.badgeId),
+          platform: g.platform,
+          username: g.username,
+        })),
+      });
     }),
   );
 

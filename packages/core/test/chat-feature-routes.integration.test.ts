@@ -105,7 +105,9 @@ describe('chat feature routes', () => {
     expect((await call('POST', '/chat-badges', bad)).status).toBe(400);
     const grant = { badge: 'Regular', platform: 'twitch', username: 'viewer' };
     expect((await call('POST', '/chat-badges/grants', grant)).status).toBe(200);
-    expect((await call('GET', '/chat-badges')).body.grants).toHaveLength(1);
+    expect((await call('GET', '/chat-badges')).body.grants).toEqual([
+      { badge: 'Regular', platform: 'twitch', username: 'viewer' },
+    ]);
     await call('DELETE', '/chat-badges/grants', grant);
     expect((await call('GET', '/chat-badges')).body.grants).toEqual([]);
     await call('DELETE', `/chat-badges/${created.body.badge.id}`);
