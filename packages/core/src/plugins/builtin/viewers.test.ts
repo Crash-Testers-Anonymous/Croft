@@ -9,12 +9,14 @@ const mocks = vi.hoisted(() => ({
   checkIn: vi.fn(),
   endLurk: vi.fn(),
   claimWalkon: vi.fn(),
+  findWalkon: vi.fn(),
 }));
 
 vi.mock('@streamtool/db', async (original) => ({
   ...(await original<typeof import('@streamtool/db')>()),
   getViewerSettings: async () => mocks.settings,
   getBlockedWords: async () => ['slur'],
+  viewerBotFilter: async () => () => false,
 }));
 vi.mock('../../redis.js', () => ({
   publishCommand: async (_p: unknown, command: (typeof mocks.published)[number]) => {
@@ -23,7 +25,10 @@ vi.mock('../../redis.js', () => ({
 }));
 vi.mock('../../repo.js', () => ({ getCurrencyLabel: async () => 'points' }));
 vi.mock('../../viewer/checkin.js', () => ({ checkIn: mocks.checkIn }));
-vi.mock('../../viewer/walkon.js', () => ({ claimWalkon: mocks.claimWalkon }));
+vi.mock('../../viewer/walkon.js', () => ({
+  claimWalkon: mocks.claimWalkon,
+  findWalkon: mocks.findWalkon,
+}));
 vi.mock('../../viewer/lurk.js', () => ({
   endLurk: mocks.endLurk,
   startLurk: vi.fn(),
@@ -66,6 +71,7 @@ beforeEach(() => {
   });
   mocks.endLurk.mockReset().mockResolvedValue(60_000);
   mocks.claimWalkon.mockReset().mockResolvedValue(null);
+  mocks.findWalkon.mockReset().mockResolvedValue({ id: 1 });
 });
 
 describe('checkin.claim', () => {

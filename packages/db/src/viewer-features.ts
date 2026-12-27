@@ -173,8 +173,9 @@ export function previousMonth(month: string): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
-/** Ledger reasons that are not "earning": spending, its refunds and transfers between viewers. */
-const NOT_EARNED = sql`('redeem', 'songrequest', 'gift-sent', 'gift-received', 'raffle-entry', 'raffle-refund')`;
+/** Ledger reasons that are not "earning": spending, refunds, transfers and gambling. A negative
+ * row never counts against anyone, whatever step charged it. */
+const NOT_EARNED = sql`('redeem', 'songrequest', 'gift-sent', 'gift-received', 'raffle-entry', 'raffle-refund', 'roulette')`;
 
 export interface ViewerStanding {
   /** Points earned: the balance with spending and gifts undone, so spending never demotes. */
@@ -193,7 +194,7 @@ export async function getViewerStanding(
                 WHERE platform = ${platform} AND user_id = ${userId}), 0)
       - COALESCE((SELECT sum(delta) FROM loyalty_ledger
                   WHERE platform = ${platform} AND user_id = ${userId}
-                    AND reason IN ${NOT_EARNED}), 0) AS points,
+                    AND (delta < 0 OR reason IN ${NOT_EARNED})), 0) AS points,
       COALESCE((SELECT minutes FROM viewer_watch_time
                 WHERE platform = ${platform} AND user_id = ${userId}), 0) AS minutes
   `);
@@ -204,6 +205,7 @@ export async function getViewerStanding(
 export interface MonthEntry {
   platform: string;
   userId: string;
+  /** The display name. */
   username: string;
   points: number;
   minutes: number;
@@ -224,22 +226,26 @@ export async function getMonthLeaders(
       SELECT platform, user_id, username, minutes, points
       FROM viewer_month_stats WHERE month = ${month}
     ), earned AS (
-      SELECT platform, user_id, GREATEST(0, sum(delta)) AS points
+      SELECT platform, user_id, sum(delta) AS points
       FROM loyalty_ledger
-      WHERE created_at >= ${start} AND created_at < ${end} AND reason NOT IN ${NOT_EARNED}
+      WHERE created_at >= ${start} AND created_at < ${end} AND delta > 0 AND reason NOT IN ${NOT_EARNED}
       GROUP BY platform, user_id
     )
     SELECT * FROM (
       SELECT platform, user_id,
              COALESCE(watched.username, lp.username) AS username,
+             -- YouTube's username is the channel id, which is never shown.
+             COALESCE(vn.display_name,
+                      NULLIF(COALESCE(watched.username, lp.username), user_id)) AS display_name,
              COALESCE(watched.points, 0) + COALESCE(earned.points, 0) AS points,
              COALESCE(watched.minutes, 0) AS minutes
       FROM watched
       FULL OUTER JOIN earned USING (platform, user_id)
       LEFT JOIN loyalty_points lp USING (platform, user_id)
+      LEFT JOIN viewer_names vn USING (platform, user_id)
     ) totals
-    WHERE ${order} > 0 AND username IS NOT NULL
-    ORDER BY ${order} DESC, username
+    WHERE ${order} > 0 AND display_name IS NOT NULL
+    ORDER BY ${order} DESC, display_name
     LIMIT ${limit + 500}
   `);
   const settings = await getViewerSettings(db);
@@ -248,10 +254,12 @@ export async function getMonthLeaders(
     .map((r) => ({
       platform: String(r.platform),
       userId: String(r.user_id),
-      username: String(r.username),
+      username: String(r.display_name),
+      login: String(r.username ?? ''),
       points: Number(r.points),
       minutes: Number(r.minutes),
     }))
-    .filter((e) => !isHiddenViewer(settings, blocked, e.username))
-    .slice(0, limit);
+    .filter((e) => !isHiddenViewer(settings, blocked, e.username, e.login))
+    .slice(0, limit)
+    .map(({ login: _login, ...entry }) => entry);
 }

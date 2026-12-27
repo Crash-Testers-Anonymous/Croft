@@ -46,6 +46,11 @@ export class StreamReconciler {
     void this.check();
   }
 
+  /** As of the last check. */
+  isLive(): boolean {
+    return this.live === true;
+  }
+
   stop(): void {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);

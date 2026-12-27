@@ -446,7 +446,11 @@ export const loyaltyLedger = pgTable(
     reason: varchar('reason', { length: 64 }).notNull(), // 'points.add'|'points.subtract'|'redeem'|'songrequest'
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [index('loyalty_ledger_platform_user_idx').on(t.platform, t.userId, t.createdAt)],
+  (t) => [
+    index('loyalty_ledger_platform_user_idx').on(t.platform, t.userId, t.createdAt),
+    // Viewer of the month reads one month across all viewers.
+    index('loyalty_ledger_created_idx').on(t.createdAt),
+  ],
 );
 
 /** Viewer-submitted song requests (Phase 14 public-api front door + chat-command path). */
@@ -1049,10 +1053,10 @@ export const viewerWalkons = pgTable(
   'viewer_walkons',
   {
     id: serial('id').primaryKey(),
-    /** A platform, or 'any'. */
-    platform: varchar('platform', { length: 32 }).notNull().default('any'),
-    /** Lower case. */
-    username: varchar('username', { length: 255 }).notNull(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    /** The platform's own id: names change, and YouTube's user name is a channel id. */
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
     greeting: varchar('greeting', { length: 200 }).notNull().default(''),
     /** Asset file names from overlay_assets, or ''. */
     soundFile: varchar('sound_file', { length: 64 }).notNull().default(''),
@@ -1060,5 +1064,19 @@ export const viewerWalkons = pgTable(
     sayInChat: boolean('say_in_chat').default(false).notNull(),
     lastPlayedAt: timestamp('last_played_at', { withTimezone: true }),
   },
-  (t) => [uniqueIndex('viewer_walkons_platform_username_idx').on(t.platform, t.username)],
+  (t) => [uniqueIndex('viewer_walkons_platform_user_idx').on(t.platform, t.userId)],
+);
+
+/** Everyone Croft has seen, so viewer lists can show a display name and offer a person to pick. */
+export const viewerNames = pgTable(
+  'viewer_names',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('viewer_names_platform_user_idx').on(t.platform, t.userId)],
 );

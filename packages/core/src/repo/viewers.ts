@@ -3,7 +3,9 @@
  * 924-line repo.ts — see this directory's own index.ts (repo.ts) for the split rationale.
  */
 import { activeViewers, type Database, VIEWER_TIME_ZONE, watchTimeAccruals } from '@streamtool/db';
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, not, or, sql } from 'drizzle-orm';
+
+export const CHAT_PRESENCE_MS = 10 * 60_000;
 
 export async function upsertActiveViewer(
   db: Database,
@@ -71,7 +73,17 @@ export async function touchActiveViewers(
  * doc comment for why this matters specifically for platforms with no viewer.leave event. */
 export async function pruneStaleActiveViewers(db: Database, staleMs: number): Promise<number> {
   const cutoff = new Date(Date.now() - staleMs);
-  const result = await db.delete(activeViewers).where(lt(activeViewers.lastSeenAt, cutoff));
+  // YouTube and Kick have no viewer list: a chatter counts for a while after their last message.
+  const chatCutoff = new Date(Date.now() - CHAT_PRESENCE_MS);
+  const chatOnly = inArray(activeViewers.platform, ['youtube', 'kick']);
+  const result = await db
+    .delete(activeViewers)
+    .where(
+      or(
+        and(chatOnly, lt(activeViewers.lastSeenAt, chatCutoff)),
+        and(not(chatOnly), lt(activeViewers.lastSeenAt, cutoff)),
+      ),
+    );
   return result.rowCount ?? 0;
 }
 

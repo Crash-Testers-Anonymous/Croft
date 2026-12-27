@@ -19,12 +19,16 @@ export async function checkIn(
   username: string,
   milestones: Milestone[],
   now = new Date(),
+  displayName = username,
 ): Promise<CheckinResult> {
-  const { current, previous } = await getBroadcastPair(db, now);
+  const { current, previous } = await getBroadcastPair(db, now, platform);
   if (!current) return { status: 'offline' };
   return db.transaction(async (tx) => {
     const who = and(eq(viewerCheckins.platform, platform), eq(viewerCheckins.userId, userId));
-    await tx.insert(viewerCheckins).values({ platform, userId, username }).onConflictDoNothing();
+    await tx
+      .insert(viewerCheckins)
+      .values({ platform, userId, username: displayName })
+      .onConflictDoNothing();
     const [row] = await tx.select().from(viewerCheckins).where(who).for('update');
     const last = row.lastCheckinAt;
     if (last && last >= current.start) {
@@ -35,7 +39,7 @@ export async function checkIn(
     const total = row.total + 1;
     await tx
       .update(viewerCheckins)
-      .set({ username, streak, bestStreak: best, total, lastCheckinAt: now })
+      .set({ username: displayName, streak, bestStreak: best, total, lastCheckinAt: now })
       .where(who);
     const bonus = milestones.find((m) => m.streak === streak)?.bonus ?? 0;
     if (bonus > 0) {
