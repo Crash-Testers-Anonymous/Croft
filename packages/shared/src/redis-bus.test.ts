@@ -739,3 +739,119 @@ describe('reapStaleConsumers', () => {
     await expect(reapStaleConsumers({ redis: redis as never, groupName: 'g' })).resolves.toBe(0);
   });
 });
+
+describe('consumeEventsGroup when an XACK fails', () => {
+  const entry = [[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]];
+
+  /** Delivers one entry, then nothing, yielding between reads like a blocking XREADGROUP. */
+  function redisWithOneEntry() {
+    const redis = fakeRedis();
+    let delivered = false;
+    redis.xreadgroup.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      if (delivered) return null;
+      delivered = true;
+      return entry;
+    });
+    return redis;
+  }
+
+  function start(redis: ReturnType<typeof fakeRedis>, extra: object = {}) {
+    const onEvent = vi.fn(async () => {});
+    const logger = fakeLogger();
+    const group = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'g',
+      consumerName: 'c',
+      onEvent,
+      logger,
+      blockMs: 2,
+      ...extra,
+    });
+    return { group, onEvent, logger };
+  }
+
+  const closed = new Error('Connection is closed.');
+
+  it('logs it and acks on a later pass', async () => {
+    const redis = redisWithOneEntry();
+    redis.xack.mockRejectedValueOnce(closed);
+    const { group, logger } = start(redis);
+
+    await vi.waitFor(() => expect(redis.xack).toHaveBeenCalledTimes(2));
+    group.stop();
+    await expect(group.done).resolves.toBeUndefined();
+    expect(redis.xack).toHaveBeenLastCalledWith(STREAM_EVENTS_STREAM, 'g', '1-0');
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('XACK'), expect.anything());
+  });
+
+  it('does the same for an already-seen event and for an unreadable entry', async () => {
+    for (const fields of [streamEntryFields(sampleEvent), ['data', 'not json'], ['other', 'x']]) {
+      const redis = fakeRedis();
+      redis.set.mockResolvedValue(null);
+      redis.xreadgroup.mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', fields]]]]);
+      redis.xreadgroup.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(null), 2)),
+      );
+      redis.xack.mockRejectedValueOnce(closed);
+      const { group, onEvent } = start(redis);
+
+      await vi.waitFor(() => expect(redis.xack).toHaveBeenCalledTimes(2));
+      group.stop();
+      await group.done;
+      expect(onEvent).not.toHaveBeenCalled();
+    }
+  });
+
+  it('neither redelivers nor dead-letters a handled entry whose ack is still owed', async () => {
+    const redis = redisWithOneEntry();
+    redis.xack.mockRejectedValue(closed);
+    // Stale once it has been handled and the ack has failed.
+    redis.xpending.mockImplementation(async () =>
+      redis.xack.mock.calls.length > 0 ? [['1-0', 'c', 60_000, 9]] : [],
+    );
+    const { group, onEvent } = start(redis, { claimIntervalMs: 1 });
+
+    await vi.waitFor(() => expect(redis.xpending.mock.calls.length).toBeGreaterThan(3));
+    group.stop();
+    await group.done;
+    expect(redis.xclaim).not.toHaveBeenCalled();
+    expect(redis.xadd).not.toHaveBeenCalled();
+    expect(onEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes one dead-letter copy when the ack after it fails', async () => {
+    const redis = fakeRedis();
+    redis.xreadgroup.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(null), 2)),
+    );
+    redis.xpending.mockResolvedValue([['1-0', 'dead', 60_000, 9]]);
+    redis.xack.mockRejectedValue(closed);
+    const { group } = start(redis, { claimIntervalMs: 1 });
+
+    await vi.waitFor(() => expect(redis.xpending.mock.calls.length).toBeGreaterThan(3));
+    group.stop();
+    await group.done;
+    expect(redis.xadd).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries once more on stop, after the running work has finished', async () => {
+    const redis = redisWithOneEntry();
+    redis.xack.mockRejectedValueOnce(closed);
+    let finish = () => {};
+    const { group } = start(redis, {
+      blockMs: 2,
+      onEvent: () => new Promise<void>((resolve) => (finish = resolve)),
+    });
+    const done = vi.fn();
+    void group.done.then(done);
+
+    await vi.waitFor(() => expect(redis.set).toHaveBeenCalled());
+    group.stop();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).not.toHaveBeenCalled();
+    finish();
+    await group.done;
+    expect(redis.xack).toHaveBeenCalledTimes(2);
+  });
+});

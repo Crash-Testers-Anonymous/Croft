@@ -15,7 +15,7 @@
  */
 import { activeViewers, loyaltyPoints, watchTimeAccruals } from '@streamtool/db';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
 import {
   accrueWatchTimePoints,
@@ -123,16 +123,21 @@ describe('viewers repo (real Postgres via Testcontainers)', () => {
   });
 
   describe('touchActiveViewers — H3 bulk presence-touch batching', () => {
+    // The app's clock is set by hand, far from the database's: every writer of lastSeenAt must use
+    // the app's, which is what pruneStaleActiveViewers compares it against.
+    const EARLIER = new Date('2030-01-01T00:00:00.000Z');
+    const LATER = new Date('2030-01-01T00:00:01.000Z');
+    const setClock = (time: Date) => vi.setSystemTime(time);
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+    afterEach(() => vi.useRealTimers());
+
     it('refreshes lastSeenAt for every (platform, userId) pair passed, in one call', async () => {
+      setClock(EARLIER);
       await upsertActiveViewer(testDb.db, 'twitch', 'u1', 'alice');
       await upsertActiveViewer(testDb.db, 'twitch', 'u2', 'bob');
       await upsertActiveViewer(testDb.db, 'tiktok', 'u1', 'alice-on-tiktok');
-      const before = await testDb.db.select().from(activeViewers);
-      const beforeByKey = new Map(before.map((r) => [`${r.platform}:${r.userId}`, r.lastSeenAt]));
 
-      // Ensure a measurable clock difference before touching.
-      await new Promise((resolve) => setTimeout(resolve, 5));
-
+      setClock(LATER);
       await touchActiveViewers(testDb.db, [
         { platform: 'twitch', userId: 'u1' },
         { platform: 'twitch', userId: 'u2' },
@@ -140,10 +145,7 @@ describe('viewers repo (real Postgres via Testcontainers)', () => {
       ]);
 
       const after = await testDb.db.select().from(activeViewers);
-      for (const row of after) {
-        const key = `${row.platform}:${row.userId}`;
-        expect(row.lastSeenAt.getTime()).toBeGreaterThan(beforeByKey.get(key)!.getTime());
-      }
+      expect(after.map((row) => row.lastSeenAt)).toEqual([LATER, LATER, LATER]);
     });
 
     it('matches by BOTH platform and userId — a pair sharing a userId on a different platform is untouched', async () => {
@@ -178,15 +180,17 @@ describe('viewers repo (real Postgres via Testcontainers)', () => {
     });
 
     it('produces the same result as the singular touchActiveViewer for one pair', async () => {
+      setClock(EARLIER);
       await upsertActiveViewer(testDb.db, 'twitch', 'u1', 'alice');
+
+      setClock(LATER);
       await touchActiveViewer(testDb.db, 'twitch', 'u1');
       const [singular] = await testDb.db.select().from(activeViewers);
-
-      await new Promise((resolve) => setTimeout(resolve, 5));
       await touchActiveViewers(testDb.db, [{ platform: 'twitch', userId: 'u1' }]);
       const [batched] = await testDb.db.select().from(activeViewers);
 
-      expect(batched!.lastSeenAt.getTime()).toBeGreaterThan(singular!.lastSeenAt.getTime());
+      expect(batched!.lastSeenAt).toEqual(singular!.lastSeenAt);
+      expect(batched!.lastSeenAt).toEqual(LATER);
     });
   });
 });
