@@ -74,7 +74,8 @@
     const started = performance.now();
     const step = (now) => {
       if (!root.isConnected) return;
-      draw((now - started) / 1000);
+      // The frame's timestamp can be a little before `started`.
+      draw(Math.max(0, now - started) / 1000);
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);

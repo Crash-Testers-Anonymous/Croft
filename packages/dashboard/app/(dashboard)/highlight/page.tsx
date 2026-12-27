@@ -108,7 +108,7 @@ export default async function HighlightPage() {
             <h2>Questions</h2>
             <span className="pill">{open ? 'open' : 'closed'}</span>
           </div>
-          <div className="form-card">
+          <div className="form-card" style={{ maxWidth: 'none' }}>
             <p className="hint">
               While open, viewers add questions with <code>!ask your question</code>.
             </p>
@@ -169,7 +169,7 @@ export default async function HighlightPage() {
           <div className="section-head">
             <h2>Recent chat</h2>
           </div>
-          <div className="form-card">
+          <div className="form-card" style={{ maxWidth: 'none' }}>
             <div className="table-wrap">
               <table>
                 <tbody>
