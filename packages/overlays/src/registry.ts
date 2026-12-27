@@ -50,6 +50,16 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   queue: [], // driven entirely by queue.join/manage action steps' overlay.trigger pushes (D4)
   clips: [], // BRB filler (D5) — fetches its own pool via /overlays/clips/pool, advances client-side
   credits: [], // end-credits roll (D6) — fetches its own snapshot via /overlays/credits/snapshot
+  // Points games: core pushes game.state / game.play, see games.ts.
+  wheel: [],
+  boss: [],
+  heist: [],
+  slots: [],
+  fishing: [],
+  'word-game': [],
+  trivia: [],
+  'guess-emote': [],
+  'whos-that-pokemon': [],
   'heart-rate': ['heartrate.update'],
   'sub-train': [
     'hypetrain.begin',
@@ -129,6 +139,109 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         votes: [5, 2, 8],
       },
     },
+    wheel: {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        wheel: 'Test wheel',
+        spinSeconds: 1,
+        winner: 1,
+        prize: 'Hydrate',
+        slices: [
+          { label: 'Nothing', weight: 2, color: '#38bdf8' },
+          { label: 'Hydrate', weight: 1, color: '#fbbf24' },
+          { label: 'Stretch', weight: 1, color: '#6366f1' },
+        ],
+      },
+    },
+    boss: {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'fighting',
+        name: 'Test Dragon',
+        hp: 640,
+        maxHp: 1000,
+        top: [{ name: 'TestUser', damage: 360 }],
+      },
+    },
+    heist: {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'joining',
+        pot: 150,
+        crew: [
+          { name: 'TestUser', stake: 100 },
+          { name: 'OtherUser', stake: 50 },
+        ],
+      },
+    },
+    slots: {
+      type: 'game.play',
+      data: { name: 'TestUser', bet: 50, reels: ['seven', 'seven', 'seven'], win: 10000 },
+    },
+    fishing: {
+      type: 'game.play',
+      data: {
+        name: 'TestUser',
+        fish: 'salmon',
+        label: 'a salmon',
+        grams: 4200,
+        points: 25,
+        cost: 10,
+      },
+    },
+    'word-game': {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'playing',
+        maxRows: 6,
+        rows: [{ name: 'TestUser', word: 'crane', marks: ['hit', 'near', 'miss', 'miss', 'hit'] }],
+      },
+    },
+    trivia: {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'playing',
+        category: 'Test',
+        question: 'Which colour is in the theme?',
+        options: ['Hot pink', 'Beige', 'Taupe', 'Khaki'],
+        answered: 0,
+      },
+    },
+    'guess-emote': {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'playing',
+        image: '/overlays/games/image/0',
+      },
+    },
+    'whos-that-pokemon': {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'playing',
+        image: '/overlays/games/image/0',
+      },
+    },
     queue: {
       type: 'queue.update',
       data: {
@@ -157,11 +270,37 @@ export function isSafeOverlayName(name: string): boolean {
   return NAME_RE.test(name);
 }
 
+/** What every points game overlay lets a streamer change. */
+function gameOverlaySettings(showSeconds: number): SettingField[] {
+  return [
+    { key: 'sound', type: 'switch', label: 'Sounds', default: true },
+    { key: 'volume', type: 'number', label: 'Volume (0-100)', default: 50, min: 0, max: 100 },
+    {
+      key: 'showSeconds',
+      type: 'number',
+      label: 'Keep the result on screen (seconds)',
+      default: showSeconds,
+      min: 1,
+      max: 120,
+    },
+  ];
+}
+
 /**
  * Settings per overlay: declare them here and the dashboard's Overlays page draws the form. See
  * docs/OVERLAYS.md.
  */
 export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
+  // Points games.
+  wheel: gameOverlaySettings(8),
+  boss: gameOverlaySettings(8),
+  heist: gameOverlaySettings(10),
+  slots: gameOverlaySettings(5),
+  fishing: gameOverlaySettings(5),
+  'word-game': gameOverlaySettings(10),
+  trivia: gameOverlaySettings(10),
+  'guess-emote': gameOverlaySettings(8),
+  'whos-that-pokemon': gameOverlaySettings(8),
   // The example overlay. Every default matches how it looked before it had settings.
   custom: [
     { key: 'title', type: 'text', label: 'Banner title', default: '', maxLength: 80 },

@@ -1,5 +1,8 @@
 # Overlays
 
+The points game overlays and their commands are listed in
+[SETUP.md](SETUP.md#19-points-games-and-the-prize-wheel).
+
 ## Adding an overlay with settings
 
 1. Add `packages/overlays/public/overlays/<name>/index.html`. Transparent background;
