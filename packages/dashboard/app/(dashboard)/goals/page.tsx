@@ -12,9 +12,13 @@ interface Goal {
 
 export default async function GoalsPage() {
   let goals: Goal[] = [];
+  let noRate: string[] = [];
   let error: string | null = null;
   try {
-    goals = (await overlaysApi.get<{ goals: Goal[] }>('/overlays/goals/state')).goals;
+    const state = await overlaysApi.get<{ goals: Goal[]; noRate: string[] }>(
+      '/overlays/goals/state',
+    );
+    ({ goals, noRate } = state);
   } catch (err) {
     error = err instanceof Error ? err.message : 'overlays unreachable';
   }
@@ -39,6 +43,16 @@ export default async function GoalsPage() {
           <div className="callout danger">
             <div>
               <b>overlays unreachable.</b> {error}
+            </div>
+          </div>
+        ) : null}
+
+        {noRate.length ? (
+          <div className="callout danger">
+            <div>
+              <b>No rate set for {noRate.join(', ')}.</b> Tips and superchats in it are not counted
+              and add no subathon time. Add <code>donation.currency.XXX</code> (how much of it makes
+              one unit) to the tip cup's rates under <a href="/overlays">Overlays</a>.
             </div>
           </div>
         ) : null}

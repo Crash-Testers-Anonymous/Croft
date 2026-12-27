@@ -6,16 +6,24 @@ import {
   getSubathon,
   parseDuration,
   type SubathonCommand,
+  type SubathonSnapshot,
   setCountdown,
   subathonSnapshot,
 } from '@streamtool/db';
 import { asyncHandler } from '@streamtool/shared';
 import type { Express, RequestHandler } from 'express';
-import { GOAL_KINDS, type GoalKind, goalConfigs, goalViews } from './goals.js';
+import { GOAL_KINDS, type GoalKind, goalConfigs, goalViews, unratedSinceGoal } from './goals.js';
 import { getSettings } from './settings.js';
 import { refreshGoals } from './support-tracker.js';
-import { getSupporters } from './supporters.js';
+import { getSupporters, parseKinds } from './supporters.js';
+import { getTipCupConfig } from './tip-cup.js';
 import { pushToOverlay } from './ws-server.js';
+
+/** What the overlay gets after a dashboard change: the clock, and the time just added. */
+export function subathonPush(snapshot: SubathonSnapshot, addedMs: number) {
+  const added = { seconds: Math.round(addedMs / 1000), name: '', kind: 'manual' };
+  return { ...snapshot, ...(addedMs ? { added } : {}) };
+}
 
 const MAX_COUNTDOWN_MS = 86_400_000;
 
@@ -55,7 +63,7 @@ export function registerStreamInfoRoutes(
       const result = await controlSubathon(db, command);
       if (result.error) return res.status(409).json({ error: result.error });
       const snapshot = subathonSnapshot(result.clock);
-      pushToOverlay('subathon', 'subathon.update', { ...snapshot });
+      pushToOverlay('subathon', 'subathon.update', subathonPush(snapshot, result.addedMs));
       res.json(snapshot);
     }),
   );
@@ -85,7 +93,8 @@ export function registerStreamInfoRoutes(
   app.get(
     '/overlays/supporters',
     asyncHandler(async (req, res) => {
-      res.json(await getSupporters(db, req.query.scope === 'all-time' ? 'all-time' : 'stream'));
+      const scope = req.query.scope === 'all-time' ? 'all-time' : 'stream';
+      res.json(await getSupporters(db, scope, parseKinds(req.query.kinds)));
     }),
   );
 
@@ -93,7 +102,9 @@ export function registerStreamInfoRoutes(
     '/overlays/goals/state',
     asyncHandler(async (_req, res) => {
       const configs = goalConfigs(await getSettings(db, 'goals'));
-      res.json({ goals: await goalViews(db, configs, false) });
+      const { conversionRates } = await getTipCupConfig(db);
+      const noRate = await unratedSinceGoal(db, conversionRates);
+      res.json({ goals: await goalViews(db, configs, false), noRate });
     }),
   );
 

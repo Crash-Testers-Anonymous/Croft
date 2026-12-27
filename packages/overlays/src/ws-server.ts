@@ -6,7 +6,7 @@ import { isAlertsEnabled } from './alerts-gate.js';
 import { OVERLAYS_TOKEN } from './config.js';
 import { getUserOverlay } from './discovery.js';
 import { BUILTIN_EVENT_TYPES, isBuiltinOverlayName, isSafeOverlayName } from './registry.js';
-import { isShownOnScreens } from './screen-filter.js';
+import { toScreenEvent } from './screen-filter.js';
 import type { LiveSettings } from './settings.js';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -14,27 +14,21 @@ const log = createLogger('overlays');
 
 interface ClientState {
   overlay: string;
+  /** A streamer's own overlay (/overlays/user/<name>), which may share a built-in's name. */
+  user: boolean;
   isAlive: boolean;
 }
 
 const clientsByOverlay = new Map<string, Set<WebSocket>>();
 const stateBySocket = new Map<WebSocket, ClientState>();
-// Filters are per-overlay, not per-connection — cached here and only recomputed for user
-// overlays (whose set can change at runtime via discovery); builtin filters are static.
-const filterCache = new Map<string, string[] | '*'>();
-
-function eventTypesFor(overlay: string): string[] | '*' | null {
-  if (isBuiltinOverlayName(overlay)) return BUILTIN_EVENT_TYPES[overlay];
-  if (!getUserOverlay(overlay)) {
-    filterCache.delete(overlay);
-    return null; // not a known overlay at all (including a user overlay removed since connect)
-  }
-  filterCache.set(overlay, '*');
-  return '*';
+function eventTypesFor(overlay: string, user: boolean): string[] | '*' | null {
+  if (!user && isBuiltinOverlayName(overlay)) return BUILTIN_EVENT_TYPES[overlay];
+  // not a known overlay at all (including a user overlay removed since connect)
+  return getUserOverlay(overlay) ? '*' : null;
 }
 
-function addClient(overlay: string, ws: WebSocket): void {
-  stateBySocket.set(ws, { overlay, isAlive: true });
+function addClient(overlay: string, user: boolean, ws: WebSocket): void {
+  stateBySocket.set(ws, { overlay, user, isAlive: true });
   if (!clientsByOverlay.has(overlay)) clientsByOverlay.set(overlay, new Set());
   clientsByOverlay.get(overlay)?.add(ws);
 }
@@ -71,18 +65,20 @@ export function createOverlayWsServer(
 
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
     const url = new URL(req.url ?? '', 'http://internal');
-    const match = url.pathname.match(/^\/overlays\/(?:user\/)?([^/]+)\/ws$/);
+    const match = url.pathname.match(/^\/overlays\/(user\/)?([^/]+)\/ws$/);
     if (!match) {
       socket.destroy(); // not an overlay WS path — reject explicitly, don't leak the connection
       return;
     }
 
-    const overlay = match[1];
+    const overlay = match[2];
+    // a bare /overlays/<name>/ws is the built-in of that name, else the user overlay
+    const user = Boolean(match[1]) || !isBuiltinOverlayName(overlay);
     if (!isSafeOverlayName(overlay)) {
       socket.destroy();
       return;
     }
-    const eventTypes = eventTypesFor(overlay);
+    const eventTypes = eventTypesFor(overlay, user);
     if (eventTypes === null) {
       socket.destroy(); // unknown overlay name — refuse rather than silently accumulating state for it
       return;
@@ -97,7 +93,7 @@ export function createOverlayWsServer(
     }
 
     wss.handleUpgrade(req, socket, head, (ws) => {
-      addClient(overlay, ws);
+      addClient(overlay, user, ws);
       ws.send(JSON.stringify({ kind: 'config', config: { overlay } }));
       ws.on('pong', () => {
         const state = stateBySocket.get(ws);
@@ -105,8 +101,9 @@ export function createOverlayWsServer(
       });
       ws.on('close', () => removeClient(ws));
       // Sent on every (re)connect, so an overlay that missed a change catches up.
-      loadSettings?.(overlay)
-        .then((live) => {
+      // a user overlay has no built-in settings, whatever its name
+      (user && isBuiltinOverlayName(overlay) ? undefined : loadSettings?.(overlay))
+        ?.then((live) => {
           if (live && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ kind: 'settings', ...live }));
           }
@@ -156,18 +153,24 @@ export function pushSettings(overlay: string, live: LiveSettings): number {
   return sendToOverlay(overlay, { kind: 'settings', ...live });
 }
 
-/** Forwards a StreamEvent to every overlay whose registered event-type filter matches it. */
+/** Forwards a StreamEvent to every overlay whose registered event-type filter matches it. The
+ * filtering is for the built-in overlays only; a streamer's own gets everything. */
 export function broadcastStreamEvent(event: StreamEvent): void {
   const safeEvent = stripRaw(event);
-  for (const overlay of clientsByOverlay.keys()) {
-    // !alerts mod command (alerts-gate.ts) — mutes only the alert-box overlay's popups/FX,
-    // every other overlay (chat-box, sub-train, home feed, etc.) keeps receiving events normally.
-    if (overlay === 'alert-box' && !isAlertsEnabled()) continue;
-    // the stream screens show no chat that automod would act on (screen-filter.ts)
-    if (overlay === 'screens' && !isShownOnScreens(event)) continue;
-    const filter = filterCache.get(overlay) ?? eventTypesFor(overlay);
-    if (filter === '*' || filter?.includes(event.type as never)) {
-      sendToOverlay(overlay, { kind: 'event', event: safeEvent });
+  for (const [socket, { overlay, user }] of stateBySocket) {
+    let out: Omit<StreamEvent, 'raw'> | null = safeEvent;
+    if (!user) {
+      // !alerts mod command (alerts-gate.ts) — mutes only the alert-box overlay's popups/FX,
+      // every other overlay (chat-box, sub-train, home feed, etc.) keeps receiving events.
+      if (overlay === 'alert-box' && !isAlertsEnabled()) continue;
+      // the stream screens show no chat that automod would act on (screen-filter.ts)
+      if (overlay === 'screens') out = toScreenEvent(safeEvent);
+    }
+    const filter = eventTypesFor(overlay, user);
+    if (out && (filter === '*' || filter?.includes(event.type as never))) {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ kind: 'event', event: out }));
+      }
     }
   }
 }

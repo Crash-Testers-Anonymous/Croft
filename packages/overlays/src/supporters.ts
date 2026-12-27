@@ -1,6 +1,6 @@
 /** Recent, latest and top supporters for the event list, labels and stream screens. */
 import { type Database, streamSessions, supportEvents } from '@streamtool/db';
-import { and, desc, eq, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { blockedWords, isBlockedName } from './name-filter.js';
 import type { SupportKind } from './support.js';
 import { getTipCupConfig } from './tip-cup.js';
@@ -58,13 +58,38 @@ async function streamStart(db: Database): Promise<Date> {
   return last?.at ?? new Date(0);
 }
 
-export async function getSupporters(db: Database, scope: TopScope): Promise<Supporters> {
+const KINDS: SupportKind[] = [
+  'follow',
+  'sub',
+  'gift_sub',
+  'bits',
+  'superchat',
+  'tip',
+  'coins',
+  'raid',
+];
+
+/** `?kinds=follow,tip`: the kinds the recent list holds; all when not given. */
+export function parseKinds(query: unknown): SupportKind[] | undefined {
+  if (typeof query !== 'string') return undefined;
+  const asked = query.split(',');
+  return KINDS.filter((kind) => asked.includes(kind));
+}
+
+export async function getSupporters(
+  db: Database,
+  scope: TopScope,
+  kinds?: SupportKind[],
+): Promise<Supporters> {
   const [words, since, tipCup] = await Promise.all([
     blockedWords(db),
     scope === 'stream' ? streamStart(db) : new Date(0),
     getTipCupConfig(db),
   ]);
-  const visible = eq(supportEvents.hidden, false);
+  const visible = and(
+    eq(supportEvents.hidden, false),
+    or(isNull(supportEvents.hiddenUntil), lt(supportEvents.hiddenUntil, new Date())),
+  );
 
   async function entries(limit: number, kinds?: SupportKind[]): Promise<SupporterEntry[]> {
     const rows = await db
@@ -106,13 +131,14 @@ export async function getSupporters(db: Database, scope: TopScope): Promise<Supp
       .groupBy(supportEvents.platform, supportEvents.userId)
       .orderBy(desc(total))
       .limit(SPARE);
-    const best = rows.find((r) => !isBlockedName(words, r.name, r.username));
+    // a total of 0 is only tips in a currency without a rate
+    const best = rows.find((r) => r.total > 0 && !isBlockedName(words, r.name, r.username));
     return best ? { name: best.name, total: Math.round(best.total * 100) / 100 } : null;
   }
 
   const keys = Object.keys(LATEST) as (keyof Supporters['latest'])[];
   const [recent, latest, tipper, cheerer, gifter] = await Promise.all([
-    entries(RECENT),
+    kinds?.length === 0 ? [] : entries(RECENT, kinds),
     Promise.all(keys.map(async (key) => [key, (await entries(1, LATEST[key]))[0]] as const)),
     top(['tip', 'superchat'], 'money'),
     top(['bits'], 'quantity'),

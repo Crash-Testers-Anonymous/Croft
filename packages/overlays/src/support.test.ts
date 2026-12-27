@@ -3,7 +3,7 @@ import type { StreamEvent } from '@streamtool/shared';
 import { describe, expect, it } from 'vitest';
 import { subathonSeconds, toSupport } from './support.js';
 
-const rates = { 'donation.currency.EUR': 0.5, 'donation.default': 1 };
+const rates = { 'donation.currency.USD': 1, 'donation.currency.EUR': 0.5, 'donation.default': 1 };
 const event = (type: string, platform: string, data: Record<string, unknown> = {}) =>
   ({
     id: 'e',

@@ -23,6 +23,16 @@ export function setScreenRules(next: AutomodMatchRule[] | null): void {
   rules = next;
 }
 
+/** What the screens get for an event, or null. A deleted YouTube message is named
+ * `deletedMessageId`; the screens' script knows `messageId`. */
+export function toScreenEvent(event: StreamEvent): StreamEvent | null {
+  if (!isShownOnScreens(event)) return null;
+  const { deletedMessageId } = event.data;
+  return event.type === 'message.delete' && deletedMessageId
+    ? { ...event, data: { ...event.data, messageId: deletedMessageId } }
+    : event;
+}
+
 export function isShownOnScreens(event: StreamEvent): boolean {
   if (event.type !== 'chat.message') return true;
   if (!rules) return false;

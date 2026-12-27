@@ -35,6 +35,13 @@ interface PaypalConfig {
   /** No secret to configure — verification round-trips to PayPal itself (see module doc
    * comment). Only lets a streamer point this at PayPal's sandbox while testing. */
   sandbox?: boolean;
+  /** How a donor is named on screen. A full legal name is never used. */
+  nameDisplay?: 'first_name' | 'anonymous';
+}
+
+export function donorName(firstName: string | undefined, config: PaypalConfig): string {
+  const first = firstName?.trim().split(/\s+/)[0];
+  return config.nameDisplay === 'anonymous' || !first ? 'Anonymous' : first;
 }
 
 /** Only statuses that represent money actually, finally landing count as a donation — everything
@@ -118,11 +125,13 @@ function create(deps: IntegrationDeps): RunningIntegration {
             return;
           }
 
-          const name =
+          // the full name only tells donors apart (hashed); it is never published
+          const fullName =
             [params.first_name, params.last_name].filter(Boolean).join(' ') || 'unknown donor';
           const userId = params.payer_email
             ? `paypal:${params.payer_email.toLowerCase()}`
-            : syntheticUserId(name);
+            : syntheticUserId(fullName);
+          const name = donorName(params.first_name, config);
 
           await deps.publish({
             platform: 'paypal',
@@ -147,7 +156,10 @@ export const paypalModule: IntegrationModule = {
   name: 'paypal',
   configSchema: {
     type: 'object',
-    properties: { sandbox: { type: 'boolean' } },
+    properties: {
+      sandbox: { type: 'boolean' },
+      nameDisplay: { type: 'string', enum: ['first_name', 'anonymous'] },
+    },
   },
   create,
 };

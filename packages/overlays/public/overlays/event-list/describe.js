@@ -6,7 +6,8 @@ window.formatMoney = (amount, unit) => {
 
 window.describeSupport = (entry, unit) => {
   var n = entry.quantity;
-  var money = window.formatMoney(entry.money, unit);
+  // 0: a currency with no conversion rate yet, so there is no amount to show
+  var money = entry.money ? window.formatMoney(entry.money, unit) : '';
   return (
     {
       follow: { icon: '♥', text: 'followed' },
@@ -14,8 +15,8 @@ window.describeSupport = (entry, unit) => {
       gift_sub: { icon: '🎁', text: `gifted ${n} sub${n === 1 ? '' : 's'}` },
       bits: { icon: '◆', text: `${n} bits` },
       coins: { icon: '🎁', text: `${n} coins` },
-      tip: { icon: '💰', text: money },
-      superchat: { icon: '💬', text: money },
+      tip: { icon: '💰', text: money || 'tipped' },
+      superchat: { icon: '💬', text: money || 'sent a superchat' },
       raid: { icon: '⚑', text: `raided with ${n}` },
     }[entry.kind] || { icon: '•', text: '' }
   );

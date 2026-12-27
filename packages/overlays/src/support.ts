@@ -1,7 +1,7 @@
 /** Turns a StreamEvent from any platform into one follow or support record, once per real gift or
  * sub. Returns null for everything else. */
 import type { StreamEvent } from '@streamtool/shared';
-import { extractUnits } from './tip-cup.js';
+import { extractUnits, unratedCurrency } from './tip-cup.js';
 
 export type SupportKind =
   | 'follow'
@@ -14,6 +14,7 @@ export type SupportKind =
   | 'raid';
 
 export interface Support {
+  unratedCurrency?: string;
   kind: SupportKind;
   /** Subs, bits, coins or raid viewers. */
   quantity: number;
@@ -34,7 +35,11 @@ export function toSupport(event: StreamEvent, rates: Record<string, number>): Su
     quantity > 0 || money > 0 ? { kind, quantity, tier, money } : null;
   const money = (kind: 'tip' | 'superchat', asType: 'donation' | 'superchat') => {
     const units = extractUnits({ type: asType, platform, data }, rates);
-    return units !== null && Number.isFinite(units) && units > 0 ? make(kind, 1, units) : null;
+    if (units !== null && Number.isFinite(units) && units > 0) return make(kind, 1, units);
+    // no rate for the currency: still listed, but worth nothing until a rate is set
+    const unrated = unratedCurrency(data.currency, rates);
+    const amount = Number(data.amountMicros ?? data.amount ?? 0);
+    return unrated && amount > 0 ? { ...make(kind)!, unratedCurrency: unrated } : null;
   };
 
   switch (type) {
@@ -85,6 +90,16 @@ export interface SecondsPer {
   secondsPer100Coins: number;
 }
 
+/** The platform's own id for the event where it has one: the same superchat read again after a
+ * restart, or a webhook sent twice, gets the same key. Otherwise the id it was published with. */
+export function supportKey(event: StreamEvent): string {
+  const { messageId, eventId, txnId, donationId } = event.data;
+  const id = messageId ?? eventId ?? txnId ?? donationId;
+  return (typeof id === 'string' && id) || typeof id === 'number'
+    ? `${event.platform}:${id}`.slice(0, 255)
+    : event.id;
+}
+
 /** How long a support adds to the subathon clock. Follows and raids add nothing. */
 export function subathonSeconds(support: Support, rules: SecondsPer): number {
   const { kind, quantity, tier, money } = support;
@@ -100,5 +115,5 @@ export function subathonSeconds(support: Support, rules: SecondsPer): number {
     tip: money * rules.secondsPerTip,
     superchat: money * rules.secondsPerSuperchat,
   }[kind];
-  return Math.round(seconds);
+  return seconds; // fractions are kept: the clock adds whole seconds as they are reached
 }

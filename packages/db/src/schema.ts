@@ -15,6 +15,7 @@ import {
   bigint,
   bigserial,
   boolean,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -982,8 +983,9 @@ export const timerRules = pgTable('timer_rules', {
 
 // --- Info overlays: support ledger, subathon, goals, screen countdown (STREAM-29/46/47/49) ---
 
-/** One row per follow or support event, keyed by the event id so a redelivery counts once. The
- * subathon clock, goals, event list and labels are all driven from this. */
+/** One row per follow or support event, keyed by the platform's own message or event id where it
+ * has one, so a re-read or redelivery counts once. The subathon clock, goals, event list and labels
+ * are all driven from this. */
 export const supportEvents = pgTable(
   'support_events',
   {
@@ -1001,6 +1003,10 @@ export const supportEvents = pgTable(
     /** Tips and superchats, in the tip cup's unit. */
     money: real('money').default(0).notNull(),
     hidden: boolean('hidden').default(false).notNull(),
+    /** Set by a timeout: off screen until then. */
+    hiddenUntil: timestamp('hidden_until', { withTimezone: true }),
+    /** A tip or superchat in a currency with no conversion rate; its money is 0. */
+    unratedCurrency: varchar('unrated_currency', { length: 8 }),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
   },
   (t) => [index('support_events_kind_idx').on(t.kind, t.id)],
@@ -1015,6 +1021,8 @@ export const subathonState = pgTable('subathon_state', {
   /** Starting time plus everything added since; the maximum length caps this. */
   grantedMs: bigint('granted_ms', { mode: 'number' }).default(0).notNull(),
   startedAt: timestamp('started_at', { withTimezone: true }),
+  /** Earned time that does not yet make a whole second (small TikTok gifts add up). */
+  carryMs: doublePrecision('carry_ms').default(0).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -1031,4 +1039,10 @@ export const goalState = pgTable('goal_state', {
 export const screenCountdown = pgTable('screen_countdown', {
   id: integer('id').primaryKey(),
   endsAt: timestamp('ends_at', { withTimezone: true }),
+});
+
+/** Support already added to the tip cup, by the same key as support_events.event_id. */
+export const countedEvents = pgTable('counted_events', {
+  key: varchar('key', { length: 255 }).primaryKey(),
+  countedAt: timestamp('counted_at', { withTimezone: true }).defaultNow().notNull(),
 });
