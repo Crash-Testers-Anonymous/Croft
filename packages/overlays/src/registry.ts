@@ -50,6 +50,16 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   queue: [], // driven entirely by queue.join/manage action steps' overlay.trigger pushes (D4)
   clips: [], // BRB filler (D5) — fetches its own pool via /overlays/clips/pool, advances client-side
   credits: [], // end-credits roll (D6) — fetches its own snapshot via /overlays/credits/snapshot
+  // Points games: core pushes game.state / game.play, see games.ts.
+  wheel: [],
+  boss: [],
+  heist: [],
+  slots: [],
+  fishing: [],
+  'word-game': [],
+  trivia: [],
+  'guess-emote': [],
+  'whos-that-pokemon': [],
   'heart-rate': ['heartrate.update'],
   'sub-train': [
     'hypetrain.begin',
@@ -62,6 +72,9 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'emote-wall': ['chat.message'],
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
   custom: '*',
+  catch: [], // catching game, pushed by core via overlay.trigger (screen-games.ts)
+  drop: [], // parachute and plinko drops, same
+  avatars: [], // chatters' characters, same
 };
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
@@ -129,6 +142,109 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         votes: [5, 2, 8],
       },
     },
+    wheel: {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        wheel: 'Test wheel',
+        spinSeconds: 1,
+        winner: 1,
+        prize: 'Hydrate',
+        slices: [
+          { label: 'Nothing', weight: 2, color: '#ff2e93' },
+          { label: 'Hydrate', weight: 1, color: '#39ff14' },
+          { label: 'Stretch', weight: 1, color: '#9d4edd' },
+        ],
+      },
+    },
+    boss: {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'fighting',
+        name: 'Test Dragon',
+        hp: 640,
+        maxHp: 1000,
+        top: [{ name: 'TestUser', damage: 360 }],
+      },
+    },
+    heist: {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'joining',
+        pot: 150,
+        crew: [
+          { name: 'TestUser', stake: 100 },
+          { name: 'OtherUser', stake: 50 },
+        ],
+      },
+    },
+    slots: {
+      type: 'game.play',
+      data: { name: 'TestUser', bet: 50, reels: ['seven', 'seven', 'seven'], win: 10000 },
+    },
+    fishing: {
+      type: 'game.play',
+      data: {
+        name: 'TestUser',
+        fish: 'salmon',
+        label: 'a salmon',
+        grams: 4200,
+        points: 25,
+        cost: 10,
+      },
+    },
+    'word-game': {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'playing',
+        maxRows: 6,
+        rows: [{ name: 'TestUser', word: 'crane', marks: ['hit', 'near', 'miss', 'miss', 'hit'] }],
+      },
+    },
+    trivia: {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'playing',
+        category: 'Test',
+        question: 'Which colour is in the house look?',
+        options: ['Hot pink', 'Beige', 'Taupe', 'Khaki'],
+        answered: 0,
+      },
+    },
+    'guess-emote': {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'playing',
+        image: '/overlays/pokeball/sprite/25', // a test has no round to draw from
+      },
+    },
+    'whos-that-pokemon': {
+      type: 'game.state',
+      data: {
+        roundId: 0,
+        status: 'open',
+        endsAt: null,
+        phase: 'playing',
+        image: '/overlays/pokeball/sprite/25', // a test has no round to draw from
+      },
+    },
     queue: {
       type: 'queue.update',
       data: {
@@ -144,6 +260,25 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     // Shows off the example overlay's alert-banner handling out of the box, rather than the
     // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
     custom: { type: 'follow', data: {} },
+    catch: {
+      type: 'catch.spawn',
+      data: { spawnId: 0, pokemon: { id: 25, name: 'Pikachu' }, seconds: 20 },
+    },
+    drop: {
+      type: 'drop.start',
+      data: {
+        kind: 'parachute',
+        user: 'TestUser',
+        picture: {},
+        seed: 1,
+        start: 0.2,
+        landing: 0.55,
+        target: 0.5,
+        score: 88,
+        best: true,
+      },
+    },
+    avatars: { type: 'avatar.seen', data: { id: 'test:1', name: 'TestUser', outfit: 'crown' } },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -157,11 +292,37 @@ export function isSafeOverlayName(name: string): boolean {
   return NAME_RE.test(name);
 }
 
+/** What every points game overlay lets a streamer change. */
+function gameOverlaySettings(showSeconds: number): SettingField[] {
+  return [
+    { key: 'sound', type: 'switch', label: 'Sounds', default: true },
+    { key: 'volume', type: 'number', label: 'Volume (0-100)', default: 50, min: 0, max: 100 },
+    {
+      key: 'showSeconds',
+      type: 'number',
+      label: 'Keep the result on screen (seconds)',
+      default: showSeconds,
+      min: 1,
+      max: 120,
+    },
+  ];
+}
+
 /**
  * Settings per overlay: declare them here and the dashboard's Overlays page draws the form. See
  * docs/OVERLAYS.md.
  */
 export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
+  // Points games.
+  wheel: gameOverlaySettings(8),
+  boss: gameOverlaySettings(8),
+  heist: gameOverlaySettings(10),
+  slots: gameOverlaySettings(5),
+  fishing: gameOverlaySettings(5),
+  'word-game': gameOverlaySettings(10),
+  trivia: gameOverlaySettings(10),
+  'guess-emote': gameOverlaySettings(8),
+  'whos-that-pokemon': gameOverlaySettings(8),
   // The example overlay. Every default matches how it looked before it had settings.
   custom: [
     { key: 'title', type: 'text', label: 'Banner title', default: '', maxLength: 80 },
@@ -177,5 +338,20 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
     { key: 'debug', type: 'switch', label: 'Show the event log', default: true },
     { key: 'ignore', type: 'list', label: 'Names to ignore', default: [] },
     { key: 'sound', type: 'file', label: 'Banner sound', default: '', accept: 'sound' },
+  ],
+  // Screen games (STREAM-42/43/44). Game rules are on each game's own page; these are looks only.
+  catch: [
+    { key: 'x', type: 'number', label: 'Position from the left (%)', default: 75, min: 5, max: 95 },
+    { key: 'scale', type: 'number', label: 'Size', default: 1, min: 0.5, max: 2 },
+    { key: 'sound', type: 'switch', label: 'Sounds', default: true },
+  ],
+  drop: [
+    { key: 'scale', type: 'number', label: 'Plinko board size', default: 1, min: 0.5, max: 1.5 },
+    { key: 'best', type: 'switch', label: "Show today's best", default: true },
+    { key: 'sound', type: 'switch', label: 'Sounds', default: true },
+  ],
+  avatars: [
+    { key: 'scale', type: 'number', label: 'Size', default: 1, min: 0.5, max: 2 },
+    { key: 'names', type: 'switch', label: 'Show names', default: true },
   ],
 };

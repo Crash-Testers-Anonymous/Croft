@@ -62,6 +62,7 @@ export type EventType =
   // Moderation (inbound — things that happened)
   | 'ban'
   | 'timeout'
+  | 'unban'
   | 'message.delete'
   // Moderation (outbound-ish — ai's moderation-assist flags a message; a
   // Dashboard-configured action with mod.timeout/mod.ban/mod.delete_message

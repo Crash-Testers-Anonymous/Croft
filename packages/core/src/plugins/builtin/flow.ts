@@ -100,15 +100,7 @@ export function registerFlowSteps(deps: BuiltinStepDeps): void {
       const targets =
         wanted === 'all' || wanted === 'internal' ? ROTATE_PLATFORMS : ([wanted] as const);
       for (const target of targets) {
-        if (target === 'kick') {
-          await publishCommand(publisher, {
-            target: 'kick',
-            type: 'chat.send',
-            payload: { message },
-          });
-        } else {
-          await sendChatMessage(publisher, target, context.event, message);
-        }
+        await sendChatMessage(publisher, target, context.event, message);
       }
       return { ok: true, output: { note: `sent: ${message}` } };
     },

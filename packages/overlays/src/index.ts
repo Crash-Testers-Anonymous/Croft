@@ -13,6 +13,7 @@ import { ensureClipsDir } from './clips.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
 import { createHttpApp } from './http.js';
+import { usePokeCache } from './pokeball.js';
 import {
   consumeEventsGroup,
   createRedisClients,
@@ -86,6 +87,7 @@ async function main() {
   await initOtel('overlays');
   await initPyroscope('overlays');
   const db = createDb();
+  usePokeCache(db);
   const { eventsConsumerRedis, commandsSubscriber, healthRedis } = createRedisClients();
 
   markSessionStart();

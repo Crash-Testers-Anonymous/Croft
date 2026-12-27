@@ -20,8 +20,11 @@ import { initErrorReporting } from '@streamtool/shared/errreport';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { countChatLine } from './engine/chat-lines.js';
 import { startRunEngine } from './engine/start.js';
-import { type ExecutorDeps, handleInboundEvent } from './executor.js';
+import { type ExecutorDeps, handleInboundEvent, runActionById } from './executor.js';
 import { publishFirstMessage } from './first-message.js';
+import { startCatchLoop } from './games/catch-game.js';
+import { startScreenCleanup } from './games/screen-cleanup.js';
+import { startGameLoop } from './games/tick.js';
 import { createHttpApp } from './http.js';
 import { logInboundEvent } from './logging.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
@@ -233,6 +236,11 @@ async function main() {
   const watchTimeLoop = startWatchTimeLoop(deps);
   const retentionPruneLoop = startRetentionPruneLoop(deps);
   const writeBatcherLoop = startWriteBatcher(db);
+  const catchLoop = startCatchLoop(deps);
+  const screenCleanup = startScreenCleanup(db);
+  const stopGameLoop = startGameLoop({ db, publisher }, (actionId, event) =>
+    runActionById(actionId, event, deps, 0, { origin: 'action' }),
+  );
   // DLQ depth + per-group consumer lag, surfaced as OTel gauges (streamtool_events_dlq_depth,
   // streamtool_events_consumer_lag/_pending — see @streamtool/shared's event-stream-metrics.ts)
   // — a no-op when OTEL_ENABLED is unset, same as every other metric in this codebase. Reuses
@@ -259,6 +267,9 @@ async function main() {
       () => clearInterval(watchTimeLoop),
       () => clearInterval(retentionPruneLoop),
       () => clearInterval(writeBatcherLoop),
+      () => clearInterval(catchLoop),
+      () => clearInterval(screenCleanup),
+      stopGameLoop,
       () => eventStreamMetricsPoller.stop(),
       // Stop taking new inbound events before waiting for whatever's already running/queued to
       // finish — otherwise the subscriber could keep handing eventLimiter more work for the

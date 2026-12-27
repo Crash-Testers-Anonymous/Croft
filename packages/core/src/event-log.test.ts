@@ -17,6 +17,7 @@ describe('isLoggableEvent', () => {
       'redeem',
       'ban',
       'timeout',
+      'unban',
       'prediction.begin',
       'hypetrain.begin',
       'kofi.donation',
