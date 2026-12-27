@@ -18,6 +18,7 @@ type Draft = Omit<StreamEvent, 'id' | 'timestamp'>;
 
 export class EventSubClient {
   private readonly listener: EventSubWsListener;
+  private readonly api: ApiClient;
 
   constructor(
     api: ApiClient,
@@ -26,6 +27,7 @@ export class EventSubClient {
     moderatorId: string,
     private readonly hasScope: (scope: string) => boolean = () => true,
   ) {
+    this.api = api;
     this.listener = new EventSubWsListener({ apiClient: api });
     this.listener.onSubscriptionCreateFailure((subscription, error) =>
       log.error('EventSub subscription failed', { subscription: subscription.id, error }),
@@ -45,6 +47,20 @@ export class EventSubClient {
     void publishEvent(this.publisher, draft).catch((err) =>
       log.error('failed to publish EventSub event', { error: err }),
     );
+  }
+
+  /** stream.online carries no title or game, so they are looked up for the go-live post. */
+  private async publishOnline(draft: Draft): Promise<void> {
+    try {
+      const info = await Promise.race([
+        this.api.channels.getChannelInfoById(draft.source.userId),
+        new Promise<null>((resolve) => setTimeout(resolve, 3000, null).unref()),
+      ]);
+      if (info) draft.data = { ...draft.data, title: info.title, categoryName: info.gameName };
+    } catch (err) {
+      log.warn('could not look up the stream title', { error: err });
+    }
+    this.publish(draft);
   }
 
   /** Use for any subscription needing a scope an older token may lack. Skips it when the scope is
@@ -73,7 +89,7 @@ export class EventSubClient {
     l.onChannelCheer(broadcasterId, (e) => this.publish(normalize.cheer(e)));
     l.onChannelRaidTo(broadcasterId, (e) => this.publish(normalize.raid(e)));
     l.onChannelRedemptionAdd(broadcasterId, (e) => this.publish(normalize.redemptionAdd(e)));
-    l.onStreamOnline(broadcasterId, (e) => this.publish(normalize.streamOnline(e)));
+    l.onStreamOnline(broadcasterId, (e) => void this.publishOnline(normalize.streamOnline(e)));
     l.onStreamOffline(broadcasterId, (e) => this.publish(normalize.streamOffline(e)));
     l.onChannelUpdate(broadcasterId, (e) => this.publish(normalize.channelUpdate(e)));
     l.onChannelBan(broadcasterId, (e) => this.publish(normalize.ban(e)));

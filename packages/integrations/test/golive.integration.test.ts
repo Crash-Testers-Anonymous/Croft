@@ -1,0 +1,166 @@
+/** Go-live posting (STREAM-34) against real Postgres; the networks are mocked. */
+import { schema } from '@streamtool/db';
+import type { StreamEvent } from '@streamtool/shared';
+import { encryptSecret } from '@streamtool/shared/crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
+
+const fetchMock = vi.fn();
+vi.mock('@streamtool/shared/net-guard', () => ({
+  guardedFetch: (...args: unknown[]) => fetchMock(...args),
+}));
+
+const { handleStreamEvent, tick } = await import('../src/social/golive.js');
+
+process.env.SECRETS_KEY = Buffer.alloc(32, 7).toString('base64');
+
+const T0 = new Date('2026-03-01T18:00:00Z');
+const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
+
+function event(
+  platform: string,
+  type: string,
+  when: Date,
+  data: Record<string, unknown> = {},
+): StreamEvent {
+  return {
+    id: `${platform}-${type}-${when.getTime()}`,
+    timestamp: when.toISOString(),
+    platform,
+    type,
+    source: { userId: 'u', username: 'u', displayName: 'u' },
+    data,
+  } as StreamEvent;
+}
+
+describe('go-live posts (real Postgres)', () => {
+  let testDb: TestDatabase;
+
+  beforeAll(async () => {
+    testDb = await startTestDatabase();
+  }, 120_000);
+  afterAll(async () => {
+    await testDb.stop();
+  });
+  beforeEach(async () => {
+    await testDb.reset();
+    fetchMock.mockReset().mockImplementation(async () => new Response('{"id":"1"}'));
+  });
+
+  async function enable(config: Record<string, unknown> = {}) {
+    await testDb.db.insert(schema.integrations).values({
+      name: 'mastodon',
+      enabled: true,
+      config: { instanceUrl: 'social.example', accessToken: encryptSecret('t'), ...config },
+    });
+  }
+  const posts = () => testDb.db.select().from(schema.goLivePosts).orderBy(schema.goLivePosts.id);
+  const bodies = () =>
+    fetchMock.mock.calls.map(([, i]) => [i.method, i.body && JSON.parse(i.body)]);
+  const online = (platform: string, seconds: number, data = {}) =>
+    handleStreamEvent(testDb.db, event(platform, 'stream.online', at(seconds), data), at(seconds));
+  const offline = (platform: string, seconds: number) =>
+    handleStreamEvent(testDb.db, event(platform, 'stream.offline', at(seconds)), at(seconds));
+
+  it('plans nothing when no network is switched on', async () => {
+    await online('twitch', 0);
+    await tick(testDb.db, at(120));
+    expect(await posts()).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('posts once after the delay, however many platforms go live', async () => {
+    await enable();
+    await online('twitch', 0, { title: 'Boss rush', categoryName: 'Hades' });
+    await online('youtube', 10, { title: 'other', url: 'https://youtube.example/w' });
+    await tick(testDb.db, at(30));
+    expect(fetchMock).not.toHaveBeenCalled();
+    await testDb.db
+      .insert(schema.platformAccounts)
+      .values({ platform: 'twitch', role: 'streamer', username: 'Tester' });
+
+    await tick(testDb.db, at(61));
+    await online('twitch', 70);
+    await online('kick', 80);
+    await tick(testDb.db, at(200));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(bodies()[0][1].status).toBe(
+      '🔴 Live now: Boss rush\nPlaying: Hades\nhttps://twitch.tv/tester',
+    );
+    expect((await posts())[0]).toMatchObject({ status: 'posted', remoteId: '1' });
+  });
+
+  it('rides out a dropped connection, then updates the post once the stream is over', async () => {
+    await enable({ updateOnEnd: true, endDelayMinutes: 5, link: 'https://me.example' });
+    await online('twitch', 0, { title: 'A' });
+    await tick(testDb.db, at(61));
+    await offline('twitch', 100);
+    await tick(testDb.db, at(101));
+    await online('twitch', 200);
+    await tick(testDb.db, at(500));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await offline('twitch', 600);
+    await tick(testDb.db, at(601));
+    await tick(testDb.db, at(800));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await tick(testDb.db, at(902));
+
+    expect(bodies()[1]).toEqual([
+      'PUT',
+      { status: 'The stream has ended. Thanks for watching: A\nhttps://me.example' },
+    ]);
+    expect((await posts())[0].status).toBe('ended');
+
+    // The next stream gets its own post.
+    await online('twitch', 2000);
+    expect(await posts()).toHaveLength(2);
+  });
+
+  it('deletes the post when asked to', async () => {
+    await enable({ deleteOnEnd: true, updateOnEnd: true, endDelayMinutes: 0 });
+    await online('tiktok', 0);
+    await tick(testDb.db, at(61));
+    await offline('tiktok', 100);
+    await tick(testDb.db, at(101));
+    await tick(testDb.db, at(102));
+    expect(bodies()[1][0]).toBe('DELETE');
+  });
+
+  it('never posts for a stream that ended before the post was due', async () => {
+    await enable({ endDelayMinutes: 1 });
+    await online('twitch', 0);
+    await offline('twitch', 10);
+    await tick(testDb.db, at(65));
+    await tick(testDb.db, at(130));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await posts())[0].status).toBe('cancelled');
+  });
+
+  it('retries a server error and gives up at once on a bad token', async () => {
+    await enable();
+    fetchMock.mockImplementationOnce(async () => new Response('', { status: 500 }));
+    await online('twitch', 0);
+    await tick(testDb.db, at(61));
+    await tick(testDb.db, at(70));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await tick(testDb.db, at(95));
+    expect((await posts())[0].status).toBe('posted');
+
+    await testDb.reset();
+    await enable();
+    fetchMock.mockReset().mockImplementation(async () => new Response('no', { status: 401 }));
+    await online('twitch', 0);
+    await tick(testDb.db, at(61));
+    await tick(testDb.db, at(600));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await posts())[0]).toMatchObject({ status: 'failed', attempts: 1 });
+  });
+
+  it('ignores an old online event replayed after an outage', async () => {
+    await enable();
+    await handleStreamEvent(testDb.db, event('twitch', 'stream.online', at(0)), at(7200));
+    expect(await posts()).toHaveLength(0);
+  });
+});
