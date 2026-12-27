@@ -27,6 +27,7 @@ import { registerMiscRoutes } from './routes/misc.js';
 import { registerQueueRoutes } from './routes/queue.js';
 import { registerRafflesAndPollsRoutes } from './routes/raffles-polls.js';
 import { registerRunRoutes } from './routes/runs.js';
+import { registerScreenGameRoutes } from './routes/screen-games.js';
 import { registerSongQueueRoutes } from './routes/songqueue.js';
 import { registerStreamRoutes } from './routes/stream.js';
 import { registerVariableRoutes } from './routes/variables.js';
@@ -80,6 +81,7 @@ export function createHttpApp(deps: ExecutorDeps): Express {
   registerRafflesAndPollsRoutes(app, deps);
   registerQueueRoutes(app, deps);
   registerRunRoutes(app, deps);
+  registerScreenGameRoutes(app, deps);
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled
   // rejection from any route above would terminate the process (see packages/twitch/src/http.ts).

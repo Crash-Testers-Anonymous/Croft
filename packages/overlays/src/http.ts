@@ -13,6 +13,7 @@ import {
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
 import multer, { MulterError } from 'multer';
+import { twitchAvatarUrl } from './avatar-lookup.js';
 import { getBingoBoardSnapshot } from './bingo.js';
 import {
   ALLOWED_CLIP_EXTENSIONS,
@@ -44,6 +45,7 @@ import {
   isBuiltinOverlayName,
   isSafeOverlayName,
 } from './registry.js';
+import { getAvatarSnapshot, getCatchSnapshot, getDropSnapshot } from './screen-games.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import {
   aggregateFinancialEvents,
@@ -372,6 +374,38 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
       const sprite = await getSprite(Number(req.params.id));
       if (!sprite) return res.status(404).json({ error: 'not found' });
       res.set('cache-control', 'public, max-age=86400').type('png').send(sprite);
+    }),
+  );
+
+  // --- Screen games (see screen-games.ts) ---
+
+  app.get(
+    '/overlays/catch/state',
+    asyncHandler(async (_req, res) => {
+      res.json(await getCatchSnapshot(db));
+    }),
+  );
+
+  app.get(
+    '/overlays/drop/state',
+    asyncHandler(async (_req, res) => {
+      res.json(await getDropSnapshot(db));
+    }),
+  );
+
+  app.get(
+    '/overlays/avatars/state',
+    asyncHandler(async (_req, res) => {
+      res.json(await getAvatarSnapshot(db));
+    }),
+  );
+
+  app.get(
+    '/overlays/avatar/twitch/:id',
+    asyncHandler(async (req, res) => {
+      const url = await twitchAvatarUrl(req.params.id);
+      if (!url) return res.status(404).end();
+      res.redirect(302, url);
     }),
   );
 

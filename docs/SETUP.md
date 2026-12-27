@@ -30,6 +30,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [19. Random steps, queues and run history](#19-random-steps-queues-and-run-history)
 - [20. OBS actions](#20-obs-actions)
 - [21. Mark the moment](#21-mark-the-moment)
+- [22. Screen games: catching, drop/plinko, stream avatars](#22-screen-games-catching-dropplinko-stream-avatars)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -858,6 +859,42 @@ moderators and you can use it (30 second cooldown).
   `discordWebhook` on the step to the name of a configured webhook.
 - Markers and clips are Twitch only, and Twitch accepts them only while you are
   live. A part that cannot run is named in Run History; the others still run.
+
+## 22. Screen games: catching, drop/plinko, stream avatars
+
+All three are **off** until you switch them on, each on its own dashboard page
+(Catching Game, Drop Game, Stream Avatars). Each also has its own browser
+source; add the ones you use in OBS with the URL shown on that page.
+
+| Game | Commands | Overlay | Look (Overlays page; URL parameter overrides) |
+|---|---|---|---|
+| Catching game | `!catch`, `!catch great`, `!catch ultra`, `!pokedex` | `/overlays/catch` | `x`, `scale`, `sound=0` |
+| Drop game | `!drop [emote]`, `!plinko [emote]` | `/overlays/drop` | `sound=0`, `best=0`, `scale`; URL only: `channel`, `twitchUserId` |
+| Stream avatars | `!jump`, `!dance`, `!hug <name>`, `!hugs on\|off`, `!outfit [name]` | `/overlays/avatars` | `scale`, `names=0`; URL only: `max` |
+
+- **Points.** Balls, drop entries and outfits are paid with loyalty points,
+  which are kept per platform. Prices and prizes are set on each page.
+- **Landing spots** are decided by the server, so every copy of the overlay
+  shows the same result and score.
+- **Emotes in the drop game.** Twitch emotes work as typed. Add
+  `channel=<login>&twitchUserId=<id>` to the overlay URL for your channel's
+  7TV/BTTV/FFZ emotes.
+- **Hugs** need both viewers on screen, and `!hugs off` opts a viewer out.
+- **Hidden viewers.** Each page has a list that keeps a viewer off all three
+  games, the best of the day and the leader lists. Hide someone by the name you
+  see; a YouTube viewer can only be hidden once they have chatted while a game
+  or the chat log was on. While at least one game is on, bans and timeouts from
+  Twitch and YouTube are added automatically, a timeout for as long as it lasts
+  (10 minutes if the platform gives no time). A Twitch unban lifts them;
+  YouTube reports no unban, so remove those on the page. Croft gets no bans
+  from TikTok or Kick. Auto-moderation word rules also apply to names.
+- **TikTok** cannot send chat messages, so TikTok viewers only see results on
+  screen.
+- **Old rows.** Drop throws and Pokemon appearances are deleted after a week;
+  the Pokedex is kept.
+- **PokeAPI.** The catching game and the Pokeball overlay fetch names and
+  sprites from PokeAPI and cache them in the database, so core needs outbound
+  HTTPS.
 
 ## Troubleshooting
 

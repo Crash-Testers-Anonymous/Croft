@@ -56,6 +56,18 @@ export function createHttpApp(deps: HttpDeps): Express {
     }),
   );
 
+  // Profile picture for the drop game's parachute (overlays' avatar-lookup.ts).
+  app.get(
+    '/users/:id/avatar',
+    asyncHandler(async (req, res) => {
+      if (!deps.api) return res.status(409).json({ error: 'streamer account not connected' });
+      if (!/^\d{1,20}$/.test(req.params.id)) return res.status(400).json({ error: 'bad id' });
+      const user = await deps.api.users.getUserById(req.params.id);
+      if (!user) return res.status(404).json({ error: 'not found' });
+      res.json({ url: user.profilePictureUrl });
+    }),
+  );
+
   app.get(
     '/rewards',
     asyncHandler(async (_req, res) => {

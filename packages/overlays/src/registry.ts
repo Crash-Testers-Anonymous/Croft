@@ -62,6 +62,9 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'emote-wall': ['chat.message'],
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
   custom: '*',
+  catch: [], // catching game, pushed by core via overlay.trigger (screen-games.ts)
+  drop: [], // parachute and plinko drops, same
+  avatars: [], // chatters' characters, same
 };
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
@@ -144,6 +147,25 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     // Shows off the example overlay's alert-banner handling out of the box, rather than the
     // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
     custom: { type: 'follow', data: {} },
+    catch: {
+      type: 'catch.spawn',
+      data: { spawnId: 0, pokemon: { id: 25, name: 'Pikachu' }, seconds: 20 },
+    },
+    drop: {
+      type: 'drop.start',
+      data: {
+        kind: 'parachute',
+        user: 'TestUser',
+        picture: {},
+        seed: 1,
+        start: 0.2,
+        landing: 0.55,
+        target: 0.5,
+        score: 88,
+        best: true,
+      },
+    },
+    avatars: { type: 'avatar.seen', data: { id: 'test:1', name: 'TestUser', outfit: 'crown' } },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -177,5 +199,20 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
     { key: 'debug', type: 'switch', label: 'Show the event log', default: true },
     { key: 'ignore', type: 'list', label: 'Names to ignore', default: [] },
     { key: 'sound', type: 'file', label: 'Banner sound', default: '', accept: 'sound' },
+  ],
+  // Screen games (STREAM-42/43/44). Game rules are on each game's own page; these are looks only.
+  catch: [
+    { key: 'x', type: 'number', label: 'Position from the left (%)', default: 75, min: 5, max: 95 },
+    { key: 'scale', type: 'number', label: 'Size', default: 1, min: 0.5, max: 2 },
+    { key: 'sound', type: 'switch', label: 'Sounds', default: true },
+  ],
+  drop: [
+    { key: 'scale', type: 'number', label: 'Plinko board size', default: 1, min: 0.5, max: 1.5 },
+    { key: 'best', type: 'switch', label: "Show today's best", default: true },
+    { key: 'sound', type: 'switch', label: 'Sounds', default: true },
+  ],
+  avatars: [
+    { key: 'scale', type: 'number', label: 'Size', default: 1, min: 0.5, max: 2 },
+    { key: 'names', type: 'switch', label: 'Show names', default: true },
   ],
 };

@@ -186,4 +186,33 @@ export const STARTER_COMMANDS: Record<
     label: '!moment — mark this moment: Twitch marker, OBS chapter, replay and clip',
     minLevel: 'moderator',
   },
+  catch: {
+    command: 'catch',
+    stepType: 'catch.throw',
+    label: '!catch [great|ultra] — spend points on a ball and catch the wild Pokemon',
+  },
+  pokedex: { command: 'pokedex', stepType: 'catch.pokedex', label: '!pokedex — what you caught' },
+  drop: {
+    command: 'drop',
+    stepType: 'drop.parachute',
+    label: '!drop [emote] — parachute down to the target for points',
+  },
+  jump: { command: 'jump', stepType: 'avatar.jump', label: '!jump — your stream avatar jumps' },
+  dance: {
+    command: 'dance',
+    stepType: 'avatar.dance',
+    label: '!dance — your stream avatar dances',
+  },
+  hug: { command: 'hug', stepType: 'avatar.hug', label: '!hug <name> — hug another avatar' },
+  hugs: { command: 'hugs', stepType: 'avatar.hugs', label: '!hugs on|off — allow hugs or not' },
+  outfit: {
+    command: 'outfit',
+    stepType: 'avatar.outfit',
+    label: '!outfit [name] — list, buy and wear avatar outfits',
+  },
+  plinko: {
+    command: 'plinko',
+    stepType: 'drop.plinko',
+    label: '!plinko [emote] — drop through the pegs for points',
+  },
 };

@@ -4,6 +4,7 @@
  */
 import type { ActionStepContext, Platform } from '@streamtool/shared';
 import { type CommandInfo, listCommands } from '../../commands.js';
+import { actionsOfGamesThatAreOff } from '../../games/screen.js';
 import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo.js';
 import { CONNECTOR_BY_PLATFORM } from '../platform-targets.js';
@@ -107,7 +108,8 @@ export function registerChatSteps(deps: BuiltinStepDeps): void {
       properties: { platform: { type: 'string' } },
     },
     async execute(context: ActionStepContext, params) {
-      const commands = await listCommands(db);
+      const hidden = await actionsOfGamesThatAreOff(db);
+      const commands = (await listCommands(db)).filter((c) => !hidden.has(c.actionId));
       const message = formatCommandsMessage(commands);
       const targetPlatform = params.platform as Platform | 'all' | undefined;
       await sendChatMessage(publisher, targetPlatform, context.event, message);
