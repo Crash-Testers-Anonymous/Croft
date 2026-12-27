@@ -16,20 +16,32 @@
 
 import { registerAutomodSteps } from './builtin/automod.js';
 import { formatCommandsMessage, registerChatSteps } from './builtin/chat.js';
+import { registerChatFeatureSteps } from './builtin/chat-features.js';
 import { registerCommandManageStep } from './builtin/command-manage.js';
 import { registerCounterSteps } from './builtin/counters.js';
+import { registerEffectSteps } from './builtin/effects.js';
 import { registerFlowSteps } from './builtin/flow.js';
 import { registerGameEffectSteps } from './builtin/game-effects.js';
 import { registerGameSteps } from './builtin/games.js';
+import { registerLightSteps } from './builtin/lights.js';
 import { registerLoyaltySteps } from './builtin/loyalty.js';
 import { registerMediaSteps } from './builtin/media.js';
 import { registerMiscSteps } from './builtin/misc.js';
+import { registerNowPlayingSteps } from './builtin/now-playing.js';
+import { registerPointsGameSteps } from './builtin/points-games.js';
 import { registerQueueSteps } from './builtin/queue.js';
 import { registerQuoteSteps } from './builtin/quotes.js';
 import { registerRafflePollSteps } from './builtin/raffles.js';
+import { registerAvatarSteps } from './builtin/screen-avatars.js';
+import { registerScreenBlockSteps } from './builtin/screen-block.js';
+import { registerCatchSteps } from './builtin/screen-catch.js';
+import { registerDropSteps } from './builtin/screen-drop.js';
 import type { BuiltinStepDeps } from './builtin/shared.js';
 import { registerStreamInfoSteps } from './builtin/stream-info.js';
+import { registerStreamTimerSteps } from './builtin/stream-timers.js';
+import { registerTranslateSteps } from './builtin/translate.js';
 import { registerVariableSteps } from './builtin/variables.js';
+import { registerViewerSteps } from './builtin/viewers.js';
 
 export type { BuiltinStepDeps };
 // Kept re-exported from this same path (rather than pointing callers at ./builtin/chat.js
@@ -53,4 +65,16 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerMiscSteps(deps);
   registerFlowSteps(deps);
   registerGameEffectSteps(deps);
+  registerCatchSteps(deps);
+  registerScreenBlockSteps(deps);
+  registerDropSteps(deps);
+  registerAvatarSteps(deps);
+  registerPointsGameSteps(deps);
+  registerEffectSteps(deps);
+  registerViewerSteps(deps);
+  registerStreamTimerSteps(deps);
+  registerChatFeatureSteps(deps);
+  registerTranslateSteps(deps);
+  registerLightSteps(deps);
+  registerNowPlayingSteps(deps);
 }

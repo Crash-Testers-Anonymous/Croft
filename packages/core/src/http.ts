@@ -21,16 +21,21 @@ import {
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { ExecutorDeps } from './executor.js';
 import { registerActionRoutes } from './routes/actions.js';
+import { registerChatFeatureRoutes } from './routes/chat-features.js';
 import { registerCounterRoutes } from './routes/counters.js';
 import { registerGameEffectRoutes } from './routes/game-effects.js';
+import { registerGameRoutes } from './routes/games.js';
 import { registerLoyaltyRoutes } from './routes/loyalty.js';
 import { registerMiscRoutes } from './routes/misc.js';
 import { registerQueueRoutes } from './routes/queue.js';
 import { registerRafflesAndPollsRoutes } from './routes/raffles-polls.js';
 import { registerRunRoutes } from './routes/runs.js';
+import { registerScreenGameRoutes } from './routes/screen-games.js';
 import { registerSongQueueRoutes } from './routes/songqueue.js';
 import { registerStreamRoutes } from './routes/stream.js';
+import { registerTwitchToolRoutes } from './routes/twitch-tools.js';
 import { registerVariableRoutes } from './routes/variables.js';
+import type { TwitchToolsService } from './twitch-tools/index.js';
 
 const log = createLogger('core');
 
@@ -43,7 +48,7 @@ const log = createLogger('core');
 const RATE_LIMIT_WINDOW_MS = intEnv('CORE_RATE_LIMIT_WINDOW_MS', 60_000);
 const RATE_LIMIT_MAX = intEnv('CORE_RATE_LIMIT_MAX', 600);
 
-export function createHttpApp(deps: ExecutorDeps): Express {
+export function createHttpApp(deps: ExecutorDeps, twitchTools?: TwitchToolsService): Express {
   const app = express();
   app.use(securityHeaders({ contentSecurityPolicy: JSON_API_CSP }));
   app.use(requireServiceToken(resolveServiceToken(), { serviceName: 'core' }));
@@ -82,6 +87,10 @@ export function createHttpApp(deps: ExecutorDeps): Express {
   registerQueueRoutes(app, deps);
   registerRunRoutes(app, deps);
   registerGameEffectRoutes(app, deps);
+  registerScreenGameRoutes(app, deps);
+  registerGameRoutes(app, deps);
+  if (twitchTools) registerTwitchToolRoutes(app, twitchTools);
+  registerChatFeatureRoutes(app, deps);
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled
   // rejection from any route above would terminate the process (see packages/twitch/src/http.ts).

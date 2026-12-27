@@ -75,6 +75,17 @@ export const POINT_MOVING_STEPS: ReadonlySet<string> = new Set([
   'game.duel',
   'game.duel_accept',
   'raffle.enter',
+  'catch.throw',
+  'drop.parachute',
+  'drop.plinko',
+  'avatar.outfit',
+  'wheel.spin', // its prize action may pay points
+  'boss.attack',
+  'heist.join',
+  'slots.play',
+  'fishing.cast',
+  'guess.submit',
+  'game.effect',
 ]);
 
 /** Guards that fire on every chat line; their successful runs would drown the history. */
@@ -82,6 +93,10 @@ export const QUIET_STEPS: ReadonlySet<string> = new Set([
   'automod.check',
   'chat.link_guard',
   'game.bingo_mark',
+  'avatar.seen',
+  'lurk.return',
+  'walkon.play',
+  'translate.auto',
 ]);
 
 export function isQuietAction(steps: StepLike[]): boolean {

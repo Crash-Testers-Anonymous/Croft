@@ -7,7 +7,7 @@
  * now — that finer-grained state is exposed separately via
  * `isLiveConnected()` for the health endpoint.
  */
-import type { Database } from '@streamtool/db';
+import { type Database, touchStreamSession } from '@streamtool/db';
 import { createLogger, type PlatformConnector, setConnectorState } from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { ConnectionManager } from './connection-manager.js';
@@ -92,6 +92,7 @@ export class TikTokConnector implements PlatformConnector<TikTokConnectorConfig>
         this.publisher,
         account.username,
         account.sessionId,
+        { heartbeat: () => touchStreamSession(this.db as Database, 'tiktok') },
       );
       await this.manager.start();
       return;

@@ -136,3 +136,25 @@ CREATE INDEX "game_effect_requests_status_idx" ON "game_effect_requests" USING b
 CREATE INDEX "game_effect_requests_effect_created_idx" ON "game_effect_requests" USING btree ("effect_id","created_at");--> statement-breakpoint
 CREATE INDEX "game_effect_requests_viewer_idx" ON "game_effect_requests" USING btree ("platform","user_id","created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "game_effects_game_key_idx" ON "game_effects" USING btree ("game_id","key");
+--> statement-breakpoint
+-- Game effects commands, switched OFF: the streamer turns them on.
+DO $$
+DECLARE
+  new_action_id INTEGER;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM actions WHERE name = '!effect')
+     AND NOT EXISTS (SELECT 1 FROM triggers WHERE condition_tree::text LIKE '%"pattern": "effect"%') THEN
+    INSERT INTO actions (name, enabled) VALUES ('!effect', false) RETURNING id INTO new_action_id;
+    INSERT INTO triggers (action_id, trigger_type, condition_tree, cooldown_ms, cooldown_scope)
+    VALUES (new_action_id, 'event', '{"kind":"and","children":[{"kind":"clause","clause":{"kind":"eventType","values":["chat.command"]}},{"kind":"clause","clause":{"kind":"keyword","field":"command","pattern":"effect"}}]}'::jsonb, 0, 'global');
+    INSERT INTO action_steps (action_id, position, step_type, params) VALUES (new_action_id, 0, 'game.effect', '{}'::jsonb);
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM actions WHERE name = '!pausefx')
+     AND NOT EXISTS (SELECT 1 FROM triggers WHERE condition_tree::text LIKE '%"pattern": "pausefx"%') THEN
+    INSERT INTO actions (name, enabled) VALUES ('!pausefx', false) RETURNING id INTO new_action_id;
+    INSERT INTO triggers (action_id, trigger_type, condition_tree, cooldown_ms, cooldown_scope)
+    VALUES (new_action_id, 'event', '{"kind":"and","children":[{"kind":"clause","clause":{"kind":"eventType","values":["chat.command"]}},{"kind":"clause","clause":{"kind":"keyword","field":"command","pattern":"pausefx"}},{"kind":"clause","clause":{"kind":"userLevel","min":"moderator"}}]}'::jsonb, 0, 'global');
+    INSERT INTO action_steps (action_id, position, step_type, params) VALUES (new_action_id, 0, 'game.effect.pause', '{}'::jsonb);
+  END IF;
+END $$;

@@ -4,6 +4,7 @@ import type { Redis } from 'ioredis';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommandInfo } from '../../commands.js';
 import * as commandsModule from '../../commands.js';
+import * as screenModule from '../../games/screen.js';
 import * as repo from '../../repo.js';
 import { registerBuiltinSteps } from '../builtin.js';
 import { actionStepRegistry } from '../registry.js';
@@ -143,6 +144,7 @@ describe('chat.help', () => {
   const step = actionStepRegistry.get('chat.help')!;
 
   it('derives and sends the command list from listCommands', async () => {
+    vi.spyOn(screenModule, 'actionsOfGamesThatAreOff').mockResolvedValue(new Set());
     vi.spyOn(commandsModule, 'listCommands').mockResolvedValue([
       makeCommand({ command: 'discord' }),
     ]);

@@ -6,13 +6,16 @@
     <link rel="stylesheet" href="/overlays/alert-box/style.css" />
   </head>
   <body>
-    <div id="alert-box" class="alert-box hidden">
+    <div id="alert-box" class="alert-box hidden" data-style="classic" data-layout="side" data-animation="pop">
       <div class="alert-icon" id="alert-icon"></div>
+      <div class="alert-media" id="alert-media"></div>
       <div class="alert-text">
         <div class="alert-title" id="alert-title"></div>
         <div class="alert-message" id="alert-message"></div>
       </div>
     </div>
+    <script src="/overlays/alert-box/logic.js"></script>
+    <script src="/overlays/alert-box/sounds.js"></script>
     <script src="/overlays/alert-box/script.js"></script>
   </body>
 </html>

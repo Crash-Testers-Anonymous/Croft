@@ -13,7 +13,7 @@ import {
 } from '../../game-state.js';
 import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo.js';
-import { CONNECTOR_BY_PLATFORM } from '../platform-targets.js';
+import { moderationConnector } from '../platform-targets.js';
 import { registerActionStep } from '../registry.js';
 import { type BuiltinStepDeps, commandArgs, manifest, sendChatMessage } from './shared.js';
 
@@ -333,7 +333,7 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
       }
 
       await clearVotekick(publisher, context.event.platform, target.userId);
-      const connectorTarget = CONNECTOR_BY_PLATFORM[context.event.platform];
+      const connectorTarget = moderationConnector(context.event.platform);
       if (connectorTarget) {
         await publishCommand(publisher, {
           target: connectorTarget,
@@ -345,7 +345,11 @@ export function registerGameSteps(deps: BuiltinStepDeps): void {
           },
         });
       }
-      await reply(`🗳️ Votekick against ${target.username} passed! Timed out.`);
+      await reply(
+        connectorTarget
+          ? `🗳️ Votekick against ${target.username} passed! Timed out.`
+          : `🗳️ Votekick against ${target.username} passed, but I can't time anyone out here.`,
+      );
       return { ok: true, output: { votes, passed: true } };
     },
   });

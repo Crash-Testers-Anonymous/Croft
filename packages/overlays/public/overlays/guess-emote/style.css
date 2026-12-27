@@ -1,0 +1,18 @@
+#root {
+  width: 640px;
+}
+
+.frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 340px;
+  border-radius: 16px;
+  background: radial-gradient(circle, #f4e9ff 0, #b98ae8 70%, #6a1bd1 100%);
+}
+
+img {
+  width: 300px;
+  height: 300px;
+  object-fit: contain;
+}

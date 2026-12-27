@@ -1,8 +1,10 @@
+import { STARTER_COMMANDS } from '@streamtool/shared';
 import { describe, expect, it } from 'vitest';
 import {
   flattenSteps,
   isQuietAction,
   MAX_ACTION_CHAIN_DEPTH,
+  POINT_MOVING_STEPS,
   parseBranches,
   pickBranch,
   refuseCall,
@@ -49,6 +51,19 @@ describe('action calls', () => {
     expect(isQuietAction([{ stepType: 'automod.check' }])).toBe(true);
     expect(isQuietAction([{ stepType: 'automod.check' }, { stepType: 'chat.send' }])).toBe(false);
     expect(isQuietAction([])).toBe(false);
+    // Runs on every chat line while stream avatars exist.
+    expect(isQuietAction([{ stepType: 'avatar.seen' }])).toBe(true);
+  });
+
+  it('knows every game step that takes or pays points', () => {
+    const free = /^(avatar\.(?!outfit)|catch\.pokedex|game\.cancel|\w+\.start$|moment\.)/;
+    const games =
+      /^(game\.effect$|(avatar|catch|drop|wheel|boss|heist|slots|fishing|word|trivia|emote|pokemon|guess)\.)/;
+    const steps = Object.values(STARTER_COMMANDS).map((c) => c.stepType);
+    const missing = steps.filter(
+      (s) => games.test(s) && !free.test(s) && !POINT_MOVING_STEPS.has(s),
+    );
+    expect(missing).toEqual([]);
   });
 });
 

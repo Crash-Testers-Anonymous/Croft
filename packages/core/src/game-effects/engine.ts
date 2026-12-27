@@ -14,6 +14,7 @@ import {
   type EffectParam,
   type EffectValues,
   findGamePack,
+  findTrippedRule,
   GAME_OP_COMMAND,
   type GameConnector,
   type GameOp,
@@ -31,7 +32,6 @@ import {
 } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { USER_LEVEL_RANK } from '../conditions.js';
-import { findTrippedRule } from '../plugins/builtin/automod.js';
 import { sendChatMessage } from '../plugins/builtin/shared.js';
 import { publishCommand } from '../redis.js';
 import { getEnabledAutomodRules } from '../repo/automod.js';

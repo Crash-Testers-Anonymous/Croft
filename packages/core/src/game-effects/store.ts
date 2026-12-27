@@ -401,8 +401,7 @@ export async function addRequest(
     if (problem && !prepaid) return { kind: 'refused', reason: problem };
 
     if (r.method === 'points' && r.paidAmount > 0) {
-      const left = await spendLoyaltyPoints(tx, r.platform, r.userId, r.paidAmount, 'effect');
-      if (left === null) {
+      if (!(await spendLoyaltyPoints(tx, r.platform, r.userId, r.paidAmount, 'effect'))) {
         return { kind: 'refused', reason: `${r.effect.name} costs ${r.paidAmount} ${currency}` };
       }
     }

@@ -1,0 +1,90 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+
+.card {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 20px;
+  border-radius: 22px;
+  background: rgba(18, 8, 32, 0.94);
+  border: 4px solid #ff2bd6;
+  box-shadow:
+    0 0 30px #ff2bd6,
+    inset 0 0 30px rgba(157, 78, 255, 0.4);
+  color: #fff;
+  animation: in 0.5s ease;
+}
+
+.card.hidden {
+  display: none;
+}
+
+.clip iframe {
+  display: block;
+  width: min(960px, 80vw);
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  min-width: 460px;
+}
+
+.avatar {
+  flex: none;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  border: 4px solid #39ff14;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 56px;
+  font-weight: 800;
+  background: #9d4eff;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.kicker {
+  color: #39ff14;
+  font-size: 22px;
+  text-transform: uppercase;
+  letter-spacing: 3px;
+}
+
+.name {
+  font-size: 48px;
+  font-weight: 800;
+  text-shadow: 0 0 14px #ff2bd6;
+}
+
+.game {
+  font-size: 26px;
+  opacity: 0.85;
+}
+
+@keyframes in {
+  from {
+    transform: translate(-50%, -30%);
+    opacity: 0;
+  }
+}

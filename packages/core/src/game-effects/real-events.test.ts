@@ -115,7 +115,7 @@ describe('the other ids', () => {
     const chat = publish(normalizeChat({ user: {}, content: '!effect mob', msgId: '7124' }));
     expect(eventRef(chat)).toBe('tiktok:7124');
     const bare = publish(normalizeGift(gift));
-    expect(paymentOf(bare, {})?.ref).toBe(`event:${bare.id}`);
+    expect(paymentOf(bare, {})?.ref).toBe(bare.id);
   });
   it('counts a Patreon pledge once, not every change to it', () => {
     const pledge = (name: string) =>

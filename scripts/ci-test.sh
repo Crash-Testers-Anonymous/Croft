@@ -23,7 +23,8 @@ step 'build'
 npm run build
 
 step 'unit tests with coverage'
-npm run test:coverage
+# the Postgres sidecar, for the tests that need real SQL (they make their own database)
+TEST_DATABASE_URL=postgres://e2e:e2e@localhost:5432/e2e npm run test:coverage
 
 step 'typecheck packages/dashboard'
 # The dashboard is outside the root tsconfig's project references (it has its own Next.js

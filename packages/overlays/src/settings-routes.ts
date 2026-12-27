@@ -20,6 +20,8 @@ import {
   saveSettings,
   settingsSchema,
 } from './settings.js';
+import { refreshGoals } from './support-tracker.js';
+import { refreshViewerFilter } from './viewer-filter.js';
 import { pushSettings } from './ws-server.js';
 
 // In memory so the content can be checked before anything is written.
@@ -56,7 +58,10 @@ export function registerSettingsRoutes(
         return res.status(404).json({ error: 'this overlay has no settings' });
       }
       const values = await saveSettings(db, overlay, req.body ?? {});
+      if (overlay === 'alert-box') await refreshViewerFilter(db);
       pushSettings(overlay, await liveSettings(db, overlay));
+      // A new target or switch changes the bars at once.
+      if (overlay === 'goals') await refreshGoals(db);
       res.json({ values });
     }),
   );
@@ -85,6 +90,10 @@ export function registerSettingsRoutes(
       const id = Number(req.params.id);
       if (!Number.isInteger(id)) return res.status(400).json({ error: 'id must be an integer' });
       if (!(await deleteAsset(db, id))) return res.status(404).json({ error: 'not found' });
+      // Open overlays still hold the deleted file's URL.
+      for (const overlay of Object.keys(OVERLAY_SETTINGS)) {
+        pushSettings(overlay, await liveSettings(db, overlay));
+      }
       res.status(204).end();
     }),
   );

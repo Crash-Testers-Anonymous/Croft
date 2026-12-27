@@ -8,7 +8,7 @@
 import type { ActionStep, ActionStepContext, Platform } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { publishCommand } from '../redis.js';
-import { CONNECTOR_BY_PLATFORM } from './platform-targets.js';
+import { moderationConnector } from './platform-targets.js';
 import { registerActionStep } from './registry.js';
 
 /**
@@ -16,7 +16,7 @@ import { registerActionStep } from './registry.js';
  * stream info) must route to whichever connector owns the triggering
  * event, not a fixed platform. `target` on those defs is only the
  * fallback used when neither an explicit `params.platform` nor
- * `context.event.platform` resolves via CONNECTOR_BY_PLATFORM.
+ * `context.event.platform` resolves via moderationConnector.
  */
 interface DispatchStepDef {
   type: string;
@@ -140,6 +140,8 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
     description:
       'Run a raw command on another game server via RCON (payload.server, payload.command)',
   },
+  { type: 'bluesky.post', target: 'integrations', description: 'Post a message to Bluesky' },
+  { type: 'mastodon.post', target: 'integrations', description: 'Post a message to Mastodon' },
 ];
 
 function makeDispatchStep(def: DispatchStepDef, publisher: Redis): ActionStep {
@@ -150,8 +152,8 @@ function makeDispatchStep(def: DispatchStepDef, publisher: Redis): ActionStep {
       let target: string;
       if (def.dynamicTarget) {
         const resolved =
-          CONNECTOR_BY_PLATFORM[params.platform as Platform] ??
-          CONNECTOR_BY_PLATFORM[context.event.platform];
+          moderationConnector(params.platform as Platform) ??
+          moderationConnector(context.event.platform);
         if (!resolved) {
           // Fail closed rather than falling back to def.target (a fixed
           // platform, e.g. 'twitch') — that fallback is exactly the bug this

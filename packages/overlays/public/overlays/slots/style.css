@@ -1,0 +1,25 @@
+.reels {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+}
+
+.reel {
+  width: 170px;
+  height: 190px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 4px solid var(--purple);
+  border-radius: 16px;
+  background: #fdf7ff;
+}
+
+.reel svg {
+  width: 130px;
+  height: 130px;
+}
+
+#result {
+  min-height: 46px;
+}

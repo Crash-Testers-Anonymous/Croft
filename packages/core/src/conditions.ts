@@ -5,6 +5,7 @@
  * AND-list of clauses.
  */
 import type { EventType, Platform, StreamEvent, UserLevel } from '@streamtool/shared';
+import { USER_LEVEL_RANK } from '@streamtool/shared';
 
 export type ConditionClause =
   | { kind: 'eventType'; values: EventType[] }
@@ -31,14 +32,7 @@ const MAX_REGEX_INPUT_LENGTH = 300;
  * needs the exact same "is this UserLevel at least as privileged as X" comparison this file
  * already implements for the `userLevel` clause, and duplicating the rank table would risk the
  * two definitions drifting apart. */
-export const USER_LEVEL_RANK: Record<UserLevel, number> = {
-  everyone: 0,
-  follower: 1,
-  subscriber: 2,
-  vip: 3,
-  moderator: 4,
-  broadcaster: 5,
-};
+export { USER_LEVEL_RANK };
 
 export interface ConditionEvalContext {
   event: StreamEvent;
@@ -81,7 +75,10 @@ async function evaluateClause(
       return clause.values.includes(event.platform);
     case 'keyword': {
       const text = extractField(event, clause.field);
-      return typeof text === 'string' && text.toLowerCase().includes(clause.pattern.toLowerCase());
+      if (typeof text !== 'string') return false;
+      const [value, pattern] = [text.toLowerCase(), clause.pattern.toLowerCase()];
+      // A command name is matched whole, or !hugs would also run !hug.
+      return clause.field === 'command' ? value === pattern : value.includes(pattern);
     }
     case 'regex': {
       const text = extractField(event, clause.field);

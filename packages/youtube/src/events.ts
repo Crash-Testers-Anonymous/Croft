@@ -15,8 +15,19 @@ const YOUTUBE_SOURCE: StreamEventSource = {
   displayName: 'YouTube',
 };
 
-export function streamOnlineEvent(): UnpublishedEvent {
-  return { platform: 'youtube', type: 'stream.online', source: YOUTUBE_SOURCE, data: {} };
+export function streamOnlineEvent(broadcast?: {
+  id: string;
+  title?: string;
+  startedAt?: string;
+}): UnpublishedEvent {
+  const data = broadcast
+    ? {
+        title: broadcast.title,
+        url: `https://www.youtube.com/watch?v=${broadcast.id}`,
+        ...(broadcast.startedAt ? { startedAt: broadcast.startedAt } : {}),
+      }
+    : {};
+  return { platform: 'youtube', type: 'stream.online', source: YOUTUBE_SOURCE, data };
 }
 
 export function streamOfflineEvent(): UnpublishedEvent {
@@ -202,7 +213,12 @@ export function mapLiveChatMessageToEvent(
         platform: 'youtube',
         type: 'message.delete',
         source,
-        data: { deletedMessageId: snippet.messageDeletedDetails?.deletedMessageId, ...ctx },
+        data: {
+          deletedMessageId: snippet.messageDeletedDetails?.deletedMessageId,
+          // The event's author is whoever removed the message.
+          moderatorUsername: source.displayName,
+          ...ctx,
+        },
         raw: item,
       };
     }
@@ -221,6 +237,8 @@ export function mapLiveChatMessageToEvent(
         data: {
           banType: details?.banType,
           banDurationSeconds: details?.banDurationSeconds,
+          // The event's author is the moderator; `source` above is the person banned.
+          moderatorUsername: source.displayName,
           ...ctx,
         },
         raw: item,

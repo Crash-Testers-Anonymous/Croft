@@ -12,6 +12,7 @@ import { subscribeToCommands } from './commands.js';
 import { serveGameConsoles } from './game-console.js';
 import { createHttpApp } from './http.js';
 import { loadIntegrations, watchForConfigChanges } from './registry.js';
+import { startSocial } from './social/runtime.js';
 
 const log = createLogger('integrations');
 const PORT = Number(process.env.PORT ?? 4004);
@@ -48,6 +49,7 @@ async function main() {
   subscribeToCommands(subscriber, integrations, publisher);
   serveGameConsoles(subscriber, publisher, integrations);
   const stopConfigWatch = watchForConfigChanges(db, integrations);
+  const stopSocial = startSocial(db, integrations);
 
   const app = createHttpApp(integrations, db, SERVICE_TOKEN, publisher);
   const server = createServer(app);
@@ -64,6 +66,7 @@ async function main() {
     server,
     onStop: [
       () => stopConfigWatch(),
+      () => stopSocial(),
       () => Promise.all(integrations.map((i) => i.instance.disable().catch(() => undefined))),
     ],
     redisClients: [publisher, subscriber],

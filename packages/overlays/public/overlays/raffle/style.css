@@ -105,3 +105,8 @@ body {
     opacity: 1;
   }
 }
+
+/* The entry animation would otherwise keep a hidden winner panel on screen. */
+.winner.hidden {
+  display: none;
+}

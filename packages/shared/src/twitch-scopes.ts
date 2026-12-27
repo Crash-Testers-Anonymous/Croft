@@ -38,10 +38,25 @@ export const TWITCH_SCOPES = [
   'channel:read:hype_train',
   // Tells when a ban is lifted (game effects let that viewer in again).
   'channel:moderate',
+  // STREAM-32: watch time, from Get Chatters.
+  'moderator:read:chatters',
 ];
 
 /** What a missing scope keeps switched off, in the words the Platforms page shows. */
 const TWITCH_SCOPE_FEATURES: Record<string, string> = {
+  'chat:read': 'reading chat',
+  'chat:edit': 'sending chat messages',
+  'channel:manage:broadcast': 'stream title, category and markers',
+  'channel:manage:predictions': 'predictions',
+  'channel:manage:polls': 'polls',
+  'channel:manage:redemptions': 'channel point refunds',
+  'channel:read:redemptions': 'channel point rewards',
+  'clips:edit': 'clips',
+  'moderator:manage:banned_users': 'timeouts and bans',
+  'moderator:manage:chat_messages': 'deleting chat messages',
+  'moderator:manage:shoutouts': 'shoutouts',
+  'moderator:read:followers': 'follows',
+  'user:read:email': 'account e-mail',
   'channel:read:ads': 'ads',
   'channel:manage:raids': 'raids',
   'channel:manage:vips': 'VIPs',
@@ -54,6 +69,7 @@ const TWITCH_SCOPE_FEATURES: Record<string, string> = {
   'channel:read:goals': 'channel goals',
   'channel:read:hype_train': 'hype train',
   'channel:moderate': 'lifted bans',
+  'moderator:read:chatters': 'watch time and watch points',
 };
 
 export type TwitchScopeRole = 'streamer' | 'bot';

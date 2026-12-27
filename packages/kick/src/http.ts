@@ -17,6 +17,7 @@ import {
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
 import * as normalize from './normalize.js';
+import { isOwnPost } from './own-posts.js';
 import { publishEvent } from './redis.js';
 import { isDuplicateDelivery, payloadDedupeKey } from './webhook-dedupe.js';
 import { extractWebhookHeaders, verifyWebhookSignature } from './webhook-signature.js';
@@ -93,6 +94,10 @@ export function createHttpApp(deps: HttpDeps): Express {
             return normalize.subscribe(payload);
           case 'channel.subscription.gifts':
             return normalize.subscribeGift(payload);
+          case 'livestream.status.updated':
+            return normalize.livestreamStatus(payload);
+          case 'moderation.banned':
+            return normalize.ban(payload);
           default:
             return null;
         }
@@ -103,8 +108,14 @@ export function createHttpApp(deps: HttpDeps): Express {
         return;
       }
 
-      // Kick's own id for the delivery, so a support is counted once (overlays)
-      if (headers.messageId) draft.data.messageId = headers.messageId;
+      if (isOwnPost(draft.source.userId, draft.data.text ?? draft.data.rawText)) {
+        res.status(200).json({ ok: true, own: true });
+        return;
+      }
+
+      // Kick's own id for the delivery, so a support is counted once (overlays). A chat message
+      // keeps its own id, which is what a deletion names.
+      if (headers.messageId) draft.data.messageId ??= headers.messageId;
       await publishEvent(deps.publisher, draft);
       res.status(200).json({ ok: true });
     }),

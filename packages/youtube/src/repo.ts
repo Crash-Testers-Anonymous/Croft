@@ -1,6 +1,6 @@
 import type { Database } from '@streamtool/db';
 import { platformAccounts, schema, youtubeTimedBans } from '@streamtool/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
 export type PlatformAccountRow = typeof platformAccounts.$inferSelect;
 export type TimedBanRow = typeof youtubeTimedBans.$inferSelect;
@@ -92,4 +92,34 @@ export async function updateActiveBroadcastsInSettings(
       .insert(schema.integrations)
       .values({ name: DASHBOARD_SETTINGS_ROW, enabled: true, config: patch });
   }
+}
+
+/** Sets some dashboard settings and leaves the rest of the row as it is, in one statement. */
+async function patchDashboardSettings(db: Database, patch: Record<string, unknown>): Promise<void> {
+  await db
+    .insert(schema.integrations)
+    .values({ name: DASHBOARD_SETTINGS_ROW, enabled: true, config: patch })
+    .onConflictDoUpdate({
+      target: schema.integrations.name,
+      set: {
+        config: sql`coalesce(${schema.integrations.config}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+        updatedAt: new Date(),
+      },
+    });
+}
+
+/** Remembers which broadcast is the vertical (Shorts) one. */
+export async function setShortsBroadcastId(db: Database, id: string): Promise<void> {
+  await patchDashboardSettings(db, { youtubeShortsBroadcastId: id });
+}
+
+/** Remembers the broadcasts Croft created (the newest 20). */
+export async function addCroftBroadcasts(
+  db: Database,
+  added: { id: string; vertical: boolean }[],
+): Promise<void> {
+  if (added.length === 0) return;
+  const before = (await getDashboardSettingsRow(db)).youtubeCroftBroadcasts;
+  const all = [...(Array.isArray(before) ? before : []), ...added].slice(-20);
+  await patchDashboardSettings(db, { youtubeCroftBroadcasts: all });
 }

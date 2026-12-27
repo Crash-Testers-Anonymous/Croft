@@ -152,7 +152,7 @@ describe('saveIntegrationCard', () => {
     dbMock.mockReturnValue(fake);
     const { saveIntegrationCard } = await import('./integrations-actions');
     await saveIntegrationCard('paypal', formData({ enabled: 'on' })); // sandbox checkbox unchecked
-    expect(fake.insertCalls[0].values.config).toEqual({ sandbox: false });
+    expect(fake.insertCalls[0].values.config).toEqual({ anonymous: false, sandbox: false });
   });
 
   it('number fields (minecraft port) parse to a Number when given, left alone when blank', async () => {

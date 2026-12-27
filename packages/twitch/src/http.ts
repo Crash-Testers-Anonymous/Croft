@@ -18,6 +18,7 @@ import type { ApiClient } from '@twurple/api';
 import { eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import * as api from './api.js';
+import { createToolsRouter } from './tools-routes.js';
 
 const log = createLogger('twitch');
 
@@ -25,6 +26,8 @@ export interface HttpDeps {
   db: Database;
   broadcasterId: string;
   api: ApiClient | null;
+  /** The account moderator calls run as (the bot when connected). */
+  moderatorId?: string;
 }
 
 export function createHttpApp(deps: HttpDeps): Express {
@@ -53,6 +56,33 @@ export function createHttpApp(deps: HttpDeps): Express {
       const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 100) : 20;
       const clips = await api.getTopClips(deps.api, deps.broadcasterId, limit);
       res.json(clips);
+    }),
+  );
+
+  // Profile picture for the drop game's parachute (overlays' avatar-lookup.ts).
+  app.get(
+    '/users/:id/avatar',
+    asyncHandler(async (req, res) => {
+      if (!deps.api) return res.status(409).json({ error: 'streamer account not connected' });
+      if (!/^\d{1,20}$/.test(req.params.id)) return res.status(400).json({ error: 'bad id' });
+      const user = await deps.api.users.getUserById(req.params.id);
+      if (!user) return res.status(404).json({ error: 'not found' });
+      res.json({ url: user.profilePictureUrl });
+    }),
+  );
+
+  // The overlays service's shoutout card (see packages/overlays/src/shoutout.ts).
+  app.get(
+    '/shoutout/:login',
+    asyncHandler(async (req, res) => {
+      if (!deps.api) return res.status(409).json({ error: 'streamer account not connected' });
+      const { login } = req.params;
+      if (!/^[A-Za-z0-9_]{1,25}$/.test(login)) {
+        return res.status(400).json({ error: 'invalid channel name' });
+      }
+      const info = await api.getShoutoutInfo(deps.api, login);
+      if (!info) return res.status(404).json({ error: 'no such channel' });
+      res.json(info);
     }),
   );
 
@@ -170,6 +200,8 @@ export function createHttpApp(deps: HttpDeps): Express {
       res.json({ ok: true });
     }),
   );
+
+  app.use('/tools', createToolsRouter(deps));
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this,
   // an unhandled rejection from any route above would terminate the process.
