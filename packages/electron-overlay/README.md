@@ -25,6 +25,27 @@ Installers are attached to each [GitHub release](https://github.com/Crash-Tester
 
 The tray icon shows or hides each window, toggles click-through, opens settings and quits.
 
+## Key press helper
+
+For [game effects](../../docs/GAME-EFFECTS.md) in games without a console or a mod: the app presses a key
+when a viewer paid for it. It is off after every start of the app.
+
+1. Dashboard → Game Effects: add the game, press **New token**, and copy the token.
+2. In the app's settings: paste the token, type part of the title of the game's window, tick the keys it
+   may press, **Turn on**.
+3. Dashboard: **Check connection**.
+
+It can only press single keys from a fixed list (letters, numbers, space, shift, tab, escape, arrows),
+only the ones you ticked, and only while the window you named is in front. There is no Enter, Ctrl, Alt or
+Windows key, so it cannot send a chat line or use a shortcut. Do not use it in online games with
+anti-cheat.
+
+| OS | Needs |
+|---|---|
+| Windows | nothing; a game that runs as administrator only accepts keys when this app does too |
+| macOS | System Settings → Privacy & Security → Accessibility → allow the app |
+| Linux | X11 and `xdotool`; it does not work on Wayland |
+
 ## Build
 
 ```sh

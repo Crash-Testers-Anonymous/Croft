@@ -19,6 +19,10 @@ const api = {
     ipcRenderer.invoke('overlays:set-bounds', id, bounds),
   toggleVisible: (id: string): Promise<RendererState> =>
     ipcRenderer.invoke('overlays:toggle-visible', id),
+  setKeyHelper: (
+    settings: { token: string; windowTitle: string; keys: string[] },
+    on: boolean,
+  ): Promise<RendererState> => ipcRenderer.invoke('keys:set', settings, on),
   toggleClickThrough: (id: string): Promise<RendererState> =>
     ipcRenderer.invoke('overlays:toggle-click-through', id),
   onStateChanged: (callback: (state: RendererState) => void): (() => void) => {

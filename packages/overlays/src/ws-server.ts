@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { isAlertsEnabled } from './alerts-gate.js';
 import { OVERLAYS_TOKEN } from './config.js';
 import { getUserOverlay } from './discovery.js';
+import { GAME_LINK_PATH } from './game-link.js';
 import { BUILTIN_EVENT_TYPES, isBuiltinOverlayName, isSafeOverlayName } from './registry.js';
 import type { LiveSettings } from './settings.js';
 
@@ -70,6 +71,7 @@ export function createOverlayWsServer(
 
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
     const url = new URL(req.url ?? '', 'http://internal');
+    if (url.pathname === GAME_LINK_PATH) return; // handled by game-link.ts
     const match = url.pathname.match(/^\/overlays\/(?:user\/)?([^/]+)\/ws$/);
     if (!match) {
       socket.destroy(); // not an overlay WS path — reject explicitly, don't leak the connection

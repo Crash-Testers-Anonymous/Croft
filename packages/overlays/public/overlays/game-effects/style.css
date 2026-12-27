@@ -1,0 +1,194 @@
+:root {
+  --pink: #38bdf8;
+  --green: #fbbf24;
+  --purple: #6366f1;
+  --panel: rgba(14, 8, 24, 0.88);
+  --text: #ffffff;
+  --muted: #cdbfe6;
+  --scale: 1;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--text);
+}
+
+#root {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  zoom: var(--scale);
+}
+
+body.right #root {
+  left: auto;
+  right: 24px;
+}
+
+#root [hidden] {
+  display: none;
+}
+
+ul,
+ol,
+h2 {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#running,
+#popups,
+#totals {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card,
+#queue,
+#paused,
+#totals {
+  background: var(--panel);
+  border: 2px solid var(--purple);
+  border-radius: 14px;
+  padding: 12px 16px;
+}
+
+.card {
+  --tone: var(--purple);
+  position: relative;
+  overflow: hidden;
+  border-color: var(--tone);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--tone) 45%, transparent);
+  animation: arrive 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.card.good {
+  --tone: var(--green);
+}
+
+.card.bad {
+  --tone: var(--pink);
+}
+
+.card.leaving {
+  opacity: 0;
+  transform: translateX(-30px);
+  transition:
+    opacity 0.35s ease,
+    transform 0.35s ease;
+}
+
+body.right .card.leaving {
+  transform: translateX(30px);
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.name {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--tone);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time {
+  font-size: 26px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.by {
+  font-size: 19px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--purple);
+  color: #12061f;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.bar {
+  height: 6px;
+  margin-top: 10px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--tone);
+  transform-origin: left;
+}
+
+#paused {
+  border-color: var(--pink);
+  font-size: 20px;
+  font-weight: 800;
+  text-align: center;
+}
+
+#queue h2 {
+  font-size: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+#next li {
+  font-size: 18px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#totals li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 18px;
+}
+
+#totals b {
+  color: var(--green);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.94);
+  }
+}

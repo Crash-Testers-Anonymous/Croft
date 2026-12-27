@@ -23,6 +23,7 @@ Each has a fixed, server-side event-type filter (so a chatty overlay like
 | `counter` | `/overlays/counter?id=<counter id>` | none via events — driven entirely by `overlay.trigger` action-step commands, same as `media-request` |
 | `clips` | `/overlays/clips` | none via events — fetches its own clip pool via REST on load |
 | `credits` | `/overlays/credits` | none via events — fetches its own snapshot via REST on load |
+| `game-effects` | `/overlays/game-effects` | none via events — pushed by core's game effects engine: what is on with the time left, who asked, what is next. Settings on the Overlays page: side, scale, queue, totals, sound |
 | `queue` | `/overlays/queue` | none via events — driven entirely by `overlay.trigger` action-step commands, same as `counter`/`media-request` — see [Game Queue](Game-Queue) |
 | `bingo` | `/overlays/bingo` | none via events — driven entirely by `overlay.trigger` (`game.bingo_new`/`game.bingo_mark`) |
 | `raffle` | `/overlays/raffle` | none via events — driven entirely by `overlay.trigger` (`raffle.create`/`.enter`/`.close`/`.cancel`) |

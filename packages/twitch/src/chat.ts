@@ -121,43 +121,53 @@ export class TwitchChatClient {
 
   // biome-ignore lint/suspicious/noExplicitAny: @twurple/chat's ChatMessage type, kept loose to avoid re-exporting it
   private async handleMessage(user: string, text: string, msg: any): Promise<void> {
-    const source = {
-      userId: msg.userInfo?.userId ?? '',
-      username: user,
-      displayName: msg.userInfo?.displayName ?? user,
-    };
-    const isCommand = text.startsWith(COMMAND_PREFIX);
-    const [commandName, ...args] = isCommand ? text.slice(COMMAND_PREFIX.length).split(' ') : [];
-    const userLevel = resolveUserLevel(msg.userInfo);
-
-    if (isCommand) {
-      log.info('chat: command received', { command: commandName, username: user });
+    const draft = chatDraft(user, text, msg);
+    if (draft.type === 'chat.command') {
+      log.info('chat: command received', { command: String(draft.data.command), username: user });
     }
-
-    await this.publish({
-      platform: 'twitch',
-      type: isCommand ? 'chat.command' : 'chat.message',
-      source,
-      data: isCommand
-        ? {
-            command: commandName,
-            args,
-            rawText: text,
-            bits: msg.bits,
-            userLevel,
-            messageId: msg.id,
-          }
-        : {
-            text,
-            bits: msg.bits,
-            isCheer: msg.isCheer,
-            emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
-            userLevel,
-            messageId: msg.id,
-          },
-      raw: msg,
-    });
+    await this.publish(draft);
   }
+
+  /** Talks in another channel as the bot; only for guest streamers (see guests.ts). */
+  async sayIn(channelLogin: string, text: string): Promise<void> {
+    await this.client.say(channelLogin, text);
+  }
+}
+
+/** One chat message as an event. Also used for guests' chats. */
+// biome-ignore lint/suspicious/noExplicitAny: same looseness as handleMessage's msg param
+export function chatDraft(user: string, text: string, msg: any): Draft {
+  const source = {
+    userId: msg.userInfo?.userId ?? '',
+    username: user,
+    displayName: msg.userInfo?.displayName ?? user,
+  };
+  const isCommand = text.startsWith(COMMAND_PREFIX);
+  const [commandName, ...args] = isCommand ? text.slice(COMMAND_PREFIX.length).split(' ') : [];
+  const userLevel = resolveUserLevel(msg.userInfo);
+  return {
+    platform: 'twitch',
+    type: isCommand ? 'chat.command' : 'chat.message',
+    source,
+    data: isCommand
+      ? {
+          command: commandName,
+          args,
+          rawText: text,
+          bits: msg.bits,
+          userLevel,
+          messageId: msg.id,
+        }
+      : {
+          text,
+          bits: msg.bits,
+          isCheer: msg.isCheer,
+          emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
+          userLevel,
+          messageId: msg.id,
+        },
+    raw: msg,
+  };
 }
 
 /** conditions.ts's `userLevel` clause (used by e.g. !alerts/!permit's mod-only trigger) reads

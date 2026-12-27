@@ -74,3 +74,7 @@ export function missingTwitchFeatures(
   );
   return [...new Set(missing.map((s) => TWITCH_SCOPE_FEATURES[s] ?? s))];
 }
+
+/** What a guest streamer signs in with (game effects): read their subs and channel point
+ * redemptions, nothing else. Their bits are read from public chat. */
+export const TWITCH_GUEST_SCOPES = ['channel:read:redemptions', 'channel:read:subscriptions'];

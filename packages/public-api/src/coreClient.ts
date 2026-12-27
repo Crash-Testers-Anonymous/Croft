@@ -65,11 +65,11 @@ interface CacheEntry<T> {
 
 const cache = new Map<string, CacheEntry<unknown>>();
 
-async function cachedGet<T>(path: string): Promise<T> {
+async function cachedGet<T>(path: string, ttlMs = config.cacheTtlMs): Promise<T> {
   const hit = cache.get(path);
   if (hit && hit.expiresAt > Date.now()) return hit.value as T;
   const value = await request<T>('GET', path);
-  cache.set(path, { value, expiresAt: Date.now() + config.cacheTtlMs });
+  cache.set(path, { value, expiresAt: Date.now() + ttlMs });
   return value;
 }
 
@@ -90,6 +90,21 @@ export const coreApi = {
   getSongQueue: () => cachedGet('/songqueue'),
   submitSongRequest: (platform: string, userId: string, username: string, query: string) =>
     requestOrBusinessError('POST', '/songqueue', { platform, userId, username, query }),
+  // --- Game effects ---
+  getEffects: () => cachedGet('/game-effects/menu', Math.min(config.cacheTtlMs, 5_000)),
+  askEffect: (body: Record<string, unknown>) =>
+    requestOrBusinessError('POST', '/game-effects/ask', body),
+  readInvite: (token: string, state: string) =>
+    request<{ host: string; login: string; regular: boolean; authorizeUrl: string }>(
+      'POST',
+      '/game-effects/invite/read',
+      { token, state },
+    ),
+  acceptInvite: (token: string, code: string) =>
+    request<{ manageToken: string }>('POST', '/game-effects/invite/accept', { token, code }),
+  readGuestPage: (token: string) =>
+    request<{ name: string; regular: boolean }>('POST', '/game-effects/guest-page/read', { token }),
+  stopGuest: (token: string) => request('POST', '/game-effects/guest-page/stop', { token }),
 };
 
 /**

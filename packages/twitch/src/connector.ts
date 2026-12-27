@@ -23,6 +23,7 @@ import { buildAuth, type TwitchAuth } from './auth.js';
 import { TwitchChatClient } from './chat.js';
 import { type CommandDeps, subscribeToCommands } from './commands.js';
 import { EventSubClient } from './eventsub.js';
+import { GuestChannels } from './guests.js';
 import { StreamReconciler } from './reconcile.js';
 import { syncGrantedScopes } from './scopes.js';
 
@@ -50,6 +51,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
   private eventSub: EventSubClient | null = null;
   private reconciler: StreamReconciler | null = null;
   private chat: TwitchChatClient | null = null;
+  private guests: GuestChannels | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private connected = false;
   /** TwitchAuth.sessionKey of the connected session — tells "nothing changed, skip the
@@ -158,12 +160,17 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
     });
     this.chat.connect();
 
+    this.guests = new GuestChannels(this.db!, this.publisher);
+    this.guests.start();
+
     const commandDeps: CommandDeps = {
       broadcasterId: auth.streamerUserId,
       moderatorId,
       api: apiClient,
       chat: this.chat,
       publisher: this.publisher,
+      guests: this.guests,
+      redis: this.publisher,
     };
     subscribeToCommands(this.subscriber, commandDeps);
   }
@@ -172,11 +179,13 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
     this.eventSub?.disconnect();
     this.reconciler?.stop();
     this.chat?.disconnect();
+    this.guests?.stop();
     await this.subscriber?.quit();
     await this.publisher?.quit();
     this.eventSub = null;
     this.reconciler = null;
     this.chat = null;
+    this.guests = null;
     this.subscriber = null;
     this.publisher = null;
     this.connected = false;

@@ -7,6 +7,7 @@
 import {
   COMMANDS_CHANNEL,
   createLogger,
+  GAME_OP_COMMAND,
   type OutboundCommand,
   publishRunReport,
 } from '@streamtool/shared';
@@ -49,6 +50,7 @@ export function subscribeToCommands(
         log.error('failed to report a command failure', { error: err }),
       );
     };
+    if (command.type === GAME_OP_COMMAND) return; // handled by game-console.ts
 
     const owner = byCommandType.get(command.type);
     if (!owner?.instance.handleCommand) {

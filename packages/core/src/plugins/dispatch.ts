@@ -134,6 +134,12 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
     description: 'Any OBS WebSocket request (only the owner can add this step)',
   },
   { type: 'twitch.marker', target: 'twitch', description: 'Set a Twitch stream marker' },
+  {
+    type: 'rcon.command',
+    target: 'integrations',
+    description:
+      'Run a raw command on another game server via RCON (payload.server, payload.command)',
+  },
 ];
 
 function makeDispatchStep(def: DispatchStepDef, publisher: Redis): ActionStep {

@@ -66,6 +66,35 @@ export async function adjustLoyaltyBalance(
   });
 }
 
+/** Takes points only when there are enough: a conditional UPDATE plus its ledger row, like
+ * redeemStoreItem. Returns the new balance, or null (nothing changed). Pass a transaction to make it
+ * part of something bigger. */
+export async function spendLoyaltyPoints(
+  db: Database,
+  platform: string,
+  userId: string,
+  amount: number,
+  reason: string,
+): Promise<number | null> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(loyaltyPoints)
+      .set({ balance: sql`${loyaltyPoints.balance} - ${amount}`, updatedAt: new Date() })
+      .where(
+        and(
+          eq(loyaltyPoints.platform, platform),
+          eq(loyaltyPoints.userId, userId),
+          sql`${loyaltyPoints.balance} >= ${amount}`,
+        ),
+      )
+      .returning({ balance: loyaltyPoints.balance });
+    if (!row) return null;
+    await tx.insert(loyaltyLedger).values({ platform, userId, delta: -amount, reason });
+    recordLoyaltyPointsDelta(platform, reason, -amount);
+    return row.balance;
+  });
+}
+
 export async function getLeaderboard(db: Database, limit = 10) {
   return db.select().from(loyaltyPoints).orderBy(sql`${loyaltyPoints.balance} desc`).limit(limit);
 }

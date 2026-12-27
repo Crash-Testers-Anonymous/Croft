@@ -7,6 +7,8 @@ import { runMigrations } from '@streamtool/db/run-migrations';
 import {
   createLogger,
   flushErrorSink,
+  GAME_OP_RESULTS_CHANNEL,
+  GUEST_EVENTS_STREAM,
   initOtel,
   initPyroscope,
   intEnv,
@@ -22,6 +24,7 @@ import { countChatLine } from './engine/chat-lines.js';
 import { startRunEngine } from './engine/start.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { publishFirstMessage } from './first-message.js';
+import { gameEffects } from './game-effects/service.js';
 import { createHttpApp } from './http.js';
 import { logInboundEvent } from './logging.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
@@ -130,6 +133,30 @@ async function main() {
   // @streamtool/shared's redis-bus.ts for the full reasoning.
   const eventLimiter = new ConcurrencyLimiter(MAX_CONCURRENT_EVENTS);
 
+  // Game effects (docs/GAME-EFFECTS.md): reads the normal events next to the action engine, and is the
+  // only reader of guest streamers' events. start() also carries on what a restart interrupted.
+  const effectsEngine = gameEffects(db, publisher);
+  const guestEventsRedis = createRedisClient();
+  const guestEventsGroup = consumeEventsGroup({
+    redis: guestEventsRedis,
+    stream: GUEST_EVENTS_STREAM,
+    groupName: 'core-guest-consumers',
+    consumerName: EVENTS_CONSUMER_NAME,
+    onEvent: (event) => effectsEngine.onEvent(event),
+    logger: log,
+  });
+  guestEventsGroup.done.catch((err) => {
+    log.error('guest events loop failed unrecoverably', { error: err });
+    process.exit(1);
+  });
+  subscriber.subscribe(GAME_OP_RESULTS_CHANNEL, (err) => {
+    if (err) log.error('failed to subscribe to game operation results', { error: err });
+  });
+  subscriber.on('message', (channel) => {
+    if (channel === GAME_OP_RESULTS_CHANNEL) void effectsEngine.kick();
+  });
+  effectsEngine.start();
+
   async function onInboundEvent(event: StreamEvent): Promise<void> {
     if (event.type === 'chat.command') {
       log.info('received chat.command event', {
@@ -165,6 +192,9 @@ async function main() {
       log.error('failed to publish chat.first_message', { error: err }),
     );
     countChatLine(event);
+    const effects = effectsEngine
+      .onEvent(event)
+      .catch((err) => log.error('game effects failed on an event', { error: err }));
     void logInboundEvent(event, db); // best-effort dashboard log write, not part of the delivery
     // guarantee below — same fire-and-forget treatment it got under the old PUBLISH/SUBSCRIBE path.
     const handled = eventLimiter.run(async () => {
@@ -194,6 +224,7 @@ async function main() {
     // processing (or its error was caught and logged above), instead of acking the instant it was
     // handed off to the limiter's queue.
     await handled;
+    await effects;
   }
 
   const eventsGroup = consumeEventsGroup({
@@ -278,6 +309,9 @@ async function main() {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected
         await eventLimiter.waitIdle();
+        guestEventsGroup.stop();
+        await guestEventsGroup.done.catch(() => {});
+        await effectsEngine.stop();
         // H3: drains whatever's still buffered — sequenced inside THIS hook, not a separate
         // onStop array entry, because registerGracefulShutdown runs every onStop hook
         // concurrently via Promise.all (see shutdown.ts), not in array order. A separate entry
@@ -288,7 +322,7 @@ async function main() {
         await stopWriteBatcher();
       },
     ],
-    redisClients: [publisher, subscriber, eventsConsumerRedis],
+    redisClients: [publisher, subscriber, eventsConsumerRedis, guestEventsRedis],
     pgPool: { end: closeDb },
   });
 }

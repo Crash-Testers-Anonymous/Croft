@@ -10,11 +10,13 @@ import {
   formatDuration,
   type OutboundCommand,
   publishRunReport,
+  runGameOp,
 } from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import type { Redis } from 'ioredis';
 import * as api from './api.js';
 import type { TwitchChatClient } from './chat.js';
+import type { GuestChannels } from './guests.js';
 
 const log = createLogger('twitch');
 
@@ -52,6 +54,9 @@ export interface CommandDeps {
   chat: TwitchChatClient | null;
   /** For run-history failure reports and the clip announcement. */
   publisher?: Pick<Redis, 'publish'>;
+  /** Guest streamers of game effects; absent in tests that do not need them. */
+  guests?: GuestChannels;
+  redis?: Redis;
 }
 
 /** Shared by twitch.followage/twitch.accountage — payload always carries the caller's own
@@ -316,6 +321,26 @@ export async function handleCommand(command: OutboundCommand, deps: CommandDeps)
           ? `${target.label}'s account is ${formatDuration(Date.now() - created.getTime())} old.`
           : `Could not look up ${target.label}'s account.`,
       );
+      return;
+    }
+    // Game effects: fulfil or give back a channel point redemption. Reports back, see game-ops.ts.
+    case 'twitch.redemption.update': {
+      if (!deps.redis) return;
+      await runGameOp(deps.redis, String(payload.opId), 'twitch', () =>
+        api.settleRedemption(
+          apiClient,
+          broadcasterId,
+          String(payload.rewardId),
+          String(payload.redemptionId),
+          payload.status === 'FULFILLED' ? 'FULFILLED' : 'CANCELED',
+        ),
+      );
+      return;
+    }
+    // Only ever into the chat of a guest of the running session.
+    case 'guest.chat.send': {
+      const channel = await deps.guests?.channelFor(Number(payload.guestId));
+      if (channel && chat) await chat.sayIn(channel, String(payload.message ?? '').slice(0, 450));
       return;
     }
     default:
