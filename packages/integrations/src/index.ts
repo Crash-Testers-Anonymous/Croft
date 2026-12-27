@@ -9,6 +9,7 @@ import {
 } from '@streamtool/shared';
 import { Redis } from 'ioredis';
 import { subscribeToCommands } from './commands.js';
+import { serveGameConsoles } from './game-console.js';
 import { createHttpApp } from './http.js';
 import { loadIntegrations, watchForConfigChanges } from './registry.js';
 import { startSocial } from './social/runtime.js';
@@ -46,6 +47,7 @@ async function main() {
 
   const integrations = await loadIntegrations(db, publisher, USER_INTEGRATIONS_DIR);
   subscribeToCommands(subscriber, integrations, publisher);
+  serveGameConsoles(subscriber, publisher, integrations);
   const stopConfigWatch = watchForConfigChanges(db, integrations);
   const stopSocial = startSocial(db, integrations);
 

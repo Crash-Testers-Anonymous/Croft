@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { app } from 'electron';
+import { ALLOWED_KEYS, type KeySettings } from './key-helper.js';
 import type { AppConfig, OverlayWindowConfig } from './types.js';
 
 const DEFAULT_BASE_URL = 'http://localhost:4007';
@@ -19,6 +20,15 @@ function isUsableBaseUrl(value: unknown): value is string {
   } catch {
     return false;
   }
+}
+
+/** Also for a hand-edited file: unknown keys are dropped. */
+export function readKeySettings(raw: Partial<KeySettings> | undefined): KeySettings {
+  return {
+    token: typeof raw?.token === 'string' ? raw.token.trim() : '',
+    windowTitle: typeof raw?.windowTitle === 'string' ? raw.windowTitle.trim() : '',
+    keys: Array.isArray(raw?.keys) ? ALLOWED_KEYS.filter((k) => raw.keys?.includes(k)) : [],
+  };
 }
 
 function configPath(): string {
@@ -43,6 +53,7 @@ export class ConfigStore {
         baseUrl: isUsableBaseUrl(parsed.baseUrl) ? parsed.baseUrl : DEFAULT_BASE_URL,
         token: typeof parsed.token === 'string' ? parsed.token : undefined,
         overlays: Array.isArray(parsed.overlays) ? parsed.overlays : [],
+        keys: readKeySettings(parsed.keys),
       };
       return new ConfigStore(config, path);
     } catch {
@@ -82,6 +93,15 @@ export class ConfigStore {
     }
     this.config.baseUrl = parsed.toString();
     this.config.token = token.trim() || undefined;
+    await this.persist();
+  }
+
+  getKeySettings(): KeySettings {
+    return readKeySettings(this.config.keys);
+  }
+
+  async setKeySettings(keys: Partial<KeySettings>): Promise<void> {
+    this.config.keys = readKeySettings(keys);
     await this.persist();
   }
 

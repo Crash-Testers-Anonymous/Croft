@@ -19,6 +19,8 @@ function renderState(state) {
     tokenInput.value = state.token;
   }
 
+  renderKeyHelper(state.keyHelper);
+
   overlayList.innerHTML = '';
   emptyState.style.display = state.overlays.length === 0 ? 'block' : 'none';
 
@@ -87,6 +89,41 @@ function renderState(state) {
     overlayList.append(li);
   }
 }
+
+const keyToken = document.getElementById('key-token');
+const keyWindow = document.getElementById('key-window');
+const keyList = document.getElementById('key-list');
+const keyStatus = document.getElementById('key-status');
+
+function renderKeyHelper(helper) {
+  if (document.activeElement !== keyToken) keyToken.value = helper.token;
+  if (document.activeElement !== keyWindow) keyWindow.value = helper.windowTitle;
+  if (keyList.querySelectorAll('input').length === 0) {
+    for (const key of helper.allowed) {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = key;
+      box.checked = helper.keys.includes(key);
+      label.append(box, document.createTextNode(key));
+      keyList.append(label);
+    }
+  }
+  setStatus(keyStatus, helper.on ? `On: ${helper.status}` : 'Off', false);
+}
+
+async function setKeyHelper(on) {
+  const keys = [...keyList.querySelectorAll('input:checked')].map((box) => box.value);
+  const settings = { token: keyToken.value, windowTitle: keyWindow.value, keys };
+  try {
+    renderState(await window.streamtool.setKeyHelper(settings, on));
+  } catch (err) {
+    setStatus(keyStatus, String(err.message ?? err).replace(/^.*Error: /, ''), true);
+  }
+}
+
+document.getElementById('key-on').addEventListener('click', () => setKeyHelper(true));
+document.getElementById('key-off').addEventListener('click', () => setKeyHelper(false));
 
 document.getElementById('save-base-url').addEventListener('click', async () => {
   setStatus(baseUrlStatus, 'Saving…', false);

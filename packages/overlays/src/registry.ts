@@ -76,6 +76,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   ],
   'emote-wall': ['chat.message'],
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
+  'game-effects': [], // driven by core's game effects engine (docs/GAME-EFFECTS.md)
   // Kappagen, emote combos and confetti/fireworks/hearts (fx.start pushes from action steps).
   'emote-fx': ['chat.message', 'chat.command'],
   shoutout: [], // one card at a time, pushed by shoutout.ts
@@ -280,6 +281,22 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
           { username: 'TestUser', position: 1 },
           { username: 'AnotherViewer', position: 2 },
         ],
+      },
+    },
+    'game-effects': {
+      type: 'game-effects.update',
+      data: {
+        test: true,
+        enabled: true,
+        paused: false,
+        running: [
+          { id: -1, name: 'Midnight', kind: 'bad', by: 'TestUser', chat: null, seconds: 20 },
+          { id: -2, name: 'Speed', kind: 'good', by: 'AnotherViewer', chat: 'Guest', seconds: 12 },
+        ],
+        next: [{ id: -3, name: 'Spawn mob', kind: 'bad', by: 'ThirdViewer', chat: null }],
+        waiting: 1,
+        recent: [{ id: -4, name: 'Animal friend', kind: 'good', by: 'FourthViewer', chat: null }],
+        totals: [],
       },
     },
     // clips/credits have no meaningful WS test event — both overlays fetch their own state via
@@ -505,6 +522,13 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
     { key: 'debug', type: 'switch', label: 'Show the event log', default: true },
     { key: 'ignore', type: 'list', label: 'Names to ignore', default: [] },
     { key: 'sound', type: 'file', label: 'Banner sound', default: '', accept: 'sound' },
+  ],
+  'game-effects': [
+    { key: 'side', type: 'choice', label: 'Side', default: 'left', options: ['left', 'right'] },
+    { key: 'scale', type: 'number', label: 'Size', default: 1, min: 0.5, max: 3 },
+    { key: 'queue', type: 'switch', label: 'Show what is next', default: true },
+    { key: 'totals', type: 'switch', label: 'Show totals per chat', default: false },
+    { key: 'sound', type: 'switch', label: 'Play a short sound', default: false },
   ],
   // Screen games (STREAM-42/43/44). Game rules are on each game's own page; these are looks only.
   catch: [

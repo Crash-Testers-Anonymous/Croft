@@ -31,6 +31,8 @@ const NAV_PAGES = [
   '/bingo',
   '/raffles',
   '/queue',
+  '/game-effects',
+  '/game-effects/guests',
   '/polls',
   '/raffle-poll-history',
   '/automod',

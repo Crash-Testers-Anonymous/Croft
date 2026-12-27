@@ -58,7 +58,7 @@ describe('action calls', () => {
   it('knows every game step that takes or pays points', () => {
     const free = /^(avatar\.(?!outfit)|catch\.pokedex|game\.cancel|\w+\.start$|moment\.)/;
     const games =
-      /^(avatar|catch|drop|wheel|boss|heist|slots|fishing|word|trivia|emote|pokemon|guess)\./;
+      /^(game\.effect$|(avatar|catch|drop|wheel|boss|heist|slots|fishing|word|trivia|emote|pokemon|guess)\.)/;
     const steps = Object.values(STARTER_COMMANDS).map((c) => c.stepType);
     const missing = steps.filter(
       (s) => games.test(s) && !free.test(s) && !POINT_MOVING_STEPS.has(s),

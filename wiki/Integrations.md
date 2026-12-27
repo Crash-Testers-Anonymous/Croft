@@ -31,6 +31,7 @@ way a platform connector does — see [Architecture](Architecture).
 | `tits` | `url`, `authToken` (if required) | T.I.T.S.'s local WebSocket — ⚠️ **best-effort/unverified**, its API is community-documented, not officially published; confirm the wire protocol against a real running instance before relying on it |
 | `voicemod` | `url` | Voicemod's local WebSocket, command-dispatch only (no inbound events) — ⚠️ exact action/method names weren't captured from a live instance, verify before relying on it |
 | `paypal` | `webhookId`, `clientId`, `clientSecret` | PayPal's IPN/webhook signature verification via their REST API — see `packages/integrations/src/integrations/paypal.ts` |
+| `rcon` | `servers` (`name`, `host`, `port`, `password` each) | Game servers other than Minecraft with a Source RCON console, for game effects and the `rcon.command` step |
 | `minecraft` | `host`, `port` (default `25575`), `password` | RCON command dispatch — enable RCON in your server's `server.properties` (`enable-rcon=true`, set `rcon.password`), then wire any Action step to `minecraft.command` with a raw server command (`whitelist add PlayerName`, `say ...`, `kick ...`) |
 
 > **Kick is not in this list.** It used to be a webhook-only integration

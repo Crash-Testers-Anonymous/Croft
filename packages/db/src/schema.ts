@@ -1716,3 +1716,189 @@ export const discordMirrorLines = pgTable(
   },
   (t) => [index('discord_mirror_lines_unsent_idx').on(t.sentAt, t.id)],
 );
+
+// --- Game effects (STREAM-55, STREAM-56, STREAM-57; docs/GAME-EFFECTS.md) ---
+//
+// guest_channels and the guest columns below are not tenant scoping (see the top of this file): the
+// install still has one owner. A guest is somebody whose chat may join in for one session.
+
+/** Singleton (id 1). Everything is off until the streamer switches it on. */
+export const gameEffectSettings = pgTable('game_effect_settings', {
+  id: serial('id').primaryKey(),
+  enabled: boolean('enabled').default(false).notNull(),
+  paused: boolean('paused').default(false).notNull(),
+  allowOffline: boolean('allow_offline').default(false).notNull(),
+  activeGameId: integer('active_game_id'),
+  /** Who an effect hits when a guest is playing along: 'me' | 'guest' | 'both'. */
+  target: varchar('target', { length: 8 }).default('me').notNull(),
+  maxParallel: integer('max_parallel').default(3).notNull(),
+  maxQueue: integer('max_queue').default(50).notNull(),
+  maxWaitSeconds: integer('max_wait_seconds').default(900).notNull(),
+  /** Loyalty points for money we cannot give back. */
+  pointsPerBit: real('points_per_bit').default(1).notNull(),
+  pointsPerTip: real('points_per_tip').default(100).notNull(),
+  pointsPerSub: integer('points_per_sub').default(500).notNull(),
+  chatReplies: boolean('chat_replies').default(true).notNull(),
+  /** Public address of public-api, for the viewer menu and guest invite links. */
+  publicUrl: text('public_url'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const gameEffectGames = pgTable('game_effect_games', {
+  id: serial('id').primaryKey(),
+  packId: varchar('pack_id', { length: 64 }).notNull(),
+  name: varchar('name', { length: 100 }).notNull(),
+  connector: varchar('connector', { length: 16 }).notNull(), // 'minecraft'|'rcon'|'mod'|'keys'
+  /** For 'rcon': the name of the server in the rcon integration's config. */
+  connectorRef: varchar('connector_ref', { length: 100 }),
+  playerName: varchar('player_name', { length: 64 }),
+  /** SHA-256 of the token a mod or the key press helper connects with. */
+  linkTokenHash: varchar('link_token_hash', { length: 64 }).unique(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const gameEffects = pgTable(
+  'game_effects',
+  {
+    id: serial('id').primaryKey(),
+    gameId: integer('game_id')
+      .references(() => gameEffectGames.id, { onDelete: 'cascade' })
+      .notNull(),
+    key: varchar('key', { length: 32 }).notNull(),
+    name: varchar('name', { length: 60 }).notNull(),
+    description: varchar('description', { length: 200 }).default('').notNull(),
+    kind: varchar('kind', { length: 8 }).default('neutral').notNull(), // 'good'|'bad'|'neutral'
+    enabled: boolean('enabled').default(true).notNull(),
+    // How it can be paid. Null = not with this.
+    pricePoints: integer('price_points'),
+    priceBits: integer('price_bits'),
+    priceTip: real('price_tip'),
+    /** Twitch channel point reward with this title. */
+    rewardTitle: varchar('reward_title', { length: 100 }),
+    /** TikTok gift with this name. */
+    giftName: varchar('gift_name', { length: 100 }),
+    onSub: boolean('on_sub').default(false).notNull(),
+    onGiftSubs: integer('on_gift_subs'),
+    cooldownSeconds: integer('cooldown_seconds').default(0).notNull(),
+    durationSeconds: integer('duration_seconds').default(0).notNull(),
+    /** Per viewer per stream. Null = no limit. */
+    viewerLimit: integer('viewer_limit'),
+    minLevel: varchar('min_level', { length: 16 }).default('everyone').notNull(),
+    guestAllowed: boolean('guest_allowed').default(true).notNull(),
+    /** The streamer's own values for the effect's params. */
+    values: jsonb('values').$type<Record<string, unknown>>().default({}).notNull(),
+    /** Null = the definition comes from the pack in code, so upgrades can fix it. */
+    definition: jsonb('definition').$type<Record<string, unknown>>(),
+  },
+  (t) => [uniqueIndex('game_effects_game_key_idx').on(t.gameId, t.key)],
+);
+
+/** Another streamer whose chat joins in. The row, its sign-in and its requests are deleted when the
+ * session ends, unless `regular`. */
+export const guestChannels = pgTable('guest_channels', {
+  id: serial('id').primaryKey(),
+  login: varchar('login', { length: 50 }).notNull().unique(),
+  displayName: varchar('display_name', { length: 100 }),
+  twitchUserId: varchar('twitch_user_id', { length: 64 }),
+  /** The guest's name in the game, for effects that hit the guest. */
+  playerName: varchar('player_name', { length: 64 }),
+  regular: boolean('regular').default(false).notNull(),
+  active: boolean('active').default(true).notNull(),
+  /** The session is over: the sign-in is revoked and the row goes once nothing of it is running. */
+  removing: boolean('removing').default(false).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  /** True once we were live while this session was on; going offline after that ends it. */
+  seenLive: boolean('seen_live').default(false).notNull(),
+  // Single-use invite; only hashes are stored.
+  inviteHash: varchar('invite_hash', { length: 64 }).unique(),
+  inviteExpiresAt: timestamp('invite_expires_at', { withTimezone: true }),
+  /** The guest's own page, where they can stop sharing. */
+  manageHash: varchar('manage_hash', { length: 64 }).unique(),
+  // Encrypted, like platform_accounts.
+  accessToken: text('access_token'),
+  refreshToken: text('refresh_token'),
+  /** Why the sign-in stopped working, for the dashboard. */
+  signInError: varchar('sign_in_error', { length: 200 }),
+  startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** One row per effect somebody asked for, from paying to undoing. The queue is the rows with status
+ * 'queued'. Everything a restart needs to carry on is in here. */
+export const gameEffectRequests = pgTable(
+  'game_effect_requests',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    effectId: integer('effect_id')
+      .references(() => gameEffects.id, { onDelete: 'cascade' })
+      .notNull(),
+    gameId: integer('game_id').notNull(),
+    effectName: varchar('effect_name', { length: 60 }).notNull(),
+    kind: varchar('kind', { length: 8 }).notNull(),
+    // 'requested'|'paid'|'queued'|'running'|'done'|'failed'|'refunded'
+    status: varchar('status', { length: 16 }).notNull(),
+    // 'points'|'channel_points'|'bits'|'tip'|'gift'|'sub'|'gift_sub'|'free'|'test'
+    method: varchar('method', { length: 16 }).notNull(),
+    /** What was paid with, e.g. a chat message id. Unique, so nothing is paid or run twice. */
+    paymentRef: varchar('payment_ref', { length: 200 }).notNull().unique(),
+    paidAmount: real('paid_amount').default(0).notNull(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    /** Name that is safe to show (checked against the automod word rules). */
+    shownName: varchar('shown_name', { length: 64 }).notNull(),
+    guestId: integer('guest_id').references(() => guestChannels.id, { onDelete: 'cascade' }),
+    /** Where a chat answer has to go (YouTube needs ids from the original event). */
+    replyTo: jsonb('reply_to').$type<Record<string, unknown>>().default({}).notNull(),
+    params: jsonb('params').$type<Record<string, string | number>>().default({}).notNull(),
+    durationSeconds: integer('duration_seconds').default(0).notNull(),
+    /** The group this blocks while it is on. */
+    groupKey: varchar('group_key', { length: 64 }).notNull(),
+    /** What was decided at the start: which effect a random one became, and which players it hits. */
+    plan: jsonb('plan').$type<Record<string, unknown>>(),
+    /** The real operation to undo it, stored before the effect is started. */
+    undo: jsonb('undo').$type<Record<string, unknown>>(),
+    // 'none' | 'stored' (effect may be on) | 'due' | 'done'
+    undoState: varchar('undo_state', { length: 8 }).default('none').notNull(),
+    undoTries: integer('undo_tries').default(0).notNull(),
+    undoAfter: timestamp('undo_after', { withTimezone: true }),
+    // The operation in flight, if any.
+    phase: varchar('phase', { length: 8 }), // 'capture'|'apply'|'undo'
+    opId: varchar('op_id', { length: 64 }),
+    opSentAt: timestamp('op_sent_at', { withTimezone: true }),
+    error: varchar('error', { length: 300 }),
+    refundState: varchar('refund_state', { length: 8 }).default('none').notNull(), // 'none'|'pending'|'sent'|'done'
+    /** 'points' | 'channel_points' | 'points_instead' */
+    refundKind: varchar('refund_kind', { length: 16 }),
+    refundPoints: integer('refund_points'),
+    refundOpId: varchar('refund_op_id', { length: 64 }),
+    refundAt: timestamp('refund_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    queuedAt: timestamp('queued_at', { withTimezone: true }),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    refundedAt: timestamp('refunded_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('game_effect_requests_status_idx').on(t.status),
+    index('game_effect_requests_effect_created_idx').on(t.effectId, t.createdAt),
+    index('game_effect_requests_viewer_idx').on(t.platform, t.userId, t.createdAt),
+  ],
+);
+
+/** Viewers who were banned or timed out: they cannot request effects, also not from the web menu. */
+export const gameEffectBlocks = pgTable(
+  'game_effect_blocks',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    /** Null = until lifted in the dashboard. */
+    until: timestamp('until', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('game_effect_blocks_viewer_idx').on(t.platform, t.userId)],
+);

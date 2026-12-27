@@ -21,6 +21,7 @@ import { registerCommandManageStep } from './builtin/command-manage.js';
 import { registerCounterSteps } from './builtin/counters.js';
 import { registerEffectSteps } from './builtin/effects.js';
 import { registerFlowSteps } from './builtin/flow.js';
+import { registerGameEffectSteps } from './builtin/game-effects.js';
 import { registerGameSteps } from './builtin/games.js';
 import { registerLightSteps } from './builtin/lights.js';
 import { registerLoyaltySteps } from './builtin/loyalty.js';
@@ -63,6 +64,7 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerQueueSteps(deps);
   registerMiscSteps(deps);
   registerFlowSteps(deps);
+  registerGameEffectSteps(deps);
   registerCatchSteps(deps);
   registerScreenBlockSteps(deps);
   registerDropSteps(deps);

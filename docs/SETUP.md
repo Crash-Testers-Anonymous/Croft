@@ -39,6 +39,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [28. Live captions and chat translation](#28-live-captions-and-chat-translation)
 - [29. Room lights (Home Assistant)](#29-room-lights-home-assistant)
 - [30. Now playing](#30-now-playing)
+- [31. Game effects](#31-game-effects)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -183,7 +184,8 @@ them in the Twitch console): `chat:read`, `chat:edit`,
 `channel:manage:vips`, `moderator:manage:shield_mode`,
 `moderator:manage:chat_settings`, `moderator:manage:announcements`,
 `user:read:follows`, `bits:read`, `channel:read:subscriptions`,
-`channel:read:goals`, `channel:read:hype_train`, `moderator:read:chatters`. That's what enables EventSub,
+`channel:read:goals`, `channel:read:hype_train`, `moderator:read:chatters`,
+`channel:moderate`. That's what enables EventSub,
 chat, moderation actions, predictions/polls, and channel point redemptions.
 
 ## 5. Connect YouTube
@@ -285,6 +287,7 @@ config fields right there. Each toggles independently.
 | `tits` | `url`, `authToken` (if required) | T.I.T.S.'s local WebSocket — ⚠️ best-effort/unverified, community-documented API, no officially published spec |
 | `voicemod` | `url` | Voicemod's local WebSocket — command-dispatch only, ⚠️ exact action names unverified against a live instance |
 | `minecraft` | `host`, `port` (default 25575), `password` | RCON command dispatch — run raw server commands (`whitelist add`, `say`, `kick`, ...) from an Action step, e.g. wire a channel-point redemption to whitelist the redeemer |
+| `rcon` | `servers[]` (`name`, `host`, `port`, `password`) | Game servers other than Minecraft with a Source RCON console, for [game effects](#22-game-effects) and the `rcon.command` step |
 | `liveprofessor` | `host`, `port` | Audioström LiveProfessor, outbound OSC — global snapshot/view set/cue recall, selected-plugin bypass. No fixed OSC port; add a matching OSC controller entry in LiveProfessor itself (Options → Hardware Controllers) with the same port |
 | `x32` | `mixers[]` (`name`, `host`, `port`, defaults to 10023) | Behringer/Midas X32 or M32, outbound OSC — channel/main mute/fader, scene/cue/snippet recall. Supports up to two consoles at once, addressed by `name` per Action step (e.g. a front-of-house desk and a separate stream-mix desk) |
 
@@ -1226,6 +1229,65 @@ Add `/overlays/now-playing` to OBS. It is hidden while nothing plays. Sources:
   few seconds.
 - **Spotify**: create your own app at developer.spotify.com, add the redirect
   URI shown on the page, save the client ID and secret, then **Connect Spotify**.
+
+## 31. Game effects
+
+Viewers pay to change the game while you play. Everything is off until you switch it on. How it works
+inside: [GAME-EFFECTS.md](GAME-EFFECTS.md).
+
+**Minecraft (Java Edition server)**
+
+1. In `server.properties`: `enable-rcon=true` and a long `rcon.password`. Do not open the RCON port to
+   the internet; only the `integrations` service has to reach it.
+2. Dashboard → Integrations → Minecraft (RCON): host, port, password, enable.
+3. Dashboard → Game Effects: add Minecraft with your exact Minecraft name, press **Check connection**,
+   then **Try it** on an effect.
+4. Set prices, cooldowns and limits. Switch **Game effects** on.
+5. Dashboard → Commands: switch on `!effect` and `!pausefx`.
+6. Add the overlay `/overlays/game-effects` in OBS.
+
+The viewer menu and the guest invite links are pages of `public-api`. They need an address that can be
+reached from outside; until you have one, viewers use `!effect` in chat and guests join without an invite.
+
+A single-player world has no console. Play on a (local) server, or use a mod with the mod link.
+
+**Other games**
+
+- **Factorio**: start the server with `--rcon-port` and `--rcon-password`, add it under Integrations →
+  Game server (RCON), then add the game. Its effects use Lua commands, which switch achievements off
+  for that save.
+- **Celeste, Stardew Valley** and other single-player games: the key press helper in the
+  [desktop app](../packages/electron-overlay/README.md#key-press-helper).
+- **A game with a mod**: [GAME-MOD-PROTOCOL.md](GAME-MOD-PROTOCOL.md).
+- **Another server console**: add "Another game with a server console" and write your own effects.
+- Online games with anti-cheat are not supported: this could get you banned.
+
+**What viewers pay with** is set per effect: loyalty points, bits, a tip or Super Chat, a channel point
+reward (its exact title; make the reward on the Rewards page, only then can Croft give the points
+back), a TikTok gift, new subs or gift subs. With bits and tips the viewer writes the effect's name at
+the start of the message, or after `!effect`.
+
+When the game does not confirm an effect, points and channel points are given back. Bits, tips and subs
+cannot be given back by Croft; the viewer gets loyalty points instead, at the rate you set, and chat
+says so.
+
+**The viewer menu** is `<public-api address>/effects/menu`. Fill that address in under Game Effects →
+Rules. Signing in there needs the viewer Twitch app of `public-api` (`TWITCH_VIEWER_*`).
+
+**Playing with a guest streamer**
+
+1. Once: in the [Twitch developer console](https://dev.twitch.tv/console/apps), add
+   `<public-api address>/guest/callback` to the redirect URLs of your own Twitch app (the one from step 4).
+2. Game Effects → Guests: add their channel and their name in the game. From now on their chat can use
+   `!effect`, and their bits count.
+3. For their subs and channel points: **Make invite link** and send it to them. It works once and only
+   for their account. For channel points they make a reward with the same title as yours.
+4. Choose whether effects hit you, the guest, or both.
+
+The session ends when the stream has been offline for 10 minutes, when you end it, or when the guest
+stops it on their own page. Then their sign-in is revoked and everything about them is deleted, unless
+you saved them as a regular. Croft cannot give a guest channel's points back; those viewers get loyalty
+points instead.
 
 ## Troubleshooting
 

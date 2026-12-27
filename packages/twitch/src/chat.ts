@@ -133,58 +133,78 @@ export class TwitchChatClient {
 
   // biome-ignore lint/suspicious/noExplicitAny: @twurple/chat's ChatMessage type, kept loose to avoid re-exporting it
   private async handleMessage(user: string, text: string, msg: any): Promise<void> {
-    const source = {
-      userId: msg.userInfo?.userId ?? '',
-      username: user,
-      displayName: msg.userInfo?.displayName ?? user,
-    };
-    const replyCommand = msg.isReply && HIGHLIGHT_REPLY.test(text);
-    const commandText = replyCommand ? text.replace(HIGHLIGHT_REPLY, '') : text;
-    const isCommand = commandText.startsWith(COMMAND_PREFIX);
-    const [commandName, ...args] = isCommand
-      ? commandText.slice(COMMAND_PREFIX.length).split(' ')
-      : [];
-    const parent = replyCommand
-      ? {
-          parentMessageId: msg.parentMessageId,
-          parentMessageText: msg.parentMessageText,
-          parentUserId: msg.parentMessageUserId,
-          parentUserName: msg.parentMessageUserName,
-          parentDisplayName: msg.parentMessageUserDisplayName,
-        }
-      : {};
-    const userLevel = resolveUserLevel(msg.userInfo);
-
-    if (isCommand) {
-      log.info('chat: command received', { command: commandName, username: user });
+    const draft = chatDraft(user, text, msg);
+    if (draft.type === 'chat.command') {
+      log.info('chat: command received', { command: String(draft.data.command), username: user });
     }
-
-    await this.publish({
-      platform: 'twitch',
-      type: isCommand ? 'chat.command' : 'chat.message',
-      source,
-      data: isCommand
-        ? {
-            command: commandName,
-            args,
-            rawText: commandText,
-            bits: msg.bits,
-            emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
-            userLevel,
-            messageId: msg.id,
-            ...parent,
-          }
-        : {
-            text,
-            bits: msg.bits,
-            isCheer: msg.isCheer,
-            emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
-            userLevel,
-            messageId: msg.id,
-          },
-      raw: msg,
-    });
+    await this.publish(draft);
   }
+}
+
+/** In a Shared Chat every message also shows up in the other channels. A copy has its writer's
+ * channel in `source-room-id`, which then differs from `room-id`; in the channel it was written in
+ * the two are equal, and outside a Shared Chat the tag is missing (dev.twitch.tv/docs/chat/irc). */
+function sharedChatOrigin(msg: { tags?: Map<string, string> }): {
+  copiedFromRoom?: string;
+  sourceMessageId?: string;
+} {
+  const from = msg.tags?.get('source-room-id');
+  if (!from || from === msg.tags?.get('room-id')) return {};
+  return { copiedFromRoom: from, sourceMessageId: msg.tags?.get('source-id') };
+}
+
+/** One chat message as an event. Also used for guests' chats. */
+// biome-ignore lint/suspicious/noExplicitAny: same looseness as handleMessage's msg param
+export function chatDraft(user: string, text: string, msg: any): Draft {
+  const source = {
+    userId: msg.userInfo?.userId ?? '',
+    username: user,
+    displayName: msg.userInfo?.displayName ?? user,
+  };
+  const replyCommand = msg.isReply && HIGHLIGHT_REPLY.test(text);
+  const commandText = replyCommand ? text.replace(HIGHLIGHT_REPLY, '') : text;
+  const isCommand = commandText.startsWith(COMMAND_PREFIX);
+  const [commandName, ...args] = isCommand
+    ? commandText.slice(COMMAND_PREFIX.length).split(' ')
+    : [];
+  const parent = replyCommand
+    ? {
+        parentMessageId: msg.parentMessageId,
+        parentMessageText: msg.parentMessageText,
+        parentUserId: msg.parentMessageUserId,
+        parentUserName: msg.parentMessageUserName,
+        parentDisplayName: msg.parentMessageUserDisplayName,
+      }
+    : {};
+  const userLevel = resolveUserLevel(msg.userInfo);
+  const shared = sharedChatOrigin(msg);
+  return {
+    platform: 'twitch',
+    type: isCommand ? 'chat.command' : 'chat.message',
+    source,
+    data: isCommand
+      ? {
+          command: commandName,
+          args,
+          rawText: commandText,
+          bits: msg.bits,
+          emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
+          userLevel,
+          messageId: msg.id,
+          ...parent,
+          ...shared,
+        }
+      : {
+          text,
+          bits: msg.bits,
+          isCheer: msg.isCheer,
+          emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
+          userLevel,
+          messageId: msg.id,
+          ...shared,
+        },
+    raw: msg,
+  };
 }
 
 /** conditions.ts's `userLevel` clause (used by e.g. !alerts/!permit's mod-only trigger) reads

@@ -46,6 +46,9 @@ packages/
   electron-overlay/ # Optional desktop always-on-top overlay windows (not containerized)
 ```
 
+Game effects (viewers change the game while you play) span several of these: see
+[docs/GAME-EFFECTS.md](docs/GAME-EFFECTS.md).
+
 ## Local development
 
 ```bash

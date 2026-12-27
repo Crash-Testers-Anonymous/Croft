@@ -23,6 +23,7 @@ import type { ExecutorDeps } from './executor.js';
 import { registerActionRoutes } from './routes/actions.js';
 import { registerChatFeatureRoutes } from './routes/chat-features.js';
 import { registerCounterRoutes } from './routes/counters.js';
+import { registerGameEffectRoutes } from './routes/game-effects.js';
 import { registerGameRoutes } from './routes/games.js';
 import { registerLoyaltyRoutes } from './routes/loyalty.js';
 import { registerMiscRoutes } from './routes/misc.js';
@@ -85,6 +86,7 @@ export function createHttpApp(deps: ExecutorDeps, twitchTools?: TwitchToolsServi
   registerRafflesAndPollsRoutes(app, deps);
   registerQueueRoutes(app, deps);
   registerRunRoutes(app, deps);
+  registerGameEffectRoutes(app, deps);
   registerScreenGameRoutes(app, deps);
   registerGameRoutes(app, deps);
   if (twitchTools) registerTwitchToolRoutes(app, twitchTools);

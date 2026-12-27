@@ -177,6 +177,20 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     ],
   },
   {
+    name: 'rcon',
+    label: 'Game server (RCON)',
+    hint: 'Game servers other than Minecraft that have a Source RCON console, for Game Effects and the rcon.command step. Not for online games with anti-cheat.',
+    fields: [
+      {
+        key: 'servers',
+        label: 'Servers',
+        type: 'json',
+        placeholder: '[{"name":"factorio","host":"192.168.1.60","port":27015,"password":"..."}]',
+        secretArrayField: 'password',
+      },
+    ],
+  },
+  {
     name: 'osc',
     label: 'OSC',
     hint: 'Bidirectional UDP. Listen address defaults to loopback — widening it accepts unauthenticated OSC from anyone on the network.',
