@@ -30,7 +30,9 @@
     render(state, previous) {
       // The same address serves the puzzle while open and the full picture afterwards.
       const src = `${state.image}?phase=${state.phase}`;
-      if ($('image').getAttribute('src') !== src) $('image').src = src;
+      // A cancelled round has no picture any more.
+      if (state.phase === 'cancelled') $('image').removeAttribute('src');
+      else if ($('image').getAttribute('src') !== src) $('image').src = src;
       finish(state);
       if (state.status === 'open' && !previous) Games.sounds.start();
     },
