@@ -29,6 +29,7 @@ import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } f
 import { getCounterSnapshot } from './counters.js';
 import { getCreditsSnapshot, updateCreditsConfig } from './credits.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
+import { registerGameOverlayRoutes } from './games.js';
 import {
   getActivePokemon,
   getSprite,
@@ -330,6 +331,16 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
   app.get('/overlays/queue/state', async (_req, res) => {
     res.json(await getQueueSnapshot(db));
   });
+
+  // --- Points games (see games.ts) ---
+
+  app.get('/games.js', (_req, res) => {
+    res.sendFile(join(PUBLIC_DIR, 'games.js'));
+  });
+  app.get('/games.css', (_req, res) => {
+    res.sendFile(join(PUBLIC_DIR, 'games.css'));
+  });
+  registerGameOverlayRoutes(app, db);
 
   // --- Pokeball (see pokeball.ts) ---
 

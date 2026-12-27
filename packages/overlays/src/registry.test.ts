@@ -22,6 +22,8 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'catch.spawn',
   'drop.start',
   'avatar.seen',
+  'game.state',
+  'game.play',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {
