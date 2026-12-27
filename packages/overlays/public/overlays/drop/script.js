@@ -3,7 +3,8 @@
  * this animates a path that ends exactly there.
  *   drop.start { kind: 'parachute'|'plinko', user, picture: { url?, word? }, seed, score, best,
  *                start, landing, target | path, slot, multipliers }
- * URL options: ?sound=0, ?best=0 hides today's best, ?scale=<0.5-1.5> sizes the plinko board,
+ * Settings (dashboard Overlays page, URL overrides): sound, best (today's best), scale (0.5-1.5,
+ * the plinko board). URL only:
  * ?channel=<login>&twitchUserId=<id> load that channel's third-party emotes (as chat-box does).
  */
 (() => {
@@ -12,8 +13,9 @@
   var targetEl = document.getElementById('target');
   var board = document.getElementById('board');
   var bestEl = document.getElementById('best');
-  var soundOn = params.get('sound') !== '0';
-  var showBest = params.get('best') !== '0';
+  var soundOn = true;
+  var showBest = true;
+  var lastBest = null;
   var MAX_FALLING = 8;
   var MAX_WAITING = 40; // a chat-wide spam keeps the newest, never an endless backlog
   var FALL_MS = 6000;
@@ -26,8 +28,13 @@
   var plinkoBusy = false;
   var audio = null;
 
-  var scale = Number(params.get('scale'));
-  if (scale >= 0.5 && scale <= 1.5) board.style.setProperty('--scale', String(scale));
+  streamtool.settings((settings) => {
+    soundOn = settings.sound !== false;
+    showBest = settings.best !== false;
+    if (settings.scale >= 0.5 && settings.scale <= 1.5)
+      board.style.setProperty('--scale', String(settings.scale));
+    setBest(lastBest);
+  });
   var emotes = {}; // word -> url, from 7TV / BTTV / FFZ
   window.streamtoolEmotes
     ?.load({ channelLogin: params.get('channel'), twitchUserId: params.get('twitchUserId') })
@@ -89,6 +96,7 @@
   }
 
   function setBest(best) {
+    lastBest = best;
     bestEl.classList.toggle('hidden', !showBest || !best);
     if (best) bestEl.textContent = `Today's best: ${best.user} — ${best.score}`;
   }

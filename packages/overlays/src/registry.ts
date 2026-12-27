@@ -200,4 +200,19 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
     { key: 'ignore', type: 'list', label: 'Names to ignore', default: [] },
     { key: 'sound', type: 'file', label: 'Banner sound', default: '', accept: 'sound' },
   ],
+  // Screen games (STREAM-42/43/44). Game rules are on each game's own page; these are looks only.
+  catch: [
+    { key: 'x', type: 'number', label: 'Position from the left (%)', default: 75, min: 5, max: 95 },
+    { key: 'scale', type: 'number', label: 'Size', default: 1, min: 0.5, max: 2 },
+    { key: 'sound', type: 'switch', label: 'Sounds', default: true },
+  ],
+  drop: [
+    { key: 'scale', type: 'number', label: 'Plinko board size', default: 1, min: 0.5, max: 1.5 },
+    { key: 'best', type: 'switch', label: "Show today's best", default: true },
+    { key: 'sound', type: 'switch', label: 'Sounds', default: true },
+  ],
+  avatars: [
+    { key: 'scale', type: 'number', label: 'Size', default: 1, min: 0.5, max: 2 },
+    { key: 'names', type: 'switch', label: 'Show names', default: true },
+  ],
 };

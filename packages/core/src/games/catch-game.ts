@@ -1,10 +1,10 @@
 /** When a wild Pokemon appears and when it flees. */
 import type { Database, Pokemon } from '@streamtool/db';
-import { createPokeApi, dbPokeCache, type PokeApi, streamSessions } from '@streamtool/db';
+import { createPokeApi, dbPokeCache, type PokeApi } from '@streamtool/db';
 import { createLogger } from '@streamtool/shared';
-import { isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import * as repo from '../repo.js';
+import { isLive } from '../stream-session.js';
 import { pushOverlay } from './screen.js';
 
 const log = createLogger('core').child({ module: 'catch' });
@@ -41,15 +41,6 @@ export async function spawnRandom(
     });
   }
   return spawn;
-}
-
-async function isLive(db: Database): Promise<boolean> {
-  const rows = await db
-    .select({ id: streamSessions.id })
-    .from(streamSessions)
-    .where(isNull(streamSessions.endedAt))
-    .limit(1);
-  return rows.length > 0;
 }
 
 /** One turn of the catch loop. Everything it needs is in Postgres, so a restart changes nothing. */

@@ -45,10 +45,8 @@ import {
   isBuiltinOverlayName,
   isSafeOverlayName,
 } from './registry.js';
-import { registerSettingsRoutes } from './settings-routes.js';
-import { getCatchSnapshot } from './screen-games.js';
-import { getCatchSnapshot, getDropSnapshot } from './screen-games.js';
 import { getAvatarSnapshot, getCatchSnapshot, getDropSnapshot } from './screen-games.js';
+import { registerSettingsRoutes } from './settings-routes.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
