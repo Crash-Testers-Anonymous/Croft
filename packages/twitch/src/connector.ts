@@ -159,6 +159,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
     this.chat.connect();
 
     const commandDeps: CommandDeps = {
+      db: this.db ?? undefined,
       broadcasterId: auth.streamerUserId,
       moderatorId,
       api: apiClient,

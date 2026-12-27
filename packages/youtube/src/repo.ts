@@ -93,3 +93,15 @@ export async function updateActiveBroadcastsInSettings(
       .values({ name: DASHBOARD_SETTINGS_ROW, enabled: true, config: patch });
   }
 }
+
+/** Remembers which broadcast is the vertical (Shorts) one, keeping every other setting. */
+export async function setShortsBroadcastId(db: Database, id: string): Promise<void> {
+  const config = { ...(await getDashboardSettingsRow(db)), youtubeShortsBroadcastId: id };
+  await db
+    .insert(schema.integrations)
+    .values({ name: DASHBOARD_SETTINGS_ROW, enabled: true, config })
+    .onConflictDoUpdate({
+      target: schema.integrations.name,
+      set: { config, updatedAt: new Date() },
+    });
+}

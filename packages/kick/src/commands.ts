@@ -6,7 +6,7 @@
  * through, same as twitch/commands.ts's own `default` case.
  */
 
-import type { Database } from '@streamtool/db';
+import { type Database, finishTitleResult } from '@streamtool/db';
 import { COMMANDS_CHANNEL, createLogger, type OutboundCommand } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import * as api from './api.js';
@@ -18,6 +18,8 @@ export interface CommandDeps {
   db: Database;
   broadcasterUserId: string;
   account: KickAccount;
+  /** The channel owner: only they can change the title (the chat account may be a bot). */
+  streamer?: KickAccount;
 }
 
 export function subscribeToCommands(subscriber: Redis, deps: CommandDeps): void {
@@ -48,6 +50,25 @@ export async function handleCommand(command: OutboundCommand, deps: CommandDeps)
   switch (type) {
     case 'chat.send': {
       await api.sendChatMessage(db, account, broadcasterUserId, String(payload.message ?? ''));
+      return;
+    }
+    case 'stream.update_info': {
+      if (!payload.title) return;
+      const batchId = payload.batchId ? String(payload.batchId) : null;
+      try {
+        await api.updateStreamTitle(db, deps.streamer ?? account, String(payload.title));
+        if (batchId) await finishTitleResult(db, batchId, 'kick', { status: 'ok' });
+      } catch (err) {
+        if (!batchId) throw err;
+        const status = (err as { status?: number }).status;
+        await finishTitleResult(db, batchId, 'kick', {
+          status: 'failed',
+          detail:
+            status === 401 || status === 403
+              ? 'Kick refused. Reconnect Kick on the Platforms page to allow changing the title (channel:write).'
+              : (err as Error).message,
+        });
+      }
       return;
     }
     default:

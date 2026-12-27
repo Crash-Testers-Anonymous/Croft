@@ -7,12 +7,29 @@ import type { Platform } from '@streamtool/shared';
 import { formatDuration } from '@streamtool/shared/format-duration';
 import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo.js';
+import { pushStreamTitle } from '../../stream-title.js';
 import { CONNECTOR_BY_PLATFORM } from '../platform-targets.js';
 import { registerActionStep } from '../registry.js';
 import { type BuiltinStepDeps, commandArgs, manifest, sendChatMessage } from './shared.js';
 
 export function registerStreamInfoSteps(deps: BuiltinStepDeps): void {
   const { db, publisher } = deps;
+
+  // The same title on every connected platform (STREAM-20). Without a title parameter the words
+  // after the chat command are used.
+  registerActionStep(manifest('stream.set_title'), {
+    type: 'stream.set_title',
+    schema: { type: 'object', properties: { title: { type: 'string' } } },
+    async execute(context, params) {
+      const given = typeof params.title === 'string' ? params.title : '';
+      const title = (given || commandArgs(context.event).join(' ')).trim().slice(0, 140);
+      if (!title) return { ok: false, error: 'no title given' };
+      const push = await pushStreamTitle({ db, publisher }, { title });
+      return push
+        ? { ok: true, output: { updated: push.updated } }
+        : { ok: false, error: 'no connected platform to set the title on' };
+    },
+  });
 
   // Purely core-side — stream_sessions is populated by logging.ts's stream.online/offline
   // handling regardless of the chat/event logging opt-in (see its own doc comment), so this

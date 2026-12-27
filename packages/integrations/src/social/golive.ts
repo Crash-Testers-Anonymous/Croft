@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Database, schema } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
-import { desc, eq, isNull } from 'drizzle-orm';
+import { desc, eq, isNull, ne } from 'drizzle-orm';
 import { decryptFields, getIntegrationRow } from '../config.js';
 import { NETWORK_CLIENTS, NETWORKS, type NetworkConfig, type NetworkName } from './networks.js';
 import {
@@ -161,6 +161,7 @@ export async function postVars(db: Database, config: NetworkConfig, now: Date): 
   const [pushed] = await db
     .select()
     .from(schema.streamTitleResults)
+    .where(ne(schema.streamTitleResults.title, ''))
     .orderBy(desc(schema.streamTitleResults.id))
     .limit(1);
   // The newest of what a platform reported and what was last set from Croft.

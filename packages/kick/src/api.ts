@@ -128,3 +128,19 @@ export async function getCurrentUser(
   if (!user) return null;
   return { id: String(user.user_id), username: user.name };
 }
+
+/** Sets the channel's stream title (docs.kick.com/apis/channels: PATCH /channels, scope
+ * channel:write, 204 on success). Not yet tried against a live Kick account. */
+export async function updateStreamTitle(
+  db: Database,
+  account: KickAccount,
+  title: string,
+): Promise<void> {
+  const res = await request(db, account, '/channels', {
+    method: 'PATCH',
+    body: JSON.stringify({ stream_title: title }),
+  });
+  if (!res.ok) {
+    throw new KickApiError(res.status, `kick title update failed: ${await res.text()}`);
+  }
+}
