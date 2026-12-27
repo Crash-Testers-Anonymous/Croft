@@ -30,6 +30,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [19. Random steps, queues and run history](#19-random-steps-queues-and-run-history)
 - [20. OBS actions](#20-obs-actions)
 - [21. Mark the moment](#21-mark-the-moment)
+- [22. Highlight, Q&A, chat badges and screen toys](#22-highlight-qa-chat-badges-and-screen-toys)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -858,6 +859,43 @@ moderators and you can use it (30 second cooldown).
   `discordWebhook` on the step to the name of a configured webhook.
 - Markers and clips are Twitch only, and Twitch accepts them only while you are
   live. A part that cannot run is named in Run History; the others still run.
+
+## 22. Highlight, Q&A, chat badges and screen toys
+
+Everything here is off, closed or unused until you use it. Overlay URLs come from the Overlays page
+(they carry your overlays token); their options are on the same page.
+
+| Command | Who | What it does |
+|---|---|---|
+| `!highlight <viewer>`, or reply to a message with `!highlight` (Twitch) | mod | Shows that message large on `/overlays/highlight` |
+| `!highlight off` | mod | Takes it down |
+| `!ask <question>` | everyone | Adds to the question list while Q&A is open (at most 3 waiting each); silent when closed |
+| `!pixel <column> <row> <colour>` | everyone | Paints one pixel while the canvas is open; silent when closed |
+| `!pixel clear` | mod | Wipes the canvas |
+
+**Highlight and Q&A** (dashboard page of the same name): click a recent message to show it, open or
+close Q&A, and go through the questions one by one. Croft keeps the last 200 chat messages, for two
+hours at most, to make this work. Automod rules apply to what can be shown.
+
+**Moderation.** A deleted message, a timeout, a ban or `/clear` takes the message off the highlight
+overlay and both chat boxes at once, on Twitch and YouTube. TikTok and Kick report no moderation
+events: hide or remove those by hand. Twitch moderation is read from chat itself, so no extra
+permission is needed.
+
+**Chat box looks.** Each chat box has a theme (`classic` is the old look; `?theme=neon` on the URL
+overrides), your own badges (dashboard Chat Badges page; an action can hand one out with
+`badge.grant`) and Twitch pronouns. Pronouns are off by default: when on, the overlays service asks
+`pronouns.alejo.io` about each Twitch chatter and caches the answer for some hours. That needs
+outbound HTTPS from the overlays service; `PRONOUNS_API_URL` points it elsewhere.
+
+**Screen toys** (`/overlays/screen-toys`, full screen): make an action triggered by a reward (or a
+command) with the step `toy.play`, for example `{"toy":"tomatoes","count":20}`. Toys: `tomatoes`,
+`roses`, `bad-connection`, `barrel-roll`, `game-boy` (a handheld camera), `wasted`. All art and
+sound is drawn and synthesised by Croft. With the OBS integration connected, `barrel-roll` also turns
+a source (`sceneName` and `sourceName`) and `game-boy` shows a camera (`sourceName`).
+
+**Pixel canvas** (`/overlays/pixel-canvas`): open it on the Screen Toys page. A channel point reward
+with text input and the step `pixel.paint` paints too. The picture is kept in the database.
 
 ## Troubleshooting
 
