@@ -253,6 +253,112 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
       },
     ],
   },
+  {
+    name: 'bluesky',
+    label: 'Bluesky',
+    hint: 'One post when you go live, however many platforms you stream to. Use an app password, never your account password. The Bluesky app does not show edits, so "update" replaces the post.',
+    helpUrl: 'https://bsky.app/settings/app-passwords',
+    helpLabel: 'Create an app password',
+    fields: [
+      { key: 'identifier', label: 'Handle', type: 'text', placeholder: 'you.bsky.social' },
+      { key: 'appPassword', label: 'App password', type: 'password', secret: true },
+      {
+        key: 'service',
+        label: 'Server (only if you host your own)',
+        type: 'text',
+        placeholder: 'https://bsky.social',
+      },
+      {
+        key: 'template',
+        label: 'Go-live post — {title} {game} {link} {platforms}, \\n for a new line',
+        type: 'text',
+        placeholder: '🔴 Live now: {title}\\nPlaying: {game}\\n{link}',
+      },
+      {
+        key: 'link',
+        label: 'Link to post (blank: the first live platform)',
+        type: 'text',
+        placeholder: 'https://twitch.tv/yourname',
+      },
+      {
+        key: 'delaySeconds',
+        label: 'Wait before posting (seconds)',
+        type: 'number',
+        placeholder: '60',
+      },
+      { key: 'updateOnEnd', label: 'Update the post when the stream ends', type: 'checkbox' },
+      {
+        key: 'endTemplate',
+        label: 'Text after the stream ends',
+        type: 'text',
+        placeholder: 'The stream has ended. Thanks for watching: {title}\\n{link}',
+      },
+      {
+        key: 'deleteOnEnd',
+        label: 'Delete the post when the stream ends (wins over update)',
+        type: 'checkbox',
+      },
+      {
+        key: 'endDelayMinutes',
+        label: 'Minutes offline before the stream counts as ended',
+        type: 'number',
+        placeholder: '10',
+      },
+    ],
+  },
+  {
+    name: 'mastodon',
+    label: 'Mastodon',
+    hint: 'One post when you go live, however many platforms you stream to. In your server: Preferences → Development → New application, scope write:statuses, then copy the access token.',
+    helpUrl: 'https://docs.joinmastodon.org/client/token/',
+    helpLabel: 'About access tokens',
+    fields: [
+      { key: 'instanceUrl', label: 'Server', type: 'text', placeholder: 'https://mastodon.social' },
+      { key: 'accessToken', label: 'Access token', type: 'password', secret: true },
+      {
+        key: 'visibility',
+        label: 'Visibility (public, unlisted, private, direct)',
+        type: 'text',
+        placeholder: 'public',
+      },
+      {
+        key: 'template',
+        label: 'Go-live post — {title} {game} {link} {platforms}, \\n for a new line',
+        type: 'text',
+        placeholder: '🔴 Live now: {title}\\nPlaying: {game}\\n{link}',
+      },
+      {
+        key: 'link',
+        label: 'Link to post (blank: the first live platform)',
+        type: 'text',
+        placeholder: 'https://twitch.tv/yourname',
+      },
+      {
+        key: 'delaySeconds',
+        label: 'Wait before posting (seconds)',
+        type: 'number',
+        placeholder: '60',
+      },
+      { key: 'updateOnEnd', label: 'Update the post when the stream ends', type: 'checkbox' },
+      {
+        key: 'endTemplate',
+        label: 'Text after the stream ends',
+        type: 'text',
+        placeholder: 'The stream has ended. Thanks for watching: {title}\\n{link}',
+      },
+      {
+        key: 'deleteOnEnd',
+        label: 'Delete the post when the stream ends (wins over update)',
+        type: 'checkbox',
+      },
+      {
+        key: 'endDelayMinutes',
+        label: 'Minutes offline before the stream counts as ended',
+        type: 'number',
+        placeholder: '10',
+      },
+    ],
+  },
 ];
 
 export function schemaFor(name: string): IntegrationTypeSchema | undefined {

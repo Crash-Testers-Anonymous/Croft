@@ -134,6 +134,8 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
     description: 'Any OBS WebSocket request (only the owner can add this step)',
   },
   { type: 'twitch.marker', target: 'twitch', description: 'Set a Twitch stream marker' },
+  { type: 'bluesky.post', target: 'integrations', description: 'Post a message to Bluesky' },
+  { type: 'mastodon.post', target: 'integrations', description: 'Post a message to Mastodon' },
 ];
 
 function makeDispatchStep(def: DispatchStepDef, publisher: Redis): ActionStep {

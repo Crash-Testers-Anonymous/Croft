@@ -15,8 +15,11 @@ const YOUTUBE_SOURCE: StreamEventSource = {
   displayName: 'YouTube',
 };
 
-export function streamOnlineEvent(): UnpublishedEvent {
-  return { platform: 'youtube', type: 'stream.online', source: YOUTUBE_SOURCE, data: {} };
+export function streamOnlineEvent(broadcast?: { id: string; title?: string }): UnpublishedEvent {
+  const data = broadcast
+    ? { title: broadcast.title, url: `https://www.youtube.com/watch?v=${broadcast.id}` }
+    : {};
+  return { platform: 'youtube', type: 'stream.online', source: YOUTUBE_SOURCE, data };
 }
 
 export function streamOfflineEvent(): UnpublishedEvent {

@@ -173,7 +173,7 @@ export class YoutubeChatPoller {
     }
     if (!this.live && isNowLive) {
       this.live = true;
-      await this.publish(streamOnlineEvent());
+      await this.publish(streamOnlineEvent(broadcasts[0]));
       changed = true;
     } else if (this.live && !isNowLive) {
       this.live = false;

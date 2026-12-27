@@ -176,7 +176,11 @@ export function channelUpdate(event: EventSubChannelUpdateEvent): Draft {
     platform: 'twitch',
     type: 'stream.category_change',
     source: broadcasterSource(event),
-    data: { categoryId: event.categoryId, categoryName: event.categoryName },
+    data: {
+      categoryId: event.categoryId,
+      categoryName: event.categoryName,
+      ...(event.streamTitle ? { title: event.streamTitle } : {}),
+    },
     raw: event,
   };
 }
