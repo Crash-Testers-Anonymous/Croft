@@ -66,3 +66,50 @@ export async function saveAdSettingsAction(formData: FormData) {
     }),
   );
 }
+
+const PANIC = '/panic';
+
+export async function startPanicAction() {
+  await requireExactRoles([...MODS]);
+  await run(PANIC, () => core.post('/panic'));
+}
+
+export async function undoPanicAction(force: boolean) {
+  await requireExactRoles([...MODS]);
+  await run(PANIC, () => core.post('/panic/undo', { force }));
+}
+
+export async function removeSelectedAction(formData: FormData) {
+  await requireExactRoles([...MODS]);
+  const ids = formData.getAll('account').map(Number);
+  await run(PANIC, () => core.post('/panic/remove', { ids }));
+}
+
+export async function removeAllAction() {
+  await requireExactRoles([...MODS]);
+  await run(PANIC, () => core.post('/panic/remove'));
+}
+
+export async function savePanicSettingsAction(formData: FormData) {
+  await requireRole('editor');
+  const number = (key: string) => Number(formData.get(key));
+  const optional = (key: string) => (formData.get(key) ? number(key) : null);
+  const on = (key: string) => formData.get(key) === 'on';
+  await run(PANIC, () =>
+    core.put('/twitch-tools/settings/panic', {
+      autoFollows: on('autoFollows'),
+      followThreshold: number('followThreshold'),
+      followWindowSeconds: number('followWindowSeconds'),
+      autoMessages: on('autoMessages'),
+      messageThreshold: number('messageThreshold'),
+      messageWindowSeconds: number('messageWindowSeconds'),
+      messageMinLength: number('messageMinLength'),
+      lookbackSeconds: number('lookbackSeconds'),
+      followerOnlyMinutes: optional('followerOnlyMinutes'),
+      slowSeconds: optional('slowSeconds'),
+      emoteOnly: on('emoteOnly'),
+      subscriberOnly: on('subscriberOnly'),
+      chatMessage: String(formData.get('chatMessage') ?? ''),
+    }),
+  );
+}

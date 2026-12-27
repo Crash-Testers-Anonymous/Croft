@@ -20,6 +20,11 @@ export function isAlertsEnabled(): boolean {
   return alertsEnabled;
 }
 
+/** For the panic button, which cannot wait for the next poll. */
+export function setAlertsEnabled(enabled: boolean): void {
+  alertsEnabled = enabled;
+}
+
 export function startAlertsGatePolling(db: Database): NodeJS.Timeout {
   const refresh = async () => {
     try {

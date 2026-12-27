@@ -40,7 +40,9 @@ export function registerTwitchToolRoutes(app: Express, tools: TwitchToolsService
       const feature = String(req.params.feature);
       if (!Object.hasOwn(SETTINGS_SCHEMAS, feature)) throw new ToolError('Unknown feature.');
       const key = feature as keyof typeof SETTINGS_SCHEMAS;
-      return saveSettings(db, key, req.body ?? {});
+      const saved = await saveSettings(db, key, req.body ?? {});
+      tools.forgetSettings();
+      return saved;
     }),
   );
 
@@ -86,5 +88,38 @@ export function registerTwitchToolRoutes(app: Express, tools: TwitchToolsService
       settings: await getSettings(db, 'ads'),
       scope: await tools.hasScope('channel:read:ads'),
     })),
+  );
+
+  // --- Panic button (STREAM-26) ---
+
+  app.get(
+    '/panic',
+    handle(async () => ({
+      ...(await tools.panic.state()),
+      settings: await getSettings(db, 'panic'),
+      scopes: {
+        shield: await tools.hasScope('moderator:manage:shield_mode'),
+        chat: await tools.hasScope('moderator:manage:chat_settings'),
+      },
+    })),
+  );
+  app.post(
+    '/panic',
+    handle(async () => tools.panic.activate('Started from the dashboard')),
+  );
+  app.post(
+    '/panic/undo',
+    handle(async (req) => tools.panic.undo(req.body?.force === true)),
+  );
+  app.post(
+    '/panic/remove',
+    handle(async (req) => {
+      const ids = req.body?.ids;
+      // No list means everyone, so an empty or malformed one must not.
+      if (ids !== undefined && !(Array.isArray(ids) && ids.every(Number.isInteger))) {
+        throw new ToolError('Pick the accounts to remove.');
+      }
+      return tools.panic.remove(ids);
+    }),
   );
 }
