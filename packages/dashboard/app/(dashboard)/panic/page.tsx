@@ -205,6 +205,7 @@ export default async function PanicPage({
                     <label>
                       <input
                         type="checkbox"
+                        style={{ width: 'auto' }}
                         name={name}
                         defaultChecked={Boolean(state.settings[name])}
                       />{' '}

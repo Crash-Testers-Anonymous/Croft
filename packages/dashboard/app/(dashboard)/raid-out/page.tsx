@@ -177,7 +177,7 @@ export default async function RaidOutPage({
               </tbody>
             </table>
           </div>
-          <form id="vote-form" action={startRaidVoteAction}>
+          <form id="vote-form" action={startRaidVoteAction} style={{ marginTop: 12 }}>
             <button type="submit" className="btn primary" disabled={channels.length < 2 || voting}>
               Start chat vote
             </button>

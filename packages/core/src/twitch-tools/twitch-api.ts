@@ -77,7 +77,10 @@ export function httpTwitchTools(
     }
     const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
     if (!res.ok)
-      throw new TwitchError(json?.error ?? `Twitch request failed (${res.status})`, true);
+      throw new TwitchError(
+        json?.error ?? `Twitch request failed (${res.status})`,
+        res.status !== 504,
+      );
     return json as T;
   }
 
