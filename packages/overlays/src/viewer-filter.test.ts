@@ -1,7 +1,7 @@
 import type { Database } from '@streamtool/db';
 import type { StreamEvent } from '@streamtool/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { filterEvent, recordBlock, setFilterState } from './viewer-filter.js';
+import { filterEvent, filterFxData, recordBlock, setFilterState } from './viewer-filter.js';
 
 const word = {
   ruleType: 'word',
@@ -50,5 +50,15 @@ describe('filterEvent', () => {
     expect(filterEvent(event('follow', {}))).toBeNull();
     await recordBlock(db, 'u1', false);
     expect(filterEvent(event('follow', {}))).not.toBeNull();
+  });
+});
+
+describe('filterFxData', () => {
+  beforeEach(() => setFilterState({ rules: [word], blocked: ['bad'] }));
+
+  it('shows nothing for a blocked user or a message automod would catch', () => {
+    expect(filterFxData({ effect: 'kappagen', userId: 'bad' })).toBeNull();
+    expect(filterFxData({ effect: 'kappagen', text: '!kappagen badword' })).toBeNull();
+    expect(filterFxData({ effect: 'confetti', userId: 'ok' })).not.toBeNull();
   });
 });

@@ -143,6 +143,7 @@ export class TwitchChatClient {
             command: commandName,
             args,
             rawText: text,
+            emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
             bits: msg.bits,
             userLevel,
             messageId: msg.id,

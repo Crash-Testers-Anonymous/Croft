@@ -32,7 +32,7 @@ import {
   markSessionStart,
 } from './tip-cup.js';
 import { TTS_PLAYER_OVERLAY, toPlayerItem } from './tts-player.js';
-import { recordBlock, startViewerFilter } from './viewer-filter.js';
+import { filterFxData, recordBlock, startViewerFilter } from './viewer-filter.js';
 import { broadcastStreamEvent, createOverlayWsServer, pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
@@ -59,6 +59,11 @@ function handleOverlayTriggerCommand(database: Database, command: OutboundComman
     typeof data.userId === 'string'
   ) {
     void recordBlock(database, data.userId, type === 'alert.block_user');
+  }
+  if (overlay === 'emote-fx') {
+    const shown = filterFxData(data);
+    if (shown) pushToOverlay(overlay, type, shown);
+    return;
   }
   if (overlay) {
     pushToOverlay(overlay, type, data);

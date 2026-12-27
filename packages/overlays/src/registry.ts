@@ -61,6 +61,8 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   ],
   'emote-wall': ['chat.message'],
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
+  // Kappagen, emote combos and confetti/fireworks/hearts (fx.start pushes from action steps).
+  'emote-fx': ['chat.message', 'chat.command'],
   custom: '*',
 };
 
@@ -144,6 +146,7 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     // Shows off the example overlay's alert-banner handling out of the box, rather than the
     // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
     custom: { type: 'follow', data: {} },
+    'emote-fx': { type: 'fx.start', data: { effect: 'kappagen' } },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -169,6 +172,44 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
     { key: 'bg', type: 'colour', label: 'Card colour', default: '#14141e' },
     { key: 'bgOpacity', type: 'number', label: 'Card opacity %', default: 85, min: 0, max: 100 },
     { key: 'text', type: 'colour', label: 'Text colour', default: '#ffffff' },
+  ],
+  'emote-fx': [
+    { key: 'combo', type: 'switch', label: 'Count emote combos', default: true },
+    {
+      key: 'comboThreshold',
+      type: 'number',
+      label: 'Messages for a combo',
+      default: 5,
+      min: 2,
+      max: 100,
+    },
+    {
+      key: 'comboSeconds',
+      type: 'number',
+      label: 'Seconds a combo stays open',
+      default: 10,
+      min: 2,
+      max: 120,
+    },
+    { key: 'count', type: 'number', label: 'Emotes per kappagen', default: 60, min: 5, max: 150 },
+    { key: 'size', type: 'number', label: 'Emote size (px)', default: 72, min: 24, max: 200 },
+    { key: 'seconds', type: 'number', label: 'Effect seconds', default: 6, min: 2, max: 30 },
+    {
+      key: 'channel',
+      type: 'text',
+      label: 'Twitch channel name',
+      default: '',
+      maxLength: 25,
+      hint: 'For FFZ emotes.',
+    },
+    {
+      key: 'twitchUserId',
+      type: 'text',
+      label: 'Twitch user id',
+      default: '',
+      maxLength: 20,
+      hint: 'For 7TV and BTTV emotes.',
+    },
   ],
   // The example overlay. Every default matches how it looked before it had settings.
   custom: [
