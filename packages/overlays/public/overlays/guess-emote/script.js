@@ -21,6 +21,8 @@
   // While the round is open the server sends a sharper picture as time passes; asking again
   // every two seconds picks that up. Once it is over the same address serves the full emote.
   function picture(state) {
+    // A cancelled round has no picture any more.
+    if (state.phase === 'cancelled') return $('image').removeAttribute('src');
     const step = state.status === 'open' ? Math.ceil(Games.secondsLeft(state.endsAt) / 2) : '';
     const src = `${state.image}?phase=${state.phase}&step=${step}`;
     if ($('image').getAttribute('src') !== src) $('image').src = src;

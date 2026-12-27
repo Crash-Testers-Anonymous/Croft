@@ -232,7 +232,7 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         status: 'open',
         endsAt: null,
         phase: 'playing',
-        image: '/overlays/games/image/0',
+        image: '/overlays/pokeball/sprite/25', // a test has no round to draw from
       },
     },
     'whos-that-pokemon': {
@@ -242,7 +242,7 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         status: 'open',
         endsAt: null,
         phase: 'playing',
-        image: '/overlays/games/image/0',
+        image: '/overlays/pokeball/sprite/25', // a test has no round to draw from
       },
     },
     queue: {
