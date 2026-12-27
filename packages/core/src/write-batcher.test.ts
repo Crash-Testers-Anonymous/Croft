@@ -116,6 +116,46 @@ describe('bufferChatMessage / flushAll', () => {
   });
 });
 
+describe('a flush that fails', () => {
+  const row = (content: string) => ({
+    platform: 'twitch',
+    sessionId: null,
+    userId: 'u1',
+    username: 'a',
+    displayName: null,
+    content,
+  });
+  const contents = (call: unknown[]) => (call[1] as { content: string }[]).map((r) => r.content);
+
+  it('keeps the rows, in order, for the next one while the database is away', async () => {
+    const insert = vi
+      .spyOn(repo, 'insertChatMessages')
+      .mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
+      .mockResolvedValue(undefined);
+    startWriteBatcher(fakeDb);
+    bufferChatMessage(row('one'));
+    await flushAll();
+    bufferChatMessage(row('two'));
+    await flushAll();
+    await flushAll();
+    expect(insert.mock.calls.map(contents)).toEqual([['one'], ['one', 'two']]);
+  });
+
+  it('drops rows the database itself refuses, so they do not hold up the rest', async () => {
+    const refused = Object.assign(new Error('Failed query'), { cause: { code: '22021' } });
+    const insert = vi
+      .spyOn(repo, 'insertChatMessages')
+      .mockRejectedValueOnce(refused)
+      .mockResolvedValue(undefined);
+    startWriteBatcher(fakeDb);
+    bufferChatMessage(row('bad'));
+    await flushAll();
+    bufferChatMessage(row('good'));
+    await flushAll();
+    expect(insert.mock.calls.map(contents)).toEqual([['bad'], ['good']]);
+  });
+});
+
 describe('bufferEventLog / flushAll', () => {
   it('flushAll writes every buffered row in one call, stamping an explicit createdAt per row', async () => {
     const insertSpy = vi.spyOn(repo, 'insertEventLogs').mockResolvedValue(undefined);

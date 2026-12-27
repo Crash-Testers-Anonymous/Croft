@@ -4,7 +4,13 @@
  * twitch service, and runs their one shared timer.
  */
 import { type Database, hasTwitchScope } from '@streamtool/db';
-import { createLogger, type OutboundCommand, type StreamEvent } from '@streamtool/shared';
+import {
+  createLogger,
+  directParts,
+  type EventParts,
+  type OutboundCommand,
+  type StreamEvent,
+} from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { publishCommand, publishEvent } from '../redis.js';
 import { adjustLoyaltyBalance } from '../repo/loyalty.js';
@@ -40,7 +46,7 @@ export interface TwitchToolsService {
   vip: VipService;
   /** Call after saving panic settings. */
   forgetSettings(): void;
-  onEvent(event: StreamEvent): Promise<void>;
+  onEvent(event: StreamEvent, parts?: EventParts): Promise<void>;
   start(): Promise<void>;
   stop(): void;
 }
@@ -106,7 +112,7 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
   });
 
   /** The streamer's channel point reward, matched by its title. */
-  async function onRedeem(event: StreamEvent): Promise<void> {
+  async function onRedeem(event: StreamEvent, begin: () => void): Promise<void> {
     const data = event.data as {
       rewardTitle?: unknown;
       rewardId?: unknown;
@@ -125,6 +131,7 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
           rewardId: String(data.rewardId),
           redemptionId: String(data.redemptionId),
         },
+        begin,
       },
     );
   }
@@ -156,12 +163,20 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
     forgetSettings() {
       cached = undefined;
     },
-    async onEvent(event: StreamEvent): Promise<void> {
-      if (event.type === 'stream.offline' && event.platform === 'twitch') await raid.onOffline();
-      if (event.type === 'ad.begin') await ads.onBegin(event);
-      if (event.type === 'vip.remove') await vip.onRemoved(event.source.userId);
-      if (event.type === 'redeem') await onRedeem(event);
-      await panic.observe(event);
+    async onEvent(event: StreamEvent, parts = directParts()): Promise<void> {
+      if (event.type === 'stream.offline' && event.platform === 'twitch') {
+        await parts.safe('raid-offline', () => raid.onOffline());
+      }
+      if (event.type === 'ad.begin') {
+        await parts.once('ad-break', (begin) => ads.onBegin(event, begin));
+      }
+      if (event.type === 'vip.remove') {
+        await parts.safe('vip-removed', () => vip.onRemoved(event.source.userId));
+      }
+      if (event.type === 'redeem') {
+        await parts.once('vip-redeem', (begin) => onRedeem(event, begin));
+      }
+      await parts.once('panic', (begin) => panic.observe(event, begin));
     },
     /** Picks up whatever a restart interrupted, then keeps time. */
     async start(): Promise<void> {

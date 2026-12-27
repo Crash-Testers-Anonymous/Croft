@@ -17,6 +17,7 @@ export const MAX_QUEUED_PER_QUEUE = 100;
 /** Alerts still waiting after a restart this old are dropped instead of replayed. */
 export const STALE_QUEUED_MS = 10 * 60_000;
 const POLL_MS = 2000;
+const MAX_UNFINISHED = 1000;
 
 export type RunOrigin = 'event' | 'timer' | 'manual' | 'websocket' | 'redeem' | 'action' | 'rerun';
 
@@ -50,6 +51,8 @@ export class RunStore {
   private readonly draining = new Set<string>();
   private execute: ((row: RunRow) => Promise<void>) | null = null;
   private timer: NodeJS.Timeout | null = null;
+  /** Ended runs whose row still says 'running'. */
+  private readonly unfinished = new Map<number, { ok: boolean; steps: TraceEntry[] }>();
 
   constructor(private readonly db: Database) {}
 
@@ -104,8 +107,9 @@ export class RunStore {
     };
   }
 
-  /** Records a run that is starting now. Null when history is off or the write failed. */
-  async begin(run: NewRun): Promise<number | null> {
+  /** Records a run that is starting now. Null when history is off or the write failed; with
+   * `needsDatabase` a failed write is an error, for a caller that rather starts the action later. */
+  async begin(run: NewRun, needsDatabase = false): Promise<number | null> {
     try {
       if ((await this.keepDays()) === 0) return null;
       const [row] = await this.db
@@ -114,12 +118,45 @@ export class RunStore {
         .returning({ id: actionRuns.id });
       return row.id;
     } catch (err) {
+      if (needsDatabase) throw err;
       log.error('failed to record action run', { actionId: run.actionId, error: err });
       return null;
     }
   }
 
+  /** The action was cut off by a crash. Its row, if it got one, is marked by recover(). */
+  async recordInterrupted(run: NewRun): Promise<void> {
+    try {
+      if ((await this.keepDays()) === 0 || (await this.hasRun(run))) return;
+      await this.db.insert(actionRuns).values({
+        ...(await this.values(run)),
+        status: 'interrupted',
+        note: 'cut off before it was recorded; not run again',
+        finishedAt: new Date(),
+      });
+    } catch (err) {
+      log.error('failed to record action run', { actionId: run.actionId, error: err });
+    }
+  }
+
+  /** Whether this action already has a run for this event. */
+  async hasRun(run: Pick<NewRun, 'actionId' | 'event'>): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: actionRuns.id })
+      .from(actionRuns)
+      .where(
+        and(
+          eq(actionRuns.actionId, run.actionId),
+          sql`${actionRuns.event} ->> 'id' = ${run.event.id}`,
+        ),
+      )
+      .limit(1);
+    return !!row;
+  }
+
+  /** A write that fails is repeated by the queue worker's timer. */
   async finish(id: number, ok: boolean, steps: TraceEntry[]): Promise<void> {
+    this.unfinished.delete(id);
     try {
       const [row] = await this.db
         .select({ event: actionRuns.event })
@@ -136,7 +173,8 @@ export class RunStore {
         })
         .where(eq(actionRuns.id, id));
     } catch (err) {
-      log.error('failed to finish action run record', { runId: id, error: err });
+      log.error('failed to finish action run record, will retry', { runId: id, error: err });
+      if (this.unfinished.size < MAX_UNFINISHED) this.unfinished.set(id, { ok, steps });
     }
   }
 
@@ -226,6 +264,14 @@ export class RunStore {
   }
 
   private async kickAll(): Promise<void> {
+    const [first] = this.unfinished;
+    if (first) {
+      await this.finish(first[0], first[1].ok, first[1].steps);
+      // It worked: the database is back, so do the rest.
+      if (!this.unfinished.has(first[0])) {
+        for (const [id, { ok, steps }] of [...this.unfinished]) await this.finish(id, ok, steps);
+      }
+    }
     const rows = await this.db
       .selectDistinct({ queue: actionRuns.queue })
       .from(actionRuns)

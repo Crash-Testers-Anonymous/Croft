@@ -122,7 +122,12 @@ export async function canvasSettings(db: Database): Promise<CanvasSize & { open:
   };
 }
 
-async function onEvent(db: Database, publisher: Redis, event: StreamEvent): Promise<void> {
+async function onEvent(
+  db: Database,
+  publisher: Redis,
+  event: StreamEvent,
+  redelivered: boolean,
+): Promise<void> {
   const removal = chatRemoval(event);
   if (removal) {
     const { highlightHidden } = await repo.applyRemoval(db, removal);
@@ -138,10 +143,18 @@ async function onEvent(db: Database, publisher: Redis, event: StreamEvent): Prom
   };
   const content = cleanChatText(data.text ?? data.message, HIGHLIGHT_TEXT_MAX);
   if (!content) return;
+  const { platform } = event;
+  const { userId } = event.source;
+  const messageId = typeof data.messageId === 'string' ? data.messageId : null;
+  if (redelivered && messageId) {
+    // Stored by the earlier delivery, or removed since.
+    if (await repo.findRecentByMessageId(db, platform, messageId)) return;
+    if (await repo.wasRemoved(db, { platform, messageId, userId }, false)) return;
+  }
   await repo.recordChatMessage(db, {
-    platform: event.platform,
-    messageId: typeof data.messageId === 'string' ? data.messageId : null,
-    userId: event.source.userId,
+    platform,
+    messageId,
+    userId,
     username: event.source.username,
     displayName: event.source.displayName || event.source.username,
     content,
@@ -171,8 +184,7 @@ export function handleChatFeatureEvent(
   db: Database,
   publisher: Redis,
   event: StreamEvent,
+  redelivered = false,
 ): Promise<void> {
-  return inChatOrder(() => onEvent(db, publisher, event)).catch((error) =>
-    log.error('chat feature event failed', { eventId: event.id, error }),
-  );
+  return inChatOrder(() => onEvent(db, publisher, event, redelivered));
 }

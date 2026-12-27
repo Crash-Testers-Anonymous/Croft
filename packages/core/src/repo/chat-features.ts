@@ -15,9 +15,10 @@ import {
   pixelCanvas,
   qnaQuestions,
 } from '@streamtool/db';
-import type { CanvasSize, ChatRemoval, Pixel } from '@streamtool/shared';
+import { type CanvasSize, type ChatRemoval, createLogger, type Pixel } from '@streamtool/shared';
 import { and, asc, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
 
+const log = createLogger('core').child({ module: 'chat-features' });
 export const RECENT_MAX = 200;
 export const RECENT_MAX_AGE_MS = 2 * 60 * 60_000;
 export const QUESTIONS_MAX = 100;
@@ -63,7 +64,9 @@ export async function recordChatMessage(
   const [row] = await db.insert(chatRecent).values(line).returning({ id: chatRecent.id });
   await db
     .delete(chatRecent)
-    .where(or(lt(chatRecent.id, row.id - RECENT_MAX + 1), lt(chatRecent.createdAt, oldest())));
+    .where(or(lt(chatRecent.id, row.id - RECENT_MAX + 1), lt(chatRecent.createdAt, oldest())))
+    // The message is stored; the next one cleans up.
+    .catch((error) => log.error('chat clean-up failed', { error }));
 }
 
 export async function listRecent(db: Database, limit = 50): Promise<RecentMessage[]> {

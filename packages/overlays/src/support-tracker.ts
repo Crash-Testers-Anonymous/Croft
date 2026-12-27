@@ -14,6 +14,7 @@ import {
   updateSubathon,
 } from '@streamtool/db';
 import {
+  type ConsumeEventsGroupOptions,
   consumeEventsGroup,
   createLogger,
   createRedisClient,
@@ -120,7 +121,9 @@ export async function handleSupportEvent(db: Database, event: StreamEvent): Prom
   supportersChanged();
   const { subathon, support } = tracked;
   if (subathon && subathon.addedMs !== 0) {
-    const blocked = isBlockedName(await blockedWords(db), tracked.name, event.source.username);
+    // It is counted, so a redelivery would not come here again: rather no name than no update.
+    const words = await blockedWords(db).catch(() => null);
+    const blocked = !words || isBlockedName(words, tracked.name, event.source.username);
     pushToOverlay('subathon', 'subathon.update', {
       ...subathonSnapshot(subathon.clock),
       added: {
@@ -135,7 +138,7 @@ export async function handleSupportEvent(db: Database, event: StreamEvent): Prom
 
 const PRUNE_INTERVAL_MS = 86_400_000;
 
-export function startSupportTracker(db: Database) {
+export function startSupportTracker(db: Database, reader: Partial<ConsumeEventsGroupOptions> = {}) {
   const prune = () =>
     pruneSupport(db).catch((err) => log.error('support clean-up failed', { error: err }));
   void prune();
@@ -149,6 +152,7 @@ export function startSupportTracker(db: Database) {
     logger: log,
     dedupTtlSeconds: 0, // support_events is the dedup
     maxDeliveries: 100, // rides out a Postgres outage of about 50 minutes
+    ...reader,
   });
   group.done.catch((err) => {
     log.error('support consumer group loop failed unrecoverably', { error: err });

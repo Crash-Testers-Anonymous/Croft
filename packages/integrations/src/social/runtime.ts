@@ -4,10 +4,10 @@
  */
 import type { Database } from '@streamtool/db';
 import {
+  type ConsumeEventsGroupOptions,
   consumeEventsGroup,
   createLogger,
   createRedisClient,
-  EVENTS_DEDUP_KEY_PREFIX,
   resolveEventsConsumerName,
   type StreamEvent,
 } from '@streamtool/shared';
@@ -31,24 +31,6 @@ export function serial() {
   };
 }
 
-/**
- * A failure leaves the event unacknowledged, so the group delivers it again. The consumer has
- * already marked it as seen, and would skip the redelivery, so that mark is taken back first.
- */
-export async function retryable(
-  redis: { del(key: string): Promise<unknown> },
-  groupName: string,
-  event: StreamEvent,
-  fn: () => Promise<void>,
-): Promise<void> {
-  try {
-    await fn();
-  } catch (err) {
-    await redis.del(`${EVENTS_DEDUP_KEY_PREFIX}${groupName}:${event.id}`);
-    throw err;
-  }
-}
-
 /** Repeats `fn`, never overlapping itself. Returns a stop function. */
 function every(ms: number, name: string, fn: () => Promise<void>): () => void {
   let timer: NodeJS.Timeout;
@@ -67,24 +49,27 @@ function every(ms: number, name: string, fn: () => Promise<void>): () => void {
   };
 }
 
-export function startSocial(db: Database, integrations: LoadedIntegration[]): () => Promise<void> {
+export function startSocial(
+  db: Database,
+  integrations: LoadedIntegration[],
+  reader: Partial<ConsumeEventsGroupOptions> = {},
+): () => Promise<void> {
   const redis = createRedisClient();
   const golive = serial();
   const queue = serial();
   const mirror = createMirror(db, () => integrations.find((i) => i.name === 'discord'));
 
-  const groupName = process.env.INTEGRATIONS_EVENTS_CONSUMER_GROUP ?? 'integrations-consumers';
   const group = consumeEventsGroup({
     redis,
-    groupName,
+    groupName: process.env.INTEGRATIONS_EVENTS_CONSUMER_GROUP ?? 'integrations-consumers',
     consumerName: resolveEventsConsumerName('INTEGRATIONS_CONSUMER_NAME'),
     logger: log,
-    onEvent: async (event: StreamEvent) => {
-      await queue(() => mirror.add(event)).catch((err) =>
-        log.error('discord mirror failed to queue', { eventId: event.id, error: err }),
-      );
-      await retryable(redis, groupName, event, () => golive(() => handleStreamEvent(db, event)));
+    // Both are safe to repeat: docs/redis-streams-migration.md section 4.
+    onEvent: async (event: StreamEvent, parts) => {
+      await parts.safe('mirror', () => queue(() => mirror.add(event)));
+      await parts.safe('go-live', () => golive(() => handleStreamEvent(db, event)));
     },
+    ...reader,
   });
   group.done.catch((err) => log.error('events consumer stopped', { error: err }));
 

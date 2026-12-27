@@ -68,7 +68,8 @@ export class AdService {
     };
   }
 
-  async onBegin(event: StreamEvent): Promise<void> {
+  /** `begin`: from here on this must not run again (docs/redis-streams-migration.md section 4). */
+  async onBegin(event: StreamEvent, begin = () => {}): Promise<void> {
     const data = event.data as {
       durationSeconds?: unknown;
       startedAt?: unknown;
@@ -87,6 +88,7 @@ export class AdService {
       durationSeconds: seconds,
       automatic: data.isAutomatic === true,
     });
+    begin();
     this.nextAdAt = null;
     this.polledAt = Number.NEGATIVE_INFINITY;
     const settings = await this.deps.settings();

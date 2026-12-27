@@ -1,5 +1,5 @@
 import type { StreamEvent } from '@streamtool/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AdBreak, AdService, type AdStore } from './ads.js';
 import { adSettingsSchema } from './settings.js';
 import { fakeTwitch } from './test-fakes.js';
@@ -159,5 +159,19 @@ describe('AdService', () => {
     twitch.adSchedule.mockResolvedValue(at(clock + 40_000));
     await make().tick();
     expect(published).toEqual(['ad.warning', 'ad.warning']);
+  });
+
+  it('begins only once the break is stored: before that a second try is safe', async () => {
+    const began = vi.fn();
+    const insert = memory.store.insert;
+    memory.store.insert = async () => {
+      throw new Error('database away');
+    };
+    await expect(make().onBegin(begin(START, 60), began)).rejects.toThrow('database away');
+    expect(began).not.toHaveBeenCalled();
+
+    memory.store.insert = insert;
+    await make().onBegin(begin(START, 60), began);
+    expect(began).toHaveBeenCalledTimes(1);
   });
 });

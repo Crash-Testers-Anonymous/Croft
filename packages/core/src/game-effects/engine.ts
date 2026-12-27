@@ -64,8 +64,8 @@ const LEVEL_TTL_SECONDS = 12 * 60 * 60;
 /** Chat platforms, where a loyalty account belongs to a viewer who can use it. */
 const CHAT_PLATFORMS = ['twitch', 'youtube', 'tiktok', 'kick'];
 const RECENT_MS = 15_000;
-/** Events that failed on the database, to try again. A stream redelivery cannot do that: the reader
- * skips an event it has seen before, and the other handlers already ran. */
+/** Events that failed on the database, to try again with the next ticks: sooner and for longer than the
+ * stream reader would. Only when this list cannot be written either, the reader delivers it again. */
 export const RETRY_KEY = 'streamtool:game-effects:retry';
 const MAX_RETRIES = 1000;
 // Answers in a guest's chat. The bot is a visitor there.

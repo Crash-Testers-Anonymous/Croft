@@ -52,6 +52,9 @@ export function createDb(connectionString = process.env.DATABASE_URL) {
     pool.on('error', (err) => {
       log.error('pool error on idle client', { error: err.message });
     });
+    // The pool listens only while a client is idle. One that loses its connection inside a transaction
+    // would end the process; its query, or the next one, fails anyway and says so.
+    pool.on('connect', (client) => client.on('error', () => {}));
   }
   return drizzle(pool, { schema });
 }
