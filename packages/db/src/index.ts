@@ -8,3 +8,4 @@ export * from './title-results.js';
 export * from './twitch-scopes.js';
 export * from './viewer-features.js';
 export * from './viewer-presence.js';
+export * from './wait-for-schema.js';
