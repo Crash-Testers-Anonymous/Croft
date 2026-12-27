@@ -27,6 +27,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [16. Game queue](#16-game-queue)
 - [17. Chat overlay: platform badges, third-party emotes, horizontal layout](#17-chat-overlay-platform-badges-third-party-emotes-horizontal-layout)
 - [18. Watch-time loyalty accrual](#18-watch-time-loyalty-accrual)
+- [19. Points games and the prize wheel](#19-points-games-and-the-prize-wheel)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -781,6 +782,50 @@ connector begins reporting real viewer join/leave activity for it, and is
 best-effort even then. Setting YouTube's own rate has no effect until that
 changes — it's not a bug, it's the actual state of YouTube's public API
 surface.
+
+## 19. Points games and the prize wheel
+
+Chat games that use the loyalty points you already have. Points are play money
+with no cash value. **Every game is off** until you switch it on under
+**Points Games** in the dashboard; switching it on also enables its chat
+commands. Who may use each command is changed on the Commands/Actions pages
+like any other. The server decides every result and the overlay only shows it.
+
+| Game | Overlay (`/overlays/...`) | Chat commands |
+|---|---|---|
+| Prize wheel | `wheel` | `!spin [wheel name]` (mods) |
+| Boss fight | `boss` | `!boss [name]` (mods), `!attack` |
+| Heist | `heist` | `!heist <points>` |
+| Slots | `slots` | `!slots <points>` |
+| Fishing | `fishing` | `!fish` |
+| Five-letter word | `word-game` | `!wordgame` (mods), `!guess <word>` |
+| Trivia | `trivia` | `!trivia` (mods), `!guess <letter>` |
+| Guess the emote | `guess-emote` | `!emotegame` (mods), `!guess <name>` |
+| Who's that Pokémon | `whos-that-pokemon` | `!whosthat` (mods), `!guess <name>` |
+
+- **Limits**: each game has its own bet limits, per-viewer cooldown and plays
+  per hour. A boss that escapes, a heist without enough crew, or a game you
+  stop refunds what was paid in.
+- **Only one guessing game** runs at a time (they share `!guess`).
+- **Prize wheel**: make wheels under **Prize Wheel**, with weights, colours and
+  an action per entry (or for any result), or spin the entrants of the open
+  raffle (`!enter`). Spin it with `!spin`, the dashboard, a Rewards Store item
+  linked to an action with the `wheel.spin` step, or a Twitch channel-point
+  reward (the wheel page creates the trigger). Spins wait their turn.
+- **Overlays**: add each as a 1920×1080 browser source. Sounds, volume and how
+  long a result stays up are set on the Overlays page. Browsers may block
+  sound until the source is interacted with; OBS plays it.
+- **Platforms**: chat replies go to Twitch, YouTube and Kick. TikTok cannot be
+  sent chat, so its viewers only see results on screen. Channel-point rewards
+  are Twitch only.
+- **Names on screen**: a name or guess caught by your auto-moderation word
+  rules is not shown (the name becomes "A viewer"), and recently banned or
+  timed-out viewers are left out of a raffle wheel.
+- **Where the material comes from**: trivia questions from the
+  [Open Trivia Database](https://opentdb.com) (CC BY-SA 4.0); the word list is
+  [ENABLE](https://sources.debian.org/src/scowl/6-2/r/enable/README) (public
+  domain); Pokémon from [PokeAPI](https://pokeapi.co); emotes from your own
+  list, or 7TV and BetterTTV. No artwork from any of these is stored in Croft.
 
 ## Troubleshooting
 

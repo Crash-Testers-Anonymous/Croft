@@ -1,0 +1,35 @@
+#root {
+  width: 900px;
+}
+
+h1 {
+  color: var(--text);
+  font-size: 34px;
+}
+
+#options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.option {
+  padding: 14px 18px;
+  border: 3px solid var(--purple);
+  border-radius: 14px;
+  font-size: 28px;
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.option.right {
+  background: var(--green);
+  border-color: var(--green);
+  color: #0b2404;
+}
+
+.credit {
+  font-size: 14px;
+  opacity: 0.7;
+}
