@@ -157,6 +157,23 @@ export async function getTopClips(
   }));
 }
 
+/** What the shoutout card shows: picture, last category and one of their clips at random. */
+export async function getShoutoutInfo(api: ApiClient, login: string) {
+  const user = await api.users.getUserByName(login);
+  if (!user) return null;
+  const [channel, clips] = await Promise.all([
+    api.channels.getChannelInfoById(user.id),
+    api.clips.getClipsForBroadcaster(user.id, { limit: 20 }),
+  ]);
+  const clip = clips.data[Math.floor(Math.random() * clips.data.length)];
+  return {
+    displayName: user.displayName,
+    avatarUrl: user.profilePictureUrl,
+    game: channel?.gameName ?? '',
+    clip: clip ? { embedUrl: clip.embedUrl, title: clip.title, seconds: clip.duration } : null,
+  };
+}
+
 // --- Predictions / Polls (broadcaster-scoped) ---
 
 export async function createPrediction(

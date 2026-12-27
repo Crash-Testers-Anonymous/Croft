@@ -48,3 +48,29 @@ export async function fetchTwitchTopClips(limit: number): Promise<TwitchTopClip[
     return [];
   }
 }
+
+export interface ShoutoutInfo {
+  displayName: string;
+  avatarUrl: string;
+  game: string;
+  clip: { embedUrl: string; title: string; seconds: number } | null;
+}
+
+/** null when Twitch is not connected or the channel does not exist: the card shows the name. */
+export async function fetchShoutoutInfo(login: string): Promise<ShoutoutInfo | null> {
+  if (!/^[A-Za-z0-9_]{1,25}$/.test(login)) return null;
+  try {
+    const res = await fetch(`${TWITCH_URL}/shoutout/${login}`, {
+      headers: SERVICE_TOKEN ? { authorization: `Bearer ${SERVICE_TOKEN}` } : {},
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      log.warn('shoutout lookup returned non-OK status', { status: res.status });
+      return null;
+    }
+    return (await res.json()) as ShoutoutInfo;
+  } catch (err) {
+    log.warn('shoutout lookup failed', { error: err });
+    return null;
+  }
+}

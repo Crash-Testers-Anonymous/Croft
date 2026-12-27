@@ -42,3 +42,10 @@ export async function testEffect(effect: string) {
     data: { effect },
   });
 }
+
+export async function shoutOutNow(formData: FormData) {
+  await requireRole('editor');
+  return overlaysApi.post<{ queued: boolean; open: boolean }>('/overlays/shoutout/queue', {
+    login: String(formData.get('login') ?? ''),
+  });
+}
