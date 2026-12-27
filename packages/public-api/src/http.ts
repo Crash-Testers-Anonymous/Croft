@@ -138,7 +138,7 @@ export function createHttpApp(): Express {
   // text only (no markdown/rich-text editor exists for them — see packages/db/src/schema.ts),
   // so there's nothing to escape/sanitize here beyond what core already stores.
   // /chat-commands is the same list for an address shared with the dashboard, whose Commands page
-  // is /commands.
+  // is /commands. core leaves out what a viewer cannot use (publicCommands in core's commands.ts).
   app.get(
     ['/commands', '/chat-commands'],
     asyncHandler(async (_req, res) => {

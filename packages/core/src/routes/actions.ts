@@ -10,7 +10,7 @@ import { actionSteps, actions, scheduledTriggers, triggers } from '@streamtool/d
 import { asyncHandler, type StreamEvent } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { Express } from 'express';
-import { listCommands } from '../commands.js';
+import { listCommands, publicCommands } from '../commands.js';
 import { findDangerousRegexPatterns } from '../conditions.js';
 import { type ExecutorDeps, runActionById } from '../executor.js';
 import { publishActionsChanged } from '../redis.js';
@@ -209,6 +209,14 @@ export function registerActionRoutes(app: Express, deps: ExecutorDeps): void {
     '/commands',
     asyncHandler(async (_req, res) => {
       res.json(await listCommands(deps.db));
+    }),
+  );
+
+  // public-api's list: only what a viewer can use, without internals.
+  app.get(
+    '/commands/public',
+    asyncHandler(async (_req, res) => {
+      res.json(await publicCommands(deps.db));
     }),
   );
 

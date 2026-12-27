@@ -83,7 +83,6 @@ are the part that matters:
       const commands = await res.json();
       const list = document.getElementById('commands-list');
       list.innerHTML = commands
-        .filter((c) => c.enabled && c.command) // skip disabled / regex-only entries with no literal command
         .map((c) => `<li><code>!${c.command}</code> — ${c.description ?? c.actionName}</li>`)
         .join('');
     }
@@ -108,12 +107,11 @@ are the part that matters:
 ## Notes
 
 - **`/commands` is not the redemption store.** It's derived from `core`'s
-  action triggers — any action whose condition includes a `chat.command`
-  event-type clause, optionally with a literal keyword or a regex. A
-  command entry with `isRegex: true` or `isComplex: true` may have
-  `command: null` (no single literal keyword to show) — the filter above
-  skips those rather than rendering `!null`; decide for your own UI whether
-  you want to show `rawPatterns` instead for that case.
+  action triggers and holds only what a viewer can use: switched on, one
+  literal name, and not for moderators or the broadcaster. A command with a
+  condition that makes this unclear (an OR, a variable, a regex) is left out,
+  so every entry has a `command`. `userLevel` (`follower`, `subscriber`,
+  `vip`) says who may use it; `null` is everyone.
 - **Caching**: `/leaderboard`, `/store`, `/songqueue`, and `/commands` are
   served from an in-memory cache on `public-api` (`PUBLIC_API_CACHE_TTL_MS`,
   default 20s) — don't expect sub-second freshness, and don't poll faster
