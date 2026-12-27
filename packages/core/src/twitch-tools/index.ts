@@ -82,14 +82,19 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
     canWarn: async () => (await isLive(db, 'twitch')) && (await hasScope('channel:read:ads')),
   });
 
-  let cached: { value: PanicSettings; at: number } | undefined;
+  let cached: { value: Promise<PanicSettings>; at: number } | undefined;
   const panic = new PanicService({
     store: pgPanicStore(db),
     window: redisWindowStore(publisher),
     known: pgKnownStore(db),
-    async settings() {
+    settings() {
       if (!cached || Date.now() - cached.at > SETTINGS_CACHE_MS) {
-        cached = { value: await getSettings(db, 'panic'), at: Date.now() };
+        // The promise is kept, so the lines that come in meanwhile do not all ask as well.
+        const read = { value: getSettings(db, 'panic'), at: Date.now() };
+        cached = read;
+        read.value.catch(() => {
+          if (cached === read) cached = undefined;
+        });
       }
       return cached.value;
     },
