@@ -19,6 +19,29 @@ beforeEach(() => {
 });
 
 describe('StreamReconciler', () => {
+  it('refreshes the live session on a check that finds the channel live, not otherwise', async () => {
+    for (const [stream, calls] of [
+      [{ id: 'stream-1' }, 1],
+      [null, 0],
+    ] as const) {
+      const heartbeat = vi.fn(async () => {});
+      const reconciler = new StreamReconciler(
+        fakeApi(stream),
+        {} as Redis,
+        'broadcaster-1',
+        'zoe',
+        1_000_000,
+        heartbeat,
+      );
+      vi.clearAllMocks();
+      reconciler.start();
+      await vi.waitFor(() => expect(redisModule.publishEvent).toHaveBeenCalledTimes(1));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(heartbeat).toHaveBeenCalledTimes(calls);
+      reconciler.stop();
+    }
+  });
+
   it('publishes stream.online on the first check when the channel is already live', async () => {
     const api = fakeApi({ id: 'stream-1' });
     const reconciler = new StreamReconciler(api, {} as Redis, 'broadcaster-1', 'zoe', 1_000_000);

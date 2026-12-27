@@ -65,7 +65,8 @@ export default async function RaidOutPage({
   const raid = state?.raid;
   const voting = raid?.status === 'voting';
   const counting =
-    raid?.status === 'started' && Date.now() - new Date(raid.updatedAt).getTime() < 120_000;
+    raid?.status === 'starting' ||
+    (raid?.status === 'started' && Date.now() - new Date(raid.updatedAt).getTime() < 120_000);
   const missing = state
     ? [
         ...(state.scopes.follows ? [] : ['user:read:follows']),
@@ -83,9 +84,10 @@ export default async function RaidOutPage({
       </div>
       <div className="page">
         <p className="page-intro">
-          Pick a live channel you follow, or let chat vote with <code>!pick</code>. Croft starts the
-          raid and posts your raid message for viewers to copy. Raids are a Twitch feature; the vote
-          also takes YouTube and Kick chat. TikTok chat cannot be posted to.
+          Pick a live channel you follow, or let chat vote with <code>!pick</code> (switch it on
+          under Actions). Croft starts the raid and posts your raid message for viewers to copy.
+          Raids are a Twitch feature; the vote also takes YouTube and Kick chat. TikTok chat cannot
+          be posted to.
         </p>
         <TwitchToolNotices problem={problem} unreachable={unreachable} missing={missing} />
         {voting || counting ? <AutoRefresh seconds={3} /> : null}

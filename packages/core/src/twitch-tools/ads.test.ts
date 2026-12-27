@@ -95,7 +95,6 @@ describe('AdService', () => {
     await service.tick();
     expect(said).toEqual([]);
     expect(published).toEqual(['ad.end']);
-    expect(twitch.adSchedule).not.toHaveBeenCalled();
   });
 
   it('ends a break that finished long ago without telling chat', async () => {
@@ -136,5 +135,29 @@ describe('AdService', () => {
     const service = make();
     await service.tick();
     expect((await service.state()).scheduleError).toBe('missing scope');
+  });
+
+  it('publishes ad.warning with chat messages off, and says nothing', async () => {
+    enabled = false;
+    twitch.adSchedule.mockResolvedValue({
+      nextAdAt: new Date(START + 50_000).toISOString(),
+      durationSeconds: 60,
+    });
+    await make().tick();
+    expect(published).toEqual(['ad.warning']);
+    expect(said).toEqual([]);
+  });
+
+  it('treats a scheduled time that moved by seconds as the same ad', async () => {
+    const at = (ms: number) => ({ nextAdAt: new Date(ms).toISOString(), durationSeconds: 60 });
+    twitch.adSchedule.mockResolvedValueOnce(at(START + 50_000));
+    await make().tick();
+    twitch.adSchedule.mockResolvedValue(at(START + 58_000));
+    await make().tick();
+    expect(published).toEqual(['ad.warning']);
+    clock += 30 * 60_000;
+    twitch.adSchedule.mockResolvedValue(at(clock + 40_000));
+    await make().tick();
+    expect(published).toEqual(['ad.warning', 'ad.warning']);
   });
 });

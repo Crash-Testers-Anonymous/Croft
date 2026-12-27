@@ -26,6 +26,7 @@ import { registerLoyaltyRoutes } from './routes/loyalty.js';
 import { registerMiscRoutes } from './routes/misc.js';
 import { registerQueueRoutes } from './routes/queue.js';
 import { registerRafflesAndPollsRoutes } from './routes/raffles-polls.js';
+import { registerRunRoutes } from './routes/runs.js';
 import { registerSongQueueRoutes } from './routes/songqueue.js';
 import { registerStreamRoutes } from './routes/stream.js';
 import { registerTwitchToolRoutes } from './routes/twitch-tools.js';
@@ -80,6 +81,7 @@ export function createHttpApp(deps: ExecutorDeps, twitchTools?: TwitchToolsServi
   registerSongQueueRoutes(app, deps);
   registerRafflesAndPollsRoutes(app, deps);
   registerQueueRoutes(app, deps);
+  registerRunRoutes(app, deps);
   if (twitchTools) registerTwitchToolRoutes(app, twitchTools);
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled

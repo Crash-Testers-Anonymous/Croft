@@ -3,7 +3,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { TwitchToolNotices } from '@/components/TwitchToolNotices';
 import { core } from '@/lib/core';
 import {
-  removeAllAction,
+  liftRemovalsAction,
   removeSelectedAction,
   savePanicSettingsAction,
   startPanicAction,
@@ -19,15 +19,23 @@ interface State {
     id: number;
     platform: string;
     username: string;
-    reason: 'follow' | 'chat' | 'flood';
+    reason: 'follow' | 'burst' | 'flood';
     removedAt: string | null;
+    removal: 'timeout' | 'ban' | null;
+    pending: string | null;
     error: string | null;
   }[];
+  job: { running: boolean; lifting: boolean; total: number; done: number; failed: number };
   settings: Record<string, number | boolean | string | null>;
   scopes: { shield: boolean; chat: boolean };
 }
 
-const WHY = { follow: 'followed', chat: 'first message', flood: 'repeated message' };
+const WHY = {
+  follow: 'new follower, nothing else known',
+  burst: 'followed in a burst, nothing else known',
+  flood: 'posted the repeated message, nothing else known',
+};
+const DID = { timeout: 'timed out', ban: 'banned' };
 
 const NUMBERS = [
   ['followThreshold', 'Follows that trip it', 3, 500],
@@ -35,6 +43,7 @@ const NUMBERS = [
   ['messageThreshold', 'Accounts posting the same message', 3, 100],
   ['messageWindowSeconds', '...within seconds', 5, 300],
   ['messageMinLength', 'Ignore messages shorter than (letters)', 4, 200],
+  ['raidGraceSeconds', 'Automatic triggers wait after an incoming raid (seconds)', 0, 1800],
   ['lookbackSeconds', 'List accounts that arrived in the last (seconds)', 30, 1800],
 ] as const;
 
@@ -69,14 +78,14 @@ export default async function PanicPage({
       </div>
       <div className="page">
         <p className="page-intro">
-          For hate raids and follow bots. One press switches on Twitch Shield Mode, mutes alerts and
-          TTS and lists who just arrived. Undo puts alerts, TTS, Shield Mode and your chat settings
-          back as they were. Moderators can type <code>!panic</code> and <code>!panic off</code>.
-          Shield Mode and chat settings exist on Twitch only; on YouTube, TikTok and Kick use their
-          own tools. Accounts can be removed on Twitch and YouTube.
+          For hate raids and follow bots. One press mutes alerts and TTS, switches on Twitch Shield
+          Mode and lists strangers from the wave. Undo puts back what Croft changed. Moderators can
+          type <code>!panic</code> and <code>!panic off</code> once you switch <code>!panic</code>{' '}
+          on under Actions. Shield Mode and chat settings exist on Twitch only; on YouTube, TikTok
+          and Kick use their own tools. Accounts can be removed on Twitch and YouTube.
         </p>
         <TwitchToolNotices problem={problem} unreachable={unreachable} missing={missing} />
-        {state?.active ? <AutoRefresh seconds={5} /> : null}
+        {state?.active || state?.job.running ? <AutoRefresh seconds={5} /> : null}
 
         {state ? (
           <>
@@ -132,8 +141,18 @@ export default async function PanicPage({
                   <span className="pill off">{left.length} left</span>
                 </div>
                 <p className="hint">
-                  Removing bans the account. Real newcomers can be in this list, so read it first.
+                  Only strangers are listed: no earlier chat, follow, points, watch time, sub, VIP
+                  or mod that Croft knows of. Read the list first. Only ticked accounts are removed.
+                  A timeout lasts two weeks on Twitch and one day on YouTube.
                 </p>
+                {state.job.running || state.job.total ? (
+                  <p role="status">
+                    {state.job.lifting ? 'Lifting' : 'Removing'}: {state.job.done} of{' '}
+                    {state.job.total}
+                    {state.job.failed ? `, ${state.job.failed} failed` : ''}
+                    {state.job.running ? '…' : ', finished.'}
+                  </p>
+                ) : null}
                 <div className="table-wrap">
                   <table>
                     <thead>
@@ -155,6 +174,7 @@ export default async function PanicPage({
                                 form="remove-form"
                                 name="account"
                                 value={a.id}
+                                defaultChecked={a.reason !== 'follow'}
                                 aria-label={`Select ${a.username}`}
                               />
                             )}
@@ -162,25 +182,46 @@ export default async function PanicPage({
                           <td>{a.username}</td>
                           <td className="mono">{a.platform}</td>
                           <td>{WHY[a.reason]}</td>
-                          <td>{a.removedAt ? 'removed' : (a.error ?? '')}</td>
+                          <td>
+                            {a.pending
+                              ? 'waiting'
+                              : (a.error ??
+                                (a.removedAt ? (a.removal ? DID[a.removal] : 'already gone') : ''))}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                <form id="remove-form" action={removeSelectedAction}>
-                  <button type="submit" className="btn secondary" disabled={!left.length}>
-                    Remove ticked
-                  </button>
-                </form>
-                <form action={removeAllAction}>
+                <form id="remove-form">
+                  <button
+                    type="submit"
+                    className="btn secondary"
+                    formAction={removeSelectedAction.bind(null, 'timeout')}
+                    formNoValidate
+                    disabled={!left.length || state.job.running}
+                  >
+                    Time out ticked
+                  </button>{' '}
                   <label>
-                    <input type="checkbox" required /> I have read the list
+                    <input type="checkbox" style={{ width: 'auto' }} required /> permanent
                   </label>{' '}
-                  <button type="submit" className="btn danger" disabled={!left.length}>
-                    Remove all {left.length}
+                  <button
+                    type="submit"
+                    className="btn danger"
+                    formAction={removeSelectedAction.bind(null, 'ban')}
+                    disabled={!left.length || state.job.running}
+                  >
+                    Ban ticked for good
                   </button>
                 </form>
+                {state.accounts.some((a) => a.removal) ? (
+                  <form action={liftRemovalsAction}>
+                    <button type="submit" className="btn secondary" disabled={state.job.running}>
+                      Undo removals
+                    </button>
+                  </form>
+                ) : null}
               </div>
             ) : null}
 

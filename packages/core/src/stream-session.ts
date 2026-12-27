@@ -2,7 +2,7 @@
  * "Is the channel live, and since when" across all platforms. One broadcast may be live on several
  * platforms at once; each has its own stream_sessions row (repo/sessions.ts).
  */
-import { type Database, streamSessions } from '@streamtool/db';
+import { type Database, isSessionStale, streamSessions } from '@streamtool/db';
 import { resetFirstTimeChatters } from '@streamtool/shared';
 import { isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -19,14 +19,16 @@ const STALE_SESSION_MS = 24 * 60 * 60 * 1000;
 
 /** null when no platform is live. */
 export async function getLiveSession(db: Database): Promise<LiveSession | null> {
-  const rows = await db
+  const open = await db
     .select({
       id: streamSessions.id,
       platform: streamSessions.platform,
       startedAt: streamSessions.startedAt,
+      lastSeenAt: streamSessions.lastSeenAt,
     })
     .from(streamSessions)
     .where(isNull(streamSessions.endedAt));
+  const rows = open.filter((r) => !isSessionStale(r.lastSeenAt));
   if (rows.length === 0) return null;
   return {
     startedAt: new Date(Math.min(...rows.map((r) => r.startedAt.getTime()))),

@@ -1,7 +1,10 @@
 /**
- * Panic button (STREAM-26): Shield Mode on, alerts and TTS off, and a list of the accounts that
- * came in with the wave. Undo puts back exactly what was there before. It can also trip by itself
- * on a burst of follows or of identical messages (both off until switched on).
+ * Panic button (STREAM-26): alerts and TTS off, Shield Mode on, and a list of the accounts that
+ * came in with the wave. Undo puts back what Croft changed. It can also trip by itself on a burst
+ * of follows or of identical messages (both off until switched on).
+ *
+ * Banning an innocent viewer is the worst thing this can do, so an account is only listed when it
+ * followed or posted the repeated message during the wave AND Croft knows nothing else about it.
  */
 import { createHash } from 'node:crypto';
 import { type Database, schema } from '@streamtool/db';
@@ -11,11 +14,11 @@ import {
   type StreamEvent,
   type UserLevel,
 } from '@streamtool/shared';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { CHAT_PLATFORMS, createLock, type Say, ToolError } from './common.js';
 import type { PanicSettings } from './settings.js';
-import type { ChatSettings, TwitchTools } from './twitch-api.js';
+import { type ChatSettings, TwitchError, type TwitchTools } from './twitch-api.js';
 
 const log = createLogger('core').child({ module: 'panic' });
 
@@ -29,8 +32,8 @@ export interface Snapshot {
   shieldSet: boolean;
   /** Chat settings before, or null when they could not be read. */
   chat: ChatSettings | null;
-  /** Whether undo has to write the chat settings back. */
-  chatSet: boolean;
+  /** The chat settings Croft changed, with the values it wrote. */
+  set: Partial<ChatSettings>;
 }
 
 export interface Panic {
@@ -42,7 +45,9 @@ export interface Panic {
   endedAt: Date | null;
 }
 
-export type AccountReason = 'follow' | 'chat' | 'flood';
+/** follow: one new follower. burst: followed in a burst. flood: posted the repeated message. */
+export type AccountReason = 'follow' | 'burst' | 'flood';
+export type Removal = 'timeout' | 'ban';
 
 export interface WaveAccount {
   platform: string;
@@ -54,6 +59,10 @@ export interface WaveAccount {
 export interface StoredAccount extends WaveAccount {
   id: number;
   removedAt: Date | null;
+  /** What Croft did (or may have done, when Twitch did not answer): the only thing it may lift. */
+  removal: Removal | null;
+  /** Work the removal job still has to do. */
+  pending: Removal | 'lift' | null;
   error: string | null;
 }
 
@@ -62,10 +71,17 @@ export interface PanicStore {
   latest(): Promise<Panic | null>;
   insert(reason: string, snapshot: Snapshot): Promise<Panic>;
   update(id: number, patch: Partial<Panic>): Promise<void>;
-  /** Already listed accounts are ignored. */
+  /** A listed account is listed once; stronger evidence replaces its reason. */
   addAccounts(panicId: number, accounts: WaveAccount[]): Promise<void>;
   accounts(panicId: number): Promise<StoredAccount[]>;
   updateAccount(id: number, patch: Partial<StoredAccount>): Promise<void>;
+}
+
+/** What Croft already knows about an account, from any time before the wave. */
+export interface KnownStore {
+  /** Remembers the first time an account was seen. privileged: sub, VIP, mod or supporter. */
+  seen(platform: string, userId: string, at: Date, privileged: boolean): Promise<void>;
+  knownBefore(platform: string, userId: string, before: Date): Promise<boolean>;
 }
 
 /** A time window of strings; re-adding a member only moves its time. */
@@ -78,6 +94,7 @@ export interface WindowStore {
 export interface PanicDeps {
   store: PanicStore;
   window: WindowStore;
+  known: KnownStore;
   settings: () => Promise<PanicSettings>;
   twitch: TwitchTools;
   say: Say;
@@ -90,19 +107,84 @@ export interface PanicDeps {
 
 const ARRIVALS = 'arrivals';
 const FOLLOWS = 'follows';
+const RAIDS = 'raids';
+/** Which message keys exist, so undo can clear them. */
+const MESSAGE_KEYS = 'msg-keys';
 const msgKey = (hash: string) => `msg:${hash}`;
 const EXEMPT: UserLevel[] = ['subscriber', 'vip', 'moderator', 'broadcaster'];
+const SUPPORT_EVENTS = new Set<StreamEvent['type']>([
+  'subscribe',
+  'subscribe.gift',
+  'subscribe.milestone',
+  'cheer',
+  'superchat',
+  'gift',
+  'donation',
+  'redeem',
+]);
 /** Platforms whose connector can ban. */
 const CAN_BAN = new Set(['twitch', 'youtube']);
 /** Longest lookback the settings allow, so changing the setting never finds the window cut off. */
 const KEEP_MS = 30 * 60_000;
+/** Twitch's longest timeout, and YouTube's longest temporary ban. */
+const TWITCH_TIMEOUT_SECONDS = 14 * 86_400;
+const YOUTUBE_TIMEOUT_SECONDS = 86_400;
+const STRENGTH: Record<AccountReason, number> = { follow: 0, burst: 1, flood: 2 };
 
-/** Flood bots vary case, spacing, punctuation and tack on numbers; compare without any of it. */
-export function normalizeMessage(text: string): string {
-  return text
+/**
+ * Flood bots vary case, spacing, punctuation and tack on numbers or emotes; compare without any of
+ * it. `emoteOffsets` is Twitch's (code point ranges); YouTube and Kick write emotes into the text.
+ */
+export function normalizeMessage(text: string, emoteOffsets?: unknown): string {
+  const chars = [...text];
+  if (emoteOffsets && typeof emoteOffsets === 'object') {
+    for (const range of Object.values(emoteOffsets).flat()) {
+      const [from, to] = String(range).split('-').map(Number);
+      for (let i = from; i <= to; i++) chars[i] = ' ';
+    }
+  }
+  return chars
+    .join('')
+    .replace(/\[emote:\d+:[^\]]*\]|:[\w-]+:/g, ' ')
     .toLowerCase()
     .normalize('NFKC')
     .replace(/[^\p{L}]/gu, '');
+}
+
+export interface RemovalJob {
+  running: boolean;
+  lifting: boolean;
+  total: number;
+  done: number;
+  failed: number;
+}
+
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : 'failed');
+
+/** Settings that go together: both are restored, or neither. */
+const CHAT_GROUPS: (keyof ChatSettings)[][] = [
+  ['emoteOnly'],
+  ['followerOnly', 'followerOnlyMinutes'],
+  ['subscriberOnly'],
+  ['slow', 'slowSeconds'],
+];
+
+function wantedChat(settings: PanicSettings): Partial<ChatSettings> {
+  return {
+    ...(settings.followerOnlyMinutes === null
+      ? {}
+      : { followerOnly: true, followerOnlyMinutes: settings.followerOnlyMinutes }),
+    ...(settings.slowSeconds === null ? {} : { slow: true, slowSeconds: settings.slowSeconds }),
+    ...(settings.emoteOnly ? { emoteOnly: true } : {}),
+    ...(settings.subscriberOnly ? { subscriberOnly: true } : {}),
+  };
+}
+
+/** Only what differs from before counts as changed by Croft. */
+function changes(before: ChatSettings, wanted: Partial<ChatSettings>): Partial<ChatSettings> {
+  return Object.fromEntries(
+    Object.entries(wanted).filter(([key, value]) => before[key as keyof ChatSettings] !== value),
+  );
 }
 
 export class PanicService {
@@ -110,6 +192,11 @@ export class PanicService {
   private readonly now: () => number;
   /** undefined until first read; kept so the chat hot path does not ask Postgres. */
   private activeId: number | null | undefined;
+  private activeSince: number | null = null;
+  private readonly knownCache = new Set<string>();
+  private readonly recorded = new Set<string>();
+  private job: RemovalJob = { running: false, lifting: false, total: 0, done: 0, failed: 0 };
+  private working: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: PanicDeps) {
     this.now = deps.now ?? Date.now;
@@ -121,60 +208,82 @@ export class PanicService {
       active: Boolean(panic && !panic.endedAt),
       panic,
       accounts: panic ? await this.deps.store.accounts(panic.id) : [],
+      job: { ...this.job },
     };
   }
 
-  /** Every follow and chat message goes through here. */
+  /** Every event goes through here. */
   async observe(event: StreamEvent): Promise<void> {
     const data = event.data as {
       text?: unknown;
       message?: unknown;
       rawText?: unknown;
       userLevel?: UserLevel;
-      isFirstTimeChatter?: unknown;
+      bits?: unknown;
+      emoteOffsets?: unknown;
     };
+    const now = this.now();
+    if (event.type === 'raid') {
+      await this.deps.window.add(RAIDS, event.id, now, KEEP_MS);
+      return;
+    }
     const isFollow = event.type === 'follow';
     const isChat = event.type === 'chat.message' || event.type === 'chat.command';
-    if (!isFollow && !isChat) return;
-    if (data.userLevel && EXEMPT.includes(data.userLevel)) return;
-
-    const settings = await this.deps.settings();
-    const now = this.now();
+    const isSupport = SUPPORT_EVENTS.has(event.type);
+    if (!isFollow && !isChat && !isSupport) return;
     const userId = event.source.userId || event.source.username;
     if (!userId) return;
+
+    const privileged =
+      isSupport ||
+      Number(data.bits) > 0 ||
+      Boolean(data.userLevel && EXEMPT.includes(data.userLevel));
+    const settings = await this.deps.settings();
+    if (this.activeId === undefined) await this.loadActive();
+    const cutoff = (this.activeSince ?? now) - settings.lookbackSeconds * 1000;
+    const known = privileged || (await this.isKnown(event.platform, userId, cutoff));
+    await this.remember(event.platform, userId, now, privileged);
+    if (known) return;
+
     const account = (reason: AccountReason): WaveAccount => ({
       platform: event.platform,
       userId,
       username: event.source.username.slice(0, 100),
       reason,
     });
-    const who = `${event.platform}:${userId}`;
     const arrived: WaveAccount[] = [];
     let trip: string | null = null;
+    // Right after an incoming raid many strangers arrive at once, and that is good news.
+    const raided =
+      (await this.deps.window.since(RAIDS, now - settings.raidGraceSeconds * 1000)).length > 0;
 
     if (isFollow) {
-      arrived.push(account('follow'));
-      await this.deps.window.add(FOLLOWS, who, now, KEEP_MS);
-      if (settings.autoFollows) {
-        const count = (
-          await this.deps.window.since(FOLLOWS, now - settings.followWindowSeconds * 1000)
-        ).length;
-        if (count >= settings.followThreshold) {
-          trip = `${count} follows in ${settings.followWindowSeconds} seconds`;
+      await this.deps.window.add(FOLLOWS, JSON.stringify(account('burst')), now, KEEP_MS);
+      const recent = await this.deps.window.since(
+        FOLLOWS,
+        now - settings.followWindowSeconds * 1000,
+      );
+      if (!raided && recent.length >= settings.followThreshold) {
+        arrived.push(...recent.map((r) => JSON.parse(r) as WaveAccount));
+        if (settings.autoFollows) {
+          trip = `${recent.length} follows in ${settings.followWindowSeconds} seconds`;
         }
+      } else {
+        arrived.push(account('follow'));
       }
-    } else {
-      // Only newcomers: a regular who happens to chat during a raid is not part of it.
-      if (data.isFirstTimeChatter === true) arrived.push(account('chat'));
-      const text = normalizeMessage(String(data.text ?? data.message ?? data.rawText ?? ''));
+    } else if (isChat) {
+      const text = normalizeMessage(
+        String(data.text ?? data.message ?? data.rawText ?? ''),
+        data.emoteOffsets,
+      );
       if (text.length >= settings.messageMinLength) {
         const key = msgKey(createHash('sha1').update(text).digest('hex').slice(0, 16));
         const windowMs = settings.messageWindowSeconds * 1000;
-        const member = JSON.stringify(account('flood'));
-        await this.deps.window.add(key, member, now, windowMs);
+        await this.deps.window.add(key, JSON.stringify(account('flood')), now, windowMs);
+        await this.deps.window.add(MESSAGE_KEYS, key, now, KEEP_MS);
         const senders = await this.deps.window.since(key, now - windowMs);
         if (senders.length >= settings.messageThreshold) {
-          if (settings.autoMessages) {
+          if (settings.autoMessages && !raided) {
             trip = `the same message from ${senders.length} accounts`;
           }
           arrived.push(...senders.map((s) => JSON.parse(s) as WaveAccount));
@@ -185,9 +294,7 @@ export class PanicService {
     for (const a of arrived) {
       await this.deps.window.add(ARRIVALS, JSON.stringify(a), now, KEEP_MS);
     }
-
-    if (this.activeId === undefined) this.activeId = (await this.deps.store.active())?.id ?? null;
-    if (this.activeId !== null) {
+    if (this.activeId != null) {
       if (arrived.length) await this.deps.store.addAccounts(this.activeId, arrived);
     } else if (trip) {
       await this.activate(`Automatic: ${trip}`);
@@ -201,65 +308,69 @@ export class PanicService {
       if (current) return current;
       const settings = await this.deps.settings();
       const warnings: string[] = [];
-      const shieldScope = await this.deps.hasScope('moderator:manage:shield_mode');
-      const chatScope = await this.deps.hasScope('moderator:manage:chat_settings');
-      const wanted: Partial<ChatSettings> = {
-        ...(settings.followerOnlyMinutes === null
-          ? {}
-          : { followerOnly: true, followerOnlyMinutes: settings.followerOnlyMinutes }),
-        ...(settings.slowSeconds === null ? {} : { slow: true, slowSeconds: settings.slowSeconds }),
-        ...(settings.emoteOnly ? { emoteOnly: true } : {}),
-        ...(settings.subscriberOnly ? { subscriberOnly: true } : {}),
-      };
-
       const snapshot: Snapshot = {
         alerts: (await this.deps.getVariable('alerts_enabled')) ?? null,
         tts: (await this.deps.getVariable('tts_paused')) ?? null,
-        shield: await this.attempt(warnings, 'read Shield Mode', () =>
-          this.deps.twitch.getShield(),
-        ),
-        shieldSet: shieldScope,
-        chat: await this.attempt(warnings, 'read the chat settings', () =>
-          this.deps.twitch.getChatSettings(),
-        ),
-        chatSet: false,
+        shield: null,
+        shieldSet: false,
+        chat: null,
+        set: {},
       };
-      // Shield Mode may tighten chat by itself, so chat is written back whenever it can be.
-      snapshot.chatSet = chatScope && snapshot.chat !== null;
       // Saved before anything changes, so a crash half way can still be undone.
       const panic = await this.deps.store.insert(reason.slice(0, 250), snapshot);
       this.activeId = panic.id;
+      this.activeSince = panic.startedAt.getTime();
 
+      // Our own noise first: Twitch may be slow.
       await this.setAlertsAndTts(false, true);
+
+      const shieldScope = await this.deps.hasScope('moderator:manage:shield_mode');
+      const chatScope = await this.deps.hasScope('moderator:manage:chat_settings');
+      snapshot.shield = await this.attempt(warnings, 'read Shield Mode', () =>
+        this.deps.twitch.getShield(),
+      );
+      snapshot.chat = await this.attempt(warnings, 'read the chat settings', () =>
+        this.deps.twitch.getChatSettings(),
+      );
+      snapshot.shieldSet = shieldScope && snapshot.shield !== true;
+      const wanted = wantedChat(settings);
+      if (Object.keys(wanted).length) {
+        if (chatScope && snapshot.chat) snapshot.set = changes(snapshot.chat, wanted);
+        else warnings.push('Chat settings were not changed: they could not be saved first.');
+      }
+      await this.deps.store.update(panic.id, { snapshot });
 
       if (!shieldScope) {
         warnings.push('Shield Mode was not switched on: reconnect Twitch to grant it.');
-      } else if (
-        (await this.attempt(warnings, 'switch Shield Mode on', async () => {
+      } else {
+        try {
           await this.deps.twitch.setShield(true);
-          return true;
-        })) === null
-      ) {
-        snapshot.shieldSet = false;
-      }
-
-      if (Object.keys(wanted).length) {
-        if (!snapshot.chatSet) {
-          warnings.push('Chat settings were not changed: they could not be saved first.');
-        } else {
-          await this.attempt(warnings, 'change the chat settings', () =>
-            this.deps.twitch.setChatSettings({ ...(snapshot.chat as ChatSettings), ...wanted }),
-          );
+        } catch (err) {
+          const active = await this.deps.twitch.getShield().catch(() => null);
+          if (active !== true) {
+            warnings.push(`Could not switch Shield Mode on: ${messageOf(err)}`);
+          }
+          // Still unknown: undo reads it again before touching it.
+          if (active === false) snapshot.shieldSet = false;
         }
+      }
+      if (Object.keys(snapshot.set).length) {
+        await this.attempt(warnings, 'change the chat settings', () =>
+          this.deps.twitch.setChatSettings({ ...(snapshot.chat as ChatSettings), ...snapshot.set }),
+        );
       }
       await this.deps.store.update(panic.id, { snapshot, warnings });
 
       const since = this.now() - settings.lookbackSeconds * 1000;
-      const arrivals = await this.deps.window.since(ARRIVALS, since);
-      await this.deps.store.addAccounts(
-        panic.id,
-        arrivals.map((a) => JSON.parse(a) as WaveAccount),
-      );
+      const arrivals = (await this.deps.window.since(ARRIVALS, since))
+        .map((a) => JSON.parse(a) as WaveAccount)
+        .sort((a, b) => STRENGTH[b.reason] - STRENGTH[a.reason]);
+      const listed: WaveAccount[] = [];
+      for (const a of arrivals) {
+        const cutoff = new Date(this.activeSince - settings.lookbackSeconds * 1000);
+        if (!(await this.deps.known.knownBefore(a.platform, a.userId, cutoff))) listed.push(a);
+      }
+      await this.deps.store.addAccounts(panic.id, listed);
       if (settings.chatMessage) await this.safeSay(settings.chatMessage);
       log.warn('panic mode on', { reason, warnings: warnings.length });
       return { ...panic, snapshot, warnings };
@@ -267,8 +378,8 @@ export class PanicService {
   }
 
   /**
-   * One click back to how it was. If Twitch cannot be reached the panic stays open, keeping the
-   * snapshot for another try; `force` closes it anyway.
+   * Puts back what Croft changed and nobody has changed since. If Twitch cannot be reached the
+   * panic stays open for another try; `force` closes it anyway.
    */
   undo(force = false): Promise<{ ok: boolean; warnings: string[] }> {
     return this.lock(async () => {
@@ -276,68 +387,233 @@ export class PanicService {
       if (!panic) throw new ToolError('Panic mode is not on.');
       const s = panic.snapshot;
       const warnings: string[] = [];
+      const notes: string[] = [];
 
-      await this.setAlertsAndTts(s.alerts, s.tts);
-      if (s.shieldSet && s.shield !== true) {
-        await this.attempt(warnings, 'switch Shield Mode off', () =>
-          this.deps.twitch.setShield(false),
-        );
-      }
-      if (s.chatSet && s.chat) {
-        const chat = s.chat;
-        await this.attempt(warnings, 'restore the chat settings', () =>
-          this.deps.twitch.setChatSettings(chat),
-        );
-      }
+      const [alerts, tts] = [
+        await this.deps.getVariable('alerts_enabled'),
+        await this.deps.getVariable('tts_paused'),
+      ];
+      await this.setAlertsAndTts(
+        s.alerts !== false && alerts === false ? s.alerts : (alerts ?? null),
+        s.tts !== true && tts === true ? s.tts : (tts ?? null),
+      );
+      if (s.shieldSet) await this.restoreShield(s.shield, warnings, notes);
+      if (s.chat && Object.keys(s.set).length) await this.restoreChat(s.chat, s.set, warnings);
 
       if (warnings.length && !force) {
         await this.deps.store.update(panic.id, { warnings });
         return { ok: false, warnings };
       }
-      await this.deps.store.update(panic.id, { endedAt: new Date(this.now()), warnings });
+      const all = [...warnings, ...notes];
+      await this.deps.store.update(panic.id, { endedAt: new Date(this.now()), warnings: all });
       this.activeId = null;
-      // Otherwise the follows that tripped it would trip it again at once.
-      await this.deps.window.clear([FOLLOWS]);
+      this.activeSince = null;
+      // Otherwise the follows and messages that tripped it would trip it again at once.
+      const messages = await this.deps.window.since(MESSAGE_KEYS, 0);
+      await this.deps.window.clear([FOLLOWS, MESSAGE_KEYS, ...messages]);
       log.info('panic mode off', { forced: force });
-      return { ok: true, warnings };
+      return { ok: true, warnings: all };
     });
   }
 
-  /** Removes (bans) listed accounts of the latest panic; all of them when no ids are given. */
-  async remove(ids?: number[]): Promise<{ removed: number; failed: number }> {
-    const panic = await this.deps.store.latest();
-    if (!panic) return { removed: 0, failed: 0 };
-    const wanted = ids ? new Set(ids) : null;
-    let removed = 0;
-    let failed = 0;
-    for (const account of await this.deps.store.accounts(panic.id)) {
-      if (account.removedAt || (wanted && !wanted.has(account.id))) continue;
-      let error: string | null = null;
-      if (!CAN_BAN.has(account.platform)) {
-        error = `Croft cannot remove accounts on ${account.platform}; do it in the platform's own tools.`;
-      } else {
-        try {
-          if (account.platform === 'twitch') {
-            await this.deps.twitch.ban(account.userId, 'Removed after a panic (Croft)');
-          } else {
-            await this.deps.command({
-              target: account.platform,
-              type: 'mod.ban',
-              payload: { userId: account.userId },
-            });
-          }
-        } catch (err) {
-          error = err instanceof Error ? err.message : 'failed';
-        }
-      }
-      if (error) failed++;
-      else removed++;
-      await this.deps.store.updateAccount(account.id, {
-        error,
-        removedAt: error ? null : new Date(this.now()),
-      });
+  private async restoreShield(before: boolean | null, warnings: string[], notes: string[]) {
+    const active = await this.attempt(warnings, 'read Shield Mode', () =>
+      this.deps.twitch.getShield(),
+    );
+    if (active !== true) return;
+    if (before === null) {
+      notes.push(
+        'Shield Mode was left on: Croft could not tell whether it was on before. Switch it off on Twitch if it was not.',
+      );
+      return;
     }
-    return { removed, failed };
+    try {
+      await this.deps.twitch.setShield(false);
+    } catch (err) {
+      if ((await this.deps.twitch.getShield().catch(() => null)) !== false) {
+        warnings.push(`Could not switch Shield Mode off: ${messageOf(err)}`);
+      }
+    }
+  }
+
+  private async restoreChat(
+    before: ChatSettings,
+    set: Partial<ChatSettings>,
+    warnings: string[],
+  ): Promise<void> {
+    await this.attempt(warnings, 'restore the chat settings', async () => {
+      const current = await this.deps.twitch.getChatSettings();
+      const next: ChatSettings = { ...current };
+      let changed = false;
+      for (const group of CHAT_GROUPS) {
+        const ours = group.filter((key) => key in set);
+        if (!ours.length || ours.some((key) => current[key] !== set[key])) continue;
+        Object.assign(next, Object.fromEntries(group.map((key) => [key, before[key]])));
+        changed = true;
+      }
+      if (changed) await this.deps.twitch.setChatSettings(next);
+    });
+  }
+
+  /** Times out (or bans) exactly the given accounts of the latest panic, in the background. */
+  remove(ids: number[], action: Removal = 'timeout'): Promise<{ queued: number }> {
+    const wanted = new Set(ids);
+    return this.queue(action, (a) => wanted.has(a.id) && !a.removedAt);
+  }
+
+  /** Lifts what Croft itself did to accounts of the latest panic. */
+  lift(): Promise<{ queued: number }> {
+    return this.queue('lift', (a) => a.removal !== null);
+  }
+
+  /** Call once at boot: finishes a removal a restart interrupted. */
+  async resume(): Promise<void> {
+    const panic = await this.deps.store.latest();
+    if (!panic || this.job.running) return;
+    const rows = (await this.deps.store.accounts(panic.id)).filter((a) => a.pending);
+    if (rows.length) this.run(panic, rows);
+  }
+
+  /** Resolves when no removal is running. */
+  idle(): Promise<void> {
+    return this.working;
+  }
+
+  private async queue(
+    what: Removal | 'lift',
+    pick: (account: StoredAccount) => boolean,
+  ): Promise<{ queued: number }> {
+    // Claimed before the first await, so two clicks cannot both start.
+    if (this.job.running) throw new ToolError('Removals are already running.');
+    this.job.running = true;
+    try {
+      const panic = await this.deps.store.latest();
+      const rows = panic ? (await this.deps.store.accounts(panic.id)).filter(pick) : [];
+      for (const row of rows) {
+        row.pending = what;
+        await this.deps.store.updateAccount(row.id, { pending: what, error: null });
+      }
+      if (panic && rows.length) this.run(panic, rows);
+      else this.job.running = false;
+      return { queued: rows.length };
+    } catch (err) {
+      this.job.running = false;
+      throw err;
+    }
+  }
+
+  private run(panic: Panic, rows: StoredAccount[]): void {
+    this.job = {
+      running: true,
+      lifting: rows[0].pending === 'lift',
+      total: rows.length,
+      done: 0,
+      failed: 0,
+    };
+    this.working = (async () => {
+      const { lookbackSeconds } = await this.deps.settings();
+      const cutoff = new Date(panic.startedAt.getTime() - lookbackSeconds * 1000);
+      for (const row of rows) {
+        const patch =
+          row.pending === 'lift'
+            ? await this.liftOne(row)
+            : await this.removeOne(row, row.pending as Removal, cutoff);
+        await this.deps.store.updateAccount(row.id, { ...patch, pending: null });
+        this.job.done++;
+        if (patch.error) this.job.failed++;
+      }
+    })()
+      .catch((err) => log.error('removal job failed', { error: err }))
+      .finally(() => {
+        this.job.running = false;
+      });
+  }
+
+  private async removeOne(
+    row: StoredAccount,
+    action: Removal,
+    cutoff: Date,
+  ): Promise<Partial<StoredAccount>> {
+    if (!CAN_BAN.has(row.platform)) {
+      return {
+        error: `Croft cannot remove accounts on ${row.platform}; do it in the platform's own tools.`,
+      };
+    }
+    const done = { removal: action, removedAt: new Date(this.now()), error: null };
+    try {
+      if (await this.deps.known.knownBefore(row.platform, row.userId, cutoff)) {
+        return { error: 'Left alone: Croft knows this account after all.' };
+      }
+      if (row.platform === 'youtube') {
+        await this.deps.command({
+          target: 'youtube',
+          type: action === 'ban' ? 'mod.ban' : 'mod.timeout',
+          payload: {
+            userId: row.userId,
+            username: row.username,
+            ...(action === 'ban' ? {} : { durationSeconds: YOUTUBE_TIMEOUT_SECONDS }),
+          },
+        });
+      } else {
+        await this.deps.twitch.ban(
+          row.userId,
+          'Removed after a panic (Croft)',
+          action === 'ban' ? undefined : TWITCH_TIMEOUT_SECONDS,
+        );
+      }
+      return done;
+    } catch (err) {
+      // Gone either way. Only ours to lift if an earlier, unanswered try of ours may have done it.
+      if (/already (banned|timed)/i.test(messageOf(err))) return { ...done, removal: row.removal };
+      if (err instanceof TwitchError && !err.answered) {
+        return { removal: action, error: 'Twitch did not answer. Press again to check.' };
+      }
+      return { error: messageOf(err) };
+    }
+  }
+
+  private async liftOne(row: StoredAccount): Promise<Partial<StoredAccount>> {
+    const lifted = { removal: null, removedAt: null, error: null };
+    try {
+      if (row.platform === 'youtube') {
+        if (row.removal === 'ban') {
+          return { error: 'Lift permanent YouTube bans in YouTube Studio.' };
+        }
+        await this.deps.command({
+          target: 'youtube',
+          type: 'mod.unban',
+          payload: { userId: row.userId },
+        });
+      } else {
+        await this.deps.twitch.unban(row.userId);
+      }
+      return lifted;
+    } catch (err) {
+      if (/not banned/i.test(messageOf(err))) return lifted;
+      return { error: `Could not lift: ${messageOf(err)}` };
+    }
+  }
+
+  private async loadActive(): Promise<void> {
+    const panic = await this.deps.store.active();
+    this.activeId = panic?.id ?? null;
+    this.activeSince = panic?.startedAt.getTime() ?? null;
+  }
+
+  /** Once known, always known, so only strangers are looked up again. */
+  private async isKnown(platform: string, userId: string, cutoff: number): Promise<boolean> {
+    const who = `${platform}:${userId}`;
+    if (this.knownCache.has(who)) return true;
+    const known = await this.deps.known.knownBefore(platform, userId, new Date(cutoff));
+    if (known) this.knownCache.add(who);
+    return known;
+  }
+
+  private async remember(platform: string, userId: string, at: number, privileged: boolean) {
+    const key = `${platform}:${userId}:${privileged}`;
+    if (this.recorded.has(key)) return;
+    this.recorded.add(key);
+    await this.deps.known.seen(platform, userId, new Date(at), privileged);
   }
 
   private async setAlertsAndTts(alerts: unknown, tts: unknown): Promise<void> {
@@ -365,7 +641,7 @@ export class PanicService {
     try {
       return await call();
     } catch (err) {
-      warnings.push(`Could not ${what}: ${err instanceof Error ? err.message : 'failed'}`);
+      warnings.push(`Could not ${what}: ${messageOf(err)}`);
       return null;
     }
   }
@@ -426,11 +702,20 @@ export function pgPanicStore(db: Database): PanicStore {
         .where(eq(panics.id, id));
     },
     async addAccounts(panicId, accounts) {
-      if (!accounts.length) return;
-      await db
-        .insert(panicAccounts)
-        .values(accounts.map((a) => ({ ...a, panicId })))
-        .onConflictDoNothing();
+      for (const a of accounts) {
+        const weaker = Object.entries(STRENGTH)
+          .filter(([, strength]) => strength < STRENGTH[a.reason])
+          .map(([reason]) => reason);
+        const insert = db.insert(panicAccounts).values({ ...a, panicId });
+        if (!weaker.length) await insert.onConflictDoNothing();
+        else {
+          await insert.onConflictDoUpdate({
+            target: [panicAccounts.panicId, panicAccounts.platform, panicAccounts.userId],
+            set: { reason: a.reason },
+            setWhere: inArray(panicAccounts.reason, weaker),
+          });
+        }
+      }
     },
     async accounts(panicId) {
       const rows = await db
@@ -441,10 +726,101 @@ export function pgPanicStore(db: Database): PanicStore {
       return rows as unknown as StoredAccount[];
     },
     async updateAccount(id, patch) {
+      const { removedAt, removal, pending, error } = patch;
       await db
         .update(panicAccounts)
-        .set({ removedAt: patch.removedAt, error: patch.error })
-        .where(and(eq(panicAccounts.id, id)));
+        .set({ removedAt, removal, pending, error })
+        .where(eq(panicAccounts.id, id));
+    },
+  };
+}
+
+/** Events that mean someone paid or was rewarded: never a stranger, however recent. */
+const SUPPORT_TYPES = [...SUPPORT_EVENTS];
+
+export function pgKnownStore(db: Database): KnownStore {
+  const { knownAccounts, chatMessages, events, loyaltyPoints, activeViewers, tempVips } = schema;
+  const found = async (query: PromiseLike<unknown[]>) => (await query).length > 0;
+  return {
+    async seen(platform, userId, at, privileged) {
+      const insert = db
+        .insert(knownAccounts)
+        .values({ platform, userId, firstSeenAt: at, privileged });
+      if (!privileged) await insert.onConflictDoNothing();
+      else {
+        await insert.onConflictDoUpdate({
+          target: [knownAccounts.platform, knownAccounts.userId],
+          set: { privileged },
+        });
+      }
+    },
+    async knownBefore(platform, userId, before) {
+      const checks = [
+        () =>
+          db
+            .select({ x: knownAccounts.userId })
+            .from(knownAccounts)
+            .where(
+              and(
+                eq(knownAccounts.platform, platform),
+                eq(knownAccounts.userId, userId),
+                or(lt(knownAccounts.firstSeenAt, before), eq(knownAccounts.privileged, true)),
+              ),
+            )
+            .limit(1),
+        () =>
+          db
+            .select({ x: loyaltyPoints.userId })
+            .from(loyaltyPoints)
+            .where(
+              and(
+                eq(loyaltyPoints.platform, platform),
+                eq(loyaltyPoints.userId, userId),
+                gt(loyaltyPoints.balance, 0),
+              ),
+            )
+            .limit(1),
+        () =>
+          db
+            .select({ x: activeViewers.userId })
+            .from(activeViewers)
+            .where(
+              and(
+                eq(activeViewers.platform, platform),
+                eq(activeViewers.userId, userId),
+                lt(activeViewers.joinedAt, before),
+              ),
+            )
+            .limit(1),
+        () =>
+          db
+            .select({ x: chatMessages.id })
+            .from(chatMessages)
+            .where(
+              and(
+                eq(chatMessages.platform, platform),
+                eq(chatMessages.userId, userId),
+                lt(chatMessages.timestamp, before),
+              ),
+            )
+            .limit(1),
+        () =>
+          db
+            .select({ x: events.id })
+            .from(events)
+            .where(
+              and(
+                eq(events.platform, platform),
+                eq(events.sourceUserId, userId),
+                or(lt(events.createdAt, before), inArray(events.type, SUPPORT_TYPES)),
+              ),
+            )
+            .limit(1),
+        () =>
+          db.select({ x: tempVips.id }).from(tempVips).where(eq(tempVips.userId, userId)).limit(1),
+      ];
+      for (const check of checks) if (await found(check())) return true;
+      return false;
     },
   };
 }

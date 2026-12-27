@@ -67,6 +67,7 @@ const getNavGroupsUncached = async (): Promise<NavGroup[]> => {
         { href: '/actions', label: 'Actions', icon: 'actions', count: actionsCount || undefined },
         { href: '/commands', label: 'Commands', icon: 'commands' },
         { href: '/timers', label: 'Timers', icon: 'timers' },
+        { href: '/history', label: 'Run History', icon: 'chatlog' },
         { href: '/variables', label: 'Variables', icon: 'variables' },
       ],
     },

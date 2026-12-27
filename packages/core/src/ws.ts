@@ -189,7 +189,7 @@ async function handleMessage(
         source: { userId: 'ws-client', username: 'ws-client', displayName: 'WebSocket Client' },
         data: (message.args as Record<string, unknown>) ?? {},
       };
-      await runActionById(action.id, syntheticEvent, deps);
+      await runActionById(action.id, syntheticEvent, deps, 0, { origin: 'websocket' });
       socket.send(JSON.stringify({ status: 'ok', id }));
       break;
     }

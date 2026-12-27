@@ -207,6 +207,14 @@ export class VipService {
       const row = (await this.deps.store.open()).find((v) => v.id === id);
       if (!row) throw new ToolError('That VIP has already ended.');
       await this.deps.store.update(row.id, { expiresAt: new Date(this.now()) });
+      // A grant Twitch never confirmed: find out first, and hand back the payment if it failed.
+      if (row.status === 'pending') {
+        const given = await this.resolvePending(row);
+        if (given === null) {
+          throw new ToolError('Twitch could not be reached. Croft will keep trying.');
+        }
+        if (!given) return;
+      }
       const problem = await this.takeAway(row);
       if (problem) throw new ToolError(`${problem} Croft will keep trying.`);
     });
@@ -249,17 +257,19 @@ export class VipService {
     });
   }
 
-  private async resolvePending(row: TempVip): Promise<void> {
+  /** Whether the VIP turned out to be given; null when Twitch could not be asked. */
+  private async resolvePending(row: TempVip): Promise<boolean | null> {
     try {
-      if (await this.deps.twitch.isVip(row.userId)) {
-        await this.deps.store.update(row.id, { status: 'active', lastError: null });
-        await this.settle(row.refund, 'fulfilled');
-      } else {
-        await this.deps.store.update(row.id, { status: 'removed' });
-        await this.settle(row.refund, 'canceled');
-      }
+      const given = await this.deps.twitch.isVip(row.userId);
+      await this.deps.store.update(
+        row.id,
+        given ? { status: 'active', lastError: null } : { status: 'removed' },
+      );
+      await this.settle(row.refund, given ? 'fulfilled' : 'canceled');
+      return given;
     } catch (err) {
       log.warn('could not check an unconfirmed VIP', { error: err });
+      return null;
     }
   }
 

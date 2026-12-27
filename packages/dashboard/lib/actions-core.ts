@@ -3,8 +3,9 @@
 import { STARTER_COMMANDS } from '@streamtool/shared';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { requireExactRoles, requireRole } from '@/lib/authz';
+import { ForbiddenError, requireExactRoles, requireRole } from '@/lib/authz';
 import { core } from '@/lib/core';
+import { addsRawObs, buildStep, type Step } from '@/lib/step-builder';
 
 /** Every platform a chat command's `platform` condition clause can target — kept here (not
  * imported from @streamtool/shared's Platform type) since this file only needs the literal list
@@ -203,8 +204,27 @@ export async function createStarterCommand(key: string) {
   revalidatePath('/actions');
 }
 
+/** Saves an action's steps. A free-form OBS request can only be added by the owner. */
+async function putSteps(id: number, role: string, steps: Step[]) {
+  if (role !== 'owner' && addsRawObs([], steps)) {
+    const current = await core.get<Step[]>(`/actions/${id}/steps`);
+    if (addsRawObs(current, steps)) {
+      throw new ForbiddenError('Only the owner can add or change a raw OBS request.');
+    }
+  }
+  await core.put(`/actions/${id}/steps`, { steps });
+  revalidatePath(`/actions/${id}`);
+}
+
+export async function addStep(id: number, formData: FormData) {
+  const { role } = await requireRole('editor');
+  const current = await core.get<Step[]>(`/actions/${id}/steps`);
+  const kept = current.map((s) => ({ stepType: s.stepType, params: s.params }));
+  await putSteps(id, role, [...kept, buildStep(formData)]);
+}
+
 export async function saveSteps(id: number, formData: FormData) {
-  await requireRole('editor');
+  const { role } = await requireRole('editor');
   const stepsRaw = String(formData.get('steps') ?? '[]');
   let steps: Array<{ stepType: string; params: Record<string, unknown> }>;
   try {
@@ -212,8 +232,7 @@ export async function saveSteps(id: number, formData: FormData) {
   } catch {
     throw new Error('Steps must be valid JSON');
   }
-  await core.put(`/actions/${id}/steps`, { steps });
-  revalidatePath(`/actions/${id}`);
+  await putSteps(id, role, steps);
 }
 
 export async function testFireAction(id: number) {

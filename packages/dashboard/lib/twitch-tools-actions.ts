@@ -79,15 +79,15 @@ export async function undoPanicAction(force: boolean) {
   await run(PANIC, () => core.post('/panic/undo', { force }));
 }
 
-export async function removeSelectedAction(formData: FormData) {
+export async function removeSelectedAction(action: 'timeout' | 'ban', formData: FormData) {
   await requireExactRoles([...MODS]);
   const ids = formData.getAll('account').map(Number);
-  await run(PANIC, () => core.post('/panic/remove', { ids }));
+  await run(PANIC, () => core.post('/panic/remove', { ids, action }));
 }
 
-export async function removeAllAction() {
+export async function liftRemovalsAction() {
   await requireExactRoles([...MODS]);
-  await run(PANIC, () => core.post('/panic/remove'));
+  await run(PANIC, () => core.post('/panic/lift'));
 }
 
 export async function savePanicSettingsAction(formData: FormData) {
@@ -105,6 +105,7 @@ export async function savePanicSettingsAction(formData: FormData) {
       messageWindowSeconds: number('messageWindowSeconds'),
       messageMinLength: number('messageMinLength'),
       lookbackSeconds: number('lookbackSeconds'),
+      raidGraceSeconds: number('raidGraceSeconds'),
       followerOnlyMinutes: optional('followerOnlyMinutes'),
       slowSeconds: optional('slowSeconds'),
       emoteOnly: on('emoteOnly'),

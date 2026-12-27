@@ -42,6 +42,7 @@ export interface AdDeps {
 /** An end or warning this late is not worth telling chat about. */
 const STALE_MS = 2 * 60_000;
 const SCHEDULE_POLL_MS = 30_000;
+const SAME_AD_MS = 60_000;
 const SCHEDULE_FAST_POLL_MS = 10_000;
 const MAX_AD_SECONDS = 600;
 
@@ -121,7 +122,8 @@ export class AdService {
 
   private async warn(): Promise<void> {
     const settings = await this.deps.settings();
-    if (!settings.enabled || settings.warnSeconds === 0 || !(await this.deps.canWarn())) {
+    // The event is always published for actions; only the chat line depends on the switch.
+    if (settings.warnSeconds === 0 || !(await this.deps.canWarn())) {
       this.nextAdAt = null;
       return;
     }
@@ -145,11 +147,13 @@ export class AdService {
     const left = this.nextAdAt - this.now();
     if (left <= 0 || left > lead) return;
     const key = new Date(this.nextAdAt).toISOString();
-    if ((await this.deps.store.warnedFor()) === key) return;
+    // Twitch moves the time by a few seconds between answers; that is the same ad.
+    const warned = Date.parse((await this.deps.store.warnedFor()) ?? '');
+    if (Math.abs(this.nextAdAt - warned) < SAME_AD_MS) return;
     await this.deps.store.setWarnedFor(key);
     const seconds = Math.round(left / 1000);
     await this.deps.publish({ platform: 'twitch', type: 'ad.warning', source, data: { seconds } });
-    if (settings.warnMessage) {
+    if (settings.enabled && settings.warnMessage) {
       await this.deps.say(fill(settings.warnMessage, { seconds }), ['twitch']);
     }
   }

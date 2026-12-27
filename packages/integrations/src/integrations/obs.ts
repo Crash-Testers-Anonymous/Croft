@@ -12,6 +12,7 @@ import type {
   IntegrationModule,
   RunningIntegration,
 } from '../types.js';
+import { buildObsRequest } from './obs-requests.js';
 
 const log = createLogger('integrations');
 
@@ -19,16 +20,6 @@ interface ObsConfig {
   url?: string;
   password?: string;
 }
-
-const SUPPORTED_ACTIONS = [
-  'SetCurrentProgramScene',
-  'SetSceneItemEnabled',
-  'StartStream',
-  'StopStream',
-  'StartRecord',
-  'StopRecord',
-] as const;
-type ObsAction = (typeof SUPPORTED_ACTIONS)[number];
 
 const RECONNECT_DELAY_MS = 5000;
 
@@ -152,16 +143,12 @@ function create(deps: IntegrationDeps): RunningIntegration {
     lastError() {
       return connected ? null : lastError;
     },
-    async handleCommand(_type, payload): Promise<ActionStepResult> {
-      const action = payload.action as ObsAction;
-      if (!SUPPORTED_ACTIONS.includes(action)) {
-        return { ok: false, error: `unsupported obs action "${payload.action}"` };
-      }
+    async handleCommand(type, payload): Promise<ActionStepResult> {
+      const request = buildObsRequest(type, payload);
+      if ('error' in request) return { ok: false, error: request.error };
       if (!connected) return { ok: false, error: 'OBS not connected' };
       try {
-        const requestData = { ...payload };
-        delete requestData.action;
-        const output = await obs.call(action, requestData as never);
+        const output = await obs.call(request.requestType as never, request.requestData as never);
         return { ok: true, output };
       } catch (err) {
         return { ok: false, error: (err as Error).message };
@@ -177,7 +164,7 @@ export const obsModule: IntegrationModule = {
     properties: { url: { type: 'string' }, password: { type: 'string' } },
     required: ['url'],
   },
-  commandTypes: ['obs.command'],
+  commandTypes: ['obs.command', 'obs.raw'],
   secretFields: ['password'],
   create,
 };

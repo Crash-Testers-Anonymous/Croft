@@ -84,12 +84,19 @@ export async function listLiveChatMessages(
   };
 }
 
+const postingChannelIds = new Set<string>();
+
+/** True for a channel this process has posted chat as. */
+export function isPostingChannel(channelId: string): boolean {
+  return postingChannelIds.has(channelId);
+}
+
 export async function insertLiveChatMessage(
   youtube: youtube_v3.Youtube,
   liveChatId: string,
   text: string,
 ): Promise<void> {
-  await youtube.liveChatMessages.insert({
+  const res = await youtube.liveChatMessages.insert({
     part: ['snippet'],
     requestBody: {
       snippet: {
@@ -99,6 +106,9 @@ export async function insertLiveChatMessage(
       },
     },
   });
+  // Google's sign-in id is not the channel id chat shows, so learn it from our own post.
+  const channelId = res?.data?.snippet?.authorChannelId;
+  if (channelId) postingChannelIds.add(channelId);
 }
 
 export async function deleteLiveChatMessage(

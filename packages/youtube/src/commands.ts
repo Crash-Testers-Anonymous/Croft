@@ -80,6 +80,11 @@ export function createCommandHandler(
 
       case 'mod.unban': {
         const banId = String(command.payload.banId ?? '');
+        const unbanUserId = String(command.payload.userId ?? '');
+        if (!banId && unbanUserId) {
+          await deps.banManager.liftForUser(deps.streamerAuth, unbanUserId);
+          return;
+        }
         if (!banId) {
           log.warn(
             'mod.unban requires payload.banId — YouTube has no lookup-ban-by-user endpoint, ' +

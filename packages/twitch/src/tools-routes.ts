@@ -160,13 +160,21 @@ export function createToolsRouter(deps: HttpDeps): Router {
   router.post(
     '/ban',
     route(async (s, req) => {
-      await api.banUser(
-        s.api,
-        s.broadcasterId,
-        s.moderatorId,
-        String(req.body.userId),
-        req.body.reason ? String(req.body.reason) : undefined,
-      );
+      const userId = String(req.body.userId);
+      const reason = req.body.reason ? String(req.body.reason) : undefined;
+      const seconds = Number(req.body.durationSeconds);
+      if (seconds > 0) {
+        await api.timeoutUser(s.api, s.broadcasterId, s.moderatorId, userId, seconds, reason);
+      } else {
+        await api.banUser(s.api, s.broadcasterId, s.moderatorId, userId, reason);
+      }
+    }),
+  );
+
+  router.delete(
+    '/ban/:userId',
+    route(async (s, req) => {
+      await api.unbanUser(s.api, s.broadcasterId, s.moderatorId, String(req.params.userId));
     }),
   );
 

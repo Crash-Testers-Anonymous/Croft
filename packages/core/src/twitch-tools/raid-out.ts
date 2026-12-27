@@ -11,7 +11,7 @@ import {
   ToolError,
 } from './common.js';
 import type { RaidSettings } from './settings.js';
-import type { LiveChannel, TwitchTools } from './twitch-api.js';
+import { type LiveChannel, TwitchError, type TwitchTools } from './twitch-api.js';
 
 const log = createLogger('core').child({ module: 'raid-out' });
 
@@ -63,14 +63,29 @@ export class RaidService {
     this.now = deps.now ?? Date.now;
   }
 
-  /** Call once at boot: a raid cut off mid-start is not retried. */
+  /** Call once at boot: a raid cut off mid-start is not sent again, but can still be cancelled. */
   async recover(): Promise<void> {
     const raid = await this.deps.store.latest();
     if (raid?.status === 'starting') {
       await this.deps.store.move(raid.id, 'starting', {
-        status: 'failed',
+        status: 'started',
         error: 'Croft restarted while starting the raid. Check Twitch.',
       });
+    }
+  }
+
+  /** A raid Twitch is still counting down (or may be). */
+  private counting(raid: Raid | null): boolean {
+    return (
+      raid?.status === 'starting' ||
+      (raid?.status === 'started' && this.now() - raid.updatedAt.getTime() < CANCEL_WINDOW_MS)
+    );
+  }
+
+  private async refuseWhileCounting(): Promise<void> {
+    const raid = await this.deps.store.latest();
+    if (this.counting(raid)) {
+      throw new ToolError(`A raid on ${raid?.targetLogin} is counting down. Cancel it first.`);
     }
   }
 
@@ -89,6 +104,7 @@ export class RaidService {
   /** Candidates are the given logins, or else the most watched followed channels. */
   startVote(logins: string[] = []): Promise<Raid> {
     return this.lock(async () => {
+      await this.refuseWhileCounting();
       const settings = await this.deps.settings();
       const live = await this.followedLive();
       const wanted = new Set(logins.map((l) => l.toLowerCase()));
@@ -171,6 +187,7 @@ export class RaidService {
       if (!LOGIN_RE.test(name)) throw new ToolError('That is not a Twitch channel name.');
       const user = await this.deps.twitch.findUser(name);
       if (!user) throw new ToolError(`No Twitch channel named ${name}.`);
+      await this.refuseWhileCounting();
       const open = await this.deps.store.latest();
       if (open?.status === 'voting') {
         await this.deps.store.move(open.id, 'voting', { status: 'cancelled', error: null });
@@ -206,9 +223,9 @@ export class RaidService {
         await this.announce('Raid vote cancelled.');
         return true;
       }
-      if (raid?.status === 'started' && this.now() - raid.updatedAt.getTime() < CANCEL_WINDOW_MS) {
+      if (raid && this.counting(raid)) {
         await this.deps.twitch.cancelRaid();
-        await this.deps.store.move(raid.id, 'started', { status: 'cancelled', error: null });
+        await this.deps.store.move(raid.id, raid.status, { status: 'cancelled', error: null });
         await this.announce('Raid cancelled.');
         return true;
       }
@@ -233,11 +250,20 @@ export class RaidService {
     try {
       await this.deps.twitch.startRaid(target.userId);
     } catch (err) {
-      const error = err instanceof Error ? err.message : 'The raid did not start.';
-      log.warn('raid failed', { target: target.login, error: err });
-      await this.deps.store.move(id, 'starting', { status: 'failed', error });
-      await this.announce(`Could not start the raid on ${target.name}: ${error}`);
-      return;
+      if (!(err instanceof TwitchError) || err.answered) return this.fail(id, target, err);
+      // No answer is not a no. Asking again either starts it or is told it is already running.
+      const again = await this.deps.twitch.startRaid(target.userId).then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+      if (again && !/already.*raid|raiding/i.test(again.message)) {
+        if (!(again instanceof TwitchError) || again.answered) return this.fail(id, target, again);
+        await this.deps.store.move(id, 'starting', {
+          status: 'started',
+          error: 'Twitch did not confirm the raid. Check Twitch; Cancel still works.',
+        });
+        return;
+      }
     }
     await this.deps.store.move(id, 'starting', { status: 'started' });
     const settings = await this.deps.settings();
@@ -246,6 +272,13 @@ export class RaidService {
     for (const template of [settings.announceMessage, settings.raidMessage]) {
       if (template) await this.safeSay(fill(template, values), ['twitch']);
     }
+  }
+
+  private async fail(id: number, target: LiveChannel, err: unknown): Promise<void> {
+    const error = err instanceof Error ? err.message : 'The raid did not start.';
+    log.warn('raid failed', { target: target.login, error: err });
+    await this.deps.store.move(id, 'starting', { status: 'failed', error });
+    await this.announce(`Could not start the raid on ${target.name}: ${error}`);
   }
 
   private async announce(head: string, items: string[] = []): Promise<void> {
