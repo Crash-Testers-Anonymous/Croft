@@ -67,6 +67,18 @@ describe('pushStreamTitle (real Postgres)', () => {
     expect(sent()[2].payload.youtube.createIfNone).toBe(false);
   });
 
+  it('sends the own vertical title to YouTube alone, and does not keep it', async () => {
+    await account('twitch');
+    await account('youtube');
+    await push({ title: 'Hi', verticalTitle: 'Tall' });
+    const [twitch, youtube] = sent();
+    expect(twitch.payload).toEqual({ title: 'Hi', batchId: twitch.payload.batchId });
+    expect(youtube.payload).toMatchObject({ title: 'Hi', youtube: { verticalTitle: 'Tall' } });
+    await push({ title: 'Hi' });
+    expect(sent()[3].payload.youtube.verticalTitle).toBeUndefined();
+    expect(await testDb.db.select().from(schema.integrations)).toEqual([]);
+  });
+
   it('answers null when nothing can be changed', async () => {
     await account('tiktok', { username: 'me' });
     expect(await push({ title: 'Hi' })).toBeNull();

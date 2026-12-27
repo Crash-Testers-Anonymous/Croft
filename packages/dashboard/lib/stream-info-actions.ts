@@ -10,8 +10,9 @@ export async function updateStreamTitle(formData: FormData) {
   await requireRole('editor');
   const title = String(formData.get('title') ?? '').trim();
   if (!title) throw new Error('Title is required.');
+  const verticalTitle = String(formData.get('verticalTitle') ?? '').trim();
   try {
-    await core.post('/stream/title', { title });
+    await core.post('/stream/title', { title, ...(verticalTitle ? { verticalTitle } : {}) });
   } catch (err) {
     if (err instanceof CoreApiError) throw new Error(err.message);
     throw err;

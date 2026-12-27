@@ -337,6 +337,16 @@ Tips from PayPal, Ko-fi, StreamElements, DonorDrive and the like are listed too.
 **Stream title & posts** (`/stream`) sets the title on every connected platform and shows what
 each one answered. The `stream.set_title` action step does the same from a command.
 
+- **Vertical stream (streaming horizontal and vertical to YouTube at once):** the vertical
+  broadcast is the one picked on the Settings page, one Croft made as vertical, or one bound to
+  the "Stream key for the vertical broadcast" saved on the Stream page, in that order. Set the key
+  once and you never pick a broadcast again. Its title is the optional **Title for the vertical
+  stream** (Stream page, Overview, `verticalTitle` in the `stream.set_title` step and in
+  `POST /stream/title`), used as typed and only that time. Without one it is prefix + main title
+  + suffix, saved on the Stream page (default: no prefix, suffix ` [Shorts]`, at most 40
+  characters each); the main title is shortened to fit YouTube's 100. Twitch, Kick and go-live
+  posts always get the main title.
+
 - **YouTube:** the live broadcast is renamed, or the next scheduled one if nothing is live
   (YouTube keeps 100 characters), together with its vertical broadcast. A start time moves only
   the broadcast you pick; with nothing picked, Croft reuses one it made within an hour of that time

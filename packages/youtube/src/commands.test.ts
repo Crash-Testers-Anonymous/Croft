@@ -144,3 +144,41 @@ describe('youtube handleCommand — title pushes', () => {
     expect(select.mock.calls.length).toBeGreaterThan(first);
   });
 });
+
+describe('youtube handleCommand — a title without a push', () => {
+  it('names the live vertical broadcast by the same rule as a push', async () => {
+    const { deps } = fakeDeps({});
+    const live = (id: string, boundStreamId: string) => ({
+      id,
+      snippet: { title: 'old', actualStartTime: new Date().toISOString() },
+      contentDetails: { boundStreamId },
+    });
+    const update = vi.fn(async (_: unknown) => ({}));
+    const list = vi.fn(async (q: { id?: string[]; broadcastStatus?: string }) => ({
+      data: {
+        items: q.id
+          ? [{ snippet: {} }]
+          : q.broadcastStatus === 'active'
+            ? [live('b1', 's1'), live('b2', 's2')]
+            : [],
+      },
+    }));
+    deps.streamerAuth = { youtube: { liveBroadcasts: { list, update } } } as never;
+    (deps.poller as { currentBroadcastIds: string[] }).currentBroadcastIds = ['b1', 'b2'];
+    const config = { youtubeVerticalStreamId: 's2', youtubeVerticalPrefix: 'V: ' };
+    const where = () => Promise.resolve([{ config }]);
+    deps.db = { select: () => ({ from: () => ({ where }) }) } as never;
+
+    await createCommandHandler(deps)({
+      target: 'youtube',
+      type: 'stream.update_info',
+      payload: { title: 'Hi' },
+    });
+
+    expect(
+      update.mock.calls.map(
+        ([c]) => (c as { requestBody: { snippet: { title: string } } }).requestBody.snippet.title,
+      ),
+    ).toEqual(['Hi', 'V: Hi [Shorts]']);
+  });
+});

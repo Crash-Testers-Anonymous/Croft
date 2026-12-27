@@ -1,25 +1,40 @@
 /**
  * One title for YouTube (STREAM-20): renames the live broadcasts, or the ones scheduled around the
  * wanted time, and creates a scheduled broadcast when there is none. The Data API has no field for
- * "vertical"/"Shorts": the vertical one is whichever broadcast is designated on the dashboard.
+ * "vertical"/"Shorts": the vertical one is the broadcast picked on the dashboard, one Croft made
+ * as vertical, or one bound to the vertical stream key (STREAM-70).
  */
 import type { youtube_v3 } from '@googleapis/youtube';
+import { verticalYoutubeTitle, youtubeTitle } from '@streamtool/shared/youtube-title';
 
-export interface TitleOptions {
+/** What tells the vertical broadcast apart. */
+export interface VerticalHints {
+  /** Picked on the dashboard. */
+  verticalBroadcastId?: string | null;
+  /** The vertical stream key: a broadcast bound to it is the vertical one. */
+  verticalStreamId?: string;
+  /** Broadcasts Croft made earlier. */
+  croft?: CroftBroadcast[];
+}
+
+export interface VerticalTitles {
+  /** A title of its own for the vertical broadcast, for this push only. */
+  verticalTitle?: string;
+  verticalPrefix?: string;
+  verticalSuffix?: string;
+}
+
+export interface TitleOptions extends VerticalHints, VerticalTitles {
   title: string;
   createIfNone?: boolean;
   createVertical?: boolean;
   startAt?: string;
   privacy?: string;
   madeForKids?: boolean;
-  /** Stream key (liveStream id) to attach to a new regular / vertical broadcast. */
+  /** Stream key (liveStream id) to attach to a new regular broadcast. */
   streamId?: string;
-  verticalStreamId?: string;
-  verticalBroadcastId?: string | null;
   /** The broadcast picked in the form. */
   broadcastId?: string;
-  /** Broadcasts Croft made earlier: the only ones a chosen start time may move on its own. */
-  croft?: CroftBroadcast[];
 }
 
 export interface CroftBroadcast {
@@ -35,6 +50,8 @@ export interface BroadcastInfo {
   url: string;
   vertical: boolean;
   created: boolean;
+  /** The new title was refused: `title` is still the old one. */
+  failed?: boolean;
 }
 
 export interface StreamKeyInfo {
@@ -54,11 +71,6 @@ export interface TitleReport {
 
 type Broadcast = youtube_v3.Schema$LiveBroadcast;
 
-/** YouTube titles: at most 100 characters and no angle brackets. */
-export function youtubeTitle(title: string): string {
-  return [...title.replace(/[<>]/g, '').trim()].slice(0, 100).join('');
-}
-
 const HOUR = 60 * 60 * 1000;
 /** A scheduled broadcast this long past its time was never started and is not "the next one". */
 const OVERDUE = 12 * HOUR;
@@ -74,7 +86,7 @@ function nearest(list: Broadcast[], target: number): Broadcast | undefined {
 
 async function list(youtube: youtube_v3.Youtube, status: 'active' | 'upcoming') {
   const res = await youtube.liveBroadcasts.list({
-    part: ['snippet', 'status'],
+    part: ['snippet', 'status', 'contentDetails'],
     broadcastStatus: status,
     broadcastType: 'all',
     maxResults: 50,
@@ -96,10 +108,65 @@ export async function listStreamKeys(youtube: youtube_v3.Youtube): Promise<Strea
   }));
 }
 
+/**
+ * Which broadcasts are vertical. Picked by hand beats made by Croft, which beats the stream key;
+ * that order only matters between broadcasts of one stream. A picked broadcast that is gone
+ * matches nothing.
+ */
+function findVertical(
+  active: Broadcast[],
+  upcoming: Broadcast[],
+  hints: VerticalHints,
+): (b: Broadcast) => boolean {
+  const all = [...active, ...upcoming];
+  const rank = (b: Broadcast) => {
+    if (b.id === hints.verticalBroadcastId) return 3;
+    if (hints.croft?.some((c) => c.id === b.id && c.vertical)) return 2;
+    const key = hints.verticalStreamId;
+    return key && b.contentDetails?.boundStreamId === key ? 1 : 0;
+  };
+  const sameStream = (a: Broadcast, b: Broadcast) =>
+    (active.includes(a) && active.includes(b)) || Math.abs(startOf(a) - startOf(b)) <= SAME_STREAM;
+  const ids = new Set(
+    all
+      .filter((b) => rank(b) > 0 && !all.some((o) => rank(o) > rank(b) && sameStream(o, b)))
+      .map((b) => b.id),
+  );
+  return (b) => ids.has(b.id);
+}
+
+const titleRule = (main: string, titles: VerticalTitles) => (vertical: boolean) =>
+  vertical
+    ? verticalYoutubeTitle(main, {
+        own: titles.verticalTitle,
+        prefix: titles.verticalPrefix,
+        suffix: titles.verticalSuffix,
+      })
+    : youtubeTitle(main);
+
+const NONE_RECOGNISED =
+  'Two broadcasts are live and Croft cannot tell which one is vertical, so both got the main ' +
+  'title. Set it once: Stream page, "Stream key for the vertical broadcast", Save.';
+
+/** The same title rule for a rename outside a title push: the title for each live broadcast. */
+export async function retitleLive(
+  youtube: youtube_v3.Youtube,
+  title: string,
+  opts: VerticalHints & VerticalTitles,
+): Promise<(broadcastId: string) => string> {
+  const [active, upcoming] = await Promise.all([
+    list(youtube, 'active'),
+    list(youtube, 'upcoming'),
+  ]);
+  const isVertical = findVertical(active, upcoming, opts);
+  const titleFor = titleRule(title, opts);
+  return (id) => titleFor(active.some((b) => b.id === id && isVertical(b)));
+}
+
 function info(
   b: Broadcast,
   state: 'live' | 'scheduled',
-  opts: { verticalBroadcastId?: string | null },
+  vertical: boolean,
   created = false,
 ): BroadcastInfo {
   return {
@@ -108,7 +175,7 @@ function info(
     state,
     scheduledStartTime: b.snippet?.scheduledStartTime ?? undefined,
     url: `https://www.youtube.com/watch?v=${b.id}`,
-    vertical: b.id === opts.verticalBroadcastId,
+    vertical,
     created,
   };
 }
@@ -116,20 +183,20 @@ function info(
 /** The broadcasts as they stand, without changing anything. */
 export async function listBroadcasts(
   youtube: youtube_v3.Youtube,
-  verticalBroadcastId?: string | null,
+  hints: VerticalHints = {},
 ): Promise<TitleReport> {
   const [active, upcoming, streams] = await Promise.all([
     list(youtube, 'active'),
     list(youtube, 'upcoming'),
     listStreamKeys(youtube),
   ]);
-  const opts = { verticalBroadcastId };
+  const isVertical = findVertical(active, upcoming, hints);
   return {
     status: 'ok',
     data: {
       broadcasts: [
-        ...active.map((b) => info(b, 'live', opts)),
-        ...upcoming.map((b) => info(b, 'scheduled', opts)),
+        ...active.map((b) => info(b, 'live', isVertical(b))),
+        ...upcoming.map((b) => info(b, 'scheduled', isVertical(b))),
       ],
       streams,
       otherScheduled: 0,
@@ -232,15 +299,14 @@ export async function applyTitle(
   request: TitleOptions,
 ): Promise<TitleReport> {
   let opts = request;
-  const title = youtubeTitle(opts.title);
+  const titleFor = titleRule(opts.title, opts);
   const [active, upcoming] = await Promise.all([
     list(youtube, 'active'),
     list(youtube, 'upcoming'),
   ]);
   const live = active.length > 0;
   const later = opts.startAt !== undefined && opts.startAt !== '';
-  const isVertical = (b: Broadcast) =>
-    b.id === opts.verticalBroadcastId || !!opts.croft?.some((c) => c.id === b.id && c.vertical);
+  const isVertical = findVertical(active, upcoming, opts);
   // A live broadcast keeps its title when a later time is chosen, even if it was picked.
   if (later && active.some((b) => b.id === opts.broadcastId)) {
     opts = { ...opts, broadcastId: undefined };
@@ -252,10 +318,6 @@ export async function applyTitle(
       (!active.includes(b) &&
         (b.id === opts.broadcastId || !!opts.croft?.some((c) => c.id === b.id))),
   );
-  const shorts = () => youtubeTitle(`${[...title].slice(0, 91).join('')} [Shorts]`);
-  const titleFor = (vertical: boolean) =>
-    vertical && !title.endsWith(' [Shorts]') ? shorts() : title;
-
   const notes: string[] = [];
   const broadcasts: BroadcastInfo[] = [];
   let failed = false;
@@ -265,6 +327,9 @@ export async function applyTitle(
     notes.push('The broadcast you picked is gone. Press Refresh and pick again.');
   }
   if (live && later) notes.push('You are live: the live broadcast keeps its title.');
+  if (!later && !opts.broadcastId && active.length > 1 && !active.some(isVertical)) {
+    notes.push(NONE_RECOGNISED);
+  }
   if (later && !opts.broadcastId && current.length > 0) {
     notes.push('Already scheduled around that time: the start time is unchanged.');
   }
@@ -280,10 +345,7 @@ export async function applyTitle(
         : {}),
     };
     const state = isLive ? 'live' : 'scheduled';
-    const entry = (broadcast: Broadcast) => ({
-      ...info(broadcast, state, opts),
-      vertical: isVertical(b),
-    });
+    const entry = (broadcast: Broadcast) => info(broadcast, state, isVertical(b));
     try {
       await youtube.liveBroadcasts.update({
         part: ['snippet'],
@@ -293,7 +355,7 @@ export async function applyTitle(
     } catch (err) {
       failed = true;
       notes.push(`Could not rename "${b.snippet?.title}": ${(err as Error).message}`);
-      broadcasts.push(entry(b));
+      broadcasts.push({ ...entry(b), failed: true });
     }
   }
 
@@ -328,7 +390,7 @@ export async function applyTitle(
         if (broadcast.id) created.push({ id: broadcast.id, vertical });
         // Marking a later one must not take the mark off the vertical broadcast that is live.
         if (vertical && !live) newVerticalBroadcastId = broadcast.id ?? undefined;
-        broadcasts.push({ ...info(broadcast, 'scheduled', opts, true), vertical });
+        broadcasts.push(info(broadcast, 'scheduled', vertical, true));
         if (later) notes.push(`Scheduled "${titleFor(vertical)}" for later.`);
       } catch (err) {
         failed = true;
