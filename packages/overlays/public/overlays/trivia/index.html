@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trivia</title>
+    <link rel="stylesheet" href="/games.css" />
+    <link rel="stylesheet" href="/overlays/trivia/style.css" />
+  </head>
+  <body>
+    <div id="root" class="panel hidden">
+      <div id="category" class="sub"></div>
+      <h1 id="question">Trivia</h1>
+      <div id="options"></div>
+      <div id="hint" class="sub">Type !guess A, B, C or D — one answer each</div>
+      <div id="timer" class="timer"></div>
+      <div id="result" class="big"></div>
+      <div class="sub credit">Questions: Open Trivia Database, CC BY-SA 4.0</div>
+    </div>
+    <script src="/games.js"></script>
+    <script src="/overlays/trivia/script.js"></script>
+  </body>
+</html>
