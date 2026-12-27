@@ -1,3 +1,65 @@
+### Version 0.10.0
+
+- Merge pull request #67 from Crash-Testers-Anonymous/worktree-STREAM-55
+- Merge stream-batch-2; fit in, no e-mails in public API (STREAM-55, STREAM-67)
+- Merge pull request #69 from Crash-Testers-Anonymous/stream-batch-2
+- fix: review of game effects, payments, undo and guests (STREAM-55)
+- Merge origin/main (PR 68) into stream-batch-2
+- feat: one migration and one seen-viewers table for the seven lanes
+- Merge origin/main into stream-batch-2
+- Merge STREAM-34 into stream-batch-2 (STREAM-34, STREAM-20, STREAM-40, STREAM-64)
+- Merge worktree-STREAM-39 into stream-batch-2 (STREAM-39, STREAM-38, STREAM-45)
+- Merge worktree-STREAM-48 into stream-batch-2 (STREAM-48, STREAM-54, STREAM-53, STREAM-58)
+- Merge worktree-STREAM-29 into stream-batch-2 (STREAM-29, STREAM-46, STREAM-47, STREAM-49)
+- Merge worktree-STREAM-31 into stream-batch-2 (STREAM-31, STREAM-30, STREAM-32, STREAM-37)
+- Merge STREAM-22 into stream-batch-2 (STREAM-22, STREAM-50, STREAM-25)
+- Merge STREAM-24 into stream-batch-2 (STREAM-24, STREAM-23, STREAM-26, STREAM-33)
+- fix: a new start time never moves another stream (STREAM-20)
+- fix: toy timing, OBS restore, canvas, pronoun queue (STREAM-53)
+- fix: PR 64 review findings (STREAM-34, STREAM-20, STREAM-40, STREAM-64)
+- fix: viewer review findings (STREAM-31, STREAM-30, STREAM-32, STREAM-37)
+- fix: review findings for captions, lights and now playing
+- feat: game effects, more games and guest streamers (STREAM-55)
+- fix: gift counts and bombs, alert volume, opt-in filter (STREAM-22)
+- Merge origin/main and fix PR 65 review findings
+- fix: seed commands off, keep removals, safer Q&A (STREAM-48)
+- test: cover the info overlay review fixes (STREAM-29)
+- feat: captions, room lights, now playing (STREAM-39, 38, 45)
+- fix: never give out chat older than two hours (STREAM-48)
+- fix: handheld creature and clipped buttons (STREAM-53, STREAM-48)
+- docs: highlight, Q&A, badges and screen toys (STREAM-48)
+- docs: go-live posts, stream title and mirror (STREAM-34)
+- feat: Discord mirror of chat and events (STREAM-40)
+- feat: one title for every platform, YouTube scheduling (STREAM-20)
+- feat: highlight, badge and toy dashboard pages (STREAM-48)
+- feat: barrel roll and camera pictures through OBS (STREAM-53)
+- feat: go-live posts to Bluesky and Mastodon (STREAM-34)
+- fix: review findings for info overlays (STREAM-29, STREAM-46)
+- fix: readable stream screens and money format (STREAM-49, STREAM-47)
+- feat: starting soon, BRB and ending screens (STREAM-49)
+- feat: event list and latest supporter labels (STREAM-47)
+- feat: follower, sub, bits and tip goals with joke mode (STREAM-46)
+- feat: subathon timer (STREAM-29)
+- feat: highlight, toys, canvas overlays and chat themes (STREAM-54)
+- feat: overlay settings, snapshots and pronoun lookup (STREAM-54)
+- feat: read /clear from chat, drop the EventSub ban sub (STREAM-58)
+- feat: dashboard API for highlight, Q&A, badges, toys (STREAM-48)
+- docs: alerts, emote effects and shoutout card setup (STREAM-22)
+- feat: highlight, Q&A, pixel, toy and badge steps (STREAM-48)
+- feat: shoutout card with a clip, one at a time (STREAM-25)
+- feat: chat feature storage and chat.clear event (STREAM-48)
+- feat: emote effects, kappagen, combos and confetti (STREAM-50)
+- feat: alert box variants, sounds and amount tiers (STREAM-22)
+- feat: viewer features (STREAM-31, STREAM-30, STREAM-32, STREAM-37)
+- fix: !checkvip only repeats a Twitch username (STREAM-33)
+- fix: unanswered Twitch calls are not refusals, tidy checkboxes
+- Merge remote-tracking branch 'origin/main' into worktree-STREAM-24
+- docs: raid out, ad breaks, panic button and temporary VIP
+- feat: temporary VIP with slots, stacking and !checkvip (STREAM-33)
+- feat: hate raid panic button with one-click undo (STREAM-26)
+- feat: ad break warning, countdown overlay and ad events (STREAM-23)
+- feat: raid out by hand or by chat vote (STREAM-24)
+
 ### Version 0.9.0
 
 - Merge pull request #68 from Crash-Testers-Anonymous/stream-batch-1
