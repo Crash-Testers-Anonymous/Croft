@@ -180,4 +180,10 @@ export const STARTER_COMMANDS: Record<
     stepType: 'poll.vote',
     label: '!vote <number> — vote in the current poll',
   },
+  moment: {
+    command: 'moment',
+    stepType: 'moment.mark',
+    label: '!moment — mark this moment: Twitch marker, OBS chapter, replay and clip',
+    minLevel: 'moderator',
+  },
 };

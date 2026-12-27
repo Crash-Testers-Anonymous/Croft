@@ -37,6 +37,8 @@ export class StreamReconciler {
     private readonly broadcasterId: string,
     private readonly broadcasterUsername: string,
     private readonly intervalMs = DEFAULT_RECONCILE_INTERVAL_MS,
+    /** Called on every check that finds the channel live. */
+    private readonly heartbeat: () => Promise<void> = async () => {},
   ) {}
 
   start(): void {
@@ -78,6 +80,11 @@ export class StreamReconciler {
       }
       this.live = actuallyLive;
       await this.publish(actuallyLive);
+    }
+    if (actuallyLive) {
+      await this.heartbeat().catch((err) =>
+        log.error('failed to refresh the live session', { error: err }),
+      );
     }
     this.schedule();
   }

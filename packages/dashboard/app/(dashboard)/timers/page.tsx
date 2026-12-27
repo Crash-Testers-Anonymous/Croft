@@ -1,9 +1,11 @@
 import { schema } from '@streamtool/db';
 import { and, eq } from 'drizzle-orm';
 import Link from 'next/link';
+import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
 import { toggleScheduledTrigger } from '@/lib/actions-shared';
 import { db } from '@/lib/db';
+import { createRotatingTimer, saveTimerRule } from '@/lib/run-actions';
 
 interface TimerRow {
   actionId: number;
@@ -13,6 +15,8 @@ interface TimerRow {
   cronExpr: string | null;
   lastRunAt: Date | null;
   enabled: boolean;
+  onlyWhenLive: boolean | null;
+  minChatLines: number | null;
 }
 
 /** "every 5m", "every 1h 30m", etc. — coarse, human-friendly, not a full duration formatter;
@@ -55,10 +59,13 @@ async function loadTimers(): Promise<TimerRow[]> {
       cronExpr: schema.scheduledTriggers.cronExpr,
       lastRunAt: schema.scheduledTriggers.lastRunAt,
       enabled: schema.scheduledTriggers.enabled,
+      onlyWhenLive: schema.timerRules.onlyWhenLive,
+      minChatLines: schema.timerRules.minChatLines,
     })
     .from(schema.triggers)
     .innerJoin(schema.actions, eq(schema.actions.id, schema.triggers.actionId))
     .innerJoin(schema.scheduledTriggers, eq(schema.scheduledTriggers.actionId, schema.actions.id))
+    .leftJoin(schema.timerRules, eq(schema.timerRules.actionId, schema.actions.id))
     .where(and(eq(schema.triggers.triggerType, 'timer')));
 
   return rows;
@@ -109,6 +116,56 @@ export default async function TimersPage() {
 
         <div className="section">
           <div className="section-head">
+            <h2>New rotating message</h2>
+            <span className="meta">posts the next message of a list each time</span>
+          </div>
+          <ActionForm action={createRotatingTimer} className="form-card">
+            <div className="field-row">
+              <div className="field" style={{ flex: 1 }}>
+                <label htmlFor="name">Name</label>
+                <input id="name" name="name" placeholder="Promos" required />
+              </div>
+              <div className="field">
+                <label htmlFor="minutes">Every (minutes)</label>
+                <input id="minutes" name="minutes" type="number" min={1} defaultValue={15} />
+              </div>
+              <div className="field">
+                <label htmlFor="minChatLines">After this many chat lines</label>
+                <input
+                  id="minChatLines"
+                  name="minChatLines"
+                  type="number"
+                  min={0}
+                  defaultValue={10}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="messages">Messages, one per line</label>
+              <textarea id="messages" name="messages" rows={4} required />
+            </div>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+              <input
+                type="checkbox"
+                className="checkbox-toggle"
+                name="onlyWhenLive"
+                defaultChecked
+              />
+              only while live
+            </label>
+            <div className="hint" style={{ marginBottom: 12 }}>
+              Posts to Twitch, YouTube and Kick; TikTok cannot be posted to. &quot;Live&quot; is
+              known from Twitch, YouTube and TikTok; Kick does not report it. Waiting timers post
+              one at a time, at least a minute apart.
+            </div>
+            <button type="submit" className="btn primary">
+              Create timer
+            </button>
+          </ActionForm>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
             <h2>All timers</h2>
             <span className="meta">{timers.length} total</span>
           </div>
@@ -118,6 +175,7 @@ export default async function TimersPage() {
                 <tr>
                   <th>action</th>
                   <th>schedule</th>
+                  <th>waits for</th>
                   <th>last run</th>
                   <th>enabled</th>
                   <th />
@@ -133,6 +191,34 @@ export default async function TimersPage() {
                     </td>
                     <td className="mono">
                       {t.intervalMs != null ? formatInterval(t.intervalMs) : (t.cronExpr ?? '—')}
+                    </td>
+                    <td>
+                      <ActionForm
+                        action={saveTimerRule.bind(null, t.actionId)}
+                        style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}
+                      >
+                        <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <input
+                            type="checkbox"
+                            className="checkbox-toggle"
+                            name="onlyWhenLive"
+                            defaultChecked={t.onlyWhenLive ?? false}
+                          />
+                          live
+                        </label>
+                        <input
+                          name="minChatLines"
+                          type="number"
+                          min={0}
+                          defaultValue={t.minChatLines ?? 0}
+                          aria-label={`Chat lines ${t.actionName} waits for`}
+                          style={{ width: 70 }}
+                        />
+                        chat lines
+                        <button type="submit" className="link-btn">
+                          Save
+                        </button>
+                      </ActionForm>
                     </td>
                     <td className="mono">{formatLastRun(t.lastRunAt)}</td>
                     <td>
@@ -152,7 +238,7 @@ export default async function TimersPage() {
                 ))}
                 {timers.length === 0 && !error ? (
                   <tr>
-                    <td colSpan={5} className="empty-note">
+                    <td colSpan={6} className="empty-note">
                       No timers configured — create one from the Actions page by setting a trigger
                       type of &apos;timer&apos;.
                     </td>

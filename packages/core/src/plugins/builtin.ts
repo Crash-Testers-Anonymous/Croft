@@ -18,6 +18,7 @@ import { registerAutomodSteps } from './builtin/automod.js';
 import { formatCommandsMessage, registerChatSteps } from './builtin/chat.js';
 import { registerCommandManageStep } from './builtin/command-manage.js';
 import { registerCounterSteps } from './builtin/counters.js';
+import { registerFlowSteps } from './builtin/flow.js';
 import { registerGameSteps } from './builtin/games.js';
 import { registerLoyaltySteps } from './builtin/loyalty.js';
 import { registerMediaSteps } from './builtin/media.js';
@@ -49,4 +50,5 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerRafflePollSteps(deps);
   registerQueueSteps(deps);
   registerMiscSteps(deps);
+  registerFlowSteps(deps);
 }
