@@ -21,7 +21,16 @@ import {
   type StreamEvent,
 } from '@streamtool/shared';
 import { and, eq, sql } from 'drizzle-orm';
+import {
+  ensureGoals,
+  type GoalKind,
+  type GoalView,
+  goalConfigs,
+  goalViews,
+  resetGoal,
+} from './goals.js';
 import { blockedWords, isBlockedName } from './name-filter.js';
+import { getSettings } from './settings.js';
 import { type Support, subathonSeconds, toSupport } from './support.js';
 import { getTipCupConfig } from './tip-cup.js';
 import { pushToOverlay } from './ws-server.js';
@@ -35,6 +44,7 @@ export interface Tracked {
   support: Support;
   name: string;
   subathon?: SubathonResult;
+  goals: GoalView[];
 }
 
 /** null when the event is not support, or has been counted before. */
@@ -45,8 +55,11 @@ export async function recordSupport(db: Database, event: StreamEvent): Promise<T
   const occurredAt = new Date(event.timestamp);
   const name = (event.source.displayName || event.source.username || 'Anonymous').slice(0, 255);
 
+  const goals = goalConfigs(await getSettings(db, 'goals'));
+
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPPORT_LOCK_KEY})`);
+    await ensureGoals(tx, goals);
     const inserted = await tx
       .insert(supportEvents)
       .values({
@@ -65,7 +78,7 @@ export async function recordSupport(db: Database, event: StreamEvent): Promise<T
       .returning({ id: supportEvents.id });
     if (inserted.length === 0) return null;
 
-    const tracked: Tracked = { support, name };
+    const tracked: Tracked = { support, name, goals: [] };
     const rules = await loadSubathonRules(tx);
     const seconds = subathonSeconds(support, rules);
     if (seconds > 0) {
@@ -73,8 +86,22 @@ export async function recordSupport(db: Database, event: StreamEvent): Promise<T
         applySupport(clock, seconds, rules, occurredAt.getTime()),
       );
     }
+    tracked.goals = await goalViews(tx, goals, true);
     return tracked;
   });
+}
+
+/** Re-evaluates the goals (after a settings change or a reset) and shows the result. */
+export async function refreshGoals(db: Database, reset?: GoalKind): Promise<GoalView[]> {
+  const configs = goalConfigs(await getSettings(db, 'goals'));
+  const goals = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPPORT_LOCK_KEY})`);
+    if (reset) await resetGoal(tx, reset);
+    await ensureGoals(tx, configs);
+    return goalViews(tx, configs, true);
+  });
+  pushToOverlay('goals', 'goals.update', { goals });
+  return goals;
 }
 
 /** A banned viewer disappears from the on-screen lists. Their support still counts. */
@@ -102,6 +129,7 @@ export async function handleSupportEvent(db: Database, event: StreamEvent): Prom
       },
     });
   }
+  if (tracked.goals.length) pushToOverlay('goals', 'goals.update', { goals: tracked.goals });
 }
 
 export function startSupportTracker(db: Database) {

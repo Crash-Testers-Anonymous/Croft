@@ -1,4 +1,4 @@
-/** REST API for the subathon clock, used by its overlay and the dashboard. */
+/** REST API for the subathon clock and goals, used by their overlays and the dashboard. */
 import {
   controlSubathon,
   type Database,
@@ -9,6 +9,9 @@ import {
 } from '@streamtool/db';
 import { asyncHandler } from '@streamtool/shared';
 import type { Express, RequestHandler } from 'express';
+import { GOAL_KINDS, type GoalKind, goalConfigs, goalViews } from './goals.js';
+import { getSettings } from './settings.js';
+import { refreshGoals } from './support-tracker.js';
 import { pushToOverlay } from './ws-server.js';
 
 /** The command in a request body, or an error message. */
@@ -49,6 +52,24 @@ export function registerStreamInfoRoutes(
       const snapshot = subathonSnapshot(result.clock);
       pushToOverlay('subathon', 'subathon.update', { ...snapshot });
       res.json(snapshot);
+    }),
+  );
+
+  app.get(
+    '/overlays/goals/state',
+    asyncHandler(async (_req, res) => {
+      const configs = goalConfigs(await getSettings(db, 'goals'));
+      res.json({ goals: await goalViews(db, configs, false) });
+    }),
+  );
+
+  app.post(
+    '/overlays/goals/reset',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const kind = req.body?.kind as GoalKind;
+      if (!GOAL_KINDS.includes(kind)) return res.status(400).json({ error: 'unknown goal' });
+      res.json({ goals: await refreshGoals(db, kind) });
     }),
   );
 }

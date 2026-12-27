@@ -20,6 +20,7 @@ import {
   saveSettings,
   settingsSchema,
 } from './settings.js';
+import { refreshGoals } from './support-tracker.js';
 import { pushSettings } from './ws-server.js';
 
 // In memory so the content can be checked before anything is written.
@@ -57,6 +58,8 @@ export function registerSettingsRoutes(
       }
       const values = await saveSettings(db, overlay, req.body ?? {});
       pushSettings(overlay, await liveSettings(db, overlay));
+      // A new target or switch changes the bars at once.
+      if (overlay === 'goals') await refreshGoals(db);
       res.json({ values });
     }),
   );
