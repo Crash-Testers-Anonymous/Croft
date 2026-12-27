@@ -112,7 +112,9 @@ export default async function PlatformsPage({
                   {r.label} to turn on: {r.features.join(', ')}.
                 </b>{' '}
                 Chat and alerts keep working as they are.{' '}
-                <a href={`/api/platforms/twitch/connect/start?role=${r.role}`}>Reconnect</a>
+                <a className="link-btn" href={`/api/platforms/twitch/connect/start?role=${r.role}`}>
+                  Reconnect →
+                </a>
               </div>
             </div>
           ))}

@@ -95,6 +95,7 @@ async function persistRefreshedToken(
   db: Database,
   role: AccountRole,
   token: AccessToken,
+  connectedAt: Date | null,
 ): Promise<void> {
   await db
     .update(schema.platformAccounts)
@@ -104,7 +105,12 @@ async function persistRefreshedToken(
       updatedAt: new Date(),
     })
     .where(
-      and(eq(schema.platformAccounts.platform, 'twitch'), eq(schema.platformAccounts.role, role)),
+      and(
+        eq(schema.platformAccounts.platform, 'twitch'),
+        eq(schema.platformAccounts.role, role),
+        // A session still running on the old token must not overwrite a fresh reconnect.
+        connectedAt ? eq(schema.platformAccounts.connectedAt, connectedAt) : undefined,
+      ),
     );
 }
 
@@ -135,17 +141,19 @@ export async function buildAuth(db: Database): Promise<TwitchAuth | null> {
     clientId: streamerRow.clientId,
     clientSecret: streamerRow.clientSecret,
   });
+  const botRow = await loadRow(db, 'bot');
   authProvider.onRefresh((userId, token) => {
+    const isStreamer = userId === streamerRow.externalUserId;
     void persistRefreshedToken(
       db,
-      userId === streamerRow.externalUserId ? 'streamer' : 'bot',
+      isStreamer ? 'streamer' : 'bot',
       token,
+      isStreamer ? streamerRow.connectedAt : (botRow?.connectedAt ?? null),
     ).catch((err) => log.error('failed to persist refreshed token', { userId, error: err }));
   });
 
   authProvider.addUser(streamerRow.externalUserId, toAccessToken(streamerRow), ['streamer']);
 
-  const botRow = await loadRow(db, 'bot');
   let botUserId: string | null = null;
   if (botRow) {
     authProvider.addUser(botRow.externalUserId, toAccessToken(botRow), ['chat', 'bot']);

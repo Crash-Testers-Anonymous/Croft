@@ -56,9 +56,25 @@ function Control({
         />
       );
     case 'colour':
-      return <input id={id} name={name} type="color" defaultValue={String(value)} />;
+      return (
+        <input
+          id={id}
+          name={name}
+          type="color"
+          defaultValue={String(value)}
+          style={{ width: 72, height: 36, padding: 2 }}
+        />
+      );
     case 'switch':
-      return <input id={id} name={name} type="checkbox" defaultChecked={value === true} />;
+      return (
+        <input
+          id={id}
+          name={name}
+          type="checkbox"
+          defaultChecked={value === true}
+          style={{ width: 'auto', alignSelf: 'flex-start' }}
+        />
+      );
     case 'list':
       return (
         <textarea
