@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Heist</title>
+    <link rel="stylesheet" href="/games.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="root" class="panel hidden">
+      <h1>THE HEIST</h1>
+      <svg viewBox="0 0 120 120" width="140" height="140" aria-hidden="true">
+        <rect x="6" y="6" width="108" height="108" rx="14" fill="#1d0f30" stroke="#9d4edd" stroke-width="6" />
+        <circle cx="60" cy="60" r="34" fill="none" stroke="#39ff14" stroke-width="7" />
+        <path d="M60 30 V90 M30 60 H90 M39 39 L81 81 M81 39 L39 81" stroke="#39ff14" stroke-width="4" />
+        <circle cx="60" cy="60" r="10" fill="#ff2e93" />
+      </svg>
+      <div id="status" class="sub"></div>
+      <div id="timer" class="timer"></div>
+      <ul id="story" class="list"></ul>
+      <ul id="crew" class="list"></ul>
+    </div>
+    <script src="/games.js"></script>
+    <script src="script.js"></script>
+  </body>
+</html>

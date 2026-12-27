@@ -1,0 +1,12 @@
+#root {
+  width: 720px;
+}
+
+#story li {
+  justify-content: center;
+}
+
+#crew {
+  columns: 2;
+  column-gap: 40px;
+}
