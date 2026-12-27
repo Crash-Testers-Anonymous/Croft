@@ -1516,3 +1516,116 @@ export const countedEvents = pgTable('counted_events', {
   key: varchar('key', { length: 255 }).primaryKey(),
   countedAt: timestamp('counted_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+// --- Chat features: highlight, Q&A, own badges, pixel canvas (STREAM-48/53/54/58) ---
+
+/** A short rolling buffer of chat (capped by count and age) so a message can be picked for the
+ * highlight overlay. Not the opt-in chat log: deleted and timed-out messages are removed. */
+export const chatRecent = pgTable(
+  'chat_recent',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    messageId: varchar('message_id', { length: 255 }),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+    content: text('content').notNull(),
+    userLevel: varchar('user_level', { length: 16 }).default('everyone').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('chat_recent_created_idx').on(t.createdAt)],
+);
+
+/** What the highlight overlay shows now. Singleton (id 1); no row means nothing is shown. */
+export const highlightState = pgTable('highlight_state', {
+  id: integer('id').primaryKey(),
+  kind: varchar('kind', { length: 16 }).notNull(), // 'message' | 'question'
+  platform: varchar('platform', { length: 32 }).notNull(),
+  messageId: varchar('message_id', { length: 255 }),
+  userId: varchar('user_id', { length: 255 }).notNull(),
+  displayName: varchar('display_name', { length: 255 }).notNull(),
+  content: text('content').notNull(),
+  questionId: integer('question_id'),
+  shownAt: timestamp('shown_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const qnaQuestions = pgTable(
+  'qna_questions',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    messageId: varchar('message_id', { length: 255 }),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+    content: text('content').notNull(),
+    /** The asker's level when asked: automod judges the question by it again when it is shown. */
+    userLevel: varchar('user_level', { length: 16 }).default('everyone').notNull(),
+    // 'queued' | 'showing' | 'done' | 'blocked' (automod refused to show it)
+    status: varchar('status', { length: 16 }).default('queued').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('qna_questions_status_idx').on(t.status, t.createdAt)],
+);
+
+export const chatBadges = pgTable('chat_badges', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 40 }).notNull().unique(),
+  symbol: varchar('symbol', { length: 16 }).default('star').notNull(),
+  colour: varchar('colour', { length: 7 }).default('#38bdf8').notNull(),
+  /** Uploaded image asset (file name), used instead of the symbol when set. */
+  image: varchar('image', { length: 255 }),
+});
+
+export const chatBadgeGrants = pgTable(
+  'chat_badge_grants',
+  {
+    id: serial('id').primaryKey(),
+    badgeId: integer('badge_id')
+      .references(() => chatBadges.id, { onDelete: 'cascade' })
+      .notNull(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    /** Lower-cased username (YouTube: channel id). */
+    username: varchar('username', { length: 255 }).notNull(),
+  },
+  (t) => [uniqueIndex('chat_badge_grants_unique_idx').on(t.badgeId, t.platform, t.username)],
+);
+
+export const pixelCanvas = pgTable(
+  'pixel_canvas',
+  {
+    x: integer('x').notNull(),
+    y: integer('y').notNull(),
+    colour: varchar('colour', { length: 7 }).notNull(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('pixel_canvas_xy_idx').on(t.x, t.y)],
+);
+
+/** What moderators removed from chat, so a later reply cannot bring it back on screen. */
+export const chatRemoved = pgTable(
+  'chat_removed',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    /** 'message' (ref = message id) | 'user' (ref = user id) | 'all' (ref = '') */
+    kind: varchar('kind', { length: 8 }).notNull(),
+    ref: varchar('ref', { length: 255 }).notNull(),
+    removedAt: timestamp('removed_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('chat_removed_ref_idx').on(t.platform, t.kind, t.ref)],
+);
+
+/** Where an OBS source was before a screen toy moved it; the row stays until it is back. */
+export const obsToyRestores = pgTable(
+  'obs_toy_restores',
+  {
+    sceneName: varchar('scene_name', { length: 255 }).notNull(),
+    sourceName: varchar('source_name', { length: 255 }).notNull(),
+    transform: jsonb('transform').$type<Record<string, number>>().notNull(),
+  },
+  (t) => [uniqueIndex('obs_toy_restores_source_idx').on(t.sceneName, t.sourceName)],
+);

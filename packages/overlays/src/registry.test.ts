@@ -35,6 +35,9 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'goals.update',
   'supporters.update',
   'countdown.update',
+  'highlight.show',
+  'toy.play',
+  'pixel.set',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {

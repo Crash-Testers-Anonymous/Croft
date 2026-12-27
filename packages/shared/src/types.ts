@@ -70,6 +70,8 @@ export type EventType =
   | 'timeout'
   | 'unban'
   | 'message.delete'
+  // A moderator cleared the whole chat (Twitch CLEARCHAT with no user)
+  | 'chat.clear'
   // Moderation (outbound-ish — ai's moderation-assist flags a message; a
   // Dashboard-configured action with mod.timeout/mod.ban/mod.delete_message
   // steps is what actually acts on it, see Phase 9)

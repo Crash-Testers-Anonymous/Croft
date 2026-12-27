@@ -17,6 +17,7 @@ import {
   startEventStreamMetricsPoller,
 } from '@streamtool/shared';
 import { initErrorReporting } from '@streamtool/shared/errreport';
+import { handleChatFeatureEvent, startChatFeatureCleanup } from './chat-features.js';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { countChatLine } from './engine/chat-lines.js';
 import { startRunEngine } from './engine/start.js';
@@ -170,6 +171,8 @@ async function main() {
         .catch((err) => log.error('failed to update current_game variable', { error: err }));
     }
     broadcastEvent(event);
+    // Never rejects; not awaited, so chat is not held up by it.
+    void handleChatFeatureEvent(db, publisher, event);
     void publishFirstMessage(publisher, event).catch((err) =>
       log.error('failed to publish chat.first_message', { error: err }),
     );
@@ -267,6 +270,8 @@ async function main() {
     log.info(`listening on :${PORT} (HTTP + WS at /ws)`, { port: PORT });
   });
 
+  const chatFeatureCleanup = startChatFeatureCleanup(db);
+
   registerGracefulShutdown({
     serviceName: 'core',
     server,
@@ -280,6 +285,7 @@ async function main() {
       () => clearInterval(screenCleanup),
       stopGameLoop,
       () => twitchTools.stop(),
+      () => clearInterval(chatFeatureCleanup),
       () => eventStreamMetricsPoller.stop(),
       // Stop taking new inbound events before waiting for whatever's already running/queued to
       // finish — otherwise the subscriber could keep handing eventLimiter more work for the
