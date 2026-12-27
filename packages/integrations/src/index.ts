@@ -44,7 +44,7 @@ async function main() {
   const subscriber = new Redis(REDIS_URL);
 
   const integrations = await loadIntegrations(db, publisher, USER_INTEGRATIONS_DIR);
-  subscribeToCommands(subscriber, integrations);
+  subscribeToCommands(subscriber, integrations, publisher);
   const stopConfigWatch = watchForConfigChanges(db, integrations);
 
   const app = createHttpApp(integrations, db, SERVICE_TOKEN, publisher);

@@ -4,7 +4,7 @@
  * adaptive interval, handles broadcasts starting/ending mid-session,
  * updates dashboard settings with active broadcast info, and emits stream.online/offline transitions.
  */
-import type { Database } from '@streamtool/db';
+import { type Database, touchStreamSession } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { POLL_INTERVAL_MS_DEFAULT, POLL_INTERVAL_MS_MAX } from './config.js';
 import { mapLiveChatMessageToEvent, streamOfflineEvent, streamOnlineEvent } from './events.js';
@@ -166,6 +166,11 @@ export class YoutubeChatPoller {
     }
 
     const isNowLive = this.activeBroadcasts.size > 0;
+    if (isNowLive && this.db) {
+      await touchStreamSession(this.db, 'youtube').catch((err) =>
+        log.error('failed to refresh the live session', { error: err }),
+      );
+    }
     if (!this.live && isNowLive) {
       this.live = true;
       await this.publish(streamOnlineEvent());
