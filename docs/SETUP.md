@@ -260,7 +260,7 @@ config fields right there. Each toggles independently.
 
 | Integration | Config fields | Notes |
 |---|---|---|
-| `discord` | `webhooks[]`, `botToken`, `commandPrefix` | Webhook URLs for outbound posts; bot token only needed for a two-way bot |
+| `discord` | `webhooks[]`, `botToken`, `commandPrefix`, `mirrorChannelId` or `mirrorWebhook` | Webhook URLs for outbound posts; bot token only needed for a two-way bot. The mirror fields are explained below |
 | `obs` | `url`, `password` | OBS WebSocket (`obs-websocket`, built into OBS 28+) — Tools → WebSocket Server Settings |
 | `vtubestudio` | `url`, `authToken` | VTube Studio's API plugin — enable it in VTS settings, first connection prompts for the token in-app |
 | `osc` | `listenPort`, `listenAddress`, `targets[]` | Defaults to loopback-only (127.0.0.1) on purpose — unauthenticated UDP; widen `listenAddress` **and** the compose/helm port binding together if you need LAN access |
@@ -280,6 +280,52 @@ config fields right there. Each toggles independently.
 | `x32` | `mixers[]` (`name`, `host`, `port`, defaults to 10023) | Behringer/Midas X32 or M32, outbound OSC — channel/main mute/fader, scene/cue/snippet recall. Supports up to two consoles at once, addressed by `name` per Action step (e.g. a front-of-house desk and a separate stream-mix desk) |
 
 Kick moved to the **Platforms** page (`/platforms`) — it's a full platform connector (OAuth, its own service), not a generic webhook integration. See `packages/kick/` and `docs/ci-e2e-testing.md`'s neighbor docs for details; the earlier best-effort webhook-only module that used to live here was replaced.
+
+### Go-live posts to Bluesky and Mastodon
+
+Off until you enable it on the Integrations page. One post goes out when you go live, however
+many platforms you stream to, after a short wait (default 60 seconds) so the title is current.
+It can be updated or deleted when the stream ends. Status is listed on the **Stream title &
+posts** page.
+
+- **Bluesky:** your handle and an [app password](https://bsky.app/settings/app-passwords), never
+  your account password. The Bluesky app does not show edits, so "update" replaces the post.
+- **Mastodon:** your server's address and an access token with the `write:statuses` scope
+  (Preferences → Development → New application).
+
+Template fields: `{title}`, `{game}`, `{link}`, `{platforms}`; `\n` starts a new line. Kick does
+not tell Croft when you go live, so a Kick-only stream posts nothing.
+
+### Discord chat mirror
+
+Off until you name a channel on the Discord integration: **channel ID** (needs the bot token) or
+**webhook name** (one from the webhooks list). Lines are sent in batches every few seconds,
+nobody is ever pinged, and during a flood the oldest unsent lines are dropped with a note.
+Follows are not listed.
+
+| Platform | Mirrored |
+|---|---|
+| Twitch | chat, subs, gifted subs, bits, raids, bans, timeouts, deleted messages |
+| YouTube | chat, memberships, gifted memberships, Super Chats, bans, deleted messages |
+| TikTok | chat, gifts |
+| Kick | chat, subs, gifted subs, bans, timeouts |
+
+Tips from PayPal, Ko-fi, StreamElements, DonorDrive and the like are listed too.
+
+### One title for every platform
+
+**Stream title & posts** (`/stream`) sets the title on every connected platform and shows what
+each one answered. The `stream.set_title` action step does the same from a command.
+
+- **YouTube:** live and upcoming broadcasts are renamed (YouTube keeps 100 characters). If there
+  is none, Croft can create a scheduled one, for now or a time you choose. This is off for the
+  Overview title box and the action step until you save it on the Stream page. To have your
+  encoder feed the new broadcast, press Refresh there and choose the stream key; choose a second
+  key for a vertical (Shorts) broadcast. YouTube's API has no vertical setting of its own.
+- **Kick:** reconnect Kick once on the Platforms page to grant `channel:write`, and make sure
+  your Kick app has that scope.
+- **TikTok:** TikTok has no official API to set a LIVE title. Set it in the TikTok app or LIVE
+  Studio.
 
 ### PayPal
 
