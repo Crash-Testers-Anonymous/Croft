@@ -170,9 +170,9 @@ async function create(
 }
 
 /**
- * Which broadcasts get the title. With a chosen start time: only the picked one, or the one Croft
- * made; anything else is created. Without: what is live, or else the next one. Both times the
- * vertical broadcast of the same stream comes along.
+ * Which broadcasts get the title. With a chosen start time: only the picked one, or one Croft
+ * made that already starts then; anything else is created. Without: what is live, or else the
+ * next one. Both times the vertical broadcast of the same stream comes along.
  */
 function chooseTargets(
   active: Broadcast[],
@@ -201,13 +201,16 @@ function chooseTargets(
     return picked ? withPartner(picked) : [];
   }
   if (opts.startAt) {
-    const mine = upcoming.filter((b) => opts.croft?.some((c) => c.id === b.id));
+    // A second click reuses what Croft made for that time. Another time is another stream.
     const target = Date.parse(opts.startAt);
+    const mine = upcoming.filter(
+      (b) => opts.croft?.some((c) => c.id === b.id) && Math.abs(startOf(b) - target) <= SAME_STREAM,
+    );
     const regular = nearest(
       mine.filter((b) => !isVertical(b)),
       target,
     );
-    const vertical = opts.createVertical ? nearest(mine.filter(isVertical), target) : undefined;
+    const vertical = nearest(mine.filter(isVertical), target);
     return [regular, vertical].filter((b) => b !== undefined);
   }
   if (active.length > 0) {
@@ -262,13 +265,17 @@ export async function applyTitle(
     notes.push('The broadcast you picked is gone. Press Refresh and pick again.');
   }
   if (live && later) notes.push('You are live: the live broadcast keeps its title.');
+  if (later && !opts.broadcastId && current.length > 0) {
+    notes.push('Already scheduled around that time: the start time is unchanged.');
+  }
 
   for (const b of current) {
     const isLive = active.includes(b);
     const snippet = {
       ...b.snippet,
       title: titleFor(isVertical(b)),
-      ...(later && !isLive
+      // Only a picked broadcast is moved to another time.
+      ...(later && opts.broadcastId
         ? { scheduledStartTime: new Date(opts.startAt as string).toISOString() }
         : {}),
     };

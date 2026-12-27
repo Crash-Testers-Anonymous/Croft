@@ -115,8 +115,9 @@ export default async function StreamPage() {
                     ))}
                   </select>
                   <div className="hint">
-                    With a start time and nothing picked, only a broadcast Croft made is moved;
-                    otherwise a new one is scheduled. Twitch and Kick change at once.
+                    To move a scheduled stream to another time, pick it here. With nothing picked, a
+                    start time makes a new one unless Croft already made one within an hour of it.
+                    Twitch and Kick change at once.
                   </div>
                 </div>
                 <PrivacyField id="pushPrivacy" value={privacy} />

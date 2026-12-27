@@ -326,8 +326,9 @@ Tips from PayPal, Ko-fi, StreamElements, DonorDrive and the like are listed too.
 each one answered. The `stream.set_title` action step does the same from a command.
 
 - **YouTube:** the live broadcast is renamed, or the next scheduled one if nothing is live
-  (YouTube keeps 100 characters), together with its vertical broadcast. With a start time, only
-  the broadcast you pick or one Croft made is moved; while you are live, the live title stays and a
+  (YouTube keeps 100 characters), together with its vertical broadcast. A start time moves only
+  the broadcast you pick; with nothing picked, Croft reuses one it made within an hour of that time
+  or schedules a new one; while you are live, the live title stays and a
   new broadcast is scheduled. If there is none, Croft can create a scheduled one, for now or a time you choose. This is off for the
   Overview title box and the action step until you save it on the Stream page. To have your
   encoder feed the new broadcast, press Refresh there and choose the stream key; choose a second
