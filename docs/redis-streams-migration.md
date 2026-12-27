@@ -303,3 +303,86 @@ losing one message is self-healing).
   processing pipeline; the populated `events` table solves *after-the-fact*
   audit/replay, which Streams' bounded `MAXLEN` trimming explicitly does not
   provide long-term.
+
+## 4. When a handler fails (STREAM-75)
+
+**The rule.** A failed event is tried again, but a part of it that may already have been seen, posted,
+paid or switched is never run twice. That part goes to the dead-letter stream instead, with a log
+line. Nothing is dropped without one of the two.
+
+**Before.** The `seen` marker was written before the handler ran. A handler that failed left its event
+pending, the next pass found the marker, took the event for done and acked it.
+
+**Being handled, or done.** The consumer group already knows: an entry is pending until it is acked,
+and `XCLAIM` with a minimum idle time gives it to one consumer only. So *acked* means done and
+*pending* means being handled, and an ordinary event costs no extra Redis call.
+
+- While a handler runs, its entry's idle time is reset (`XCLAIM ... JUSTID`, only for handlers slower
+  than a quarter of `claimIdleMs`), so a slow handler keeps its event and nobody else claims it.
+- An entry that did go idle was left by a process that died, or by a handler that failed. The marker
+  (`streamtool:events:seen:<group>:<event id>`, 1 hour) tells which:
+
+| Marker on redelivery | Meaning | What happens |
+|---|---|---|
+| `running: false` | the handler failed; `done` lists the finished parts | the other parts run |
+| `running: true`, or no marker | the process died, or the marker could not be written | `safe` parts run; `once` parts are given up |
+| `"1"` | done, written by a version before this one | ack |
+| another entry's id | the same event was published twice | ack |
+| Redis cannot be read or written | unknown | nothing runs; the next pass looks again |
+
+- After `maxDeliveries` the event goes to `streamtool:events:dlq`, with the group and the last error.
+
+**Parts.** `onEvent(event, parts)`:
+
+- `parts.safe(name, fn)`: may run again. Retried until it succeeds.
+- `parts.once(name, fn)`: `fn` gets `begin`, which it calls right before the first thing that must not
+  happen twice. An error before `begin` is retried. An error after it, or a process that died, gives
+  the part up: dead-letter stream, log line, never again.
+- Each part ends by itself. A failure in one does not stop or repeat the others.
+- Code outside a part runs on every delivery, so it only reads.
+
+**The handlers.** "Outside" = visible outside the database: chat, overlays, Twitch, Home Assistant.
+
+| Handler (group) | What can fail | Outside effects by then | Second run | Part |
+|---|---|---|---|---|
+| core: dashboard feed, chat line count | nothing (memory) | feed line | not wanted | first delivery only |
+| core: first-chatter reset | database, Redis | none | safe; done before the session opens, which would hide it | `safe` |
+| core: stream session | database | none | safe (one open session per platform); skipped when a newer online/offline was handled | `safe` |
+| core: `current_game` | database | none | safe; skipped when a newer category was handled | `safe` |
+| core: presence | database | none | safe (upserts) | `safe` |
+| core: chat and event log rows | database | none | would add a second row | `once`, begins at the buffer; a failed flush keeps its rows |
+| core: chat features (highlight, Q&A, removals) | database, Redis | overlay hides | safe; a message already stored or since removed is not added | `safe` |
+| core: first message event | Redis | a new event | safe: its id is derived from the message's, so readers skip a second one | `safe` |
+| core: game effects, own and guest stream | database, Redis | refunds, chat | safe: unique payment reference; keeps its own retry list, which lasts longer than ours | `safe` |
+| core: raid cancelled, VIP removed | database, Twitch read | none | safe (conditional updates) | `safe` |
+| core: ad break | database | chat line | safe until the break is stored, which also hides a repeat | `once`, begins after the insert |
+| core: VIP for channel points | database, Twitch | VIP, redemption, chat | safe until the VIP is stored; its own tick settles the rest | `once`, begins after the insert |
+| core: panic detection | database, Redis | alerts and TTS off, Shield Mode | safe until panic mode starts | `once`, begins there |
+| core: each matching action | any step | anything | not safe half way | `once` per action, begins at its first step |
+| core: an action with a queue | database | none | safe; looks for its own row first | the same part; it runs from the queue later |
+| overlays: broadcast (alerts) | nothing (memory) | alert | not safe | `once` |
+| overlays: shoutout | database | none (its queue shows it) | safe: one card per channel in 10 minutes | `safe` |
+| overlays: tip cup | database | none | safe: unique key in `counted_events` | `safe` |
+| overlays: support tracker (own group) | database | none | safe: unique key in `support_events`; keeps `dedupTtlSeconds: 0` and 100 tries | whole handler |
+| ai: personas | database, model | chat, TTS | not safe | `once`, begins after the personas are read |
+| tts: chat line | database | speech | pointless a minute later | `once` |
+| integrations: Discord mirror | database | none (its queue sends) | safe: unique event id | `safe` |
+| integrations: go-live posts | database | none (its tick posts) | safe: one transaction per event | `safe` |
+| integrations: room lights | Home Assistant | lights | not safe | `once` |
+
+**Actions.** An action starts only when its run could be written to the history (or, with history
+off, its setting could be read), so a database outage delays an action instead of breaking it half
+way. The cooldown remembers which event took it, so the retry is not stopped by its own cooldown.
+An action that throws after its first step shows as `failed` in the run history; one cut off by a
+crash as `interrupted`. The history write is repeated when the database is back.
+
+**At most once on purpose.** Actions after their first step, alerts, AI replies, chat TTS, room lights,
+the start of panic mode, chat and event log rows. Also: guards that run on every chat line (automod,
+link guard) start without the database check, to keep chat fast, so an outage sends them to the
+dead-letter stream. A step that *reports* a failure (`ok: false`) is an answer, not a crash: it is
+in the run history as before, and not dead-lettered.
+
+**Limits.** A retry comes 30 to 65 seconds after the failure (`claimIdleMs` + `claimIntervalMs`), so
+five deliveries ride out about four minutes. After a hard crash a part that had just finished can be
+in the dead-letter stream too: the ack waits for the blocking read, up to `blockMs`. During a rollout
+with the version before this one, that version can still skip a failed event.
