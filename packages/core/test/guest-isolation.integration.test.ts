@@ -122,11 +122,19 @@ beforeAll(async () => {
     instance: { handleCommand: async () => ({ ok: true }) },
   };
   const stopSocial = startSocial(t.db, [discord]);
+  // Events are still being handled when the test ends, so each client is closed only after its
+  // reader has finished and acked them.
   stops.push(
-    () => core.stop(),
-    () => support.stop(),
+    async () => {
+      core.stop();
+      await core.done;
+      coreRedis.disconnect();
+    },
+    async () => {
+      await support.stop();
+      support.redis.disconnect();
+    },
     stopSocial,
-    () => coreRedis.disconnect(),
   );
 }, 180_000);
 
