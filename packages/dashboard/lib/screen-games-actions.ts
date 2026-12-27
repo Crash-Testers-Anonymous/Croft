@@ -71,11 +71,17 @@ export async function spawnNow() {
 
 export async function blockViewerAction(form: FormData) {
   await requireExactRoles(['owner', 'editor', 'mod']);
-  await core.post('/screen-games/blocks', {
+  const typed = String(form.get('viewer') ?? '').trim();
+  const result = await core.post<{ matched: number; hidden: boolean }>('/screen-games/blocks', {
     platform: String(form.get('platform')),
-    viewer: String(form.get('viewer') ?? '').replace(/^@/, ''),
+    viewer: typed,
   });
   refresh();
+  // Returned, not thrown: Next strips the message off an error thrown by a server action.
+  if (result.matched > 0) return null;
+  return result.hidden
+    ? `Nobody seen yet goes by "${typed}". It will apply to that login name.`
+    : `Nobody seen yet goes by "${typed}", so nobody was hidden. YouTube viewers can be hidden once they have chatted while a screen game or the chat log was on.`;
 }
 
 export async function unblockViewerAction(id: number) {

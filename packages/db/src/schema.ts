@@ -947,7 +947,10 @@ export const catchSpawns = pgTable(
     spawnedAt: timestamp('spawned_at', { withTimezone: true }).defaultNow().notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   },
-  (t) => [uniqueIndex('catch_spawns_one_open_idx').on(t.status).where(sql`${t.status} = 'open'`)],
+  (t) => [
+    uniqueIndex('catch_spawns_one_open_idx').on(t.status).where(sql`${t.status} = 'open'`),
+    index('catch_spawns_spawned_idx').on(t.spawnedAt), // the loop's last-spawn lookup
+  ],
 );
 
 export const pokedexEntries = pgTable(
@@ -957,6 +960,8 @@ export const pokedexEntries = pgTable(
     platform: varchar('platform', { length: 32 }).notNull(),
     userId: varchar('user_id', { length: 255 }).notNull(),
     username: varchar('username', { length: 255 }).notNull(),
+    /** What is shown. A YouTube username is a channel id. */
+    displayName: varchar('display_name', { length: 255 }).notNull().default(''),
     pokemonId: integer('pokemon_id').notNull(),
     name: varchar('name', { length: 64 }).notNull(),
     count: integer('count').notNull().default(1),
@@ -973,13 +978,17 @@ export const dropThrows = pgTable(
     platform: varchar('platform', { length: 32 }).notNull(),
     userId: varchar('user_id', { length: 255 }).notNull(),
     username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull().default(''),
     seed: bigint('seed', { mode: 'number' }).notNull(),
     score: integer('score').notNull(),
     /** Calendar day in the configured zone, for "today's best". */
     day: varchar('day', { length: 10 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [index('drop_throws_day_idx').on(t.day, t.kind, t.score)],
+  (t) => [
+    index('drop_throws_day_idx').on(t.day, t.kind, t.score),
+    index('drop_throws_viewer_idx').on(t.platform, t.userId, t.createdAt), // cooldown lookup
+  ],
 );
 
 export const avatarProfiles = pgTable(
@@ -1001,14 +1010,17 @@ export const avatarProfiles = pgTable(
   ],
 );
 
-/** Viewers kept off the screen: set on the dashboard, or by a platform ban/timeout event.
- * `viewer` is a userId or a lower-cased username; `until` null means until removed. */
+/** Viewers kept off the screen: hidden on the dashboard ('manual'), or by a platform ban/timeout
+ * ('platform', lifted by an unban). One row per viewer: `viewer` is the userId, or a lower-cased
+ * username for someone not seen yet; `until` null means until removed. */
 export const screenBlocks = pgTable(
   'screen_blocks',
   {
     id: serial('id').primaryKey(),
     platform: varchar('platform', { length: 32 }).notNull(),
     viewer: varchar('viewer', { length: 255 }).notNull(),
+    name: varchar('name', { length: 255 }).notNull().default(''),
+    source: varchar('source', { length: 8 }).notNull().default('manual'),
     until: timestamp('until', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },

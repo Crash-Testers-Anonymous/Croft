@@ -2,7 +2,7 @@
  * Drop game: entry, cooldown, prize and "today's best" in one transaction per throw, serialised
  * per viewer so two messages in the same moment cannot both get through the cooldown.
  */
-import { type Database, dropThrows } from '@streamtool/db';
+import { type Database, dropThrows, notHidden } from '@streamtool/db';
 import type { DropSettings } from '@streamtool/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { dayIn } from '../games/drop-physics.js';
@@ -17,9 +17,13 @@ export type DropResult =
 
 export async function bestToday(db: Database, day: string) {
   const [row] = await db
-    .select({ username: dropThrows.username, score: dropThrows.score, kind: dropThrows.kind })
+    .select({
+      name: sql<string>`coalesce(nullif(${dropThrows.displayName}, ''), ${dropThrows.username})`,
+      score: dropThrows.score,
+      kind: dropThrows.kind,
+    })
     .from(dropThrows)
-    .where(eq(dropThrows.day, day))
+    .where(and(eq(dropThrows.day, day), notHidden(dropThrows)))
     .orderBy(desc(dropThrows.score), dropThrows.id)
     .limit(1);
   return row ?? null;
@@ -57,7 +61,17 @@ export async function playDrop(
     const previous = await bestToday(t, day);
     const [row] = await tx
       .insert(dropThrows)
-      .values({ kind, platform, userId, username, seed, score, day, createdAt: now })
+      .values({
+        kind,
+        platform,
+        userId,
+        username,
+        displayName: viewer.displayName ?? '',
+        seed,
+        score,
+        day,
+        createdAt: now,
+      })
       .returning({ id: dropThrows.id });
     if (score > 0) await adjustLoyaltyBalance(t, platform, userId, username, score, 'drop-prize');
     return {

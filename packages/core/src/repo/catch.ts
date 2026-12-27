@@ -3,7 +3,13 @@
  * locks the spawn row, so two viewers cannot catch the same Pokemon and a ball is only paid for
  * when it was really thrown at something.
  */
-import { catchSpawns, type Database, type Pokemon, pokedexEntries } from '@streamtool/db';
+import {
+  catchSpawns,
+  type Database,
+  notHidden,
+  type Pokemon,
+  pokedexEntries,
+} from '@streamtool/db';
 import { and, asc, desc, eq, gt, lte, sql } from 'drizzle-orm';
 import { spendLoyaltyPoints } from './loyalty.js';
 import type { Viewer } from './screen.js';
@@ -85,7 +91,7 @@ export async function throwBall(
       .update(catchSpawns)
       .set({
         throws: { ...spawn.throws, [key]: thrown + 1 },
-        ...(caught ? { status: 'caught', caughtBy: viewer.username } : {}),
+        ...(caught ? { status: 'caught', caughtBy: viewer.displayName || viewer.username } : {}),
       })
       .where(eq(catchSpawns.id, spawn.id));
     if (!caught) return { status: 'escaped', spawn };
@@ -96,12 +102,17 @@ export async function throwBall(
         platform: viewer.platform,
         userId: viewer.userId,
         username: viewer.username,
+        displayName: viewer.displayName ?? '',
         pokemonId: spawn.pokemonId,
         name: spawn.name,
       })
       .onConflictDoUpdate({
         target: [pokedexEntries.platform, pokedexEntries.userId, pokedexEntries.pokemonId],
-        set: { count: sql`${pokedexEntries.count} + 1`, username: viewer.username },
+        set: {
+          count: sql`${pokedexEntries.count} + 1`,
+          username: viewer.username,
+          displayName: viewer.displayName ?? '',
+        },
       });
     return { status: 'caught', spawn };
   });
@@ -122,11 +133,12 @@ export async function topCatchers(db: Database, limit = 20) {
     .select({
       platform: pokedexEntries.platform,
       userId: pokedexEntries.userId,
-      username: sql<string>`max(${pokedexEntries.username})`,
+      name: sql<string>`coalesce(nullif(max(${pokedexEntries.displayName}), ''), max(${pokedexEntries.username}))`,
       species,
       total: sql<number>`sum(${pokedexEntries.count})::int`,
     })
     .from(pokedexEntries)
+    .where(notHidden(pokedexEntries))
     .groupBy(pokedexEntries.platform, pokedexEntries.userId)
     .orderBy(desc(species))
     .limit(limit);

@@ -43,8 +43,17 @@ export async function spawnRandom(
   return spawn;
 }
 
+const RETRY_MS = 30_000;
+const MAX_RETRY_MS = 600_000;
+/** Failed appearances in a row, per source, so an outage is not asked every five seconds. */
+const outages = new WeakMap<object, { failures: number; until: number }>();
+
 /** One turn of the catch loop. Everything it needs is in Postgres, so a restart changes nothing. */
-export async function catchTick(deps: CatchDeps, api?: Species, now = new Date()): Promise<void> {
+export async function catchTick(
+  deps: CatchDeps,
+  api: Species = pokeApi(deps.db),
+  now = new Date(),
+): Promise<void> {
   for (const spawn of await repo.expireSpawns(deps.db, now)) {
     await pushOverlay(deps.publisher, 'catch', 'catch.flee', { spawnId: spawn.id });
   }
@@ -53,7 +62,17 @@ export async function catchTick(deps: CatchDeps, api?: Species, now = new Date()
   if (settings.onlyWhileLive && !(await isLive(deps.db))) return;
   const last = await repo.getLastSpawn(deps.db);
   if (last && now.getTime() - last.spawnedAt.getTime() < settings.intervalMinutes * 60_000) return;
-  await spawnRandom(deps, api, now);
+  const outage = outages.get(api);
+  if (outage && now.getTime() < outage.until) return;
+  try {
+    await spawnRandom(deps, api, now);
+    outages.delete(api);
+  } catch (err) {
+    const failures = (outage?.failures ?? 0) + 1;
+    const wait = Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (failures - 1));
+    outages.set(api, { failures, until: now.getTime() + wait });
+    throw err;
+  }
 }
 
 export function startCatchLoop(deps: CatchDeps, everyMs = 5_000): NodeJS.Timeout {

@@ -2,8 +2,8 @@
  * What every screen game does with a chat event: decide whether the viewer may be shown, push to
  * an overlay, and answer in chat.
  */
-import type { Database } from '@streamtool/db';
-import type { StreamEvent, UserLevel } from '@streamtool/shared';
+import { actionSteps, type Database } from '@streamtool/db';
+import type { ScreenGame, StreamEvent, UserLevel } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { findTrippedRule } from '../plugins/builtin/automod.js';
 import { sendChatMessage } from '../plugins/builtin/shared.js';
@@ -23,7 +23,35 @@ export function viewerOf(event: StreamEvent): repo.Viewer {
     platform: event.platform,
     userId: event.source.userId,
     username: event.source.username,
+    displayName: screenName(event),
   };
+}
+
+const GAME_STEPS: [string, ScreenGame][] = [
+  ['catch.', 'catch'],
+  ['drop.', 'drop'],
+  ['avatar.', 'avatars'],
+];
+
+/** Actions that only do things for a game that is off, so !commands does not offer them. */
+export async function actionsOfGamesThatAreOff(db: Database): Promise<Set<number>> {
+  const settings = {
+    catch: await repo.getScreenSettings(db, 'catch'),
+    drop: await repo.getScreenSettings(db, 'drop'),
+    avatars: await repo.getScreenSettings(db, 'avatars'),
+  };
+  const off = (stepType: string) => {
+    const game = GAME_STEPS.find(([prefix]) => stepType.startsWith(prefix))?.[1];
+    if (!game) return false;
+    if (!settings[game].enabled) return true;
+    if (stepType === 'drop.parachute') return !settings.drop.parachute;
+    return stepType === 'drop.plinko' && !settings.drop.plinko;
+  };
+  const allOff = new Map<number, boolean>();
+  for (const step of await db.select().from(actionSteps)) {
+    allOff.set(step.actionId, (allOff.get(step.actionId) ?? true) && off(step.stepType));
+  }
+  return new Set([...allOff].filter(([, hidden]) => hidden).map(([id]) => id));
 }
 
 /**

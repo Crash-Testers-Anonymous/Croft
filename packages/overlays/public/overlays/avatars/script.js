@@ -17,6 +17,7 @@
   var idleMs = 10 * 60000;
   var avatars = new Map(); // id -> character
   var WIDTH = 96;
+  var GOAL_MS = 12000;
 
   streamtool.settings((settings) => {
     scale = settings.scale >= 0.5 && settings.scale <= 2 ? settings.scale : 1;
@@ -143,8 +144,9 @@
   function hug(a, b) {
     var middle = Math.min(Math.max((a.x + b.x) / 2, 30), Math.max(30, room() - 30));
     var aLeft = a.x <= b.x;
-    a.goal = { x: middle - (aLeft ? 28 : -28), other: b };
-    b.goal = { x: middle + (aLeft ? 28 : -28), other: a };
+    var until = performance.now() + GOAL_MS;
+    a.goal = { x: middle - (aLeft ? 28 : -28), other: b, until };
+    b.goal = { x: middle + (aLeft ? 28 : -28), other: a, until };
     // The two end up closer than a name is wide, so one name moves up a line.
     a.node.classList.add('lifted');
     setTimeout(() => a.node.classList.remove('lifted'), 6000);
@@ -162,6 +164,26 @@
     }
   }
 
+  /**
+   * Ends a walk to a hug. Every goal ends: both arrived, or the other one is no longer walking
+   * to us (someone else hugged them), or they left, or it took too long.
+   */
+  function walkDone(a, step, now) {
+    var other = a.goal.other;
+    if (!other.node.isConnected || now >= a.goal.until) {
+      a.goal = null;
+      return;
+    }
+    if (Math.abs(a.goal.x - a.x) > step) return;
+    var mutual = other.goal?.other === a;
+    if (mutual && Math.abs(other.goal.x - other.x) > step) return;
+    for (const one of mutual ? [a, other] : [a]) {
+      one.goal = null;
+      pose(one, 'dancing', 2500);
+    }
+    hearts(a);
+  }
+
   var last = performance.now();
   function frame(now) {
     var dt = Math.min(0.1, (now - last) / 1000);
@@ -172,17 +194,7 @@
         const step = 220 * dt;
         const gap = a.goal.x - a.x;
         a.x += Math.abs(gap) <= step ? gap : Math.sign(gap) * step;
-        if (Math.abs(gap) <= step && a.goal.other.goal) {
-          const other = a.goal.other;
-          if (Math.abs(other.goal.x - other.x) <= step) {
-            for (const one of [a, other]) {
-              one.goal = null;
-              pose(one, 'dancing', 2500);
-            }
-            hearts(a);
-          }
-        }
-        if (a.goal && !a.goal.other.node.isConnected) a.goal = null;
+        walkDone(a, step, now);
       } else if (now >= a.busyUntil) {
         a.node.classList.remove('jumping', 'dancing');
         a.node.classList.add('walking');
@@ -217,6 +229,8 @@
         }
         // Newest first from the server; an unknown age sorts older than anything seen live.
         body.avatars.forEach((v, i) => {
+          // A refresh only fills free places: it never swaps out who is on screen.
+          if (!avatars.has(v.id) && avatars.size >= limit()) return;
           upsert(v, avatars.get(v.id)?.seenAt ?? Date.now() - 60000 - i);
         });
       })

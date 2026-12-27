@@ -84,8 +84,7 @@ export function registerScreenGameRoutes(app: Express, deps: ExecutorDeps): void
     '/screen-games/blocks',
     validate(blockSchema),
     asyncHandler(async (req, res) => {
-      await repo.blockViewer(deps.db, req.body.platform, req.body.viewer, null);
-      res.json({ ok: true });
+      res.json(await repo.hideViewer(deps.db, req.body.platform, req.body.viewer));
     }),
   );
 
