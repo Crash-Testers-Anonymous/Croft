@@ -8,6 +8,11 @@ function form(values: Record<string, string>) {
 }
 
 describe('parseTitleForm', () => {
+  it('passes on the picked broadcast', () => {
+    const values = { title: 'Hi', youtube: '1', broadcastId: 'abc' };
+    expect(parseTitleForm(form(values))).toMatchObject({ broadcastId: 'abc' });
+  });
+
   it('sends only the title when no YouTube choices were shown', () => {
     expect(parseTitleForm(form({ title: ' Hi ' }))).toEqual({ title: 'Hi' });
   });

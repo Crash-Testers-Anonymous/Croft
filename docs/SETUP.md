@@ -293,15 +293,23 @@ posts** page.
 - **Mastodon:** your server's address and an access token with the `write:statuses` scope
   (Preferences → Development → New application).
 
-Template fields: `{title}`, `{game}`, `{link}`, `{platforms}`; `\n` starts a new line. Kick does
-not tell Croft when you go live, so a Kick-only stream posts nothing.
+Template fields: `{title}`, `{game}`, `{link}`, `{platforms}`; `\n` starts a new line. An `@name`
+inside a title or game never notifies anyone on Mastodon.
+
+A stream counts as live for as long as the connectors keep seeing it, however long it runs. Kick
+reports going live through its webhooks (the address set on your Kick app); reconnect Kick if the
+`livestream.status.updated` subscription is missing.
 
 ### Discord chat mirror
 
 Off until you name a channel on the Discord integration: **channel ID** (needs the bot token) or
 **webhook name** (one from the webhooks list). Lines are sent in batches every few seconds,
-nobody is ever pinged, and during a flood the oldest unsent lines are dropped with a note.
+nobody is ever pinged, and during a flood or a long outage the old lines are dropped with a note.
 Follows are not listed.
+
+A message deleted while it waits is not sent; one already mirrored is edited to *removed by a
+moderator*. A timeout or ban also holds back that person's waiting lines. The moderator is named
+when the platform says who it was.
 
 | Platform | Mirrored |
 |---|---|
@@ -317,8 +325,10 @@ Tips from PayPal, Ko-fi, StreamElements, DonorDrive and the like are listed too.
 **Stream title & posts** (`/stream`) sets the title on every connected platform and shows what
 each one answered. The `stream.set_title` action step does the same from a command.
 
-- **YouTube:** live and upcoming broadcasts are renamed (YouTube keeps 100 characters). If there
-  is none, Croft can create a scheduled one, for now or a time you choose. This is off for the
+- **YouTube:** the live broadcast is renamed, or the next scheduled one if nothing is live
+  (YouTube keeps 100 characters), together with its vertical broadcast. With a start time, only
+  the broadcast you pick or one Croft made is moved; while you are live, the live title stays and a
+  new broadcast is scheduled. If there is none, Croft can create a scheduled one, for now or a time you choose. This is off for the
   Overview title box and the action step until you save it on the Stream page. To have your
   encoder feed the new broadcast, press Refresh there and choose the stream key; choose a second
   key for a vertical (Shorts) broadcast. YouTube's API has no vertical setting of its own.
@@ -774,7 +784,7 @@ The one thing you can author here is a **rotating message**: a list of lines,
 posted one after the next. It is meant for promos, so it can wait:
 
 - **only while live** — the interval is counted from going live. "Live" is
-  known from Twitch, YouTube and TikTok; Kick does not report it. A platform that
+  known from Twitch, YouTube, TikTok and Kick. A platform that
   has not been seen live for 30 minutes (its service was down, say) no longer
   counts.
 - **after N chat lines** — nothing posts until chat has said that much since

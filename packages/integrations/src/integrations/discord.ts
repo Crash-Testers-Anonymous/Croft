@@ -39,6 +39,14 @@ function isAllowedWebhookUrl(raw: string): boolean {
   }
 }
 
+/** True when Discord will never take this mirror request: bad content (400, or AutoMod's 200000
+ * and 200001), or a message to edit that is gone or not ours. */
+function isRefusal(payload: Record<string, unknown>, status?: number, code?: unknown): boolean {
+  if (!payload.mirror) return false;
+  if (status === 400 || code === 200000 || code === 200001) return true;
+  return !!payload.editMessageId && (status === 403 || status === 404);
+}
+
 interface DiscordWebhook {
   name: string;
   url: string;
@@ -168,7 +176,17 @@ function create(deps: IntegrationDeps): RunningIntegration {
         const channel = await client.channels.fetch(channelId);
         if (!channel?.isSendable())
           return { ok: false, error: `Discord channel "${channelId}" is not sendable` };
-        await channel.send({
+        // The mirror rewrites a message when something in it is deleted.
+        if (payload.editMessageId) {
+          const sent = await channel.messages.fetch(String(payload.editMessageId));
+          await sent.edit({
+            content: message,
+            allowedMentions: { parse: [] },
+            flags: MessageFlags.SuppressEmbeds,
+          });
+          return { ok: true };
+        }
+        const sent = await channel.send({
           content: message,
           // Same opt-in-only mention policy as the webhook path below — a bot-authenticated
           // send has the same risk of an interpolated message pinging @everyone/a role.
@@ -176,9 +194,14 @@ function create(deps: IntegrationDeps): RunningIntegration {
           // A mirror full of link previews is unreadable.
           ...(payload.mirror ? { flags: MessageFlags.SuppressEmbeds as const } : {}),
         });
-        return { ok: true };
+        return payload.mirror ? { ok: true, output: { id: sent.id } } : { ok: true };
       } catch (err) {
-        return { ok: false, error: (err as Error).message };
+        const { status, code } = err as { status?: number; code?: unknown };
+        return {
+          ok: false,
+          error: (err as Error).message,
+          ...(isRefusal(payload, status, code) ? { output: { refused: true } } : {}),
+        };
       }
     }
 
@@ -193,8 +216,13 @@ function create(deps: IntegrationDeps): RunningIntegration {
       };
     }
     try {
-      const response = await fetch(webhook.url, {
-        method: 'POST',
+      const url = new URL(webhook.url);
+      const editing = payload.editMessageId ? String(payload.editMessageId) : undefined;
+      if (editing) url.pathname += `/messages/${encodeURIComponent(editing)}`;
+      // Without wait=true Discord answers 204 and no message id, so nothing could be edited.
+      else if (payload.mirror) url.searchParams.set('wait', 'true');
+      const response = await fetch(payload.mirror ? url.toString() : webhook.url, {
+        method: editing ? 'PATCH' : 'POST',
         headers: { 'content-type': 'application/json' },
         signal: AbortSignal.timeout(WEBHOOK_FETCH_TIMEOUT_MS),
         body: JSON.stringify({
@@ -212,13 +240,19 @@ function create(deps: IntegrationDeps): RunningIntegration {
       });
       if (!response.ok) {
         const retryAfter = response.status === 429 && Number(response.headers.get('retry-after'));
+        const { code } = payload.mirror
+          ? ((await response.json().catch(() => ({}))) as { code?: unknown })
+          : { code: undefined };
         return {
           ok: false,
           error: `Discord webhook returned ${response.status}`,
           ...(retryAfter ? { output: { retryAfterMs: retryAfter * 1000 } } : {}),
+          ...(isRefusal(payload, response.status, code) ? { output: { refused: true } } : {}),
         };
       }
-      return { ok: true };
+      if (!payload.mirror || editing) return { ok: true };
+      const body = (await response.json().catch(() => ({}))) as { id?: string };
+      return { ok: true, output: { id: body.id } };
     } catch (err) {
       return { ok: false, error: (err as Error).message };
     }

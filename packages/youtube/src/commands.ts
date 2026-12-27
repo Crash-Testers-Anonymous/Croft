@@ -9,8 +9,8 @@ import type { BanManager } from './ban-manager.js';
 import type { GoogleAccountAuth } from './google-auth.js';
 import type { YoutubeChatPoller } from './poller.js';
 import type { ChatSendLimiter } from './rate-limiter.js';
-import { getDashboardSettingsRow, setShortsBroadcastId } from './repo.js';
-import { applyTitle, listBroadcasts, type TitleOptions } from './title.js';
+import { addCroftBroadcasts, getDashboardSettingsRow, setShortsBroadcastId } from './repo.js';
+import { applyTitle, type CroftBroadcast, listBroadcasts, type TitleOptions } from './title.js';
 import {
   deleteLiveChatMessage,
   getChannelCreationDate,
@@ -173,8 +173,10 @@ export function createCommandHandler(
         // batchId: a title push from the dashboard, which also covers scheduled broadcasts.
         if (command.payload.batchId && deps.db) {
           const db = deps.db;
-          titleQueue = titleQueue.then(() => runTitle(db, deps.streamerAuth, command));
-          await titleQueue;
+          const run = titleQueue.then(() => runTitle(db, deps.streamerAuth, command));
+          // A failed push must not stop the ones behind it.
+          titleQueue = run.catch(() => undefined);
+          await run;
           return;
         }
         const broadcastIds = deps.poller.currentBroadcastIds;
@@ -241,7 +243,11 @@ async function runTitle(
             ...(command.payload.youtube as Partial<TitleOptions> | undefined),
             title: String(command.payload.title ?? ''),
             verticalBroadcastId,
+            croft: Array.isArray(settings.youtubeCroftBroadcasts)
+              ? (settings.youtubeCroftBroadcasts as CroftBroadcast[])
+              : [],
           });
+    await addCroftBroadcasts(db, report.created ?? []);
     if (report.newVerticalBroadcastId) {
       await setShortsBroadcastId(db, report.newVerticalBroadcastId);
     }

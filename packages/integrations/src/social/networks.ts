@@ -86,10 +86,12 @@ export function newTid(now = Date.now()): string {
 /** Makes URLs clickable: Bluesky marks them by UTF-8 byte offset. */
 export function linkFacets(text: string) {
   return [...text.matchAll(/https?:\/\/[^\s]+/g)].map((m) => {
+    // Punctuation after an address is not part of it.
+    const uri = m[0].replace(/[.,;:!?)\]'"]+$/, '');
     const byteStart = Buffer.byteLength(text.slice(0, m.index), 'utf8');
     return {
-      index: { byteStart, byteEnd: byteStart + Buffer.byteLength(m[0], 'utf8') },
-      features: [{ $type: 'app.bsky.richtext.facet#link', uri: m[0] }],
+      index: { byteStart, byteEnd: byteStart + Buffer.byteLength(uri, 'utf8') },
+      features: [{ $type: 'app.bsky.richtext.facet#link', uri }],
     };
   });
 }
@@ -137,7 +139,9 @@ function tidTime(tid: string): Date {
 
 const bluesky: Network = {
   limit: 300,
-  length: (text) => [...graphemes.segment(text)].length,
+  // The lexicon allows 300 graphemes and 3000 UTF-8 bytes; emoji can reach the second first.
+  length: (text) =>
+    Math.max([...graphemes.segment(text)].length, Math.ceil(Buffer.byteLength(text) / 10)),
   isConfigured: (c) => Boolean(str(c.identifier) && str(c.appPassword)),
   newRecordKey: () => newTid(),
   async post(config, text, recordKey) {

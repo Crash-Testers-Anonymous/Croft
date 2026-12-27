@@ -104,6 +104,21 @@ export default async function StreamPage() {
                   on={config.youtubeCreateVertical === true}
                 />
                 <StartTimeField />
+                <div className="field">
+                  <label htmlFor="broadcastId">YouTube broadcast to change</label>
+                  <select id="broadcastId" name="broadcastId" defaultValue="">
+                    <option value="">The live one, or the next one</option>
+                    {(data.broadcasts ?? []).map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.title || b.id} ({b.state})
+                      </option>
+                    ))}
+                  </select>
+                  <div className="hint">
+                    With a start time and nothing picked, only a broadcast Croft made is moved;
+                    otherwise a new one is scheduled. Twitch and Kick change at once.
+                  </div>
+                </div>
                 <PrivacyField id="pushPrivacy" value={privacy} />
               </>
             ) : null}
@@ -269,8 +284,8 @@ export default async function StreamPage() {
             </a>
           </div>
           <p className="hint" style={{ margin: '0 0 12px' }}>
-            Twitch, YouTube and TikTok tell Croft when you go live. Kick does not yet, so a
-            Kick-only stream posts nothing.
+            Twitch, YouTube, TikTok and Kick tell Croft when you go live. Kick needs the webhook
+            address set on your Kick app.
           </p>
           <div className="table-wrap">
             <table>

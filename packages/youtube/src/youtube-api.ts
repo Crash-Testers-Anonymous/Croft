@@ -31,6 +31,7 @@ export interface ActiveBroadcast {
   id: string;
   liveChatId: string;
   title?: string;
+  startedAt?: string;
 }
 
 /** Finds the authenticated (streamer) channel's currently-live broadcasts (up to 10). */
@@ -51,6 +52,7 @@ export async function findActiveBroadcasts(
         id: item.id,
         liveChatId: item.snippet.liveChatId,
         title: item.snippet.title ?? undefined,
+        startedAt: item.snippet.actualStartTime ?? undefined,
       });
     }
   }

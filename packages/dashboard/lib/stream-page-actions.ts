@@ -1,7 +1,7 @@
 'use server';
 
 import { schema } from '@streamtool/db';
-import { eq } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { requireRole } from '@/lib/authz';
 import { CoreApiError, core } from '@/lib/core';
@@ -33,17 +33,17 @@ export async function refreshYoutubeBroadcasts() {
 
 export async function saveStreamSettings(formData: FormData) {
   await requireRole('editor');
-  const [row] = await db()
-    .select()
-    .from(schema.integrations)
-    .where(eq(schema.integrations.name, SETTINGS_ROW));
-  const config = { ...(row?.config ?? {}), ...parseYoutubeSettings(formData) };
+  // Only these keys are written: another service may be changing the rest of the row.
+  const config = parseYoutubeSettings(formData);
   await db()
     .insert(schema.integrations)
     .values({ name: SETTINGS_ROW, enabled: true, config })
     .onConflictDoUpdate({
       target: schema.integrations.name,
-      set: { config, updatedAt: new Date() },
+      set: {
+        config: sql`coalesce(${schema.integrations.config}, '{}'::jsonb) || ${JSON.stringify(config)}::jsonb`,
+        updatedAt: new Date(),
+      },
     });
   revalidatePath(PATH);
 }

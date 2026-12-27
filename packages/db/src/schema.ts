@@ -1006,6 +1006,8 @@ export const goLivePlatforms = pgTable('go_live_platforms', {
   title: text('title'),
   category: text('category'),
   url: text('url'),
+  /** When the platform says this stream began, if it says. */
+  startedAt: timestamp('started_at', { withTimezone: true }),
   onlineAt: timestamp('online_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
@@ -1041,6 +1043,17 @@ export const discordMirrorLines = pgTable(
     eventId: varchar('event_id', { length: 64 }).notNull().unique(),
     dedupeKey: text('dedupe_key'),
     line: text('line').notNull(),
+    platform: varchar('platform', { length: 32 }),
+    /** Who the line is about, so that a ban or deletion can find it. */
+    userId: varchar('user_id', { length: 255 }),
+    username: varchar('username', { length: 255 }),
+    /** The platform's id of a chat message. */
+    messageId: varchar('message_id', { length: 255 }),
+    /** The Discord message the line went out in. */
+    discordMessageId: varchar('discord_message_id', { length: 32 }),
+    editPending: boolean('edit_pending').default(false).notNull(),
+    /** Times Discord refused a message holding this line. */
+    refusals: integer('refusals').default(0).notNull(),
     sentAt: timestamp('sent_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },

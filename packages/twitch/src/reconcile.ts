@@ -79,7 +79,16 @@ export class StreamReconciler {
         );
       }
       this.live = actuallyLive;
-      await this.publish(actuallyLive);
+      await this.publish(
+        actuallyLive,
+        stream
+          ? {
+              title: stream.title,
+              categoryName: stream.gameName,
+              startedAt: stream.startDate?.toISOString(),
+            }
+          : {},
+      );
     }
     if (actuallyLive) {
       await this.heartbeat().catch((err) =>
@@ -89,7 +98,7 @@ export class StreamReconciler {
     this.schedule();
   }
 
-  private async publish(online: boolean): Promise<void> {
+  private async publish(online: boolean, data: Record<string, unknown> = {}): Promise<void> {
     const draft: Draft = {
       platform: 'twitch',
       type: online ? 'stream.online' : 'stream.offline',
@@ -98,7 +107,7 @@ export class StreamReconciler {
         username: this.broadcasterUsername,
         displayName: this.broadcasterUsername,
       },
-      data: {},
+      data,
     };
     try {
       await publishEvent(this.publisher, draft);
