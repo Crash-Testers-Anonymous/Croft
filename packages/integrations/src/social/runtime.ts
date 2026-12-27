@@ -10,11 +10,15 @@ import {
   resolveEventsConsumerName,
   type StreamEvent,
 } from '@streamtool/shared';
+import type { LoadedIntegration } from '../registry.js';
 import { handleStreamEvent, tick } from './golive.js';
+import { createMirror } from './mirror.js';
 
 const log = createLogger('integrations').child({ module: 'social' });
 
 const GOLIVE_TICK_MS = 5_000;
+// One message per tick keeps well inside Discord's per-channel and per-webhook limits.
+const MIRROR_FLUSH_MS = 2_500;
 
 /** Runs one call at a time, so two platforms going live together cannot plan two posts. */
 export function serial() {
@@ -44,9 +48,11 @@ function every(ms: number, name: string, fn: () => Promise<void>): () => void {
   };
 }
 
-export function startSocial(db: Database): () => Promise<void> {
+export function startSocial(db: Database, integrations: LoadedIntegration[]): () => Promise<void> {
   const redis = createRedisClient();
   const golive = serial();
+  const queue = serial();
+  const mirror = createMirror(db, () => integrations.find((i) => i.name === 'discord'));
 
   const group = consumeEventsGroup({
     redis,
@@ -57,14 +63,20 @@ export function startSocial(db: Database): () => Promise<void> {
       await golive(() => handleStreamEvent(db, event)).catch((err) =>
         log.error('go-live tracking failed', { eventId: event.id, error: err }),
       );
+      await queue(() => mirror.add(event)).catch((err) =>
+        log.error('discord mirror failed to queue', { eventId: event.id, error: err }),
+      );
     },
   });
   group.done.catch((err) => log.error('events consumer stopped', { error: err }));
 
   const stopTick = every(GOLIVE_TICK_MS, 'go-live tick', () => golive(() => tick(db)));
 
+  const stopMirror = every(MIRROR_FLUSH_MS, 'discord mirror', () => mirror.flush());
+
   return async () => {
     stopTick();
+    stopMirror();
     group.stop();
     await group.done.catch(() => {});
     redis.disconnect();

@@ -47,7 +47,7 @@ async function main() {
   const integrations = await loadIntegrations(db, publisher, USER_INTEGRATIONS_DIR);
   subscribeToCommands(subscriber, integrations, publisher);
   const stopConfigWatch = watchForConfigChanges(db, integrations);
-  const stopSocial = startSocial(db);
+  const stopSocial = startSocial(db, integrations);
 
   const app = createHttpApp(integrations, db, SERVICE_TOKEN, publisher);
   const server = createServer(app);

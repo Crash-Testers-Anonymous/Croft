@@ -227,6 +227,7 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
   {
     name: 'discord',
     label: 'Discord',
+    hint: 'The chat mirror copies chat, subs, tips, raids and mod actions into one channel for your mods. Twitch: all of these. YouTube: no raids. TikTok: chat and gifts only. Kick: chat, subs, gifted subs and bans.',
     helpUrl: 'https://discord.com/developers/applications',
     helpLabel: 'Get a bot token / create webhooks in your server’s channel settings',
     fields: [
@@ -250,6 +251,18 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
         label: 'Channels (purpose → channel ID, requires a bot token — posts as the bot itself)',
         type: 'json',
         placeholder: '[{"purpose":"clips","channelId":"123456789012345678"}]',
+      },
+      {
+        key: 'mirrorChannelId',
+        label: 'Chat mirror: channel ID (bot token needed; blank = off)',
+        type: 'text',
+        placeholder: '123456789012345678',
+      },
+      {
+        key: 'mirrorWebhook',
+        label: 'Chat mirror: or a webhook name from the list above (blank = off)',
+        type: 'text',
+        placeholder: 'mod-mirror',
       },
     ],
   },
