@@ -63,7 +63,12 @@ export default async function ScreensPage() {
             </button>
           </ActionForm>
           <ActionForm action={clearCountdownAction}>
-            <button type="submit" className="btn secondary" disabled={!endsAt}>
+            <button
+              type="submit"
+              className="btn secondary"
+              style={{ marginTop: 12 }}
+              disabled={!endsAt}
+            >
               Clear countdown
             </button>
           </ActionForm>

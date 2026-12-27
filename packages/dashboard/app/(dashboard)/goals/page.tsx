@@ -23,7 +23,7 @@ export default async function GoalsPage() {
     <>
       <div className="topbar">
         <div>
-          <div className="crumb">panel / community</div>
+          <div className="crumb">panel / content</div>
           <h1>Goals</h1>
         </div>
       </div>

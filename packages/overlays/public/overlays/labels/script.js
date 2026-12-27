@@ -25,7 +25,7 @@
     if (settings.label.startsWith('top-')) {
       const top = data.top[key];
       if (!top) return '';
-      const total = key === 'tipper' ? `${top.total.toFixed(2)} ${data.unit}` : `${top.total}`;
+      const total = key === 'tipper' ? window.formatMoney(top.total, data.unit) : `${top.total}`;
       return `${top.name} · ${total}`;
     }
     var entry = data.latest[key];
