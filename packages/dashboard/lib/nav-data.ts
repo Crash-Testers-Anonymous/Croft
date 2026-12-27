@@ -114,6 +114,7 @@ const getNavGroupsUncached = async (): Promise<NavGroup[]> => {
         { href: '/analytics', label: 'Analytics / Recap', icon: 'analytics' },
         // --- Twitch tools ---
         { href: '/raid-out', label: 'Raid Out', icon: 'platforms' },
+        { href: '/ad-breaks', label: 'Ad Breaks', icon: 'timers' },
       ],
     },
     {

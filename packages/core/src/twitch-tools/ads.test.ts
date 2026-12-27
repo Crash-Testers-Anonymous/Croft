@@ -1,0 +1,140 @@
+import type { StreamEvent } from '@streamtool/shared';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { type AdBreak, AdService, type AdStore } from './ads.js';
+import { adSettingsSchema } from './settings.js';
+import { fakeTwitch } from './test-fakes.js';
+
+function memoryStore() {
+  const rows: AdBreak[] = [];
+  let warned: string | null = null;
+  const store: AdStore = {
+    latest: async () => rows.at(-1) ?? null,
+    running: async () => rows.filter((r) => !r.endedAt),
+    async insert(row) {
+      rows.push({ ...row, id: rows.length + 1, endedAt: null });
+    },
+    async end(id, at) {
+      const row = rows.find((r) => r.id === id);
+      if (!row || row.endedAt) return false;
+      row.endedAt = at;
+      return true;
+    },
+    warnedFor: async () => warned,
+    async setWarnedFor(at) {
+      warned = at;
+    },
+  };
+  return { store, rows };
+}
+
+const START = Date.parse('2026-01-01T12:00:00Z');
+
+function begin(at: number, durationSeconds: number): StreamEvent {
+  return {
+    id: 'e',
+    platform: 'twitch',
+    type: 'ad.begin',
+    timestamp: new Date(at).toISOString(),
+    source: { userId: 'b', username: 'b', displayName: 'B' },
+    data: { durationSeconds, startedAt: new Date(at).toISOString(), isAutomatic: true },
+  };
+}
+
+describe('AdService', () => {
+  let clock: number;
+  let memory: ReturnType<typeof memoryStore>;
+  let twitch: ReturnType<typeof fakeTwitch>;
+  let said: string[];
+  let published: string[];
+  let enabled: boolean;
+  const make = () =>
+    new AdService({
+      store: memory.store,
+      settings: async () => adSettingsSchema.parse({ enabled }),
+      twitch,
+      say: async (m) => {
+        said.push(m);
+      },
+      publish: async (e) => {
+        published.push(e.type);
+      },
+      canWarn: async () => true,
+      now: () => clock,
+    });
+
+  beforeEach(() => {
+    clock = START;
+    memory = memoryStore();
+    twitch = fakeTwitch();
+    said = [];
+    published = [];
+    enabled = true;
+  });
+
+  it('records a break once and ends it once', async () => {
+    const service = make();
+    await service.onBegin(begin(START, 90));
+    await service.onBegin(begin(START, 90));
+    expect(memory.rows).toHaveLength(1);
+    expect(said).toHaveLength(1);
+    clock += 89_000;
+    await service.tick();
+    expect(published).toEqual([]);
+    clock += 2_000;
+    await service.tick();
+    await service.tick();
+    expect(published).toEqual(['ad.end']);
+    expect(said).toHaveLength(2);
+  });
+
+  it('says nothing in chat until switched on, but still fires ad.end for actions', async () => {
+    enabled = false;
+    const service = make();
+    await service.onBegin(begin(START, 30));
+    clock += 31_000;
+    await service.tick();
+    expect(said).toEqual([]);
+    expect(published).toEqual(['ad.end']);
+    expect(twitch.adSchedule).not.toHaveBeenCalled();
+  });
+
+  it('ends a break that finished long ago without telling chat', async () => {
+    await make().onBegin(begin(START, 30));
+    said.length = 0;
+    clock += 10 * 60_000;
+    await make().tick();
+    expect(memory.rows[0].endedAt).not.toBeNull();
+    expect(said).toEqual([]);
+    expect(published).toEqual([]);
+  });
+
+  it('warns once per scheduled ad, also across a restart', async () => {
+    twitch.adSchedule.mockResolvedValue({
+      nextAdAt: new Date(START + 50_000).toISOString(),
+      durationSeconds: 60,
+    });
+    const service = make();
+    await service.tick();
+    await service.tick();
+    await make().tick();
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('50');
+    expect(published).toEqual(['ad.warning']);
+  });
+
+  it('does not warn about an ad further away than the lead time', async () => {
+    twitch.adSchedule.mockResolvedValue({
+      nextAdAt: new Date(START + 600_000).toISOString(),
+      durationSeconds: 60,
+    });
+    await make().tick();
+    expect(said).toEqual([]);
+  });
+
+  it('keeps the error for the dashboard when the schedule cannot be read', async () => {
+    twitch.adSchedule.mockRejectedValue(new Error('missing scope'));
+    const service = make();
+    await service.tick();
+    expect((await service.state()).scheduleError).toBe('missing scope');
+  });
+});

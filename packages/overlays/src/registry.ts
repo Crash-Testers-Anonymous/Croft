@@ -62,6 +62,8 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'emote-wall': ['chat.message'],
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
   custom: '*',
+  // --- Twitch tools ---
+  'ad-break': ['ad.warning', 'ad.begin', 'ad.end'],
 };
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
@@ -144,6 +146,8 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     // Shows off the example overlay's alert-banner handling out of the box, rather than the
     // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
     custom: { type: 'follow', data: {} },
+    // --- Twitch tools ---
+    'ad-break': { type: 'ad.begin', data: { durationSeconds: 30 } },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -177,5 +181,23 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
     { key: 'debug', type: 'switch', label: 'Show the event log', default: true },
     { key: 'ignore', type: 'list', label: 'Names to ignore', default: [] },
     { key: 'sound', type: 'file', label: 'Banner sound', default: '', accept: 'sound' },
+  ],
+  // --- Twitch tools ---
+  'ad-break': [
+    { key: 'title', type: 'text', label: 'Countdown title', default: 'Ad break', maxLength: 60 },
+    {
+      key: 'subtitle',
+      type: 'text',
+      label: 'Line under the title',
+      default: 'Back in a moment',
+      maxLength: 100,
+    },
+    {
+      key: 'showWarning',
+      type: 'switch',
+      label: 'Also show the warning on screen',
+      default: false,
+    },
+    { key: 'chime', type: 'switch', label: 'Chime when the ads are over', default: false },
   ],
 };
