@@ -269,7 +269,7 @@ config fields right there. Each toggles independently.
 
 | Integration | Config fields | Notes |
 |---|---|---|
-| `discord` | `webhooks[]`, `botToken`, `commandPrefix` | Webhook URLs for outbound posts; bot token only needed for a two-way bot |
+| `discord` | `webhooks[]`, `botToken`, `commandPrefix`, `mirrorChannelId` or `mirrorWebhook` | Webhook URLs for outbound posts; bot token only needed for a two-way bot. The mirror fields are explained below |
 | `obs` | `url`, `password` | OBS WebSocket (`obs-websocket`, built into OBS 28+) — Tools → WebSocket Server Settings |
 | `vtubestudio` | `url`, `authToken` | VTube Studio's API plugin — enable it in VTS settings, first connection prompts for the token in-app |
 | `osc` | `listenPort`, `listenAddress`, `targets[]` | Defaults to loopback-only (127.0.0.1) on purpose — unauthenticated UDP; widen `listenAddress` **and** the compose/helm port binding together if you need LAN access |
@@ -289,6 +289,63 @@ config fields right there. Each toggles independently.
 | `x32` | `mixers[]` (`name`, `host`, `port`, defaults to 10023) | Behringer/Midas X32 or M32, outbound OSC — channel/main mute/fader, scene/cue/snippet recall. Supports up to two consoles at once, addressed by `name` per Action step (e.g. a front-of-house desk and a separate stream-mix desk) |
 
 Kick moved to the **Platforms** page (`/platforms`) — it's a full platform connector (OAuth, its own service), not a generic webhook integration. See `packages/kick/` and `docs/ci-e2e-testing.md`'s neighbor docs for details; the earlier best-effort webhook-only module that used to live here was replaced.
+
+### Go-live posts to Bluesky and Mastodon
+
+Off until you enable it on the Integrations page. One post goes out when you go live, however
+many platforms you stream to, after a short wait (default 60 seconds) so the title is current.
+It can be updated or deleted when the stream ends. Status is listed on the **Stream title &
+posts** page.
+
+- **Bluesky:** your handle and an [app password](https://bsky.app/settings/app-passwords), never
+  your account password. The Bluesky app does not show edits, so "update" replaces the post.
+- **Mastodon:** your server's address and an access token with the `write:statuses` scope
+  (Preferences → Development → New application).
+
+Template fields: `{title}`, `{game}`, `{link}`, `{platforms}`; `\n` starts a new line. An `@name`
+inside a title or game never notifies anyone on Mastodon.
+
+A stream counts as live for as long as the connectors keep seeing it, however long it runs. Kick
+reports going live through its webhooks (the address set on your Kick app); reconnect Kick if the
+`livestream.status.updated` subscription is missing.
+
+### Discord chat mirror
+
+Off until you name a channel on the Discord integration: **channel ID** (needs the bot token) or
+**webhook name** (one from the webhooks list). Lines are sent in batches every few seconds,
+nobody is ever pinged, and during a flood or a long outage the old lines are dropped with a note.
+Follows are not listed.
+
+A message deleted while it waits is not sent; one already mirrored is edited to *removed by a
+moderator*. A timeout or ban also holds back that person's waiting lines. The moderator is named
+when the platform says who it was.
+
+| Platform | Mirrored |
+|---|---|
+| Twitch | chat, subs, gifted subs, bits, raids, bans, timeouts, deleted messages |
+| YouTube | chat, memberships, gifted memberships, Super Chats, bans, deleted messages |
+| TikTok | chat, gifts |
+| Kick | chat, subs, gifted subs, bans, timeouts |
+
+Tips from PayPal, Ko-fi, StreamElements, DonorDrive and the like are listed too.
+
+### One title for every platform
+
+**Stream title & posts** (`/stream`) sets the title on every connected platform and shows what
+each one answered. The `stream.set_title` action step does the same from a command.
+
+- **YouTube:** the live broadcast is renamed, or the next scheduled one if nothing is live
+  (YouTube keeps 100 characters), together with its vertical broadcast. A start time moves only
+  the broadcast you pick; with nothing picked, Croft reuses one it made within an hour of that time
+  or schedules a new one; while you are live, the live title stays and a
+  new broadcast is scheduled. If there is none, Croft can create a scheduled one, for now or a time you choose. This is off for the
+  Overview title box and the action step until you save it on the Stream page. To have your
+  encoder feed the new broadcast, press Refresh there and choose the stream key; choose a second
+  key for a vertical (Shorts) broadcast. YouTube's API has no vertical setting of its own.
+- **Kick:** reconnect Kick once on the Platforms page to grant `channel:write`, and make sure
+  your Kick app has that scope.
+- **TikTok:** TikTok has no official API to set a LIVE title. Set it in the TikTok app or LIVE
+  Studio.
 
 ### PayPal
 
@@ -740,7 +797,7 @@ The one thing you can author here is a **rotating message**: a list of lines,
 posted one after the next. It is meant for promos, so it can wait:
 
 - **only while live** — the interval is counted from going live. "Live" is
-  known from Twitch, YouTube and TikTok; Kick does not report it. A platform that
+  known from Twitch, YouTube, TikTok and Kick. A platform that
   has not been seen live for 30 minutes (its service was down, say) no longer
   counts.
 - **after N chat lines** — nothing posts until chat has said that much since

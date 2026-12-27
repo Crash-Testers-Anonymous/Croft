@@ -16,6 +16,8 @@ export interface ConnectionManagerOptions {
    * adapter.checkIsLive() rather than trusting the WebSocket's own connection state. See
    * scheduleLivenessCheck's doc comment for why this exists at all. */
   livenessCheckMs?: number;
+  /** Called on every check that finds the room live (keeps the stream session fresh). */
+  heartbeat?: () => Promise<void>;
 }
 
 /**
@@ -33,6 +35,7 @@ export class ConnectionManager {
   private stopped = false;
   private wasConnected = false;
   private readonly livenessCheckMs: number;
+  private readonly heartbeat: () => Promise<void>;
 
   constructor(
     private readonly adapter: TikTokAdapter,
@@ -43,6 +46,7 @@ export class ConnectionManager {
   ) {
     const throttleMs = options.throttleMs ?? 2_000;
     this.livenessCheckMs = options.livenessCheckMs ?? 60_000;
+    this.heartbeat = options.heartbeat ?? (async () => {});
 
     this.likeThrottle = new Throttle(
       throttleMs,
@@ -200,6 +204,9 @@ export class ConnectionManager {
         return; // the 'disconnected' handler above does the rest (including NOT rescheduling
         // this timer — it only gets rearmed by the next 'connected' event).
       }
+      await this.heartbeat().catch((err) =>
+        log.error('failed to refresh the live session', { error: err }),
+      );
       this.scheduleLivenessCheck();
     }, this.livenessCheckMs);
     this.livenessTimer.unref();
