@@ -44,6 +44,8 @@ import {
   startWatchTimeLoop,
 } from './scheduler.js';
 import { startChatSessionIfNew } from './stream-session.js';
+import { createTwitchTools } from './twitch-tools/index.js';
+import { registerTwitchToolSteps } from './twitch-tools/steps.js';
 import { startWriteBatcher, stopWriteBatcher } from './write-batcher.js';
 import { broadcastEvent, broadcastRaw, createWsServer } from './ws.js';
 
@@ -110,7 +112,11 @@ async function main() {
   // Run history, per-action queues and failure reports from other services.
   const stopRunEngine = await startRunEngine(deps, subscriber);
 
-  const app = createHttpApp(deps);
+  const twitchTools = createTwitchTools({ db, publisher });
+  registerTwitchToolSteps(twitchTools);
+  await twitchTools.start();
+
+  const app = createHttpApp(deps, twitchTools);
   const server = createServer(app);
   createWsServer(server, deps, WS_AUTH_TOKEN);
 
@@ -168,6 +174,9 @@ async function main() {
       log.error('failed to publish chat.first_message', { error: err }),
     );
     countChatLine(event);
+    void twitchTools
+      .onEvent(event)
+      .catch((err) => log.error('twitch tools failed on an event', { error: err }));
     void logInboundEvent(event, db); // best-effort dashboard log write, not part of the delivery
     // guarantee below — same fire-and-forget treatment it got under the old PUBLISH/SUBSCRIBE path.
     const handled = eventLimiter.run(async () => {
@@ -270,6 +279,7 @@ async function main() {
       () => clearInterval(catchLoop),
       () => clearInterval(screenCleanup),
       stopGameLoop,
+      () => twitchTools.stop(),
       () => eventStreamMetricsPoller.stop(),
       // Stop taking new inbound events before waiting for whatever's already running/queued to
       // finish — otherwise the subscriber could keep handing eventLimiter more work for the

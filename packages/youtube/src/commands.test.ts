@@ -111,3 +111,17 @@ describe('youtube handleCommand — mod.timeout', () => {
     expect(timeoutUser).toHaveBeenCalledWith(deps.streamerAuth, 'chat1', 'u1', 'SomeViewer', 120);
   });
 });
+
+describe('youtube handleCommand — mod.unban by viewer', () => {
+  it('lifts the timed bans of that viewer (panic "undo removals")', async () => {
+    const { deps } = fakeDeps({});
+    const liftForUser = vi.fn();
+    deps.banManager = { liftForUser } as never;
+    await createCommandHandler(deps)({
+      target: 'youtube',
+      type: 'mod.unban',
+      payload: { userId: 'channel1' },
+    });
+    expect(liftForUser).toHaveBeenCalledWith(deps.streamerAuth, 'channel1');
+  });
+});

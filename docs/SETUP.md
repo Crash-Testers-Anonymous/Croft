@@ -32,6 +32,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [21. Mark the moment](#21-mark-the-moment)
 - [22. Screen games: catching, drop/plinko, stream avatars](#22-screen-games-catching-dropplinko-stream-avatars)
 - [23. Points games and the prize wheel](#23-points-games-and-the-prize-wheel)
+- [24. Raid out, ad breaks, panic button, temporary VIP](#24-raid-out-ad-breaks-panic-button-temporary-vip)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -954,6 +955,43 @@ like any other. The server decides every result and the overlay only shows it.
   domain), filtered with [LDNOOBW](https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words)
   (CC BY 4.0) and [cuss](https://github.com/words/cuss) (MIT); Pokémon from [PokeAPI](https://pokeapi.co); emotes from your own
   list, or 7TV and BetterTTV. No artwork from any of these is stored in Croft.
+
+## 24. Raid out, ad breaks, panic button, temporary VIP
+
+All four have a dashboard page. They need Twitch permissions added in this
+version, so **reconnect Twitch once** on the Platforms page; each page says
+what is still missing. `core` reaches the `twitch` service at `TWITCH_URL`
+(default `http://twitch:4001`, already set in docker-compose and the chart).
+
+**Raid out** (Raid Out page). Pick a live channel you follow, or start a chat
+vote (`!pick 1`). Croft starts the raid and posts your raid message for viewers
+to copy. Twitch only; YouTube and Kick chat can vote too.
+
+**Ad breaks** (Ad Breaks page). Chat messages are off until you switch them on.
+Add `/overlays/ad-break` in OBS for the countdown. Actions can trigger on the
+events `ad.warning`, `ad.begin` and `ad.end`. Twitch only.
+
+**Panic button** (Panic Button page, or `!panic` / `!panic off` for mods once
+you switch `!panic` on under Actions). Mutes alerts and TTS, turns on Shield
+Mode and lists strangers from the wave: accounts that followed or posted the
+repeated message and that Croft knows nothing else about. You tick who goes; the
+default is a timeout, a permanent ban is a separate button, and **Undo removals**
+lifts what Croft did (YouTube bans made permanent must be lifted in YouTube
+Studio). Undo restores only what Croft changed and nobody changed since. The
+automatic triggers (follow burst, repeated message) are off until you switch
+them on, and wait after an incoming raid. Shield Mode and chat settings exist on
+Twitch only; accounts can be removed on Twitch and YouTube.
+
+`!pick`, `!panic` and `!checkvip` arrive switched off.
+
+**Temporary VIP** (Temporary VIP page). Off until switched on. Give it through a
+channel point reward (enter its title on the page) or through a Rewards Store
+item linked to an action with the step `vip.grant`; use one or the other per
+reward. Twitch only lets Croft refund channel points for rewards Croft itself
+created, so for a reward you made by hand chat is told a mod should refund.
+`!checkvip [@user]` shows the time left. Croft removes only VIPs it gave. One
+limit: if you remove such a VIP by hand and add it again while Croft is not
+running, Croft cannot tell and will remove it when the time is up.
 
 ## Troubleshooting
 

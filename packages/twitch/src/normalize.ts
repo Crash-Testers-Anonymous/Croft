@@ -6,6 +6,7 @@
  */
 import type { StreamEvent, StreamEventSource } from '@streamtool/shared';
 import type {
+  EventSubChannelAdBreakBeginEvent,
   EventSubChannelBanEvent,
   EventSubChannelCheerEvent,
   EventSubChannelFollowEvent,
@@ -26,6 +27,7 @@ import type {
   EventSubChannelSubscriptionMessageEvent,
   EventSubChannelUnbanEvent,
   EventSubChannelUpdateEvent,
+  EventSubChannelVipEvent,
   EventSubStreamOfflineEvent,
   EventSubStreamOnlineEvent,
 } from '@twurple/eventsub-base';
@@ -127,6 +129,34 @@ export function raid(event: EventSubChannelRaidEvent): Draft {
       displayName: event.raidingBroadcasterDisplayName,
     },
     data: { viewers: event.viewers },
+    raw: event,
+  };
+}
+
+export function adBegin(event: EventSubChannelAdBreakBeginEvent): Draft {
+  return {
+    platform: 'twitch',
+    type: 'ad.begin',
+    source: {
+      userId: event.broadcasterId,
+      username: event.broadcasterName,
+      displayName: event.broadcasterDisplayName,
+    },
+    data: {
+      durationSeconds: event.durationSeconds,
+      startedAt: event.startDate.toISOString(),
+      isAutomatic: event.isAutomatic,
+    },
+    raw: event,
+  };
+}
+
+export function vipRemove(event: EventSubChannelVipEvent): Draft {
+  return {
+    platform: 'twitch',
+    type: 'vip.remove',
+    source: { userId: event.userId, username: event.userName, displayName: event.userDisplayName },
+    data: {},
     raw: event,
   };
 }

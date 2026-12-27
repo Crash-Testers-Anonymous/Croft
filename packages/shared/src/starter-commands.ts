@@ -277,4 +277,21 @@ export const STARTER_COMMANDS: Record<
     stepType: 'guess.submit',
     label: '!guess <answer> — answer the running word, trivia, emote or Pokémon game',
   },
+  // --- Twitch tools ---
+  pick: {
+    command: 'pick',
+    stepType: 'raidout.vote',
+    label: '!pick <number> — vote on where to raid at the end of the stream',
+  },
+  panic: {
+    command: 'panic',
+    stepType: 'panic.command',
+    label: '!panic — mod-only, hate raid button (!panic off undoes it)',
+    minLevel: 'moderator',
+  },
+  checkvip: {
+    command: 'checkvip',
+    stepType: 'vip.check',
+    label: '!checkvip [@user] — time left on a temporary VIP',
+  },
 };
