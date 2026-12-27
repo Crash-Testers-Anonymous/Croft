@@ -52,6 +52,7 @@ import { getAvatarSnapshot, getCatchSnapshot, getDropSnapshot } from './screen-g
 import { registerSettingsRoutes } from './settings-routes.js';
 import { currentShoutout, enqueueShoutout, finishShoutout, tickShoutouts } from './shoutout.js';
 import { addFriend, findPeople, listFriends, removeFriend } from './shoutout-friends.js';
+import { registerStreamInfoRoutes } from './stream-info-routes.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
@@ -374,6 +375,8 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
       );
     }),
   );
+
+  registerStreamInfoRoutes(app, db, requireToken);
 
   // --- Pokeball (see pokeball.ts) ---
 

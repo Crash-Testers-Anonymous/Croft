@@ -109,6 +109,8 @@ export function createHttpApp(deps: HttpDeps): Express {
         return;
       }
 
+      // Kick's own id for the delivery, so a support is counted once (overlays)
+      if (headers.messageId) draft.data.messageId = headers.messageId;
       await publishEvent(deps.publisher, draft);
       res.status(200).json({ ok: true });
     }),

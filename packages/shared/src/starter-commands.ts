@@ -186,6 +186,17 @@ export const STARTER_COMMANDS: Record<
     command: 'moment',
     stepType: 'moment.mark',
     label: '!moment — mark this moment: Twitch marker, OBS chapter, replay and clip',
+  },
+  subathon: {
+    command: 'subathon',
+    stepType: 'subathon.control',
+    label: '!subathon start|pause|resume|add <time>|stop — mod-only, runs the subathon clock',
+    minLevel: 'moderator',
+  },
+  countdown: {
+    command: 'countdown',
+    stepType: 'countdown.control',
+    label: '!countdown <time>|off — mod-only, sets the countdown on the stream screens',
     minLevel: 'moderator',
   },
   catch: {

@@ -2,6 +2,7 @@ import {
   asyncHandler,
   createLogger,
   createReadinessHandler,
+  publicName,
   securityHeaders,
 } from '@streamtool/shared';
 import cookieParser from 'cookie-parser';
@@ -94,7 +95,11 @@ export function createHttpApp(): Express {
     '/leaderboard',
     asyncHandler(async (req, res) => {
       const limit = Math.min(Number(req.query.limit ?? 10), 100);
-      res.json(await coreApi.getLeaderboard(limit));
+      const rows = (await coreApi.getLeaderboard(limit)) as {
+        platform: string;
+        username: string;
+      }[];
+      res.json(rows.map((r) => ({ ...r, username: publicName(r.platform, r.username) })));
     }),
   );
 

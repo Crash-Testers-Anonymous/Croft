@@ -33,6 +33,8 @@ import {
   sendChatMessage,
 } from './shared.js';
 
+export { findTrippedRule };
+
 const VALID_RULE_TYPES: AutomodRuleType[] = [
   'word',
   'symbol_spam',
@@ -50,8 +52,6 @@ const TWO_PARAM_RULE_TYPES: AutomodRuleType[] = ['caps_spam', 'repeated_chars'];
 // 'longmessage''s char limit, 'repeated_chars''s run length, or 'emote_spam''s emote count).
 const FRACTION_RULE_TYPES: AutomodRuleType[] = ['symbol_spam', 'color_spam', 'caps_spam'];
 const VALID_ACTIONS: AutomodAction[] = ['warn', 'delete', 'timeout'];
-
-export { findTrippedRule };
 
 export function registerAutomodSteps(deps: BuiltinStepDeps): void {
   const { db, publisher } = deps;

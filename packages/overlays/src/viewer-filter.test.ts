@@ -8,7 +8,7 @@ const word = {
   pattern: 'badword',
   threshold: null,
   minLength: null,
-  exemptAtLevel: 'moderator',
+  exemptAtLevel: 'moderator' as const,
 };
 const db = { transaction: async () => {} } as unknown as Database;
 

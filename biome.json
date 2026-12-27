@@ -9,7 +9,8 @@
       "!**/dist",
       "!**/generated",
       "!**/drizzle",
-      "!**/renderer/vendor"
+      "!**/renderer/vendor",
+      "!**/stream-background.iife.js"
     ]
   },
   "formatter": {

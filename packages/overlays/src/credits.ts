@@ -22,6 +22,7 @@ import {
   loyaltyPoints,
   streamSessions,
 } from '@streamtool/db';
+import { publicName } from '@streamtool/shared';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 
 const CONFIG_ROW_ID = 1;
@@ -183,7 +184,7 @@ export async function getCreditsSnapshot(db: Database): Promise<CreditsSnapshot>
     recentSupporters = supporterRows.map((r) => ({
       type: r.type,
       platform: r.platform,
-      username: r.username ?? 'anonymous',
+      username: publicName(r.platform, r.username ?? 'anonymous'),
       data: r.data ?? {},
       createdAt: r.createdAt.toISOString(),
     }));
@@ -191,7 +192,7 @@ export async function getCreditsSnapshot(db: Database): Promise<CreditsSnapshot>
 
   return {
     config,
-    topPoints: topPointsRows,
+    topPoints: topPointsRows.map((r) => ({ ...r, username: publicName(r.platform, r.username) })),
     session: session
       ? { platform: session.platform, startedAt: session.startedAt.toISOString() }
       : null,
