@@ -28,6 +28,7 @@ import { registerQuoteSteps } from './builtin/quotes.js';
 import { registerRafflePollSteps } from './builtin/raffles.js';
 import type { BuiltinStepDeps } from './builtin/shared.js';
 import { registerStreamInfoSteps } from './builtin/stream-info.js';
+import { registerStreamTimerSteps } from './builtin/stream-timers.js';
 import { registerVariableSteps } from './builtin/variables.js';
 
 export type { BuiltinStepDeps };
@@ -51,4 +52,5 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerQueueSteps(deps);
   registerMiscSteps(deps);
   registerFlowSteps(deps);
+  registerStreamTimerSteps(deps);
 }
