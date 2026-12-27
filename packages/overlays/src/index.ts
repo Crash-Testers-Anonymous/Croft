@@ -13,6 +13,7 @@ import { ensureClipsDir } from './clips.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
 import { createHttpApp } from './http.js';
+import { createNowPlaying } from './now-playing.js';
 import {
   consumeEventsGroup,
   createRedisClients,
@@ -93,7 +94,11 @@ async function main() {
   await ensureClipsDir();
   const alertsGateTimer = startAlertsGatePolling(db);
 
-  const app = createHttpApp(db, healthRedis);
+  const nowPlaying = createNowPlaying(db, (track) =>
+    pushToOverlay('now-playing', 'now-playing.update', { track }),
+  );
+  const stopNowPlaying = nowPlaying.start();
+  const app = createHttpApp(db, healthRedis, nowPlaying);
   const server = createServer(app);
   createOverlayWsServer(server, async (overlay) =>
     settingsSchema(overlay) ? liveSettings(db, overlay) : null,
@@ -187,6 +192,7 @@ async function main() {
     onStop: [
       () => commandsSubscriber.unsubscribe(),
       () => clearInterval(alertsGateTimer),
+      () => stopNowPlaying(),
       async () => {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected

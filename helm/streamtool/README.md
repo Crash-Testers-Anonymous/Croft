@@ -200,3 +200,4 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | services.youtube.resources.limits.memory | string | `"256Mi"` |  |
 | services.youtube.resources.requests.cpu | string | `"50m"` |  |
 | services.youtube.resources.requests.memory | string | `"96Mi"` |  |
+| speech | object | `{"model":"localai/whisper-1","url":""}` | Self-hosted speech-to-text for live captions (OpenAI transcription API). Empty url = off. |

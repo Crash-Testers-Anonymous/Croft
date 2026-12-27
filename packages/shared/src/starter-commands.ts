@@ -186,4 +186,19 @@ export const STARTER_COMMANDS: Record<
     label: '!moment — mark this moment: Twitch marker, OBS chapter, replay and clip',
     minLevel: 'moderator',
   },
+  translate: {
+    command: 'translate',
+    stepType: 'translate.command',
+    label: '!translate [to:es] <text> — translate a message (or the last one)',
+  },
+  light: {
+    command: 'light',
+    stepType: 'lights.colour',
+    label: '!light <colour> — set the room lights for a moment',
+  },
+  song: {
+    command: 'song',
+    stepType: 'song.current',
+    label: '!song — say what is playing',
+  },
 };

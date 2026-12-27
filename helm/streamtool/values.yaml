@@ -66,6 +66,11 @@ redis:
 ollama:
   url: http://ollama:11434
 
+# -- Self-hosted speech-to-text for live captions (OpenAI transcription API). Empty url = off.
+speech:
+  url: ""
+  model: localai/whisper-1
+
 # --- Feature flags (Flipt) ---
 # Read by the ai service. Leave url blank to run without Flipt (every flag keeps
 # its default behaviour).

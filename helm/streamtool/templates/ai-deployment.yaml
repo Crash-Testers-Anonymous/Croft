@@ -32,6 +32,14 @@ spec:
             {{- include "streamtool.commonEnv" $ctx | nindent 12 }}
             - name: OLLAMA_URL
               value: {{ .Values.ollama.url | quote }}
+            {{- with .Values.speech }}
+            {{- if .url }}
+            - name: STT_URL
+              value: {{ .url | quote }}
+            - name: STT_MODEL
+              value: {{ .model | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.flipt }}
             {{- if .url }}
             - name: FLIPT_URL

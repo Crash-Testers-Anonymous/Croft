@@ -355,6 +355,11 @@ services:
       AI_PROVIDER: ${AI_PROVIDER:-ollama}
       AI_BASE_URL: ${AI_BASE_URL:-${OLLAMA_URL:-}}
       AI_API_KEY: ${AI_API_KEY:-}
+      # Live captions: a self-hosted speech-to-text server (see .env.example).
+      STT_URL: ${STT_URL:-}
+      STT_API_KEY: ${STT_API_KEY:-}
+      STT_MODEL: ${STT_MODEL:-localai/whisper-1}
+      TRANSLATE_MODEL: ${TRANSLATE_MODEL:-localai/qwen4:35b-a3b}
       # Feature flags; unset FLIPT_URL = every flag keeps its default behaviour.
       FLIPT_URL: ${FLIPT_URL:-}
       FLIPT_ENVIRONMENT: ${FLIPT_ENVIRONMENT:-production}
@@ -489,6 +494,7 @@ services:
       TTS_URL: http://tts:4005
       TIKTOK_URL: http://tiktok:4003
       INTEGRATIONS_URL: http://integrations:4004
+      AI_URL: http://ai:4006
       DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?DASHBOARD_SESSION_SECRET must be set — see .env.example}
       DASHBOARD_PUBLIC_URL: ${DASHBOARD_PUBLIC_URL:-}
       REALM_URL: ${REALM_URL:-}
