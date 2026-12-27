@@ -1,0 +1,85 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: system-ui, "Segoe UI", sans-serif;
+  color: #fff;
+}
+
+.panel {
+  background: rgba(20, 8, 32, 0.92);
+  border: 3px solid #ff1493;
+  border-radius: 18px;
+  box-shadow:
+    0 0 24px rgba(138, 43, 226, 0.8),
+    inset 0 0 18px rgba(138, 43, 226, 0.35);
+}
+
+.title {
+  font-size: 28px;
+  font-weight: 800;
+  color: #39ff14;
+  text-align: center;
+}
+
+.top-left {
+  top: 32px;
+  left: 32px;
+}
+.top-right {
+  top: 32px;
+  right: 32px;
+}
+.bottom-left {
+  bottom: 32px;
+  left: 32px;
+}
+.bottom-right {
+  bottom: 32px;
+  right: 32px;
+}
+
+#card {
+  position: fixed;
+  left: 50%;
+  top: 60px;
+  min-width: 420px;
+  max-width: 800px;
+  padding: 20px 36px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  transform: translate(-50%, -30px);
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s ease;
+}
+#card.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+#image {
+  max-width: 360px;
+  max-height: 260px;
+}
+#image[hidden] {
+  display: none;
+}
+
+#name {
+  font-size: 44px;
+}
+
+#greeting {
+  font-size: 28px;
+  font-weight: 700;
+}

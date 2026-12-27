@@ -979,3 +979,86 @@ export const timerRules = pgTable('timer_rules', {
   /** Posts made so far by each chat.rotate step, keyed by the step's place in the action. */
   rotations: jsonb('rotations').$type<Record<string, number>>().default({}).notNull(),
 });
+
+// --- Viewer features: check-in, lurk, watch time, viewer of the month, walk-ons ---
+
+/** Singleton (id 1). Shape: ViewerSettings in viewer-features.ts. */
+export const viewerFeatureSettings = pgTable('viewer_feature_settings', {
+  id: integer('id').primaryKey(),
+  settings: jsonb('settings').$type<Record<string, unknown>>().default({}).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const viewerCheckins = pgTable(
+  'viewer_checkins',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    streak: integer('streak').default(0).notNull(),
+    bestStreak: integer('best_streak').default(0).notNull(),
+    total: integer('total').default(0).notNull(),
+    lastCheckinAt: timestamp('last_checkin_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('viewer_checkins_platform_user_idx').on(t.platform, t.userId)],
+);
+
+export const viewerLurkers = pgTable(
+  'viewer_lurkers',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    since: timestamp('since', { withTimezone: true }).notNull(),
+    /** False for a hidden viewer: still welcomed back, never listed on screen. */
+    onScreen: boolean('on_screen').default(true).notNull(),
+  },
+  (t) => [uniqueIndex('viewer_lurkers_platform_user_idx').on(t.platform, t.userId)],
+);
+
+/** Minutes a viewer was seen present; one per watch-time tick. */
+export const viewerWatchTime = pgTable(
+  'viewer_watch_time',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    minutes: bigint('minutes', { mode: 'number' }).default(0).notNull(),
+  },
+  (t) => [uniqueIndex('viewer_watch_time_platform_user_idx').on(t.platform, t.userId)],
+);
+
+/** Watch minutes and watch points per Pacific-time month ('YYYY-MM'). */
+export const viewerMonthStats = pgTable(
+  'viewer_month_stats',
+  {
+    id: serial('id').primaryKey(),
+    month: varchar('month', { length: 7 }).notNull(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    minutes: integer('minutes').default(0).notNull(),
+    points: integer('points').default(0).notNull(),
+  },
+  (t) => [uniqueIndex('viewer_month_stats_month_user_idx').on(t.month, t.platform, t.userId)],
+);
+
+export const viewerWalkons = pgTable(
+  'viewer_walkons',
+  {
+    id: serial('id').primaryKey(),
+    /** A platform, or 'any'. */
+    platform: varchar('platform', { length: 32 }).notNull().default('any'),
+    /** Lower case. */
+    username: varchar('username', { length: 255 }).notNull(),
+    greeting: varchar('greeting', { length: 200 }).notNull().default(''),
+    /** Asset file names from overlay_assets, or ''. */
+    soundFile: varchar('sound_file', { length: 64 }).notNull().default(''),
+    imageFile: varchar('image_file', { length: 64 }).notNull().default(''),
+    sayInChat: boolean('say_in_chat').default(false).notNull(),
+    lastPlayedAt: timestamp('last_played_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('viewer_walkons_platform_username_idx').on(t.platform, t.username)],
+);

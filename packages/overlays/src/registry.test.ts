@@ -19,6 +19,11 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'poll.open',
   'queue.update',
   'pokeball.active',
+  // The viewer overlays are driven by core's overlay.trigger pushes too.
+  'checkin.stamp',
+  'lurkers.update',
+  'podium.update',
+  'walkon.show',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {
