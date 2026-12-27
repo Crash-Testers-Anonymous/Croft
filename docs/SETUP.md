@@ -885,3 +885,31 @@ moderators and you can use it (30 second cooldown).
 - **Health checks:** every service exposes `GET /health` — `docker compose
   ps` shows health status, or curl `http://localhost:<port>/health`
   directly (ports listed in `.env.example`).
+
+## Viewers: check-in, lurk, ranks and walk-ons
+
+Set up on the dashboard's **Check-in & Ranks** page. Everything is off after an install or upgrade;
+each **Turn on** button enables the matching actions (also visible on the Actions page, where you
+can change cooldowns and permissions).
+
+| Feature | What viewers do | Overlay |
+|---|---|---|
+| Daily check-in | `!checkin` or a channel point reward, once per stream | `stamp-card` |
+| Lurk | `!lurk`; their next message says how long they were away | `lurkers` |
+| Ranks | `!rank` | `viewer-podium` (top three of the month) |
+| Walk-ons | a chosen viewer chats for the first time in a stream | `walk-on` |
+
+- A **stream** is everything that overlaps: two platforms at once count once, and a restart or
+  dropped connection within 30 minutes is the same stream. Streaks count streams in a row, not days.
+- **Channel point check-in** is Twitch only: create the reward in Twitch and enter its exact title.
+  Pause it while offline, or viewers spend points without checking in.
+- **Viewer of the month** resets on the 1st, Pacific time. Points count what was earned (watching,
+  bonuses, games), not spending or gifts.
+- **Watched hours** are counted from this version on, on Twitch and TikTok only.
+- **Chat replies** do not reach TikTok. **Kick** does not report when a stream starts, so Kick
+  viewers can check in or walk on only while you are also live on another platform.
+- **Walk-on files** are uploaded on the Overlays page (png, jpg, gif, webp, mp3, wav, ogg).
+- **Hidden viewers** (bots, blocked people) and anything tripping an auto-moderation word rule are
+  never shown on screen.
+
+Add each overlay to OBS as a 1920×1080 browser source.

@@ -186,4 +186,16 @@ export const STARTER_COMMANDS: Record<
     label: '!moment — mark this moment: Twitch marker, OBS chapter, replay and clip',
     minLevel: 'moderator',
   },
+  // Viewer features (Viewers page).
+  checkin: {
+    command: 'checkin',
+    stepType: 'checkin.claim',
+    label: '!checkin — check in once per stream and build a streak',
+  },
+  lurk: {
+    command: 'lurk',
+    stepType: 'lurk.start',
+    label: '!lurk — thanks the viewer and lists them as lurking',
+  },
+  rank: { command: 'rank', stepType: 'rank.show', label: '!rank — your viewer rank' },
 };

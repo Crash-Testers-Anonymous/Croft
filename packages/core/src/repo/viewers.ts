@@ -2,7 +2,7 @@
  * Active viewers / watch-time accrual (Phase 2 loyalty system). Split out of what used to be one
  * 924-line repo.ts — see this directory's own index.ts (repo.ts) for the split rationale.
  */
-import { activeViewers, type Database, watchTimeAccruals } from '@streamtool/db';
+import { activeViewers, type Database, VIEWER_TIME_ZONE, watchTimeAccruals } from '@streamtool/db';
 import { and, eq, lt, sql } from 'drizzle-orm';
 
 export async function upsertActiveViewer(
@@ -136,6 +136,24 @@ export async function accrueWatchTimePoints(
     SET balance = loyalty_points.balance + excluded.balance,
         username = excluded.username,
         updated_at = now()
+  `);
+
+  // One tick is one watched minute: lifetime (ranks) and per Pacific month (viewer of the month).
+  await db.execute(sql`
+    INSERT INTO viewer_watch_time (platform, user_id, minutes)
+    SELECT platform, user_id, 1 FROM active_viewers
+    ON CONFLICT (platform, user_id) DO UPDATE
+    SET minutes = viewer_watch_time.minutes + 1
+  `);
+  await db.execute(sql`
+    INSERT INTO viewer_month_stats (month, platform, user_id, username, minutes, points)
+    SELECT to_char(now() AT TIME ZONE ${VIEWER_TIME_ZONE}, 'YYYY-MM'),
+           platform, user_id, username, 1, ${rateExpr}
+    FROM active_viewers
+    ON CONFLICT (month, platform, user_id) DO UPDATE
+    SET minutes = viewer_month_stats.minutes + 1,
+        points = viewer_month_stats.points + excluded.points,
+        username = excluded.username
   `);
 
   const accrualRows = countsByPlatform
