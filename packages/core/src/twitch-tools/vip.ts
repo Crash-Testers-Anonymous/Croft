@@ -184,13 +184,16 @@ export class VipService {
 
   async check(viewer: Viewer, target?: string): Promise<void> {
     if (!(await this.deps.settings()).enabled) return;
-    const name = target?.replace(/^@/, '').toLowerCase();
+    const asked = target?.replace(/^@/, '');
+    // The bot repeats this, so anything that is not a Twitch name is ignored.
+    if (asked && !/^[a-z0-9_]{1,25}$/i.test(asked)) return;
+    const name = asked?.toLowerCase();
     const row = (await this.deps.store.open()).find((v) =>
       name
         ? v.username.toLowerCase() === name
         : viewer.platform === 'twitch' && v.userId === viewer.userId,
     );
-    const who = name ? target?.replace(/^@/, '').slice(0, 30) : viewer.username;
+    const who = asked || viewer.username;
     await this.safeSay(
       row
         ? `@${who} has VIP for another ${duration(row.expiresAt.getTime() - this.now())}.`

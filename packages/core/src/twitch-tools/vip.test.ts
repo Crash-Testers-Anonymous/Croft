@@ -194,8 +194,10 @@ describe('VipService', () => {
       '@a has VIP for another 1h.',
       '@b has no temporary VIP.',
     ]);
-    settings.enabled = false;
     said.length = 0;
+    await service.check(viewer('b'), 'http://bad.example');
+    expect(said).toEqual([]);
+    settings.enabled = false;
     await service.check(viewer('a'));
     expect(said).toEqual([]);
   });
