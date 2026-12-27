@@ -180,4 +180,10 @@ export const STARTER_COMMANDS: Record<
     stepType: 'poll.vote',
     label: '!vote <number> — vote in the current poll',
   },
+  // --- Twitch tools ---
+  pick: {
+    command: 'pick',
+    stepType: 'raidout.vote',
+    label: '!pick <number> — vote on where to raid at the end of the stream',
+  },
 };

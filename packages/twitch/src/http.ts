@@ -18,6 +18,7 @@ import type { ApiClient } from '@twurple/api';
 import { eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import * as api from './api.js';
+import { createToolsRouter } from './tools-routes.js';
 
 const log = createLogger('twitch');
 
@@ -25,6 +26,8 @@ export interface HttpDeps {
   db: Database;
   broadcasterId: string;
   api: ApiClient | null;
+  /** The account moderator calls run as (the bot when connected). */
+  moderatorId?: string;
 }
 
 export function createHttpApp(deps: HttpDeps): Express {
@@ -170,6 +173,8 @@ export function createHttpApp(deps: HttpDeps): Express {
       res.json({ ok: true });
     }),
   );
+
+  app.use('/tools', createToolsRouter(deps));
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this,
   // an unhandled rejection from any route above would terminate the process.
