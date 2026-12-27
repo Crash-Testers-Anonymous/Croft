@@ -63,7 +63,7 @@ export async function touchActiveViewers(
   );
   await db.execute(sql`
     UPDATE active_viewers AS av
-    SET last_seen_at = now()
+    SET last_seen_at = ${sql.param(new Date(), activeViewers.lastSeenAt)}
     FROM (VALUES ${values}) AS touched(platform, user_id)
     WHERE av.platform = touched.platform AND av.user_id = touched.user_id
   `);
