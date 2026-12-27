@@ -4,6 +4,7 @@ export * from './env.js';
 export * from './event-stream-metrics.js';
 export * from './first-time-chatters.js';
 export * from './format-duration.js';
+export * from './games.js';
 export * from './http-auth.js';
 export * from './logger.js';
 export * from './metrics.js';

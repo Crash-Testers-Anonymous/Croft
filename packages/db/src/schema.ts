@@ -916,3 +916,85 @@ export const overlayAssets = pgTable('overlay_assets', {
   size: integer('size').notNull(),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+// --- Points games (STREAM-41, STREAM-51, STREAM-52) ---
+
+/** One row per game that has been configured. No row means the game is off, with defaults. */
+export const gameSettings = pgTable('game_settings', {
+  game: varchar('game', { length: 32 }).primaryKey(),
+  enabled: boolean('enabled').default(false).notNull(),
+  config: jsonb('config').$type<Record<string, unknown>>().default({}).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const prizeWheels = pgTable('prize_wheels', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 100 }).notNull().unique(),
+  /** 'entries' (the list below) | 'raffle' (everyone who entered the open raffle) */
+  source: varchar('source', { length: 16 }).default('entries').notNull(),
+  entries: jsonb('entries')
+    .$type<Array<{ label: string; weight: number; color: string; actionId: number | null }>>()
+    .default([])
+    .notNull(),
+  actionId: integer('action_id').references(() => actions.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * A wheel spin, boss fight, heist or guessing round. `state` is everything the overlay may see;
+ * `secret` (answers, outcomes still to come, who to reply to) never leaves the server.
+ */
+export const gameRounds = pgTable(
+  'game_rounds',
+  {
+    id: serial('id').primaryKey(),
+    game: varchar('game', { length: 32 }).notNull(),
+    /** 'wheel' | 'boss' | 'heist' | 'guess' — one open round per lane */
+    lane: varchar('lane', { length: 16 }).notNull(),
+    /** 'queued' | 'open' | 'done' | 'cancelled' */
+    status: varchar('status', { length: 16 }).notNull(),
+    state: jsonb('state').$type<Record<string, unknown>>().notNull(),
+    secret: jsonb('secret').$type<Record<string, unknown>>().notNull(),
+    /** When the game loop next acts on an open round. */
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('game_rounds_one_open_idx').on(t.lane).where(sql`status = 'open'`),
+    index('game_rounds_game_created_idx').on(t.game, t.createdAt),
+  ],
+);
+
+export const gamePlayers = pgTable(
+  'game_players',
+  {
+    id: serial('id').primaryKey(),
+    roundId: integer('round_id')
+      .notNull()
+      .references(() => gameRounds.id, { onDelete: 'cascade' }),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    /** Display name already checked against auto-moderation; safe to show. */
+    screenName: varchar('screen_name', { length: 64 }).notNull(),
+    /** Points taken from this viewer for this round, for payouts and refunds. */
+    stake: integer('stake').default(0).notNull(),
+    /** Boss damage. */
+    score: integer('score').default(0).notNull(),
+  },
+  (t) => [uniqueIndex('game_players_round_user_idx').on(t.roundId, t.platform, t.userId)],
+);
+
+/** One row per counted play, for the per-viewer cooldown and hourly limit. Pruned after a day. */
+export const gamePlays = pgTable(
+  'game_plays',
+  {
+    id: serial('id').primaryKey(),
+    game: varchar('game', { length: 32 }).notNull(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('game_plays_viewer_idx').on(t.game, t.platform, t.userId, t.createdAt)],
+);
