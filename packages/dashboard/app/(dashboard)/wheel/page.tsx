@@ -15,14 +15,24 @@ export default async function WheelPage() {
 
   let wheels: (WheelInput & { id: number })[] = [];
   let actions: { id: number; name: string }[] = [];
+  let winners: {
+    roundId: number;
+    wheel: string;
+    platform: string;
+    userId: string;
+    displayName: string;
+    wonAt: string;
+  }[] = [];
   let enabled = false;
   let error: string | null = null;
   try {
-    const [list, rows, games] = await Promise.all([
+    const [list, rows, games, won] = await Promise.all([
       core.get<typeof wheels>('/wheels'),
       db().select({ id: schema.actions.id, name: schema.actions.name }).from(schema.actions),
       core.get<{ settings: { wheel: { enabled: boolean } } }>('/games'),
+      core.get<typeof winners>('/wheels/winners'),
     ]);
+    winners = won;
     wheels = list;
     actions = rows;
     enabled = games.settings.wheel.enabled;
@@ -56,6 +66,36 @@ export default async function WheelPage() {
             <div>
               <b>{error}</b>
             </div>
+          </div>
+        ) : null}
+
+        {winners.length ? (
+          <div className="section">
+            <div className="section-head">
+              <h2>Raffle winners</h2>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Winner</th>
+                  <th>Platform</th>
+                  <th>ID</th>
+                  <th>Wheel</th>
+                  <th>When</th>
+                </tr>
+              </thead>
+              <tbody>
+                {winners.map((w) => (
+                  <tr key={w.roundId}>
+                    <td>{w.displayName}</td>
+                    <td>{w.platform}</td>
+                    <td className="mono">{w.userId}</td>
+                    <td>{w.wheel}</td>
+                    <td>{new Date(w.wonAt).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         ) : null}
 

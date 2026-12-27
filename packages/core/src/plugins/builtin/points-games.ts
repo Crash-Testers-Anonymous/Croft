@@ -1,7 +1,7 @@
 /** Action steps for the points games. The games themselves live in ../../games/. */
 import { GAME_IDS, type GameId, type StreamEvent } from '@streamtool/shared';
 import { attackBoss, startBoss } from '../../games/boss.js';
-import { type GameDeps, say } from '../../games/common.js';
+import { type GameDeps, refuse } from '../../games/common.js';
 import { cancelGame } from '../../games/control.js';
 import { castLine } from '../../games/fishing.js';
 import { type GuessGame, startGuessGame, submitGuess } from '../../games/guess.js';
@@ -40,7 +40,7 @@ export function registerPointsGameSteps({ db, publisher }: BuiltinStepDeps): voi
   /** A start that could not happen is told to whoever asked, unless the game is just off. */
   const report = async (event: StreamEvent, result: { ok: boolean; error?: string }) => {
     if (result.ok || !result.error || result.error.endsWith('switched off.')) return;
-    if (event.platform !== 'internal') await say(publisher, event, result.error);
+    if (event.platform !== 'internal') await refuse(deps, event, result.error);
   };
 
   add('wheel.spin', { wheel: { type: 'string' } }, async (event, params) => {

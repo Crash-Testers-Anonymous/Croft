@@ -3,22 +3,23 @@
  * and each member escapes (and is paid) or is caught. Outcomes are decided and paid at that
  * moment; the overlay then plays the story back before chat is told.
  */
-import { gamePlayers } from '@streamtool/db';
-import type { StreamEvent } from '@streamtool/shared';
-import { asc, eq } from 'drizzle-orm';
+import { gamePlayers, gameRounds } from '@streamtool/db';
+import { MAX_RETURN, type StreamEvent } from '@streamtool/shared';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import {
+  claimEvent,
   clock,
   creditPoints,
   endRound,
   type GameDeps,
   getSettings,
   insertOpenRound,
-  lastEndedAt,
   lockOpenRound,
   originOf,
   pushRound,
   type Round,
   recordPlay,
+  refuse,
   roll,
   say,
   screenName,
@@ -32,6 +33,37 @@ import {
 export const MAX_CREW = 50;
 export const REVEAL_SECONDS = 12;
 const EVENTS_PER_HEIST = 3;
+/** The longest wait after a heist that never happened. */
+const CALLED_OFF_REST_SECONDS = 30;
+
+/** The chance in percent that one member escapes. The ceiling keeps the average return of a
+ * stake under 100% whatever the crew size and settings. */
+export function escapeChance(
+  successPercent: number,
+  crewSize: number,
+  eventsChange: number,
+  payoutPercent: number,
+): number {
+  const ceiling = Math.min(90, (MAX_RETURN * 10_000) / payoutPercent);
+  const chance = successPercent + 3 * (crewSize - 1) + eventsChange;
+  return Math.min(ceiling, Math.max(5, chance));
+}
+
+/** True while the crew is still resting after the last heist. */
+async function resting(tx: Tx, restSeconds: number, now: Date): Promise<boolean> {
+  const [last] = await tx
+    .select({ endedAt: gameRounds.endedAt, state: gameRounds.state })
+    .from(gameRounds)
+    .where(and(eq(gameRounds.game, 'heist'), eq(gameRounds.status, 'done')))
+    .orderBy(desc(gameRounds.endedAt))
+    .limit(1);
+  if (!last?.endedAt) return false;
+  const rest =
+    last.state.phase === 'called-off'
+      ? Math.min(restSeconds, CALLED_OFF_REST_SECONDS)
+      : restSeconds;
+  return now.getTime() - last.endedAt.getTime() < rest * 1000;
+}
 
 /** [story, change to every member's chance to escape, in percent] */
 export const HEIST_EVENTS: readonly [string, number][] = [
@@ -68,7 +100,7 @@ export async function joinHeist(
   if (!settings.enabled) return;
   const { minBet, maxBet, joinSeconds, restSeconds } = settings.values;
   const amount = Number(rawAmount);
-  const reply = (message: string) => say(deps.publisher, event, `${viewer.username}, ${message}`);
+  const reply = (message: string) => refuse(deps, event, `${viewer.username}, ${message}`);
   if (!Number.isInteger(amount) || amount < minBet || amount > maxBet) {
     await reply(`use !heist <${minBet}-${maxBet}> to join.`);
     return;
@@ -79,11 +111,11 @@ export async function joinHeist(
   let result: { round?: Round; opened?: boolean; refused?: string };
   try {
     result = await deps.db.transaction(async (tx) => {
+      if (!(await claimEvent(tx, 'heist', event))) return {};
       let round = await lockOpenRound(tx, 'heist');
       let opened = false;
       if (!round) {
-        const last = await lastEndedAt(tx, 'heist');
-        if (last && now.getTime() - last.getTime() < restSeconds * 1000) {
+        if (await resting(tx, restSeconds, now)) {
           return { refused: 'the crew is lying low. Try again later.' };
         }
         round = await insertOpenRound(tx, {
@@ -175,13 +207,13 @@ export async function settleHeist(deps: GameDeps): Promise<void> {
 
     const pool = [...HEIST_EVENTS];
     const story: string[] = [];
-    let chance = successPercent + 3 * (members.length - 1);
+    let change = 0;
     for (let i = 0; i < EVENTS_PER_HEIST; i++) {
-      const [[text, change]] = pool.splice(Math.floor(roll(deps) * pool.length), 1);
+      const [[text, shift]] = pool.splice(Math.floor(roll(deps) * pool.length), 1);
       story.push(text);
-      chance += change;
+      change += shift;
     }
-    chance = Math.min(90, Math.max(5, chance));
+    const chance = escapeChance(successPercent, members.length, change, payoutPercent);
 
     const results: { name: string; escaped: boolean; payout: number }[] = [];
     for (const m of members) {

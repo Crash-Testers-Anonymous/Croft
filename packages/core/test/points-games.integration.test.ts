@@ -27,13 +27,16 @@ import { cancelGame, saveSettings } from '../src/games/control.js';
 import { castLine } from '../src/games/fishing.js';
 import { settleGuess, startGuessGame, submitGuess } from '../src/games/guess.js';
 import { joinHeist, settleHeist } from '../src/games/heist.js';
+import { flushPlays, MAX_WAITING_PLAYS } from '../src/games/plays.js';
 import { playSlots } from '../src/games/slots.js';
-import { promoteSpin, settleWheel, spinWheel } from '../src/games/wheel.js';
+import { pruneGameData, ROUND_HISTORY_MS } from '../src/games/tick.js';
+import { promoteSpin, runPendingPrizes, settleWheel, spinWheel } from '../src/games/wheel.js';
 import { invalidateAutomodRulesCache } from '../src/repo/automod.js';
 
 let testDb: TestDatabase;
 let now = new Date('2026-05-01T12:00:00Z');
 let dice = 0;
+let sent = 0;
 let published: { target: string; type: string; payload: Record<string, unknown> }[] = [];
 let deps: GameDeps;
 
@@ -43,7 +46,8 @@ const later = (seconds: number) => {
 
 function chat(user: string, args: string[] = [], userLevel: UserLevel = 'everyone'): StreamEvent {
   return {
-    id: `e-${user}-${args.join('-')}`,
+    // Each call is a new message; hand the same object in twice to replay one.
+    id: `e-${++sent}`,
     timestamp: now.toISOString(),
     platform: 'twitch',
     type: 'chat.command',
@@ -53,7 +57,9 @@ function chat(user: string, args: string[] = [], userLevel: UserLevel = 'everyon
 }
 
 const dashboard: StreamEvent = {
-  id: 'dash',
+  get id() {
+    return `dash-${++sent}`;
+  },
   timestamp: now.toISOString(),
   platform: 'internal',
   type: 'chat.command',
@@ -212,6 +218,69 @@ describe('slots and fishing', () => {
   });
 });
 
+describe('replays, refusals and a full screen', () => {
+  it('plays one event once, however often it arrives', async () => {
+    await enable('slots', { cooldownSeconds: 0, maxPerHour: 0 });
+    await enable('boss', { attackCost: 10 });
+    await give('ana', 100);
+    const bet = chat('ana');
+    await playSlots(deps, bet, '10');
+    await playSlots(deps, bet, '10');
+    await startBoss(deps, dashboard);
+    const hit = chat('ana');
+    await attackBoss(deps, hit);
+    await attackBoss(deps, hit);
+    const spent = await testDb.db.select().from(loyaltyLedger).where(eq(loyaltyLedger.delta, -10));
+    expect(spent).toHaveLength(2);
+  });
+
+  it('says no to a viewer once per cooldown', async () => {
+    await enable('slots');
+    for (let i = 0; i < 5; i++) await playSlots(deps, chat('ana'), 'all');
+    await playSlots(deps, chat('bo'), 'all');
+    expect(chatLines()).toHaveLength(2);
+    later(30);
+    await playSlots(deps, chat('ana'), 'all');
+    expect(chatLines()).toHaveLength(3);
+  });
+
+  it('tells results in chat, combined, once the overlay has a long line', async () => {
+    await enable('slots', { cooldownSeconds: 0, maxPerHour: 0, minBet: 10 });
+    await give('ana', 1000);
+    for (let i = 0; i < MAX_WAITING_PLAYS + 3; i++) await playSlots(deps, chat('ana'), '10');
+    expect(published.filter((c) => c.type === 'overlay.trigger')).toHaveLength(MAX_WAITING_PLAYS);
+    await flushPlays(deps);
+    expect(chatLines()).toHaveLength(1);
+    expect(chatLines()[0].split(' | ')).toHaveLength(3);
+  });
+
+  it('clears old rounds but not a prize still owed', async () => {
+    const old = new Date(now.getTime() - ROUND_HISTORY_MS - 1000);
+    const row = (secret: Record<string, unknown>) => ({
+      game: 'wheel',
+      lane: 'wheel',
+      status: 'done',
+      state: {},
+      secret,
+      endedAt: old,
+    });
+    const [first] = await testDb.db
+      .insert(gameRounds)
+      .values([row({}), row({ actionPending: true })])
+      .returning();
+    await testDb.db.insert(gamePlayers).values({
+      roundId: first.id,
+      platform: 'twitch',
+      userId: 'u',
+      username: 'u',
+      screenName: 'u',
+    });
+    await pruneGameData(deps);
+    expect(await rounds('wheel')).toHaveLength(1);
+    expect(await testDb.db.select().from(gamePlayers)).toEqual([]);
+  });
+});
+
 describe('boss fight', () => {
   it('splits the pool by damage when the boss falls', async () => {
     await enable('boss', { bossHp: 100, minDamage: 25, maxDamage: 75, rewardPool: 1000 });
@@ -248,6 +317,24 @@ describe('boss fight', () => {
     expect((await startBoss(deps, dashboard)).ok).toBe(false);
     later(101);
     expect((await startBoss(deps, dashboard)).ok).toBe(true);
+  });
+
+  it('pays a new player when unrelated points rows already exist', async () => {
+    // The attacker's game_players row gets id 1, which is taken in loyalty_points.
+    await give('old', 5);
+    await give('older', 5);
+    await enable('boss', { bossHp: 10, rewardPool: 100 });
+    await startBoss(deps, dashboard);
+    await attackBoss(deps, chat('new'));
+    expect([await balance('new'), await balance('old')]).toEqual([100, 5]);
+  });
+
+  it('never pays a paid attacker more than they spent', async () => {
+    await enable('boss', { bossHp: 10, attackCost: 20, rewardPool: 1000 });
+    await give('ana', 100);
+    await startBoss(deps, dashboard);
+    await attackBoss(deps, chat('ana'));
+    expect(await balance('ana')).toBe(80 + 19);
   });
 
   it('refunds when the fight is switched off', async () => {
@@ -303,6 +390,20 @@ describe('heist', () => {
     later(60);
     await settleHeist(deps);
     expect(await balance('ana')).toBe(100);
+  });
+
+  it('rests only briefly after a heist that was called off', async () => {
+    await enable('heist', { minCrew: 2, restSeconds: 3000 });
+    await give('ana', 100);
+    await joinHeist(deps, chat('ana'), '10');
+    later(60);
+    await settleHeist(deps);
+    later(29);
+    await joinHeist(deps, chat('ana'), '10');
+    expect(await rounds('heist')).toHaveLength(1);
+    later(1);
+    await joinHeist(deps, chat('ana'), '10');
+    expect(await rounds('heist')).toHaveLength(2);
   });
 
   it('applies the per-viewer limit to joining', async () => {
@@ -418,6 +519,87 @@ describe('prize wheel', () => {
     expect(run).toHaveBeenCalledWith(
       7,
       expect.objectContaining({ data: expect.objectContaining({ wheelPrize: 'Hydrate' }) }),
+      1,
+    );
+  });
+
+  it('does not wait for the prize action', async () => {
+    await enable('wheel', { spinSeconds: 8 });
+    await addWheel();
+    dice = 0.75;
+    await spinWheel(deps, chat('ana'));
+    later(8);
+    await settleWheel(deps, () => new Promise<void>(() => {}));
+    expect(chatLines().at(-1)).toContain('landed on');
+  });
+
+  it('keeps the prize through a Redis error and a restart, and pays it once', async () => {
+    await enable('wheel', { spinSeconds: 8 });
+    await addWheel();
+    dice = 0.75;
+    await spinWheel(deps, chat('ana'));
+    later(8);
+    const publish = vi.mocked(deps.publisher.publish);
+    const run = vi.fn(async () => {});
+    // Saved as done, then the process dies before the action is started.
+    await expect(
+      settleWheel(
+        {
+          ...deps,
+          db: new Proxy(deps.db, {
+            get: (db, key) => {
+              if (key === 'select') {
+                return () => {
+                  throw new Error('gone');
+                };
+              }
+              return Reflect.get(db, key);
+            },
+          }),
+        },
+        run,
+      ),
+    ).rejects.toThrow('gone');
+    expect(run).not.toHaveBeenCalled();
+    // After the restart Redis is still down: the action starts all the same.
+    publish.mockRejectedValue(new Error('redis down'));
+    await expect(settleWheel(deps, run)).resolves.toBeUndefined();
+    await Promise.all([runPendingPrizes(deps, run), runPendingPrizes(deps, run)]);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves the raffle winner and makes them the target of the action', async () => {
+    await enable('wheel', { spinSeconds: 8 });
+    const [action] = await testDb.db.insert(actions).values({ name: 'prize' }).returning();
+    await addWheel({ name: 'Raffle', source: 'raffle', entries: [], actionId: action.id });
+    const [raffle] = await testDb.db
+      .insert(raffles)
+      .values({ name: 'r', status: 'open' })
+      .returning();
+    await testDb.db
+      .insert(raffleEntries)
+      .values({ raffleId: raffle.id, platform: 'youtube', userId: 'yt-1', username: 'winner' });
+    await spinWheel(deps, chat('mod', ['Raffle'], 'moderator'), { name: 'Raffle' });
+    later(8);
+    const run = vi.fn(async () => {});
+    await settleWheel(deps, run);
+    expect((await rounds('wheel'))[0].secret.entrant).toEqual({
+      platform: 'youtube',
+      userId: 'yt-1',
+      username: 'winner',
+      displayName: 'winner',
+    });
+    expect(run).toHaveBeenCalledWith(
+      action.id,
+      expect.objectContaining({
+        platform: 'youtube',
+        source: { userId: 'yt-1', username: 'winner', displayName: 'winner' },
+        data: expect.objectContaining({
+          args: ['winner'],
+          targetUsername: 'winner',
+          userLevel: 'everyone',
+        }),
+      }),
       1,
     );
   });

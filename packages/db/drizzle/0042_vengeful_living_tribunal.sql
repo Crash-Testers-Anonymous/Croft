@@ -1,3 +1,8 @@
+CREATE TABLE "game_events" (
+	"key" varchar(320) PRIMARY KEY NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "game_players" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"round_id" integer NOT NULL,
@@ -109,3 +114,4 @@ BEGIN
     VALUES (new_action_id, 0, cmd.step_type, '{}'::jsonb);
   END LOOP;
 END $$;
+

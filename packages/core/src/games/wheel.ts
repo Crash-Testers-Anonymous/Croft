@@ -5,6 +5,7 @@
  */
 import { gameRounds, overlaySettings, prizeWheels, raffleEntries, raffles } from '@streamtool/db';
 import {
+  createLogger,
   MAX_WHEEL_ENTRIES,
   type StreamEvent,
   WHEEL_COLORS,
@@ -12,6 +13,7 @@ import {
 } from '@streamtool/shared';
 import { and, asc, eq, ilike, sql } from 'drizzle-orm';
 import {
+  claimEvent,
   clock,
   endRound,
   type GameDeps,
@@ -33,7 +35,18 @@ import {
   withinLimits,
 } from './common.js';
 
+const log = createLogger('core');
+
 export type Wheel = typeof prizeWheels.$inferSelect;
+
+/** A raffle entrant behind a slice: kept on the server with the round. */
+export interface Entrant {
+  platform: string;
+  userId: string;
+  username: string;
+  displayName: string;
+}
+type Slice = WheelEntry & { who?: Entrant };
 
 export const MAX_QUEUED_SPINS = 20;
 /** A spin whose action spins again stops here. */
@@ -53,7 +66,7 @@ export async function findWheel(
   return wheel ?? null;
 }
 
-export async function wheelSlices(deps: GameDeps, wheel: Wheel): Promise<WheelEntry[]> {
+export async function wheelSlices(deps: GameDeps, wheel: Wheel): Promise<Slice[]> {
   if (wheel.source !== 'raffle') return wheel.entries.filter((e) => e.weight > 0);
   const rows = await deps.db
     .select({ entry: raffleEntries })
@@ -61,17 +74,18 @@ export async function wheelSlices(deps: GameDeps, wheel: Wheel): Promise<WheelEn
     .innerJoin(raffles, eq(raffles.id, raffleEntries.raffleId))
     .where(eq(raffles.status, 'open'))
     .orderBy(asc(raffleEntries.id));
-  const slices: WheelEntry[] = [];
+  const slices: Slice[] = [];
   for (const { entry } of rows) {
     if (await isBlocked(deps.db, entry, clock(deps))) continue;
+    const who: Entrant = {
+      platform: entry.platform,
+      userId: entry.userId,
+      username: entry.username,
+      displayName: entry.displayName ?? entry.username,
+    };
     slices.push({
-      label: await screenName(deps.db, {
-        platform: entry.platform,
-        userId: entry.userId,
-        username: entry.username,
-        displayName: entry.displayName ?? entry.username,
-        userLevel: 'everyone',
-      }),
+      who,
+      label: await screenName(deps.db, { ...who, userLevel: 'everyone' }),
       weight: entry.weight,
       color: WHEEL_COLORS[slices.length % WHEEL_COLORS.length],
       actionId: null,
@@ -83,9 +97,9 @@ export async function wheelSlices(deps: GameDeps, wheel: Wheel): Promise<WheelEn
 /** The slices to draw when there are too many to read, always including the winner. */
 export function visibleSlices(
   deps: GameDeps,
-  slices: WheelEntry[],
+  slices: Slice[],
   winner: number,
-): { slices: WheelEntry[]; winner: number } {
+): { slices: Slice[]; winner: number } {
   if (slices.length <= MAX_WHEEL_ENTRIES) return { slices, winner };
   const keep = new Set([winner]);
   while (keep.size < MAX_WHEEL_ENTRIES) keep.add(Math.floor(roll(deps) * slices.length));
@@ -121,20 +135,6 @@ export async function spinWheel(
     };
   }
 
-  // The per-viewer limits are for chat spins. A redemption has already been paid for, so it is
-  // never turned away here.
-  const viewer = viewerFrom(event);
-  const command = (event.data as { command?: string } | undefined)?.command;
-  if (viewer && event.type === 'chat.command' && command !== 'redeem') {
-    const allowed = await deps.db.transaction(async (tx) => {
-      const now = clock(deps);
-      if (!(await withinLimits(tx, 'wheel', viewer, settings, now))) return false;
-      await recordPlay(tx, 'wheel', viewer, now);
-      return true;
-    });
-    if (!allowed) return { ok: false };
-  }
-
   const drawn = pickWeighted(deps, all);
   const shown = visibleSlices(deps, all, drawn);
   const spinSeconds = settings.values.spinSeconds;
@@ -153,10 +153,23 @@ export async function spinWheel(
       actionId: all[drawn].actionId ?? wheel.actionId,
       depth,
       spinSeconds,
+      entrant: all[drawn].who ?? null,
     },
   };
 
+  // The per-viewer limits are for chat spins. A redemption has already been paid for, so it is
+  // never turned away here.
+  const viewer = viewerFrom(event);
+  const command = (event.data as { command?: string } | undefined)?.command;
+  const limited = event.type === 'chat.command' && command !== 'redeem' ? viewer : null;
+
   const result = await deps.db.transaction(async (tx) => {
+    // Chained spins reuse the event, so the depth tells them apart from a replay.
+    if (!(await claimEvent(tx, 'wheel', event, `:${wheel.id}:${depth}`))) return { skip: true };
+    if (limited) {
+      if (!(await withinLimits(tx, 'wheel', limited, settings, clock(deps)))) return { skip: true };
+      await recordPlay(tx, 'wheel', limited, clock(deps));
+    }
     const endsAt = new Date(clock(deps).getTime() + spinSeconds * 1000);
     const open = await insertOpenRound(tx, { ...values, endsAt });
     if (open) return { round: open };
@@ -168,6 +181,7 @@ export async function spinWheel(
     await tx.insert(gameRounds).values({ ...values, status: 'queued' });
     return {};
   });
+  if (result.skip) return { ok: false };
   if (result.full) return { ok: false, error: 'Too many spins are already waiting.' };
   if (!result.round) return { ok: true, queued: true };
   await pushRound(deps, result.round);
@@ -176,29 +190,83 @@ export async function spinWheel(
 
 export type RunAction = (actionId: number, event: StreamEvent, depth: number) => Promise<void>;
 
-/** The spin has played out: announce it and run the linked action. */
+interface SpinSecret {
+  origin: StreamEvent;
+  actionId: number | null;
+  depth: number;
+  entrant: Entrant | null;
+  actionPending?: boolean;
+}
+
+/** What the linked action sees. For a raffle spin it is about the winner, who is both the
+ * event's viewer and its target; nothing of the spinner's rank carries over. */
+function prizeEvent(secret: SpinSecret, prize: string): StreamEvent {
+  const { origin, entrant, depth } = secret;
+  const data = { ...origin.data, wheelPrize: prize, wheelDepth: depth + 1 };
+  if (!entrant) return { ...origin, data };
+  const { platform, userId, username, displayName } = entrant;
+  return {
+    ...origin,
+    platform: platform as StreamEvent['platform'],
+    source: { userId, username, displayName },
+    data: {
+      ...data,
+      args: [username],
+      targetUsername: username,
+      targetUserId: userId,
+      userLevel: 'everyone',
+    },
+  };
+}
+
+const actionPending = sql`${gameRounds.secret}->>'actionPending' = 'true'`;
+
+/**
+ * Starts the prize actions that are saved as pending, including any left by a restart. Each is
+ * claimed by clearing its mark before it starts, so it runs once. It is not waited for: a long
+ * action must not hold up the game clock.
+ */
+export async function runPendingPrizes(deps: GameDeps, runAction: RunAction): Promise<void> {
+  const pending = await deps.db
+    .select({ id: gameRounds.id })
+    .from(gameRounds)
+    .where(and(eq(gameRounds.game, 'wheel'), eq(gameRounds.status, 'done'), actionPending))
+    .orderBy(asc(gameRounds.id));
+  for (const { id } of pending) {
+    const [round] = await deps.db
+      .update(gameRounds)
+      .set({ secret: sql`${gameRounds.secret} - 'actionPending'` })
+      .where(and(eq(gameRounds.id, id), actionPending))
+      .returning();
+    if (!round) continue;
+    const secret = round.secret as unknown as SpinSecret;
+    if (!secret.actionId) continue;
+    const event = prizeEvent(secret, String(round.state.prize));
+    runAction(secret.actionId, event, secret.depth + 1).catch((error) =>
+      log.error('wheel prize action failed', { error, roundId: id }),
+    );
+  }
+}
+
+/** The spin has played out: save the result, start the linked action and announce it. */
 export async function settleWheel(deps: GameDeps, runAction: RunAction): Promise<void> {
   const now = clock(deps);
   const done = await deps.db.transaction(async (tx) => {
     const round = await lockOpenRound(tx, 'wheel');
     if (!round?.endsAt || round.endsAt > now) return null;
-    return endRound(tx, round, {}, now);
+    const ended = await endRound(tx, round, {}, now);
+    if (!ended.secret.actionId) return ended;
+    return updateRound(tx, ended.id, { secret: { ...ended.secret, actionPending: true } });
   });
+  await runPendingPrizes(deps, runAction);
   if (!done) return;
-  const secret = done.secret as { origin: StreamEvent; actionId: number | null; depth: number };
-  const prize = String(done.state.prize);
+  const { origin } = done.secret as unknown as SpinSecret;
   await pushRound(deps, done);
-  await say(deps.publisher, secret.origin, `🎡 ${String(done.state.wheel)} landed on: ${prize}`);
-  if (secret.actionId) {
-    await runAction(
-      secret.actionId,
-      {
-        ...secret.origin,
-        data: { ...secret.origin.data, wheelPrize: prize, wheelDepth: secret.depth + 1 },
-      },
-      secret.depth + 1,
-    );
-  }
+  await say(
+    deps.publisher,
+    origin,
+    `🎡 ${String(done.state.wheel)} landed on: ${String(done.state.prize)}`,
+  );
 }
 
 /** Starts the oldest waiting spin when nothing is turning. */

@@ -7,6 +7,7 @@ import { gamePlayers, gameRounds, platformAccounts } from '@streamtool/db';
 import { GAMES, type GameId, type GameSettings, type StreamEvent } from '@streamtool/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import {
+  claimEvent,
   clock,
   creditPoints,
   endRound,
@@ -61,16 +62,6 @@ export function markWord(guess: string, answer: string): Mark[] {
   }
   return marks;
 }
-
-// Slurs and crude words that are in the dictionary but must not be drawn on stream, whatever the
-// streamer's own word rules say. Kept in rot13 so they are not sitting here in the clear.
-const DENIED = new Set(
-  'fcvpf xvxrf tbbxf pbbaf puvax qlxrf sntbg arteb avten qnexl phagf encrf juber fyhgf gvggl'
-    .split(' ')
-    .map((w) =>
-      w.replace(/[a-z]/g, (c) => String.fromCharCode(((c.charCodeAt(0) - 84) % 26) + 97)),
-    ),
-);
 
 interface Puzzle {
   state: Record<string, unknown>;
@@ -131,7 +122,12 @@ async function buildPuzzle(
     const emote = pick(deps, emotes);
     return {
       state: {},
-      secret: { answer: emote.name, imageUrl: emote.url, trusted: emote.trusted === true },
+      secret: {
+        answer: emote.name,
+        imageUrl: emote.url,
+        trusted: emote.trusted === true,
+        roundSeconds: settings.values.roundSeconds,
+      },
       prompt: 'Name the emote on screen: !guess <name>',
     };
   }
@@ -158,6 +154,7 @@ export async function startGuessGame(
   if ('error' in puzzle) return { ok: false, error: puzzle.error };
   const now = clock(deps);
   const round = await deps.db.transaction(async (tx) => {
+    if (!(await claimEvent(tx, game, event, ':start'))) return 'replay';
     const row = await insertOpenRound(tx, {
       game,
       lane: 'guess',
@@ -172,6 +169,7 @@ export async function startGuessGame(
       state: { ...row.state, image: `/overlays/games/image/${row.id}` },
     });
   });
+  if (round === 'replay') return { ok: false };
   if (!round) return { ok: false, error: 'Another guessing game is still running.' };
   await pushRound(deps, round);
   await say(deps.publisher, event, puzzle.prompt);
@@ -230,9 +228,11 @@ export async function submitGuess(deps: GameDeps, event: StreamEvent, text: stri
     const settings = await getSettings(tx, game);
     if (!settings.enabled) return null;
 
+    if (!(await claimEvent(tx, game, event))) return null;
+
     // Anything that is not a real attempt is ignored without using up a turn.
     const word = guess.toLowerCase();
-    if (game === 'word' && (!safe || DENIED.has(word) || !GUESS_WORDS.has(word))) return null;
+    if (game === 'word' && (!safe || !GUESS_WORDS.has(word))) return null;
     const options = (round.state.options ?? []) as string[];
     const chosen = game === 'trivia' ? optionIndex(options, guess) : -1;
     if (game === 'trivia' && chosen < 0) return null;

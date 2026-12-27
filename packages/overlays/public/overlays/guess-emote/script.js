@@ -18,8 +18,17 @@
     }
   }
 
+  // While the round is open the server sends a sharper picture as time passes; asking again
+  // every two seconds picks that up. Once it is over the same address serves the full emote.
+  function picture(state) {
+    const step = state.status === 'open' ? Math.ceil(Games.secondsLeft(state.endsAt) / 2) : '';
+    const src = `${state.image}?phase=${state.phase}&step=${step}`;
+    if ($('image').getAttribute('src') !== src) $('image').src = src;
+  }
+
   const second = (state) => {
     $('timer').textContent = `${Games.secondsLeft(state.endsAt)}s`;
+    picture(state);
   };
 
   Games.round('guess-emote', {
@@ -28,9 +37,7 @@
       $('image').removeAttribute('src');
     },
     render(state, previous) {
-      // The same address serves the puzzle while open and the full picture afterwards.
-      const src = `${state.image}?phase=${state.phase}`;
-      if ($('image').getAttribute('src') !== src) $('image').src = src;
+      picture(state);
       finish(state);
       if (state.status === 'open' && !previous) Games.sounds.start();
     },
