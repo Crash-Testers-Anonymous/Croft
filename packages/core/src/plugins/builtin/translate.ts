@@ -8,6 +8,7 @@
 import { chatMessages, speechConfig } from '@streamtool/db';
 import {
   type ActionStepContext,
+  hasLink,
   normaliseSpeechSettings,
   parseTranslateArgs,
   type SpeechSettings,
@@ -34,7 +35,9 @@ export function registerTranslateSteps(deps: BuiltinStepDeps): void {
     return normaliseSpeechSettings(row?.settings);
   }
 
+  /** Link guard and automod on what was said; the ai service checks the translation again. */
   async function passesAutomod(text: string, userLevel: UserLevel): Promise<boolean> {
+    if (hasLink(text)) return false;
     if (userLevel === 'broadcaster') return true;
     return findTrippedRule(text, await repo.getEnabledAutomodRules(db), userLevel) === null;
   }
@@ -46,6 +49,7 @@ export function registerTranslateSteps(deps: BuiltinStepDeps): void {
       to: string;
       name: string;
       userId: string;
+      userLevel: UserLevel;
       chat: boolean;
       overlay: boolean;
     },
@@ -112,6 +116,7 @@ export function registerTranslateSteps(deps: BuiltinStepDeps): void {
         to: to ?? config.chatTranslateTo,
         name,
         userId,
+        userLevel,
         chat: true,
         overlay: false,
       });
@@ -143,6 +148,7 @@ export function registerTranslateSteps(deps: BuiltinStepDeps): void {
         to: config.chatTranslateTo,
         name: event.source.displayName,
         userId: event.source.userId,
+        userLevel,
         chat: config.autoOutput !== 'overlay',
         overlay: config.autoOutput !== 'chat',
       });

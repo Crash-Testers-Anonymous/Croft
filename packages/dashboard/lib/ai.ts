@@ -6,7 +6,14 @@ export function aiHeaders(extra?: Record<string, string>): Record<string, string
   return { ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra };
 }
 
-export async function captionStatus(): Promise<{ speech: boolean; translation: boolean } | null> {
+export interface CaptionStatus {
+  speech: boolean;
+  speechHost: string;
+  translation: boolean;
+  models: string[];
+}
+
+export async function captionStatus(): Promise<CaptionStatus | null> {
   try {
     const res = await fetch(`${AI_URL}/captions/status`, {
       headers: aiHeaders(),

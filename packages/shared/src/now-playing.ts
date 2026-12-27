@@ -146,6 +146,6 @@ export function parseSpotify(body: unknown): Track | null {
 /** How long a pushed track stays up without being heard of again. */
 export function trackTtlMs(t: Track, fallbackMs: number): number {
   if (!t.durationMs) return fallbackMs;
-  const left = t.durationMs - (t.positionMs ?? 0) + 30_000;
-  return Math.min(Math.max(left, 30_000), 60 * 60_000);
+  const left = t.durationMs - (t.positionMs ?? 0) + 10_000;
+  return Math.min(Math.max(left, 10_000), 60 * 60_000);
 }

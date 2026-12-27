@@ -1,11 +1,11 @@
-import { decryptSecret } from '@streamtool/shared';
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import { getCurrentUserRole } from '@/lib/authz';
-import { disconnectSpotify, newPlayerToken, saveNowPlaying } from '@/lib/now-playing-actions';
+import { disconnectSpotify, saveNowPlaying } from '@/lib/now-playing-actions';
 import { nowPlayingRow } from '@/lib/now-playing-store';
 import { resolveOriginFromRequestHeaders } from '@/lib/origin';
 import { overlayPublicUrl } from '@/lib/overlays';
+import { PlayerToken } from './PlayerToken';
 
 export default async function NowPlayingPage({
   searchParams,
@@ -18,7 +18,6 @@ export default async function NowPlayingPage({
   const { error } = await searchParams;
   const row = await nowPlayingRow();
   const s = (row?.settings ?? {}) as Record<string, string | undefined>;
-  const token = s.apiToken ? decryptSecret(s.apiToken) : '';
   const origin = await resolveOriginFromRequestHeaders();
   const endpoint = overlayPublicUrl('/now-playing').split('?')[0];
 
@@ -62,9 +61,8 @@ export default async function NowPlayingPage({
             <h2>Players that send to Croft</h2>
           </div>
           <div className="form-card">
+            <PlayerToken isSet={Boolean(s.apiToken)} />
             <div className="field">
-              <label htmlFor="np_token">Player token</label>
-              <input id="np_token" readOnly value={token} placeholder="none yet" />
               <div className="hint">
                 Any script: <code>POST {endpoint}</code> with{' '}
                 <code>Authorization: Bearer &lt;token&gt;</code> and{' '}
@@ -80,11 +78,6 @@ export default async function NowPlayingPage({
                 the Overlays page.
               </div>
             </div>
-            <ActionForm action={newPlayerToken}>
-              <button type="submit" className="btn">
-                {token ? 'Replace token' : 'Create token'}
-              </button>
-            </ActionForm>
           </div>
         </div>
 

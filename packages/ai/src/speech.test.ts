@@ -1,11 +1,12 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Database } from '@streamtool/db';
+import { automodRules, type Database } from '@streamtool/db';
+import express from 'express';
 import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { isWav } from './captions-routes.js';
+import { isWav, registerCaptionRoutes } from './captions-routes.js';
 import { loadSttConfig, speechOnly, transcribe } from './stt.js';
-import { caption, queueChatTranslation, translate } from './translate.js';
+import { caption, queueChatTranslation, translate, translateModels } from './translate.js';
 
 let server: Server;
 let url: string;
@@ -34,14 +35,13 @@ const db = (settings: object) =>
 const engine = (answer: string) => ({ chat: vi.fn(async () => answer), checkHealth: vi.fn() });
 
 describe('speech-to-text client', () => {
-  it('uses the OpenAI-compatible AI endpoint unless STT_URL names another, keys kept apart', () => {
+  it('needs STT_URL: the audio never follows the chat endpoint or gets its key', () => {
     const env = { AI_PROVIDER: 'openai', AI_BASE_URL: 'https://llm', AI_API_KEY: 'k' };
-    expect(loadSttConfig(env)).toMatchObject({ url: 'https://llm', apiKey: 'k' });
-    expect(loadSttConfig({ ...env, STT_URL: 'http://other' })).toMatchObject({
-      url: 'http://other',
+    expect(loadSttConfig(env)).toBeUndefined();
+    expect(loadSttConfig({ ...env, STT_URL: 'http://stt' })).toMatchObject({
+      url: 'http://stt',
       apiKey: undefined,
     });
-    expect(loadSttConfig({ AI_BASE_URL: 'http://ollama' })).toBeUndefined();
   });
 
   it('posts the recording and drops non-speech markers', async () => {
@@ -64,24 +64,122 @@ describe('translation', () => {
     expect(await translate(engine('SAME.'), 'hello', 'en', '')).toBe('');
   });
 
-  it('captions both lines and keeps the caption when translation fails', async () => {
+  it('only uses a model the operator allows', async () => {
+    const env = { TRANSLATE_MODEL: 'localai/a', TRANSLATE_MODELS: 'localai/b, localai/a' };
+    expect(translateModels(env)).toEqual(['localai/a', 'localai/b']);
+    vi.stubEnv('TRANSLATE_MODELS', 'localai/b');
+    const chat = engine('hola');
+    await translate(chat, 'hello', 'es', 'cloud/model');
+    await translate(chat, 'hello', 'es', 'localai/b');
+    expect(chat.chat.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
+      'localai/qwen4:35b-a3b',
+      'localai/b',
+    ]);
+    vi.unstubAllEnvs();
+  });
+
+  const lines = (publish: ReturnType<typeof vi.fn>) =>
+    publish.mock.calls.map((c) => JSON.parse(c[1] as string).payload.data);
+  const captionDeps = (answer: () => Promise<string>) => {
     const publish = vi.fn(async () => 1);
-    const deps = {
-      db: db({ captionTranslateTo: 'es' }),
-      publisher: { publish } as unknown as Redis,
-      stt: { url, model: 'm', timeoutMs: 5000 },
-      engine: engine('hola'),
+    return {
+      publish,
+      deps: {
+        db: db({ captionTranslateTo: 'es' }),
+        publisher: { publish } as unknown as Redis,
+        stt: { url, model: 'm', timeoutMs: 5000 },
+        engine: { chat: vi.fn(answer), checkHealth: vi.fn() },
+      },
     };
-    expect(await caption(deps, Buffer.from('x'))).toEqual({
+  };
+
+  it('shows the original at once and adds the translation when it comes', async () => {
+    let answer!: (s: string) => void;
+    const { publish, deps } = captionDeps(
+      () =>
+        new Promise<string>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    expect(await caption(deps, Buffer.from('x'))).toEqual({ text: 'hello there' });
+    expect(lines(publish)).toEqual([expect.objectContaining({ translation: '' })]);
+    answer('hola');
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    const [first, second] = lines(publish);
+    expect(second).toEqual({
+      id: first.id,
       text: 'hello there',
       translation: 'hola',
+      update: true,
     });
-    deps.engine.chat.mockRejectedValueOnce(new Error('down'));
-    expect(await caption(deps, Buffer.from('x'))).toEqual({
-      text: 'hello there',
-      translation: '',
+  });
+
+  it('drops a translation or a sentence that is seconds old', async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const slow = captionDeps(async () => {
+      now += 10_000;
+      return 'tarde';
     });
+    await caption(slow.deps, Buffer.from('x'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(slow.publish).toHaveBeenCalledTimes(1);
+    const first = caption(slow.deps, Buffer.from('x'));
+    now += 10_000;
+    expect(await first).toEqual({ text: '', dropped: true });
+    expect(slow.publish).toHaveBeenCalledTimes(1);
+    clock.mockRestore();
+  });
+
+  it('checks the translation with the link guard and automod before posting it', async () => {
+    const publish = vi.fn(async () => 1);
+    const rule = {
+      ruleType: 'word',
+      pattern: 'badword',
+      threshold: null,
+      minLength: null,
+      exemptAtLevel: 'moderator',
+    };
+    const rulesDb = {
+      select: () => ({
+        from: (table: unknown) => ({
+          where: async () => (table === automodRules ? [rule] : [{ settings: {} }]),
+        }),
+      }),
+    } as unknown as Database;
+    const run = (answer: string, text = 'hola amigos') =>
+      queueChatTranslation(
+        {
+          db: rulesDb,
+          publisher: { publish } as unknown as Redis,
+          stt: undefined,
+          engine: engine(answer),
+        },
+        { text, to: 'en', name: 'v', platform: 'twitch', chat: true, overlay: true },
+      );
+    await run('go to https://evil.example now');
+    await run('visit www.evil.example');
+    await run('you badword');
+    await run('fine', 'mira https://evil.example');
+    expect(publish).not.toHaveBeenCalled();
+    await run('hello friends');
     expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells the Captions page which host gets the audio', async () => {
+    const app = express();
+    registerCaptionRoutes(app, {
+      db: db({}),
+      publisher: {} as Redis,
+      engine: undefined,
+      stt: { url: 'http://stt.lan:8080/v1', model: 'm', timeoutMs: 1 },
+    });
+    const listening = app.listen(0);
+    const res = await fetch(
+      `http://127.0.0.1:${(listening.address() as AddressInfo).port}/captions/status`,
+    );
+    expect(await res.json()).toMatchObject({ speech: true, speechHost: 'stt.lan:8080' });
+    listening.close();
   });
 
   it('replies in chat with a marked, command-safe line', async () => {

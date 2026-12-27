@@ -111,3 +111,11 @@ export function cleanTranslation(text: string, max = TRANSLATE_TEXT_MAX): string
       .trim()
   );
 }
+
+/** A caption or its translation older than this is not worth showing any more. */
+export const CAPTION_MAX_AGE_MS = 6_000;
+
+/** The link guard for anything the bot would post in its own name. */
+export function hasLink(text: string): boolean {
+  return /\bhttps?:\/\/\S+|\bwww\.\S+/i.test(text);
+}

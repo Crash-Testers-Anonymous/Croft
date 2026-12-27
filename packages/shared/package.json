@@ -9,6 +9,7 @@
     ".": "./dist/index.js",
     "./async-handler": "./dist/async-handler.js",
     "./crypto": "./dist/crypto.js",
+    "./translation": "./dist/translation.js",
     "./env": "./dist/env.js",
     "./errreport": "./dist/errreport.js",
     "./event-stream-metrics": "./dist/event-stream-metrics.js",

@@ -45,7 +45,16 @@ export default async function CaptionsPage() {
         <p className="page-intro">
           Keep this page open while you stream. It listens to your microphone and your own
           speech-to-text server turns it into text for the <code>/overlays/captions</code> browser
-          source. Nothing is sent to a cloud speech service.
+          source. The browser&apos;s cloud speech feature is not used.
+        </p>
+        <p className="page-intro">
+          {status?.speechHost ? (
+            <>
+              Microphone audio goes to <code>{status.speechHost}</code>.
+            </>
+          ) : (
+            'Microphone audio goes nowhere until a speech-to-text server is set.'
+          )}
         </p>
 
         {!status ? (
@@ -133,12 +142,18 @@ export default async function CaptionsPage() {
               </div>
               <div className="field">
                 <label htmlFor="captions_model">Translation model</label>
-                <input
+                <select
                   id="captions_model"
                   name="model"
-                  defaultValue={s.model}
-                  placeholder="localai/qwen4:35b-a3b"
-                />
+                  defaultValue={status?.models.includes(s.model) ? s.model : ''}
+                >
+                  <option value="">Default ({status?.models[0] ?? 'local model'})</option>
+                  {status?.models.slice(1).map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
             <div className="field">

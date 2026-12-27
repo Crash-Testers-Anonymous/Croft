@@ -124,6 +124,16 @@ describe('now playing state', () => {
     expect(push).toHaveBeenLastCalledWith(null);
   });
 
+  it('keeps a pushed song when the poll of the same service finds nothing', async () => {
+    const np = createNowPlaying(db, vi.fn());
+    await np.report('listenbrainz', track('pushed', 'listenbrainz'), 60_000);
+    await np.report('listenbrainz', null, 30_000, 'poll');
+    expect(await np.current()).toEqual(track('pushed', 'listenbrainz'));
+    await np.report('listenbrainz', track('polled', 'listenbrainz'), 30_000, 'poll');
+    await np.report('listenbrainz', null, 30_000, 'poll');
+    expect(await np.current()).toBeNull();
+  });
+
   it('forgets an expired track', async () => {
     const np = createNowPlaying(db, vi.fn());
     await np.report('api', track('a', 'api'), -1);

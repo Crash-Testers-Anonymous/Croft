@@ -17,13 +17,14 @@ export async function saveNowPlaying(formData: FormData) {
   revalidatePath('/now-playing');
 }
 
-export async function newPlayerToken() {
+/** Returns the new token: the only time it is ever shown. */
+export async function newPlayerToken(): Promise<string> {
   await requireRole('editor');
   const row = await nowPlayingRow();
-  await saveNowPlayingRow({
-    settings: { ...row?.settings, apiToken: encryptSecret(randomBytes(24).toString('base64url')) },
-  });
+  const token = randomBytes(24).toString('base64url');
+  await saveNowPlayingRow({ settings: { ...row?.settings, apiToken: encryptSecret(token) } });
   revalidatePath('/now-playing');
+  return token;
 }
 
 export async function disconnectSpotify() {
