@@ -38,6 +38,17 @@ describe('chat feature storage', () => {
     expect(rows.some((r) => r.messageId === 'm0')).toBe(false);
   });
 
+  it('never gives out a message older than two hours, even when chat went quiet', async () => {
+    const { db } = testDb;
+    await repo.recordChatMessage(db, message(1));
+    const [row] = await repo.listRecent(db);
+    await db.update(chatRecent).set({ createdAt: sql`now() - interval '3 hours'` });
+    expect(await repo.listRecent(db)).toEqual([]);
+    expect(await repo.getRecent(db, row.id)).toBeNull();
+    expect(await repo.findRecentByMessageId(db, 'twitch', 'm1')).toBeNull();
+    expect(await repo.latestByUser(db, 'twitch', 'alice')).toBeNull();
+  });
+
   it('finds the latest message of a viewer by username or display name', async () => {
     const { db } = testDb;
     await repo.recordChatMessage(db, message(1));
