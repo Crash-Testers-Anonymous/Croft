@@ -64,6 +64,13 @@ export class EventSubClient {
   private registerSubscriptions(broadcasterId: string, moderatorId: string): void {
     const l = this.listener;
 
+    this.registerScoped('channel:read:ads', (s) =>
+      s.onChannelAdBreakBegin(broadcasterId, (e) => this.publish(normalize.adBegin(e))),
+    );
+    this.registerScoped('channel:manage:vips', (s) =>
+      s.onChannelVipRemove(broadcasterId, (e) => this.publish(normalize.vipRemove(e))),
+    );
+
     l.onChannelFollow(broadcasterId, moderatorId, (e) => this.publish(normalize.follow(e)));
     l.onChannelSubscription(broadcasterId, (e) => this.publish(normalize.subscribe(e)));
     l.onChannelSubscriptionGift(broadcasterId, (e) => this.publish(normalize.subscribeGift(e)));

@@ -35,6 +35,9 @@ spec:
                 secretKeyRef:
                   name: {{ include "streamtool.secretName" . }}
                   key: CORE_WS_TOKEN
+            # Raid out, panic button and temporary VIP ask the twitch service to act on Twitch.
+            - name: TWITCH_URL
+              value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "twitch") .)) .Values.services.twitch.port | quote }}
           {{- include "streamtool.probes" $ctx | nindent 10 }}
           resources:
             {{- toYaml .Values.services.core.resources | nindent 12 }}

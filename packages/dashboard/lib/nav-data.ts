@@ -112,6 +112,8 @@ const getNavGroupsUncached = async (): Promise<NavGroup[]> => {
         { href: '/automod', label: 'Auto-Moderation', icon: 'settings' },
         { href: '/chatlog', label: 'Chat Log', icon: 'chatlog' },
         { href: '/analytics', label: 'Analytics / Recap', icon: 'analytics' },
+        // --- Twitch tools ---
+        { href: '/raid-out', label: 'Raid Out', icon: 'platforms' },
       ],
     },
     {

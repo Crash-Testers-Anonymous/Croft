@@ -56,6 +56,12 @@ export type EventType =
   | 'viewer.join'
   | 'viewer.leave'
   | 'viewer.count'
+  // Twitch ad breaks. begin comes from EventSub; warning and end are published by core.
+  | 'ad.warning'
+  | 'ad.begin'
+  | 'ad.end'
+  // Twitch VIP taken away (by anyone) — core uses it to forget a temporary VIP
+  | 'vip.remove'
   // Social (native TikTok events with no Twitch/YouTube equivalent)
   | 'like'
   | 'share'
