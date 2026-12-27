@@ -13,7 +13,7 @@ import {
   qnaQuestions,
 } from '@streamtool/db';
 import type { CanvasSize, ChatRemoval, Pixel } from '@streamtool/shared';
-import { and, asc, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
 
 export const RECENT_MAX = 200;
 export const RECENT_MAX_AGE_MS = 2 * 60 * 60_000;
@@ -45,6 +45,11 @@ export async function storedOverlaySettings(
 
 // --- Recent chat ---
 
+// Pruning happens on the next message, so reads check the age as well: a quiet chat gives out
+// nothing older than the limit.
+const oldest = () => new Date(Date.now() - RECENT_MAX_AGE_MS);
+const fresh = () => gte(chatRecent.createdAt, oldest());
+
 export async function recordChatMessage(
   db: Database,
   line: ChatLine & { userLevel: string },
@@ -52,20 +57,18 @@ export async function recordChatMessage(
   const [row] = await db.insert(chatRecent).values(line).returning({ id: chatRecent.id });
   await db
     .delete(chatRecent)
-    .where(
-      or(
-        lt(chatRecent.id, row.id - RECENT_MAX + 1),
-        lt(chatRecent.createdAt, new Date(Date.now() - RECENT_MAX_AGE_MS)),
-      ),
-    );
+    .where(or(lt(chatRecent.id, row.id - RECENT_MAX + 1), lt(chatRecent.createdAt, oldest())));
 }
 
 export async function listRecent(db: Database, limit = 50): Promise<RecentMessage[]> {
-  return db.select().from(chatRecent).orderBy(desc(chatRecent.id)).limit(limit);
+  return db.select().from(chatRecent).where(fresh()).orderBy(desc(chatRecent.id)).limit(limit);
 }
 
 export async function getRecent(db: Database, id: number): Promise<RecentMessage | null> {
-  const [row] = await db.select().from(chatRecent).where(eq(chatRecent.id, id));
+  const [row] = await db
+    .select()
+    .from(chatRecent)
+    .where(and(eq(chatRecent.id, id), fresh()));
   return row ? row : null;
 }
 
@@ -77,7 +80,7 @@ export async function findRecentByMessageId(
   const [row] = await db
     .select()
     .from(chatRecent)
-    .where(and(eq(chatRecent.platform, platform), eq(chatRecent.messageId, messageId)))
+    .where(and(eq(chatRecent.platform, platform), eq(chatRecent.messageId, messageId), fresh()))
     .limit(1);
   return row ? row : null;
 }
@@ -94,6 +97,7 @@ export async function latestByUser(
     .where(
       and(
         eq(chatRecent.platform, platform),
+        fresh(),
         or(
           sql`lower(${chatRecent.username}) = ${wanted}`,
           sql`lower(${chatRecent.displayName}) = ${wanted}`,
