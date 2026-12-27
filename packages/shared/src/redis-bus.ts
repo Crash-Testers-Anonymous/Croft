@@ -25,6 +25,7 @@
  * packages — only the generic functions (create clients, publish events,
  * publish/subscribe commands, the Streams consumer-group loop) live here.
  */
+import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { context, propagation, ROOT_CONTEXT } from '@opentelemetry/api';
 import { Redis } from 'ioredis';
@@ -335,6 +336,15 @@ export interface ConsumeEventsGroupHandle {
   stop: () => void;
 }
 
+/** Replaces a marker only when it is still what we read ('' = none), so a process that stood still
+ * cannot write over the one that took its entry. Ours already there: the client sent it twice. */
+const REPLACE_MARKER = `
+local now = redis.call('GET', KEYS[1]) or ''
+if now == ARGV[2] then return 1 end
+if now ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+return 1`;
+
 type StreamEntries = Array<[id: string, fields: string[]]>;
 type XReadGroupReply = Array<[stream: string, entries: StreamEntries]> | null;
 type XPendingRow = [id: string, consumer: string, idleMs: number, deliveryCount: number];
@@ -460,9 +470,16 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
   const inFlight = new Set<Promise<void>>();
   // Entries being handled here, with when that began. They are kept from being claimed as abandoned.
   const running = new Map<string, number>();
-  // What failed here and waits for its next delivery. The marker in Redis is for other processes.
-  // null: its handler has not started at all.
-  const waiting = new Map<string, PartState | null>();
+  // What this process knows for sure, and only about markers it wrote itself (`by`):
+  // how a run that failed here ended; newer than the marker when that could not be saved,
+  const waiting = new Map<string, PartState>();
+  // and which entries it got as their first delivery and has not started.
+  const notStarted = new Set<string>();
+  const self = randomUUID();
+  const forget = (id: string) => {
+    waiting.delete(id);
+    notStarted.delete(id);
+  };
   // Best-effort, in-memory, per-entry last error text — see module comment above for why this
   // can't be a durable/cross-pod source of truth.
   const lastErrors = new Map<string, string>();
@@ -477,7 +494,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       for (const id of ids) {
         unacked.delete(id);
         lastErrors.delete(id);
-        waiting.delete(id);
+        forget(id);
       }
     } catch (err) {
       for (const id of ids) unacked.add(id);
@@ -551,52 +568,64 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
 
   const markerKey = (event: StreamEvent) => `${EVENTS_DEDUP_KEY_PREFIX}${groupName}:${event.id}`;
   const marker = (id: string, isRunning: boolean, state?: PartState | null) =>
-    JSON.stringify({ entry: id, running: isRunning, ...state });
+    JSON.stringify({ entry: id, by: self, running: isRunning, ...state });
+
+  const replaceMarker = async (key: string, from: string, to: string): Promise<boolean> =>
+    (await redis.eval(REPLACE_MARKER, 1, key, from, to, dedupTtlSeconds)) === 1;
 
   /**
    * Before handling: writes that this entry is being handled, and finds out how an earlier delivery
-   * ended (the table in section 4 of the doc). 'skip' = done before; 'later' = Redis did not confirm
-   * it, so nothing runs and the next pass looks again. The handler never starts without its marker,
-   * so an entry that has none was never started.
+   * ended. 'skip' = done before; 'later' = Redis did not confirm it, or another process has the entry,
+   * so nothing runs and it stays pending. The handler never starts without a confirmed marker, so an
+   * entry that has none was never started. Every branch is in the second table of section 4 of the doc.
    */
   async function open(
     id: string,
     event: StreamEvent,
     late: boolean,
-  ): Promise<'skip' | 'later' | { saved: PartState | null }> {
-    if (dedupTtlSeconds <= 0) return { saved: null };
+  ): Promise<'skip' | 'later' | { saved: PartState | null; written: string }> {
+    if (dedupTtlSeconds <= 0) return { saved: null, written: '' };
     const key = markerKey(event);
-    let saved = waiting.get(id) ?? null;
+    const start = (saved: PartState | null) => {
+      forget(id);
+      return { saved, written: marker(id, true, saved) };
+    };
     try {
       if (!late) {
+        notStarted.add(id);
         const written = await redis.set(key, marker(id, true), 'EX', dedupTtlSeconds, 'NX');
-        if (written !== null) return { saved: null };
+        if (written !== null) return start(null);
       }
-      if (!waiting.has(id)) {
-        const raw = await redis.get(key);
-        // '1' is what the version before this one wrote.
-        const found = raw && raw !== '1' ? JSON.parse(raw) : null;
-        // Our own SET NX, sent again by the client after a reconnect.
-        if (!late) return found?.entry === id ? { saved: null } : 'skip';
-        if (raw === '1' || (found && found.entry !== id)) return 'skip';
-        // Older than a marker lives: it may have had one.
-        const expired = !found && Number.parseInt(id, 10) < Date.now() - dedupTtlSeconds * 1000;
-        if (found || expired) {
-          saved = {
-            done: found?.done ?? [],
-            dead: found?.dead ?? {},
-            interrupted: expired || found.running || found.interrupted === true,
-          };
-        }
+      // Always read: memory never stands in for an answer that did not come.
+      const raw = await redis.get(key);
+      if (raw === '1') return 'skip'; // done, says the version before this one
+      const found = raw ? JSON.parse(raw) : null;
+      if (found && found.entry !== id) return 'skip'; // the same event, published twice
+      const ours = found?.by === self;
+      // Ours: the client sent our SET NX twice. Not ours: this process stood still meanwhile, and
+      // another one took the entry over.
+      if (!late) return ours ? start(null) : 'later';
+
+      let saved: PartState | null = null;
+      const known = ours || !found ? waiting.get(id) : undefined;
+      if (known) {
+        saved = known;
+      } else if (found && !(ours && notStarted.has(id))) {
+        saved = {
+          done: found.done ?? [],
+          dead: found.dead ?? {},
+          interrupted: found.running || found.interrupted === true,
+        };
+      } else if (!found && Number.parseInt(id, 10) < Date.now() - dedupTtlSeconds * 1000) {
+        saved = { done: [], dead: {}, interrupted: true }; // older than a marker lives
       }
-      await redis.set(key, marker(id, true, saved), 'EX', dedupTtlSeconds);
+      const taken = await replaceMarker(key, raw ?? '', marker(id, true, saved));
+      return taken ? start(saved) : 'later';
     } catch (err) {
-      // It may have been written all the same, so remember here that nothing started.
-      waiting.set(id, saved);
+      lastErrors.set(id, 'its marker could not be read or written');
       logger.error('event marker not available, trying again later', { eventId: id, error: err });
       return 'later';
     }
-    return { saved };
   }
 
   async function handleEntry(id: string, event: StreamEvent, late: boolean): Promise<void> {
@@ -655,10 +684,15 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     }
     // No XACK: reclaimStale's next pass delivers it again.
     if (dedupTtlSeconds <= 0) return;
-    waiting.set(id, state);
-    await redis
-      .set(markerKey(event), marker(id, false, state), 'EX', dedupTtlSeconds)
-      .catch((err) => logger.error('event marker not saved', { eventId: id, error: err }));
+    try {
+      // Not ours any more: another process took over, and its marker counts.
+      if (await replaceMarker(markerKey(event), before.written, marker(id, false, state))) {
+        waiting.set(id, state);
+      }
+    } catch (err) {
+      waiting.set(id, state);
+      logger.error('event marker not saved', { eventId: id, error: err });
+    }
   }
 
   /** Keeps slow handlers' entries ours: idle again from now, without counting as a delivery. */
@@ -745,9 +779,11 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     }
     const more = (pending?.length ?? 0) >= claimBatchSize;
     // Another process had it since: what we remember of it is out of date.
-    for (const [id, consumer] of pending ?? []) if (consumer !== consumerName) waiting.delete(id);
+    for (const [id, consumer] of pending ?? []) if (consumer !== consumerName) forget(id);
     const oldest = Date.now() - dedupTtlSeconds * 1000;
-    for (const id of waiting.keys()) if (Number.parseInt(id, 10) < oldest) waiting.delete(id);
+    for (const id of [...waiting.keys(), ...notStarted]) {
+      if (Number.parseInt(id, 10) < oldest) forget(id);
+    }
     pending = pending?.filter(([id]) => !unacked.has(id) && !running.has(id)) ?? [];
     if (pending.length === 0) return false;
 

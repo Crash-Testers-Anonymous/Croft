@@ -39,8 +39,8 @@ async function reader(
   name: string,
   onEvent: OnEvent,
   extra: Partial<ConsumeEventsGroupOptions> = {},
+  client = admin.duplicate(),
 ) {
-  const client = admin.duplicate();
   const group = consumeEventsGroup({
     redis: client,
     stream,
@@ -146,6 +146,192 @@ it('after a crash runs what is safe and dead-letters what is not', async () => {
   expect(more).toEqual([]);
   expect(dead).toMatchObject({ group: groupName, lastError: expect.stringContaining('post: ') });
   expect(JSON.parse(dead.data).id).toBe('e1');
+});
+
+/** A connection on which the next calls of one command fail. `written`: Valkey did carry them out,
+ * only the answer was lost. */
+function failing(command: 'get' | 'set' | 'eval', times: number, written = false) {
+  const client = admin.duplicate();
+  const real = client[command].bind(client) as (...args: unknown[]) => Promise<unknown>;
+  const failed = vi.fn();
+  Object.assign(client, {
+    [command]: async (...args: unknown[]) => {
+      if (failed.mock.calls.length >= times) return real(...args);
+      if (written) await real(...args);
+      failed();
+      throw new Error('no answer');
+    },
+  });
+  return { client, failed };
+}
+
+/** Posts, and stays unfinished in the first process. */
+function posting() {
+  const post = vi.fn();
+  const handler =
+    (hang: boolean): OnEvent =>
+    async (_e, parts) => {
+      await parts.once('post', async (begin) => {
+        begin();
+        post();
+      });
+      if (hang) await new Promise(() => {});
+    };
+  return { post, handler };
+}
+
+it.each([
+  ['the marker cannot be read', 'get', false],
+  ['the marker cannot be written', 'eval', false],
+  ['the marker is written, but the answer is lost', 'eval', true],
+] as const)('after a crash, twice in a row: %s', async (_what, command, written) => {
+  const { post, handler } = posting();
+  const a = await reader('a', handler(true));
+  await send('e1');
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  a.die();
+
+  const { client, failed } = failing(command, 2, written);
+  await reader('b', handler(false), {}, client);
+  await settled();
+  expect(failed).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(await deadLetters()).toHaveLength(1);
+});
+
+it.each([
+  ['did not arrive', false],
+  ['was written, but the answer is lost', true],
+])('an event whose first marker %s runs once', async (_what, written) => {
+  const { post, handler } = posting();
+  const { client, failed } = failing('set', 1, written);
+  await reader('a', handler(false), {}, client);
+  await send('e1');
+  await vi.waitFor(() => expect(post).toHaveBeenCalled(), { timeout: 5_000 });
+  await settled();
+  expect(failed).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(await deadLetters()).toEqual([]);
+});
+
+it('an event published twice runs once, also when its marker cannot be read', async () => {
+  const { post, handler } = posting();
+  const { client, failed } = failing('get', 2);
+  await reader('a', handler(false), {}, client);
+  await send('e1');
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  await send('e1');
+  await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+  await settled();
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(await deadLetters()).toEqual([]);
+});
+
+it('a process that stood still before writing its marker does not start a second run', async () => {
+  const { post, handler } = posting();
+  const client = admin.duplicate();
+  const real = client.set.bind(client) as (...args: unknown[]) => Promise<unknown>;
+  let wake = () => {};
+  const asleep = new Promise<void>((resolve) => {
+    wake = resolve;
+  });
+  const slept = vi.fn();
+  Object.assign(client, {
+    set: async (...args: unknown[]) => {
+      if (slept.mock.calls.length === 0) {
+        slept();
+        await asleep;
+      }
+      return real(...args);
+    },
+    xclaim: async () => [], // standing still, it does not keep its entry either
+  });
+  await reader('a', handler(false), {}, client);
+  await send('e1');
+  await vi.waitFor(() => expect(slept).toHaveBeenCalled());
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await reader('b', async (event, parts) => {
+    await handler(false)(event, parts);
+    await busy;
+  });
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+  wake();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  finish();
+  await settled();
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('nor does one that stood still between reading a marker and writing its own', async () => {
+  const { post, handler } = posting();
+  // A failed run left the part unstarted, so whoever is next may run it.
+  const a = await reader('a', async () => {
+    throw new Error('database away');
+  });
+  await send('e1');
+  const key = `streamtool:events:seen:${groupName}:e1`;
+  await vi.waitFor(async () => expect(await admin.get(key)).toContain('"running":false'));
+  await a.stop();
+
+  const client = admin.duplicate();
+  const real = client.get.bind(client) as (...args: unknown[]) => Promise<unknown>;
+  let wake = () => {};
+  const asleep = new Promise<void>((resolve) => {
+    wake = resolve;
+  });
+  const read = vi.fn();
+  Object.assign(client, {
+    get: async (...args: unknown[]) => {
+      const answer = await real(...args);
+      read();
+      await asleep;
+      return answer;
+    },
+  });
+  await reader('b', handler(false), { claimIntervalMs: 50 }, client);
+  await vi.waitFor(() => expect(read).toHaveBeenCalled(), { timeout: 5_000 });
+  Object.assign(client, { xclaim: async () => [] }); // nor does it keep the entry
+  let finish = () => {};
+  const busy = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await reader('c', async (event, parts) => {
+    await handler(false)(event, parts);
+    await busy;
+  });
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+  wake();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  finish();
+  await settled();
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('keeps what it knows of a failed run when that could not be saved', async () => {
+  const { post } = posting();
+  const again = vi.fn().mockRejectedValueOnce(new Error('database away')).mockResolvedValue(0);
+  const { client, failed } = failing('eval', 1); // saves how the run ended
+  await reader(
+    'a',
+    async (_e, parts) => {
+      await parts.once('post', async (begin) => {
+        begin();
+        post();
+      });
+      await parts.once('again', again);
+    },
+    {},
+    client,
+  );
+  await send('e1');
+  await vi.waitFor(() => expect(again).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+  await settled();
+  expect(failed).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(await deadLetters()).toEqual([]);
 });
 
 it('two consumers handle every event once, also the ones that fail first', async () => {

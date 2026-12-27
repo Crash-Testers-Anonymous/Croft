@@ -49,6 +49,8 @@ function fakeRedis() {
     set: vi.fn().mockResolvedValue('OK'),
     // The marker as another delivery left it; none by default.
     get: vi.fn().mockResolvedValue(null),
+    // Replacing a marker that is still the one read.
+    eval: vi.fn().mockResolvedValue(1),
   });
 }
 
@@ -549,6 +551,7 @@ describe('consumeEventsGroup', () => {
       const redis = fakeRedis();
       redis.set.mockResolvedValueOnce('OK'); // first delivery — fresh
       redis.set.mockResolvedValueOnce(null); // redelivery — SET NX fails, already seen
+      redis.get.mockResolvedValueOnce(JSON.stringify({ entry: '1-0' }));
       const onEvent = vi.fn().mockResolvedValue(undefined);
       const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
       redis.xreadgroup
@@ -573,7 +576,7 @@ describe('consumeEventsGroup', () => {
       expect(redis.set).toHaveBeenNthCalledWith(
         1,
         `streamtool:events:seen:core-consumers:${sampleEvent.id}`,
-        JSON.stringify({ entry: '1-0', running: true }),
+        expect.stringContaining('"entry":"1-0"'),
         'EX',
         3600,
         'NX',
@@ -608,7 +611,7 @@ describe('consumeEventsGroup', () => {
       expect(onEvent).toHaveBeenCalledTimes(1);
       expect(redis.set).toHaveBeenCalledWith(
         `streamtool:events:seen:ai-consumers:${sampleEvent.id}`,
-        JSON.stringify({ entry: '1-0', running: true }),
+        expect.stringContaining('"entry":"1-0"'),
         'EX',
         3600,
         'NX',
@@ -767,6 +770,7 @@ describe('consumeEventsGroup when an XACK fails', () => {
     for (const fields of [streamEntryFields(sampleEvent), ['data', 'not json'], ['other', 'x']]) {
       const redis = fakeRedis();
       redis.set.mockResolvedValue(null);
+      redis.get.mockResolvedValue(JSON.stringify({ entry: '0-1' }));
       redis.xreadgroup.mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', fields]]]]);
       redis.xreadgroup.mockImplementation(
         () => new Promise((resolve) => setTimeout(() => resolve(null), 2)),
@@ -881,7 +885,7 @@ describe('consumeEventsGroup markers', () => {
   it('handles a new entry whose SET NX was sent twice by the client', async () => {
     const redis = fakeRedis();
     redis.set.mockResolvedValueOnce(null);
-    redis.get.mockResolvedValueOnce(JSON.stringify({ entry: '1-0', running: true }));
+    redis.get.mockImplementation(async () => redis.set.mock.calls[0][1]); // what we wrote ourselves
     const { onEvent, stop } = start(redis, 'new');
     await vi.waitFor(() => expect(redis.xack).toHaveBeenCalled());
     await stop();
@@ -925,7 +929,7 @@ describe('consumeEventsGroup markers', () => {
   });
 
   it('runs nothing while the marker of a redelivered entry cannot be read or written', async () => {
-    for (const command of ['get', 'set'] as const) {
+    for (const command of ['get', 'eval'] as const) {
       const redis = fakeRedis();
       redis[command].mockRejectedValue(new Error('redis down'));
       const { onEvent, logger, stop } = start(redis, 'reclaimed');
