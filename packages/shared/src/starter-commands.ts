@@ -187,3 +187,23 @@ export const STARTER_COMMANDS: Record<
     minLevel: 'moderator',
   },
 };
+
+// Chat features (STREAM-48, STREAM-53), seeded by the same migration as their tables.
+Object.assign(STARTER_COMMANDS, {
+  highlight: {
+    command: 'highlight',
+    stepType: 'highlight.show',
+    label: "!highlight — mod-only: reply to a message (Twitch) or name a viewer to show it large",
+    minLevel: 'moderator',
+  },
+  ask: {
+    command: 'ask',
+    stepType: 'qna.ask',
+    label: '!ask <question> — adds a question to the Q&A list (while Q&A is open)',
+  },
+  pixel: {
+    command: 'pixel',
+    stepType: 'pixel.paint',
+    label: '!pixel <x> <y> <colour> — paint the shared canvas (mods: !pixel clear)',
+  },
+} satisfies typeof STARTER_COMMANDS);
