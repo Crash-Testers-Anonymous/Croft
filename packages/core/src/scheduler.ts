@@ -73,30 +73,40 @@ export function startScheduledTriggerLoop(deps: ExecutorDeps): NodeJS.Timeout {
     if (running) return;
     running = true;
     try {
+      // The transaction only claims what is due (under the lock, marking it run). The actions run
+      // after it commits: an action writes rows the claim touched, and a delay step would hold the
+      // transaction idle until Postgres killed it.
+      const claimed: number[] = [];
       await deps.db.transaction(async (tx) => {
         const db = tx as unknown as Database;
         if (!(await tryAdvisoryLock(db, SCHEDULED_TRIGGER_LOCK_KEY))) return;
 
         const due = await applyTimerGates(db, await repo.loadDueScheduledTriggers(db));
         for (const row of due) {
-          const syntheticEvent: StreamEvent = {
-            id: randomUUID(),
-            timestamp: new Date().toISOString(),
-            platform: 'internal',
-            type: 'chat.command',
-            source: {
-              userId: 'scheduler',
-              username: 'scheduler',
-              displayName: 'Scheduled Trigger',
-            },
-            data: {},
-          };
-          await runActionById(row.actions.id, syntheticEvent, { ...deps, db }, 0, {
-            origin: 'timer',
-          });
           await repo.markScheduledTriggerRan(db, row.scheduled_triggers.id);
+          claimed.push(row.actions.id);
         }
       });
+      for (const actionId of claimed) {
+        const syntheticEvent: StreamEvent = {
+          id: randomUUID(),
+          timestamp: new Date().toISOString(),
+          platform: 'internal',
+          type: 'chat.command',
+          source: {
+            userId: 'scheduler',
+            username: 'scheduler',
+            displayName: 'Scheduled Trigger',
+          },
+          data: {},
+        };
+        // One timer failing must not stop the others that were claimed with it.
+        try {
+          await runActionById(actionId, syntheticEvent, deps, 0, { origin: 'timer' });
+        } catch (err) {
+          log.error('scheduled action failed', { actionId, error: err });
+        }
+      }
     } catch (err) {
       log.error('error running scheduled triggers', { error: err });
     } finally {
