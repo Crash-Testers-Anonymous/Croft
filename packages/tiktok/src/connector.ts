@@ -38,10 +38,11 @@ export class TikTokConnector implements PlatformConnector<TikTokConnectorConfig>
       this.db = config.db;
       this.publisher = new Redis(config.redisUrl);
 
-      await this.syncConfig();
-      this.pollTimer = setInterval(() => {
+      // A failed read, the first one too, is retried by the next poll.
+      const sync = () =>
         this.syncConfig().catch((err) => log.error('config sync failed', { error: err }));
-      }, config.configPollMs ?? DEFAULT_CONFIG_POLL_MS);
+      await sync();
+      this.pollTimer = setInterval(sync, config.configPollMs ?? DEFAULT_CONFIG_POLL_MS);
       this.pollTimer.unref();
 
       this.connected = true;

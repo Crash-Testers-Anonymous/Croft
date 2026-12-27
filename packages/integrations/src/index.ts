@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import path from 'node:path';
-import { closeDb, createDb } from '@streamtool/db';
+import { closeDb, createDb, waitForSchema } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
@@ -42,6 +42,7 @@ async function main() {
   }
 
   const db = createDb();
+  await waitForSchema(db);
   const publisher = new Redis(REDIS_URL);
   const subscriber = new Redis(REDIS_URL);
 
