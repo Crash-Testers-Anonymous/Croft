@@ -3,7 +3,12 @@
  * event pay, and how many points does somebody get when we cannot give money back.
  */
 import type { gameEffectSettings, gameEffects } from '@streamtool/db';
-import { normalizeEffectText, type StreamEvent, type UserLevel } from '@streamtool/shared';
+import {
+  normalizeEffectText,
+  type StreamEvent,
+  supportKey,
+  type UserLevel,
+} from '@streamtool/shared';
 import { USER_LEVEL_RANK } from '../conditions.js';
 
 export type Settings = typeof gameEffectSettings.$inferSelect;
@@ -111,15 +116,9 @@ export function effectWords(message: string, cheer = false): Pick<Payment, 'word
   return at === -1 ? { words, explicit: false } : { words: words.slice(at + 1), explicit: true };
 }
 
-/** What makes a payment or command unique: the platform's own id, which is the same when the event is
- * delivered or read again. Same fields as supportKey() in the overlays service. Only events without
- * one fall back to the id we gave them ourselves. */
-export function eventRef(event: Pick<StreamEvent, 'id' | 'platform' | 'data'>): string {
-  const { messageId, eventId, txnId, donationId } = event.data ?? {};
-  const id = messageId ?? eventId ?? txnId ?? donationId;
-  const known = (typeof id === 'string' && id !== '') || typeof id === 'number';
-  return known ? `${event.platform}:${id}`.slice(0, 190) : `event:${event.id}`;
-}
+/** What makes a payment or command unique. Leaves room in payment_ref for a fixed effect's name. */
+export const eventRef = (event: Pick<StreamEvent, 'id' | 'platform' | 'data'>): string =>
+  supportKey(event).slice(0, 150);
 
 /** After a reconnect or an outage old events come in again or late. Nobody expects an effect for
  * those any more. */

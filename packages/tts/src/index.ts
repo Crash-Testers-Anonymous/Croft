@@ -12,6 +12,7 @@ import { ensureAudioDirs, sweepOrphanedCacheFiles } from './audio.js';
 import { startChatTtsConsumer } from './chat-tts.js';
 import { subscribeToCommands } from './commands.js';
 import { createHttpApp } from './http.js';
+import { startPauseGatePolling } from './pause-gate.js';
 import { createAudioResolver } from './playback.js';
 import { PlaybackQueue, type QueueState } from './queue.js';
 import {
@@ -114,6 +115,7 @@ async function main() {
   });
 
   subscribeToCommands(subscriber, queue);
+  const pauseGateTimer = startPauseGatePolling(db, queue);
   const chatTtsConsumer = startChatTtsConsumer(chatTtsEventsRedis, db, queue);
   chatTtsConsumer.done.catch((err) => {
     log.error('chat TTS events consumer group loop failed unrecoverably', { error: err });
@@ -137,6 +139,7 @@ async function main() {
     // long on a busy raid.
     onStop: [
       () => subscriber.unsubscribe(),
+      () => clearInterval(pauseGateTimer),
       async () => {
         chatTtsConsumer.stop();
         // already logged by the .catch() above if it rejected

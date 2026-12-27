@@ -46,6 +46,17 @@ export async function adjustLoyaltyBalance(
   // Balance update and ledger insert must land together — a ledger write failure after a
   // committed balance change would leave the running total without a matching audit entry.
   return db.transaction(async (tx) => {
+    // A subtraction stops at zero, and the ledger records what was really taken: viewer ranks add
+    // charges back on, so a logged but never-taken amount would raise them.
+    let applied = delta;
+    if (delta < 0) {
+      const [current] = await tx
+        .select({ balance: loyaltyPoints.balance })
+        .from(loyaltyPoints)
+        .where(and(eq(loyaltyPoints.platform, platform), eq(loyaltyPoints.userId, userId)))
+        .for('update');
+      applied = -Math.min(-delta, current?.balance ?? 0);
+    }
     const [row] = await tx
       .insert(loyaltyPoints)
       .values({ platform, userId, username, balance: Math.max(0, delta), updatedAt: new Date() })
@@ -58,39 +69,10 @@ export async function adjustLoyaltyBalance(
         },
       })
       .returning({ balance: loyaltyPoints.balance });
-    if (delta !== 0) {
-      await tx.insert(loyaltyLedger).values({ platform, userId, delta, reason });
-      recordLoyaltyPointsDelta(platform, reason, delta);
+    if (applied !== 0) {
+      await tx.insert(loyaltyLedger).values({ platform, userId, delta: applied, reason });
+      recordLoyaltyPointsDelta(platform, reason, applied);
     }
-    return row.balance;
-  });
-}
-
-/** Takes points only when there are enough: a conditional UPDATE plus its ledger row, like
- * redeemStoreItem. Returns the new balance, or null (nothing changed). Pass a transaction to make it
- * part of something bigger. */
-export async function spendLoyaltyPoints(
-  db: Database,
-  platform: string,
-  userId: string,
-  amount: number,
-  reason: string,
-): Promise<number | null> {
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(loyaltyPoints)
-      .set({ balance: sql`${loyaltyPoints.balance} - ${amount}`, updatedAt: new Date() })
-      .where(
-        and(
-          eq(loyaltyPoints.platform, platform),
-          eq(loyaltyPoints.userId, userId),
-          sql`${loyaltyPoints.balance} >= ${amount}`,
-        ),
-      )
-      .returning({ balance: loyaltyPoints.balance });
-    if (!row) return null;
-    await tx.insert(loyaltyLedger).values({ platform, userId, delta: -amount, reason });
-    recordLoyaltyPointsDelta(platform, reason, -amount);
     return row.balance;
   });
 }
@@ -326,5 +308,37 @@ export async function addSongRequest(
       .where(eq(songRequests.status, 'queued'))
       .orderBy(asc(songRequests.createdAt));
     return { ok: true, position: queue.length };
+  });
+}
+
+/**
+ * Takes `cost` points if, and only if, the viewer has them: one conditional UPDATE plus the ledger
+ * row, like redeemStoreItem. Returns false without touching anything otherwise. Pass a transaction
+ * as `db` to make the spend part of a larger change.
+ */
+export async function spendLoyaltyPoints(
+  db: Database,
+  platform: string,
+  userId: string,
+  cost: number,
+  reason: string,
+): Promise<boolean> {
+  if (cost <= 0) return true;
+  return db.transaction(async (tx) => {
+    const updated = await tx
+      .update(loyaltyPoints)
+      .set({ balance: sql`${loyaltyPoints.balance} - ${cost}`, updatedAt: new Date() })
+      .where(
+        and(
+          eq(loyaltyPoints.platform, platform),
+          eq(loyaltyPoints.userId, userId),
+          sql`${loyaltyPoints.balance} >= ${cost}`,
+        ),
+      )
+      .returning({ balance: loyaltyPoints.balance });
+    if (updated.length === 0) return false;
+    await tx.insert(loyaltyLedger).values({ platform, userId, delta: -cost, reason });
+    recordLoyaltyPointsDelta(platform, reason, -cost);
+    return true;
   });
 }

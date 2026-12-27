@@ -21,6 +21,7 @@ import { ApiClient } from '@twurple/api';
 import { Redis } from 'ioredis';
 import { buildAuth, type TwitchAuth } from './auth.js';
 import { TwitchChatClient } from './chat.js';
+import { CHATTERS_SCOPE, ChattersPoller } from './chatters.js';
 import { type CommandDeps, subscribeToCommands } from './commands.js';
 import { EventSubClient } from './eventsub.js';
 import { GuestChannels } from './guests.js';
@@ -52,6 +53,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
   private reconciler: StreamReconciler | null = null;
   private chat: TwitchChatClient | null = null;
   private guests: GuestChannels | null = null;
+  private chatters: ChattersPoller | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private connected = false;
   /** TwitchAuth.sessionKey of the connected session — tells "nothing changed, skip the
@@ -143,6 +145,18 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
     );
     this.reconciler.start();
 
+    if (hasScope(CHATTERS_SCOPE)) {
+      const reconciler = this.reconciler;
+      this.chatters = new ChattersPoller(
+        this.db!,
+        apiClient,
+        auth.streamerUserId,
+        moderatorId,
+        () => reconciler.isLive(),
+      );
+      this.chatters.start();
+    }
+
     // The streamer is always a mod of their own channel; a separate bot account's mod
     // status has to be checked — claiming isAlwaysMod incorrectly would make Twurple skip
     // the standard rate limit and get the bot flagged/throttled by Twitch, which is exactly
@@ -164,6 +178,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
     this.guests.start();
 
     const commandDeps: CommandDeps = {
+      db: this.db ?? undefined,
       broadcasterId: auth.streamerUserId,
       moderatorId,
       api: apiClient,
@@ -179,6 +194,8 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
   private async teardown(): Promise<void> {
     this.eventSub?.disconnect();
     this.reconciler?.stop();
+    this.chatters?.stop();
+    this.chatters = null;
     this.chat?.disconnect();
     this.guests?.stop();
     await this.subscriber?.quit();

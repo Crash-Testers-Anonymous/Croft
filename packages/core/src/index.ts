@@ -19,12 +19,16 @@ import {
   startEventStreamMetricsPoller,
 } from '@streamtool/shared';
 import { initErrorReporting } from '@streamtool/shared/errreport';
+import { handleChatFeatureEvent, startChatFeatureCleanup } from './chat-features.js';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { countChatLine } from './engine/chat-lines.js';
 import { startRunEngine } from './engine/start.js';
-import { type ExecutorDeps, handleInboundEvent } from './executor.js';
+import { type ExecutorDeps, handleInboundEvent, runActionById } from './executor.js';
 import { publishFirstMessage } from './first-message.js';
 import { gameEffects } from './game-effects/service.js';
+import { startCatchLoop } from './games/catch-game.js';
+import { startScreenCleanup } from './games/screen-cleanup.js';
+import { startGameLoop } from './games/tick.js';
 import { createHttpApp } from './http.js';
 import { logInboundEvent } from './logging.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
@@ -44,6 +48,8 @@ import {
   startWatchTimeLoop,
 } from './scheduler.js';
 import { startChatSessionIfNew } from './stream-session.js';
+import { createTwitchTools } from './twitch-tools/index.js';
+import { registerTwitchToolSteps } from './twitch-tools/steps.js';
 import { startWriteBatcher, stopWriteBatcher } from './write-batcher.js';
 import { broadcastEvent, broadcastRaw, createWsServer } from './ws.js';
 
@@ -110,7 +116,11 @@ async function main() {
   // Run history, per-action queues and failure reports from other services.
   const stopRunEngine = await startRunEngine(deps, subscriber);
 
-  const app = createHttpApp(deps);
+  const twitchTools = createTwitchTools({ db, publisher });
+  registerTwitchToolSteps(twitchTools);
+  await twitchTools.start();
+
+  const app = createHttpApp(deps, twitchTools);
   const server = createServer(app);
   createWsServer(server, deps, WS_AUTH_TOKEN);
 
@@ -188,6 +198,8 @@ async function main() {
         .catch((err) => log.error('failed to update current_game variable', { error: err }));
     }
     broadcastEvent(event);
+    // Never rejects; not awaited, so chat is not held up by it.
+    void handleChatFeatureEvent(db, publisher, event);
     void publishFirstMessage(publisher, event).catch((err) =>
       log.error('failed to publish chat.first_message', { error: err }),
     );
@@ -195,6 +207,9 @@ async function main() {
     const effects = effectsEngine
       .receive(event)
       .catch((err) => log.error('game effects failed on an event', { error: err }));
+    void twitchTools
+      .onEvent(event)
+      .catch((err) => log.error('twitch tools failed on an event', { error: err }));
     void logInboundEvent(event, db); // best-effort dashboard log write, not part of the delivery
     // guarantee below — same fire-and-forget treatment it got under the old PUBLISH/SUBSCRIBE path.
     const handled = eventLimiter.run(async () => {
@@ -264,6 +279,11 @@ async function main() {
   const watchTimeLoop = startWatchTimeLoop(deps);
   const retentionPruneLoop = startRetentionPruneLoop(deps);
   const writeBatcherLoop = startWriteBatcher(db);
+  const catchLoop = startCatchLoop(deps);
+  const screenCleanup = startScreenCleanup(db);
+  const stopGameLoop = startGameLoop({ db, publisher }, (actionId, event) =>
+    runActionById(actionId, event, deps, 0, { origin: 'action' }),
+  );
   // DLQ depth + per-group consumer lag, surfaced as OTel gauges (streamtool_events_dlq_depth,
   // streamtool_events_consumer_lag/_pending — see @streamtool/shared's event-stream-metrics.ts)
   // — a no-op when OTEL_ENABLED is unset, same as every other metric in this codebase. Reuses
@@ -281,6 +301,8 @@ async function main() {
     log.info(`listening on :${PORT} (HTTP + WS at /ws)`, { port: PORT });
   });
 
+  const chatFeatureCleanup = startChatFeatureCleanup(db);
+
   registerGracefulShutdown({
     serviceName: 'core',
     server,
@@ -290,6 +312,11 @@ async function main() {
       () => clearInterval(watchTimeLoop),
       () => clearInterval(retentionPruneLoop),
       () => clearInterval(writeBatcherLoop),
+      () => clearInterval(catchLoop),
+      () => clearInterval(screenCleanup),
+      stopGameLoop,
+      () => twitchTools.stop(),
+      () => clearInterval(chatFeatureCleanup),
       () => eventStreamMetricsPoller.stop(),
       // Stop taking new inbound events before waiting for whatever's already running/queued to
       // finish — otherwise the subscriber could keep handing eventLimiter more work for the

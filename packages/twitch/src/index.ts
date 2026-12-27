@@ -37,6 +37,7 @@ async function main() {
       onAuthChange: (auth) => {
         deps.api = auth ? new ApiClient({ authProvider: auth.authProvider }) : null;
         deps.broadcasterId = auth?.streamerUserId ?? '';
+        deps.moderatorId = auth?.botUserId ?? auth?.streamerUserId;
       },
     });
   } else {

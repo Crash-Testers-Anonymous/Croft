@@ -32,6 +32,27 @@ spec:
             {{- include "streamtool.commonEnv" $ctx | nindent 12 }}
             - name: OLLAMA_URL
               value: {{ .Values.ollama.url | quote }}
+            {{- with .Values.speech }}
+            {{- if .url }}
+            - name: STT_URL
+              value: {{ .url | quote }}
+            - name: STT_MODEL
+              value: {{ .model | quote }}
+            {{- if .apiKeySecret.name }}
+            - name: STT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .apiKeySecret.name }}
+                  key: {{ .apiKeySecret.key }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            - name: TRANSLATE_MODEL
+              value: {{ .Values.translation.model | quote }}
+            {{- with .Values.translation.models }}
+            - name: TRANSLATE_MODELS
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.flipt }}
             {{- if .url }}
             - name: FLIPT_URL

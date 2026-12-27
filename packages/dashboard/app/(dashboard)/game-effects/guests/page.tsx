@@ -122,6 +122,12 @@ export default async function GuestsPage() {
                       <button type="submit" className="btn" disabled={!publicUrl}>
                         {g.signedIn ? 'New invite link' : 'Make invite link'}
                       </button>
+                      {publicUrl ? null : (
+                        <div className="hint">
+                          Guest links need a public address, see below. Without one their chat can
+                          still use <code>!effect</code>.
+                        </div>
+                      )}
                     </ResultForm>
                   </>
                 ) : null}
@@ -254,15 +260,22 @@ export default async function GuestsPage() {
             <h2>Before the first invite</h2>
           </div>
           <div className="form-card">
-            <p className="hint">
-              Guests sign in with your own Twitch app. Add this address once to its OAuth Redirect
-              URLs in the Twitch developer console:
-            </p>
-            <code className="mono">
-              {publicUrl
-                ? `${publicUrl}/guest/callback`
-                : 'fill in the public address on the Game Effects page first'}
-            </code>
+            {publicUrl ? (
+              <>
+                <p className="hint">
+                  Guests sign in with your own Twitch app. Add this address once to its OAuth
+                  Redirect URLs in the Twitch developer console:
+                </p>
+                <code className="mono">{`${publicUrl}/guest/callback`}</code>
+              </>
+            ) : (
+              <p className="hint">
+                Guest links need a public address: <code>public-api</code> has to be reachable from
+                outside your network. When it is, fill in the address on the{' '}
+                <Link href="/game-effects">Game Effects</Link> page. An invite adds the guest&apos;s
+                subs and channel points; their chat works without it.
+              </p>
+            )}
           </div>
         </div>
       </div>

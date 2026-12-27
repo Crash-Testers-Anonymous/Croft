@@ -1,0 +1,71 @@
+/* Own badges, pronouns and themes for both chat boxes. "classic" adds no rules of its own, so an
+ * existing overlay looks as it did. */
+.own-badge {
+  display: inline-flex;
+  width: 1.15em;
+  height: 1.15em;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.own-badge svg,
+.own-badge img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.pronouns {
+  margin-right: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 0.72em;
+  opacity: 0.8;
+  vertical-align: middle;
+}
+
+/* neon: the theme */
+body[data-theme="neon"] .message {
+  background: rgba(15, 23, 42, 0.85);
+  border: 2px solid #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+}
+
+body[data-theme="neon"] .message .name {
+  color: #fbbf24;
+  text-shadow: 0 0 6px rgba(251, 191, 36, 0.8);
+}
+
+body[data-theme="bubble"] .message {
+  background: #fff;
+  color: #221433;
+  border-radius: 18px 18px 18px 4px;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+}
+
+body[data-theme="bubble"] .message .name {
+  color: #6366f1;
+}
+
+body[data-theme="terminal"] .message {
+  background: rgba(0, 12, 0, 0.88);
+  color: #fbbf24;
+  border-radius: 0;
+  border-left: 3px solid #fbbf24;
+  font-family: Menlo, Consolas, monospace;
+}
+
+body[data-theme="terminal"] .message .name::before {
+  content: "> ";
+}
+
+body[data-theme="minimal"] .message {
+  background: transparent;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  text-shadow:
+    0 0 3px #000,
+    0 1px 2px #000,
+    1px 0 2px #000;
+}

@@ -3,13 +3,14 @@
  * service owns every direct YouTube API call, inbound and outbound — core
  * never talks to YouTube directly.
  */
-import type { Database } from '@streamtool/db';
+import { type Database, finishTitleResult } from '@streamtool/db';
 import { createLogger, formatDuration, type OutboundCommand } from '@streamtool/shared';
 import type { BanManager } from './ban-manager.js';
 import type { GoogleAccountAuth } from './google-auth.js';
 import type { YoutubeChatPoller } from './poller.js';
 import type { ChatSendLimiter } from './rate-limiter.js';
-import { getDashboardSettingsRow } from './repo.js';
+import { addCroftBroadcasts, getDashboardSettingsRow, setShortsBroadcastId } from './repo.js';
+import { applyTitle, type CroftBroadcast, listBroadcasts, type TitleOptions } from './title.js';
 import {
   deleteLiveChatMessage,
   getChannelCreationDate,
@@ -34,6 +35,9 @@ export function createCommandHandler(
 ): (command: OutboundCommand) => Promise<void> {
   // Prefer the bot account for chat sends when one's configured, same as every other platform.
   const senderAuth = deps.botAuth ?? deps.streamerAuth;
+
+  // Title pushes run one at a time, so two clicks cannot create two broadcasts.
+  let titleQueue: Promise<void> = Promise.resolve();
 
   return async function handleCommand(command: OutboundCommand): Promise<void> {
     if (command.target !== 'youtube') return;
@@ -80,6 +84,11 @@ export function createCommandHandler(
 
       case 'mod.unban': {
         const banId = String(command.payload.banId ?? '');
+        const unbanUserId = String(command.payload.userId ?? '');
+        if (!banId && unbanUserId) {
+          await deps.banManager.liftForUser(deps.streamerAuth, unbanUserId);
+          return;
+        }
         if (!banId) {
           log.warn(
             'mod.unban requires payload.banId — YouTube has no lookup-ban-by-user endpoint, ' +
@@ -160,7 +169,21 @@ export function createCommandHandler(
         return;
       }
 
+      case 'youtube.broadcasts': {
+        if (deps.db) await runTitle(deps.db, deps.streamerAuth, command);
+        return;
+      }
+
       case 'stream.update_info': {
+        // batchId: a title push from the dashboard, which also covers scheduled broadcasts.
+        if (command.payload.batchId && deps.db) {
+          const db = deps.db;
+          const run = titleQueue.then(() => runTitle(db, deps.streamerAuth, command));
+          // A failed push must not stop the ones behind it.
+          titleQueue = run.catch(() => undefined);
+          await run;
+          return;
+        }
         const broadcastIds = deps.poller.currentBroadcastIds;
         if (broadcastIds.length === 0) {
           log.warn('stream.update_info dropped — no active broadcast detected');
@@ -203,4 +226,46 @@ export function createCommandHandler(
         log.warn(`unhandled command type "${command.type}"`, { commandType: command.type });
     }
   };
+}
+
+async function runTitle(
+  db: Database,
+  auth: GoogleAccountAuth,
+  command: OutboundCommand,
+): Promise<void> {
+  const batchId = String(command.payload.batchId ?? '');
+  if (!batchId) return;
+  try {
+    const settings = await getDashboardSettingsRow(db);
+    const verticalBroadcastId =
+      typeof settings.youtubeShortsBroadcastId === 'string'
+        ? settings.youtubeShortsBroadcastId
+        : null;
+    const report =
+      command.type === 'youtube.broadcasts'
+        ? await listBroadcasts(auth.youtube, verticalBroadcastId)
+        : await applyTitle(auth.youtube, {
+            ...(command.payload.youtube as Partial<TitleOptions> | undefined),
+            title: String(command.payload.title ?? ''),
+            verticalBroadcastId,
+            croft: Array.isArray(settings.youtubeCroftBroadcasts)
+              ? (settings.youtubeCroftBroadcasts as CroftBroadcast[])
+              : [],
+          });
+    await addCroftBroadcasts(db, report.created ?? []);
+    if (report.newVerticalBroadcastId) {
+      await setShortsBroadcastId(db, report.newVerticalBroadcastId);
+    }
+    await finishTitleResult(db, batchId, 'youtube', {
+      status: report.status,
+      detail: report.detail,
+      data: report.data,
+    });
+  } catch (err) {
+    log.error('youtube title push failed', { error: err });
+    await finishTitleResult(db, batchId, 'youtube', {
+      status: 'failed',
+      detail: (err as Error).message,
+    });
+  }
 }

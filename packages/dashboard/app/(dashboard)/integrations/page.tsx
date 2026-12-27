@@ -94,7 +94,9 @@ export default async function IntegrationsPage() {
                         </span>
                       ) : null}
                     </div>
-                    {existing?.enabled && live && !live.connected && live.lastError ? (
+                    {existing?.enabled &&
+                    live?.lastError &&
+                    (!live.connected || t.name === 'discord') ? (
                       <p className="hint" style={{ margin: '4px 0 10px', color: 'var(--danger)' }}>
                         {live.lastError}
                       </p>

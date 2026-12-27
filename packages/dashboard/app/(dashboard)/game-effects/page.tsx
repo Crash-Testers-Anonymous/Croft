@@ -478,13 +478,13 @@ export default async function GameEffectsPage() {
                   defaultValue={settings.publicUrl ?? ''}
                 />
                 <div className="hint">
-                  Where public-api can be reached from outside.{' '}
+                  Where <code>public-api</code> can be reached from outside your network.{' '}
                   {settings.publicUrl ? (
                     <a href={`${settings.publicUrl}/effects/menu`} target="_blank" rel="noreferrer">
                       Open the menu
                     </a>
                   ) : (
-                    'Needed for the menu link in chat and for guest invites.'
+                    'The viewer menu and guest links need a public address. Without one, leave this empty: viewers can still use !effect in chat.'
                   )}
                 </div>
               </div>

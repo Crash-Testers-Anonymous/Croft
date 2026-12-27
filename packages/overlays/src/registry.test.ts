@@ -20,6 +20,27 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'queue.update',
   'pokeball.active',
   'game-effects.update',
+  'catch.spawn',
+  'drop.start',
+  'avatar.seen',
+  'game.state',
+  'game.play',
+  'fx.start',
+  'shoutout.show',
+  // The viewer overlays are driven by core's overlay.trigger pushes too.
+  'checkin.stamp',
+  'lurkers.update',
+  'podium.update',
+  'walkon.show',
+  'subathon.update',
+  'goals.update',
+  'supporters.update',
+  'countdown.update',
+  'highlight.show',
+  'toy.play',
+  'pixel.set',
+  'captions.line',
+  'now-playing.update',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {

@@ -11,6 +11,7 @@ import {
   gameEffectRequests,
   gameEffectSettings,
   gameEffects,
+  getViewerStanding,
   guestChannels,
   loyaltyLedger,
   loyaltyPoints,
@@ -488,6 +489,15 @@ describe('money', () => {
     expect(text).toContain('no Twitch permission');
     expect(text).toContain('cannot give channel points back');
     expect(text).not.toContain('guest');
+  });
+
+  it('points that go back do not raise the viewer rank', async () => {
+    const { points } = await getViewerStanding(db(), 'twitch', 'u1');
+    onOp = () => ({ ok: false, error: 'no' });
+    await ask(running(), 'mob');
+    await status('refunded');
+    expect(await balance()).toBe(1000);
+    expect((await getViewerStanding(db(), 'twitch', 'u1')).points).toBe(points);
   });
 
   it('gives points for a paid event that came in too late, once, and ignores an old command', async () => {

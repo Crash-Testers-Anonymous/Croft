@@ -1,0 +1,96 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: system-ui, "Segoe UI", sans-serif;
+  color: #fff;
+}
+
+.panel {
+  background: rgba(15, 23, 42, 0.92);
+  border: 3px solid #38bdf8;
+  border-radius: 18px;
+  box-shadow:
+    0 0 24px rgba(99, 102, 241, 0.8),
+    inset 0 0 18px rgba(99, 102, 241, 0.35);
+}
+
+.title {
+  font-size: 28px;
+  font-weight: 800;
+  color: #fbbf24;
+  text-align: center;
+}
+
+.top-left {
+  top: 32px;
+  left: 32px;
+}
+.top-right {
+  top: 32px;
+  right: 32px;
+}
+.bottom-left {
+  bottom: 32px;
+  left: 32px;
+}
+.bottom-right {
+  bottom: 32px;
+  right: 32px;
+}
+
+#box {
+  position: fixed;
+  min-width: 260px;
+  max-width: 380px;
+  padding: 14px 22px;
+}
+#box[hidden] {
+  display: none;
+}
+
+#list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+#list li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#more {
+  font-size: 18px;
+  color: #d9b8ff;
+}
+
+#welcome {
+  position: fixed;
+  left: 50%;
+  bottom: 60px;
+  max-width: 80%;
+  padding: 14px 30px;
+  font-size: 30px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  transform: translate(-50%, 20px);
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s ease;
+}
+#welcome.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}

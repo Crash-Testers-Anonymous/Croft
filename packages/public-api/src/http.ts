@@ -10,6 +10,7 @@ import { config } from './config.js';
 import { CoreApiError, coreApi } from './coreClient.js';
 import { registerGameEffectRoutes } from './gameEffects.js';
 import { requireViewer, resolveViewer } from './identity.js';
+import { publicViewer, type StoredViewer, withoutEmails } from './publicIds.js';
 import { rateLimit } from './rateLimit.js';
 import { logout, twitchCallback, twitchLogin } from './twitchOAuth.js';
 
@@ -52,8 +53,16 @@ function frameAncestors(_req: Request, res: Response, next: NextFunction): void 
   next();
 }
 
+interface SongRequest {
+  id: number;
+  query: string;
+  status: string;
+  createdAt: string;
+}
+
 export function createHttpApp(): Express {
   const app = express();
+  app.set('json replacer', withoutEmails);
   app.set('trust proxy', process.env.TRUST_PROXY === 'true');
   // No contentSecurityPolicy/frameOptions here — this service already sets its own deliberate
   // frame-ancestors CSP (frameAncestors below, conditional on allowTwitchExtensionFraming); a
@@ -95,7 +104,8 @@ export function createHttpApp(): Express {
     '/leaderboard',
     asyncHandler(async (req, res) => {
       const limit = Math.min(Number(req.query.limit ?? 10), 100);
-      res.json(await coreApi.getLeaderboard(limit));
+      const rows = (await coreApi.getLeaderboard(limit)) as (StoredViewer & { balance: number })[];
+      res.json(rows.map((r) => ({ ...publicViewer(r), balance: r.balance })));
     }),
   );
 
@@ -109,7 +119,16 @@ export function createHttpApp(): Express {
   app.get(
     '/songqueue',
     asyncHandler(async (_req, res) => {
-      res.json(await coreApi.getSongQueue());
+      const rows = (await coreApi.getSongQueue()) as (StoredViewer & SongRequest)[];
+      res.json(
+        rows.map(({ id, query, status, createdAt, ...viewer }) => ({
+          id,
+          query,
+          status,
+          createdAt,
+          requestedBy: publicViewer(viewer),
+        })),
+      );
     }),
   );
 

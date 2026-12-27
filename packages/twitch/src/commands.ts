@@ -4,6 +4,7 @@
  * COMMANDS_CHANNEL/OutboundCommand now come from @streamtool/shared —
  * canonicalized there by PR #3, which has merged to main.
  */
+import { type Database, finishTitleResult } from '@streamtool/db';
 import {
   COMMANDS_CHANNEL,
   createLogger,
@@ -47,6 +48,7 @@ async function isModerator(
 }
 
 export interface CommandDeps {
+  db?: Database;
   broadcasterId: string;
   /** ID of the account acting as moderator for mod-scoped calls — the bot account, or the streamer if no bot is configured. */
   moderatorId: string;
@@ -208,10 +210,24 @@ export async function handleCommand(command: OutboundCommand, deps: CommandDeps)
       return;
     }
     case 'stream.update_info': {
-      await api.updateChannelInfo(apiClient, broadcasterId, {
-        title: payload.title ? String(payload.title) : undefined,
+      const update = {
+        title: payload.title ? String(payload.title).slice(0, 140) : undefined,
         gameId: payload.gameId ? String(payload.gameId) : undefined,
-      });
+      };
+      // batchId: a title push from the dashboard, which waits to hear how it went.
+      if (!payload.batchId || !deps.db) {
+        await api.updateChannelInfo(apiClient, broadcasterId, update);
+        return;
+      }
+      try {
+        await api.updateChannelInfo(apiClient, broadcasterId, update);
+        await finishTitleResult(deps.db, String(payload.batchId), 'twitch', { status: 'ok' });
+      } catch (err) {
+        await finishTitleResult(deps.db, String(payload.batchId), 'twitch', {
+          status: 'failed',
+          detail: (err as Error).message,
+        });
+      }
       return;
     }
     case 'twitch.start_commercial': {
