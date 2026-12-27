@@ -81,7 +81,10 @@ async function evaluateClause(
       return clause.values.includes(event.platform);
     case 'keyword': {
       const text = extractField(event, clause.field);
-      return typeof text === 'string' && text.toLowerCase().includes(clause.pattern.toLowerCase());
+      if (typeof text !== 'string') return false;
+      const [value, pattern] = [text.toLowerCase(), clause.pattern.toLowerCase()];
+      // A command name is matched whole, or !hugs would also run !hug.
+      return clause.field === 'command' ? value === pattern : value.includes(pattern);
     }
     case 'regex': {
       const text = extractField(event, clause.field);
