@@ -1,5 +1,10 @@
 import type { EventType } from '@streamtool/shared';
 import type { SettingField } from './settings-schema.js';
+import {
+  STREAM_INFO_EVENT_TYPES,
+  STREAM_INFO_SETTINGS,
+  STREAM_INFO_TEST_EVENTS,
+} from './stream-info-registry.js';
 
 export interface OverlayDef {
   name: string;
@@ -61,6 +66,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   ],
   'emote-wall': ['chat.message'],
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
+  ...STREAM_INFO_EVENT_TYPES,
   custom: '*',
 };
 
@@ -144,6 +150,7 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     // Shows off the example overlay's alert-banner handling out of the box, rather than the
     // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
     custom: { type: 'follow', data: {} },
+    ...STREAM_INFO_TEST_EVENTS,
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -162,6 +169,7 @@ export function isSafeOverlayName(name: string): boolean {
  * docs/OVERLAYS.md.
  */
 export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
+  ...STREAM_INFO_SETTINGS,
   // The example overlay. Every default matches how it looked before it had settings.
   custom: [
     { key: 'title', type: 'text', label: 'Banner title', default: '', maxLength: 80 },

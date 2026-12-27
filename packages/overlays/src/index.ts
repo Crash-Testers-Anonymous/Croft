@@ -23,6 +23,7 @@ import {
 } from './redis.js';
 import { BUILTIN_OVERLAY_NAMES } from './registry.js';
 import { liveSettings, settingsSchema } from './settings.js';
+import { startSupportTracker } from './support-tracker.js';
 import {
   addUnits,
   currentPeriodKey,
@@ -155,6 +156,9 @@ async function main() {
     process.exit(1);
   });
 
+  // Follows and support for the subathon clock, counted once each (support-tracker.ts).
+  const supportTracker = startSupportTracker(db);
+
   subscribeToCommands(commandsSubscriber, (command) => {
     try {
       handleCommand(command);
@@ -187,12 +191,13 @@ async function main() {
     onStop: [
       () => commandsSubscriber.unsubscribe(),
       () => clearInterval(alertsGateTimer),
+      () => supportTracker.stop(),
       async () => {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected
       },
     ],
-    redisClients: [eventsConsumerRedis, commandsSubscriber, healthRedis],
+    redisClients: [eventsConsumerRedis, commandsSubscriber, healthRedis, supportTracker.redis],
     pgPool: { end: closeDb },
   });
 }

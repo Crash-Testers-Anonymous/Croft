@@ -45,6 +45,7 @@ import {
   isSafeOverlayName,
 } from './registry.js';
 import { registerSettingsRoutes } from './settings-routes.js';
+import { registerStreamInfoRoutes } from './stream-info-routes.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
@@ -328,6 +329,8 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
   app.get('/overlays/queue/state', async (_req, res) => {
     res.json(await getQueueSnapshot(db));
   });
+
+  registerStreamInfoRoutes(app, db, requireToken);
 
   // --- Pokeball (see pokeball.ts) ---
 

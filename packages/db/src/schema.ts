@@ -979,3 +979,56 @@ export const timerRules = pgTable('timer_rules', {
   /** Posts made so far by each chat.rotate step, keyed by the step's place in the action. */
   rotations: jsonb('rotations').$type<Record<string, number>>().default({}).notNull(),
 });
+
+// --- Info overlays: support ledger, subathon, goals, screen countdown (STREAM-29/46/47/49) ---
+
+/** One row per follow or support event, keyed by the event id so a redelivery counts once. The
+ * subathon clock, goals, event list and labels are all driven from this. */
+export const supportEvents = pgTable(
+  'support_events',
+  {
+    id: serial('id').primaryKey(),
+    eventId: varchar('event_id', { length: 255 }).notNull().unique(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    // 'follow' | 'sub' | 'gift_sub' | 'bits' | 'superchat' | 'tip' | 'coins' | 'raid'
+    kind: varchar('kind', { length: 16 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+    /** Subs, bits, coins or raid viewers, depending on kind. */
+    quantity: integer('quantity').default(1).notNull(),
+    tier: varchar('tier', { length: 16 }),
+    /** Tips and superchats, in the tip cup's unit. */
+    money: real('money').default(0).notNull(),
+    hidden: boolean('hidden').default(false).notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('support_events_kind_idx').on(t.kind, t.id)],
+);
+
+/** Single row (id 1). While running the clock is `endsAt`; while paused it is `remainingMs`. */
+export const subathonState = pgTable('subathon_state', {
+  id: integer('id').primaryKey(),
+  status: varchar('status', { length: 16 }).default('idle').notNull(), // 'idle' | 'running' | 'paused'
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  remainingMs: bigint('remaining_ms', { mode: 'number' }).default(0).notNull(),
+  /** Starting time plus everything added since; the maximum length caps this. */
+  grantedMs: bigint('granted_ms', { mode: 'number' }).default(0).notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** A row exists while a goal is switched on: what it counts from and how far it has moved. */
+export const goalState = pgTable('goal_state', {
+  kind: varchar('kind', { length: 16 }).primaryKey(), // 'follow' | 'sub' | 'bits' | 'tip'
+  /** Only support_events rows after this id count. */
+  afterId: integer('after_id').default(0).notNull(),
+  moves: integer('moves').default(0).notNull(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+});
+
+/** Single row (id 1): the countdown on the starting-soon / BRB / ending screens. */
+export const screenCountdown = pgTable('screen_countdown', {
+  id: integer('id').primaryKey(),
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+});
