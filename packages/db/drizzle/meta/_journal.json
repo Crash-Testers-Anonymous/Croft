@@ -302,6 +302,13 @@
       "when": 1798394775713,
       "tag": "0042_pink_grim_reaper",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798397266569,
+      "tag": "0043_flat_lord_tyger",
+      "breakpoints": true
     }
   ]
 }
