@@ -101,6 +101,7 @@ export default async function AdBreaksPage({
                       id="enabled"
                       name="enabled"
                       type="checkbox"
+                      style={{ width: 'auto' }}
                       defaultChecked={state.settings.enabled}
                     />{' '}
                     Post ad messages in Twitch chat

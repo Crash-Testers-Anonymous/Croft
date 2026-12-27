@@ -49,7 +49,11 @@ export function createToolsRouter(deps: HttpDeps): Router {
         res.json(result ?? { ok: true });
       } catch (err) {
         log.warn('twitch tools request failed', { path: req.path, error: err });
-        res.status(502).json({ error: twitchErrorMessage(err) });
+        // 502: Twitch said no. 504: nobody knows whether it happened.
+        const status = Number((err as { statusCode?: unknown }).statusCode);
+        res
+          .status(status >= 400 && status < 500 ? 502 : 504)
+          .json({ error: twitchErrorMessage(err) });
       }
     });
 

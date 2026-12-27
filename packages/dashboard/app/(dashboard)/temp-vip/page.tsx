@@ -149,7 +149,12 @@ export default async function TempVipPage({
               <form action={saveVipSettingsAction} className="form-card">
                 <div className="field">
                   <label>
-                    <input type="checkbox" name="enabled" defaultChecked={state.settings.enabled} />{' '}
+                    <input
+                      type="checkbox"
+                      style={{ width: 'auto' }}
+                      name="enabled"
+                      defaultChecked={state.settings.enabled}
+                    />{' '}
                     Temporary VIP is on
                   </label>
                 </div>
@@ -157,6 +162,7 @@ export default async function TempVipPage({
                   <label>
                     <input
                       type="checkbox"
+                      style={{ width: 'auto' }}
                       name="stacking"
                       defaultChecked={state.settings.stacking}
                     />{' '}
