@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import {
   deleteAlertVariant,
+  removeShoutoutFriend,
   saveAlertVariant,
   testEffect,
   testFireAlert,
@@ -9,6 +10,7 @@ import {
 import { getCurrentUserRole } from '@/lib/authz';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
 import { Control, type Field, type OverlayAsset } from '../overlays/OverlaySettings';
+import { FriendPicker } from './FriendPicker';
 import { ShoutoutForm } from './ShoutoutForm';
 import { TestButton } from './TestButton';
 
@@ -25,6 +27,18 @@ interface Variant {
   minAmount: number;
   enabled: boolean;
   config: Record<string, unknown>;
+}
+const UNIT_LABELS: Record<string, string> = {
+  coins: 'TikTok coins',
+  memberships: 'YouTube memberships',
+  money: 'money (Throne)',
+};
+
+interface Friend {
+  id: number;
+  platform: string;
+  username: string;
+  displayName: string;
 }
 interface AlertData {
   types: AlertType[];
@@ -84,21 +98,23 @@ function VariantForm({
           />
         </div>
       </div>
-      {schema.map((field) => {
-        const id = `${prefix}_${field.key}`;
-        return (
-          <div className="field" key={field.key}>
-            <label htmlFor={id}>{field.label}</label>
-            <Control
-              id={id}
-              field={field}
-              value={variant?.config[field.key] ?? (field as { default?: unknown }).default}
-              assets={assets}
-            />
-            {field.hint ? <div className="hint">{field.hint}</div> : null}
-          </div>
-        );
-      })}
+      {schema
+        .filter((field) => field.key !== 'unit' || type.type === 'gift')
+        .map((field) => {
+          const id = `${prefix}_${field.key}`;
+          return (
+            <div className="field" key={field.key}>
+              <label htmlFor={id}>{field.label}</label>
+              <Control
+                id={id}
+                field={field}
+                value={variant?.config[field.key] ?? (field as { default?: unknown }).default}
+                assets={assets}
+              />
+              {field.hint ? <div className="hint">{field.hint}</div> : null}
+            </div>
+          );
+        })}
       <button type="submit" className="btn primary">
         {variant ? 'Save' : 'Add'}
       </button>
@@ -113,11 +129,13 @@ export default async function AlertsPage() {
 
   let data: AlertData = { types: [], schema: [], variants: [] };
   let assets: OverlayAsset[] = [];
+  let friends: Friend[] = [];
   let error: string | null = null;
   try {
-    [data, assets] = await Promise.all([
+    [data, assets, friends] = await Promise.all([
       overlaysApi.get<AlertData>('/overlays/alerts/variants'),
       overlaysApi.get<OverlayAsset[]>('/overlays/assets'),
+      overlaysApi.get<Friend[]>('/overlays/shoutout/friends'),
     ]);
   } catch (err) {
     error = err instanceof Error ? err.message : 'Could not reach the overlays service.';
@@ -134,8 +152,10 @@ export default async function AlertsPage() {
       <div className="page">
         <p className="page-intro">
           Sounds, pictures, texts and amount tiers for the alert box. A type with no variant keeps
-          the built-in alert. When several variants share the highest amount reached, one is picked
-          at random. Upload files and set the overlay-wide defaults on the Overlays page. In OBS add{' '}
+          the built-in alert. Types with a variant pass names and messages through auto-mod; to
+          check the built-in alerts too, switch it on in the alert-box settings. When several
+          variants share the highest amount reached, one is picked at random. Upload files and set
+          the overlay-wide defaults on the Overlays page. In OBS add{' '}
           <code className="mono">{overlayPublicUrl('/overlays/alert-box')}</code> as a Browser
           Source and tick “Control audio via OBS” to mix its sound.
         </p>
@@ -186,13 +206,27 @@ export default async function AlertsPage() {
           </div>
           <p className="hint">
             Add <code className="mono">{overlayPublicUrl('/overlays/shoutout')}</code> to OBS.
-            Raiders (off by default) and your friends list are on the Overlays page under shoutout
-            settings. For a chat command, make a mod-only command with the step{' '}
+            Raiders (off by default) are on the Overlays page under shoutout settings. Friends get a
+            card on their first message of a stream. For a chat command, make a mod-only command
+            with the step{' '}
             <code className="mono">{'{ "stepType": "shoutout.card", "params": {} }'}</code> (and{' '}
             <code className="mono">twitch.shoutout</code> if you want Twitch's own too). Cards play
             one at a time.
           </p>
           <ShoutoutForm />
+          {friends.map((friend) => (
+            <div key={friend.id} style={{ display: 'flex', gap: 10, margin: '8px 0' }}>
+              <span>
+                {friend.displayName} ({friend.platform}, {friend.username})
+              </span>
+              <ActionForm action={removeShoutoutFriend.bind(null, friend.id)}>
+                <button type="submit" className="link-btn">
+                  Remove
+                </button>
+              </ActionForm>
+            </div>
+          ))}
+          <FriendPicker />
         </div>
 
         {data.types.map((type) => {
@@ -213,12 +247,21 @@ export default async function AlertsPage() {
                   <summary>
                     <b>{variant.name}</b>
                     {type.amount ? ` · from ${variant.minAmount}` : ''}
+                    {type.type === 'gift' && UNIT_LABELS[String(variant.config.unit)]
+                      ? ` ${UNIT_LABELS[String(variant.config.unit)]}`
+                      : ''}
                     {variant.enabled ? '' : ' · off'}
                   </summary>
                   <div style={{ display: 'flex', gap: 10, margin: '10px 0' }}>
                     <TestButton
                       label="Test this variant"
-                      action={testFireAlert.bind(null, type.type, variant.id, variant.minAmount)}
+                      action={testFireAlert.bind(
+                        null,
+                        type.type,
+                        variant.id,
+                        variant.minAmount,
+                        String(variant.config.unit ?? ''),
+                      )}
                     />
                     <ActionForm action={deleteAlertVariant.bind(null, variant.id)}>
                       <button type="submit" className="btn danger">

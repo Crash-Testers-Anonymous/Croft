@@ -182,6 +182,13 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
   'alert-box': [
     { key: 'duration', type: 'number', label: 'Seconds on screen', default: 5, min: 1, max: 60 },
     { key: 'volume', type: 'number', label: 'Volume %', default: 80, min: 0, max: 100 },
+    {
+      key: 'filter',
+      type: 'switch',
+      label: 'Run names and messages of the built-in alerts through auto-mod',
+      default: false,
+      hint: 'Alert types with a variant are always checked.',
+    },
     { key: 'bg', type: 'colour', label: 'Card colour', default: '#14141e' },
     { key: 'bgOpacity', type: 'number', label: 'Card opacity %', default: 85, min: 0, max: 100 },
     { key: 'text', type: 'colour', label: 'Text colour', default: '#ffffff' },
@@ -230,13 +237,6 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
       type: 'switch',
       label: 'Shout out raiders by itself (Twitch)',
       default: false,
-    },
-    {
-      key: 'friends',
-      type: 'list',
-      label: 'Streamer friends: shout out on their first message of the stream',
-      default: [],
-      hint: 'One channel name per line.',
     },
     { key: 'clips', type: 'switch', label: 'Play one of their clips', default: true },
     {

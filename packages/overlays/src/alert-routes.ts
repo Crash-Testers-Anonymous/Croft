@@ -13,6 +13,7 @@ import {
   VARIANT_FIELDS,
 } from './alert-variants.js';
 import { liveSettings } from './settings.js';
+import { refreshViewerFilter } from './viewer-filter.js';
 import { pushSettings, pushToOverlay } from './ws-server.js';
 
 export function registerAlertRoutes(
@@ -20,7 +21,10 @@ export function registerAlertRoutes(
   db: Database,
   requireToken: RequestHandler,
 ): void {
-  const pushLive = async () => pushSettings('alert-box', await liveSettings(db, 'alert-box'));
+  const pushLive = async () => {
+    await refreshViewerFilter(db);
+    pushSettings('alert-box', await liveSettings(db, 'alert-box'));
+  };
 
   app.get(
     '/overlays/alerts/variants',
@@ -69,9 +73,14 @@ export function registerAlertRoutes(
     '/overlays/alerts/test-fire',
     requireToken,
     asyncHandler(async (req, res) => {
-      const { eventType, variantId, amount } = req.body ?? {};
+      const { eventType, variantId, amount, unit } = req.body ?? {};
       if (!isAlertType(eventType)) return res.status(400).json({ error: 'unknown alert type' });
-      const event = testAlert(String(eventType), Number(amount) || 0, Number(variantId) || null);
+      const event = testAlert(
+        String(eventType),
+        Number(amount) || 0,
+        Number(variantId) || null,
+        String(unit ?? ''),
+      );
       res.json({ ok: true, delivered: pushToOverlay('alert-box', event.type, event.data) });
     }),
   );

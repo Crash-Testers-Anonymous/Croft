@@ -8,12 +8,14 @@ import { overlaysApi } from '@/lib/overlays';
 export async function saveAlertVariant(id: number | null, eventType: string, formData: FormData) {
   await requireRole('editor');
   const { schema } = await overlaysApi.get<{ schema: FormField[] }>('/overlays/alerts/variants');
+  // the unit picker is only drawn for gifts
+  const fields = schema.filter((f) => f.key !== 'unit' || eventType === 'gift');
   const body = {
     eventType,
     name: String(formData.get('name') ?? ''),
     minAmount: Number(formData.get('minAmount') || 0),
     enabled: formData.get('enabled') !== null,
-    config: parseSettingsForm(schema, formData),
+    config: parseSettingsForm(fields, formData),
   };
   if (id === null) await overlaysApi.post('/overlays/alerts/variants', body);
   else await overlaysApi.put(`/overlays/alerts/variants/${Number(id)}`, body);
@@ -26,12 +28,18 @@ export async function deleteAlertVariant(id: number) {
   revalidatePath('/alerts');
 }
 
-export async function testFireAlert(eventType: string, variantId: number | null, amount: number) {
+export async function testFireAlert(
+  eventType: string,
+  variantId: number | null,
+  amount: number,
+  unit?: string,
+) {
   await requireRole('editor');
   return overlaysApi.post<{ delivered: number }>('/overlays/alerts/test-fire', {
     eventType,
     variantId,
     amount,
+    unit,
   });
 }
 
@@ -48,4 +56,28 @@ export async function shoutOutNow(formData: FormData) {
   return overlaysApi.post<{ queued: boolean; open: boolean }>('/overlays/shoutout/queue', {
     login: String(formData.get('login') ?? ''),
   });
+}
+
+export interface Person {
+  platform: string;
+  userId: string;
+  username: string;
+  displayName: string;
+}
+
+export async function searchPeople(query: string) {
+  await requireRole('editor');
+  return overlaysApi.get<Person[]>(`/overlays/shoutout/people?q=${encodeURIComponent(query)}`);
+}
+
+export async function addShoutoutFriend(platform: string, userId: string) {
+  await requireRole('editor');
+  await overlaysApi.post('/overlays/shoutout/friends', { platform, userId });
+  revalidatePath('/alerts');
+}
+
+export async function removeShoutoutFriend(id: number) {
+  await requireRole('editor');
+  await overlaysApi.del(`/overlays/shoutout/friends/${Number(id)}`);
+  revalidatePath('/alerts');
 }

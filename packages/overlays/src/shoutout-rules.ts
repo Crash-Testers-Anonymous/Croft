@@ -2,8 +2,8 @@
 import type { StreamEvent } from '@streamtool/shared';
 
 export const MAX_WAITING = 20;
-/** A card this stale would confuse more than it helps. */
-export const EXPIRE_MS = 15 * 60_000;
+/** With the overlay closed this long the stream is over; do not replay the card days later. */
+export const EXPIRE_MS = 12 * 60 * 60_000;
 /** One automatic card per channel in this window (a friend who raids, then chats). */
 export const REPEAT_MS = 10 * 60_000;
 /** Slack on top of the clip before a card nobody reported done is written off. */
@@ -26,14 +26,26 @@ export interface QueueRow {
   status: string;
   createdAt: Date;
   startedAt: Date | null;
+  card?: Record<string, unknown> | null;
 }
 
 const clean = (name: string) => name.trim().replace(/^@/, '').toLowerCase();
+
+/** How long a card stays up: its clip (capped, plus loading) or the clip-less duration. */
+export function cardLength(
+  clip: { seconds?: number } | null,
+  settings: Record<string, unknown>,
+): number {
+  const max = Number(settings.seconds);
+  if (!clip || settings.clips === false) return Number(settings.cardSeconds);
+  return Math.min(Number(clip.seconds) || max, max) + 2;
+}
 
 /** The request an event makes by itself, if the streamer switched that on. */
 export function requestFor(
   event: StreamEvent,
   settings: Record<string, unknown>,
+  isFriend = false,
 ): ShoutoutRequest | null {
   const { source } = event;
   const request = (reason: ShoutoutReason): ShoutoutRequest => ({
@@ -46,8 +58,7 @@ export function requestFor(
   });
   if (event.type === 'raid') return settings.raiders === true ? request('raid') : null;
   if (event.type !== 'chat.first_message') return null;
-  const friends = Array.isArray(settings.friends) ? (settings.friends as string[]) : [];
-  return friends.some((f) => clean(f) === clean(source.username)) ? request('friend') : null;
+  return isFriend ? request('friend') : null;
 }
 
 export function isRepeat(rows: QueueRow[], request: ShoutoutRequest, now: number): boolean {
@@ -75,9 +86,10 @@ export function nextAction(
   for (const row of rows) {
     if (row.status === 'playing') {
       const since = row.startedAt?.getTime() ?? 0;
-      if (now - since > maxSeconds * 1000 + GRACE_MS) finish.push(row.id);
+      const seconds = Number(row.card?.seconds) || maxSeconds;
+      if (now - since > seconds * 1000 + GRACE_MS) finish.push(row.id);
       else busy = true;
-    } else if (now - row.createdAt.getTime() > EXPIRE_MS) {
+    } else if (!overlayOpen && now - row.createdAt.getTime() > EXPIRE_MS) {
       finish.push(row.id);
     }
   }

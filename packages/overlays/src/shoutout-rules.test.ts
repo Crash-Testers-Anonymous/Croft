@@ -29,16 +29,15 @@ const row = (id: number, status: string, ageMs = 0, login = `c${id}`): QueueRow 
 
 describe('requestFor', () => {
   it('does nothing by default', () => {
-    expect(requestFor(event('raid'), { raiders: false, friends: [] })).toBeNull();
+    expect(requestFor(event('raid'), { raiders: false })).toBeNull();
     expect(requestFor(event('chat.first_message'), {})).toBeNull();
   });
 
   it('asks for raiders and for listed friends only', () => {
     expect(requestFor(event('raid'), { raiders: true })?.reason).toBe('raid');
-    const settings = { friends: ['@pal'] };
-    expect(requestFor(event('chat.first_message'), settings)?.reason).toBe('friend');
-    expect(requestFor(event('chat.first_message', 'other'), settings)).toBeNull();
-    expect(requestFor(event('chat.message'), settings)).toBeNull();
+    expect(requestFor(event('chat.first_message'), {}, true)?.reason).toBe('friend');
+    expect(requestFor(event('chat.first_message'), {}, false)).toBeNull();
+    expect(requestFor(event('chat.message'), {}, true)).toBeNull();
   });
 });
 
@@ -80,7 +79,7 @@ describe('nextAction', () => {
   });
 
   it('drops requests that waited too long', () => {
-    expect(nextAction([row(1, 'queued', EXPIRE_MS + 1)], NOW, 30, true)).toEqual({
+    expect(nextAction([row(1, 'queued', EXPIRE_MS + 1)], NOW, 30, false)).toEqual({
       finish: [1],
       start: null,
     });

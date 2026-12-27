@@ -58,6 +58,8 @@
       // The player reports no "ended" event, so go by the clip's length plus loading time.
       seconds = Math.min(Number(data.clip.seconds) || settings.seconds, settings.seconds) + 2;
     }
+    // The service writes a card off after its own length, so a URL override can only shorten.
+    if (data.seconds) seconds = Math.min(seconds, data.seconds);
     card.classList.remove('hidden');
     timer = setTimeout(hide, seconds * 1000);
   }
