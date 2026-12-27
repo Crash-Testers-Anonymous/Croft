@@ -1,4 +1,4 @@
-import type { GameOp } from '@streamtool/shared';
+import { ANY_REPLY, type GameOp } from '@streamtool/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { runConsoleOp } from './game-console.js';
 
@@ -13,6 +13,27 @@ const commands = [
   { run: 'one', ok: '^yes' },
   { run: 'two', ok: '^yes' },
 ];
+
+describe('an own effect without an expected reply', () => {
+  const own = op({ commands: [{ run: 'x', ok: ANY_REPLY }] });
+  it.each([
+    'Unknown or incomplete command, see below for errornonsense<--[HERE]',
+    'Unknown command. Type "/help" for help',
+    'No player was found',
+    'Incorrect argument for commandtime query daytime<--[HERE]',
+    "Can't find element 'minecraft:nonsense' of type 'minecraft:entity_type'",
+    'Cannot execute command. Error: (command):1: unexpected symbol',
+    '',
+  ])('fails on %j', async (reply) => {
+    expect((await runConsoleOp(own, async () => reply)).ok).toBe(false);
+  });
+  it.each(['Set the time to 1000', 'Gave 3 [Diamond] to Steve', 'Saved the game', 'ok'])(
+    'works with %j',
+    async (reply) => {
+      expect((await runConsoleOp(own, async () => reply)).ok).toBe(true);
+    },
+  );
+});
 
 describe('runConsoleOp', () => {
   it('is ok only when every reply is the expected one', async () => {
@@ -33,13 +54,13 @@ describe('runConsoleOp', () => {
     const send = vi.fn(async (c: string) => (c === 'one' ? 'no' : 'yes'));
     const result = await runConsoleOp(op({ phase: 'undo', commands }), send);
     expect(send).toHaveBeenCalledTimes(2);
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, confirmed: ['two'] });
   });
   it('counts a broken connection as "may have happened"', async () => {
     const result = await runConsoleOp(op({ commands }), async () => {
       throw new Error('socket closed');
     });
-    expect(result).toEqual({ ok: false, touched: true, error: 'socket closed' });
+    expect(result).toMatchObject({ ok: false, touched: true, error: 'socket closed' });
   });
   it('reads values, and fails when they are not there', async () => {
     const captures = [{ run: 'time', pattern: 'is (?<clock>\\d+)' }];

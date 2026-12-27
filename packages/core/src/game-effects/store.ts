@@ -307,6 +307,33 @@ export function secondsLeft(since: Date | null, seconds: number, now: Date): num
   return Math.max(0, Math.ceil((since.getTime() + seconds * 1000 - now.getTime()) / 1000));
 }
 
+/** How often a viewer got an effect in this stream, asked for or as a surprise. What was given back
+ * does not count. */
+export async function viewerUses(
+  db: Database,
+  effectId: number,
+  viewer: { platform: string; userId: string },
+  now = new Date(),
+): Promise<number> {
+  const since = (await liveSince(db)) ?? new Date(now.getTime() - OFFLINE_WINDOW_MS);
+  const [mine] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(gameEffectRequests)
+    .where(
+      and(
+        or(
+          eq(gameEffectRequests.effectId, effectId),
+          sql`(${gameEffectRequests.plan}->>'effectId')::int = ${effectId}`,
+        ),
+        eq(gameEffectRequests.platform, viewer.platform),
+        eq(gameEffectRequests.userId, viewer.userId),
+        gte(gameEffectRequests.createdAt, since),
+        notInArray(gameEffectRequests.status, LOST),
+      ),
+    );
+  return mine.n;
+}
+
 export interface NewRequest {
   effect: Effect;
   method: PayMethod;
@@ -352,19 +379,6 @@ export async function addRequest(
 
     const settings = await getSettings(tx);
     const since = await liveSince(tx);
-    const windowStart = since ?? new Date(now.getTime() - OFFLINE_WINDOW_MS);
-    const [mine] = await tx
-      .select({ n: sql<number>`count(*)::int` })
-      .from(gameEffectRequests)
-      .where(
-        and(
-          eq(gameEffectRequests.effectId, r.effect.id),
-          eq(gameEffectRequests.platform, r.platform),
-          eq(gameEffectRequests.userId, r.userId),
-          gte(gameEffectRequests.createdAt, windowStart),
-          notInArray(gameEffectRequests.status, LOST),
-        ),
-      );
     const [waiting] = await tx
       .select({ n: sql<number>`count(*)::int` })
       .from(gameEffectRequests)
@@ -380,7 +394,7 @@ export async function addRequest(
         blocked: await isBlocked(tx, r.platform, r.userId, now),
         fromGuest: !!r.guestId,
         open: waiting.n,
-        viewerCount: mine.n,
+        viewerCount: await viewerUses(tx, r.effect.id, r, now),
         cooldownLeft: secondsLeft(await lastUse(tx, r.effect.id), r.effect.cooldownSeconds, now),
       });
     const prepaid = PREPAID.includes(r.method);
@@ -410,6 +424,8 @@ export async function addRequest(
         guestId: r.guestId ?? null,
         replyTo: { ...r.replyTo, ...r.redemption },
         params: r.params,
+        // For a surprise: what it may pick depends on who asked.
+        plan: { level: r.level },
         durationSeconds: r.effect.durationSeconds,
         groupKey: r.groupKey,
         error: problem ?? null,
@@ -496,6 +512,13 @@ export async function blockViewer(
       target: [gameEffectBlocks.platform, gameEffectBlocks.userId],
       set: { username, until, createdAt: new Date() },
     });
+}
+
+/** The platform lifted the ban or timeout. */
+export async function unblockViewer(db: Database, platform: string, userId: string): Promise<void> {
+  await db
+    .delete(gameEffectBlocks)
+    .where(and(eq(gameEffectBlocks.platform, platform), eq(gameEffectBlocks.userId, userId)));
 }
 
 export async function listBlocks(db: Database) {

@@ -216,6 +216,16 @@ export default async function GameEffectsPage() {
           its own page.
         </p>
 
+        {!state.canReturnChannelPoints && effects.some((e) => e.rewardTitle) ? (
+          <div className="callout">
+            <div>
+              <b>Croft cannot give channel points back.</b> Reconnect Twitch on the{' '}
+              <Link href="/platforms">Platforms page</Link> to allow it. Until then viewers get
+              loyalty points instead.
+            </div>
+          </div>
+        ) : null}
+
         <div className="section">
           <div className="section-head">
             <h2>Status</h2>
@@ -406,7 +416,7 @@ export default async function GameEffectsPage() {
                         <textarea id="own_run" name="run" rows={3} required className="mono" />
                         <div className="hint">
                           {
-                            '{player}, {seconds} and {request} are filled in. After " => " put the reply that proves it worked (a regular expression); without it any reply counts.'
+                            '{player}, {seconds} and {request} are filled in. After " => " put the reply that proves it worked (a regular expression); without it every reply counts that is not empty and not an error.'
                           }
                         </div>
                       </div>

@@ -44,6 +44,8 @@ export interface GameOpResult {
   error?: string;
   /** True when part of it may have happened, so it has to be undone. */
   touched?: boolean;
+  /** The commands that did work, so an undo that is tried again only repeats the others. */
+  confirmed?: string[];
   /** One set of captured values per capture command. */
   values?: Array<Record<string, string>>;
 }

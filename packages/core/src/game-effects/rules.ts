@@ -111,12 +111,34 @@ export function effectWords(message: string, cheer = false): Pick<Payment, 'word
   return at === -1 ? { words, explicit: false } : { words: words.slice(at + 1), explicit: true };
 }
 
+/** What makes a payment or command unique: the platform's own id, which is the same when the event is
+ * delivered or read again. Same fields as supportKey() in the overlays service. Only events without
+ * one fall back to the id we gave them ourselves. */
+export function eventRef(event: Pick<StreamEvent, 'id' | 'platform' | 'data'>): string {
+  const { messageId, eventId, txnId, donationId } = event.data ?? {};
+  const id = messageId ?? eventId ?? txnId ?? donationId;
+  const known = (typeof id === 'string' && id !== '') || typeof id === 'number';
+  return known ? `${event.platform}:${id}`.slice(0, 190) : `event:${event.id}`;
+}
+
+/** After a reconnect or an outage old events come in again or late. Nobody expects an effect for
+ * those any more. */
+const OLD_MS = 5 * 60_000;
+
+export function isOld(event: StreamEvent, now = Date.now()): boolean {
+  const { sentAt, redeemedAt } = event.data ?? {};
+  // Our own timestamp is the moment of publishing: it shows how long core was away.
+  return [event.timestamp, sentAt, redeemedAt].some(
+    (t) => typeof t === 'string' && now - Date.parse(t) > OLD_MS,
+  );
+}
+
 const NO_WORDS = { words: [], explicit: false };
 
 /** What an event paid, or null when it is not a payment that effects know. */
 export function paymentOf(event: StreamEvent, rates: Record<string, number>): Payment | null {
   const d = event.data ?? {};
-  const byEvent = `event:${event.id}`;
+  const ref = eventRef(event);
   switch (event.type) {
     // Bits are read from the chat message they come with, on every channel. The separate 'cheer'
     // event is the same money again, so it is not counted.
@@ -124,7 +146,6 @@ export function paymentOf(event: StreamEvent, rates: Record<string, number>): Pa
     case 'chat.command': {
       const bits = Number(d.bits ?? 0);
       if (event.platform !== 'twitch' || !(bits > 0)) return null;
-      const ref = text(d.messageId) ? `bits:${d.messageId}` : byEvent;
       return { method: 'bits', amount: bits, ref, ...effectWords(text(d.text ?? d.rawText), true) };
     }
     case 'redeem':
@@ -139,35 +160,39 @@ export function paymentOf(event: StreamEvent, rates: Record<string, number>): Pa
     case 'superchat': {
       const amount = toTipUnits(Number(d.amountMicros ?? 0) / 1_000_000, d.currency, rates);
       if (amount === null) return null;
-      return { method: 'tip', amount, ref: byEvent, ...effectWords(text(d.comment)) };
+      return { method: 'tip', amount, ref, ...effectWords(text(d.comment)) };
     }
     case 'donation':
     case 'kofi.donation': {
       const amount = toTipUnits(Number(d.amount ?? d.amountUsd ?? 0), d.currency, rates);
       if (amount === null) return null;
-      return { method: 'tip', amount, ref: byEvent, ...effectWords(text(d.message)) };
+      return { method: 'tip', amount, ref, ...effectWords(text(d.message)) };
     }
     case 'gift':
       if (event.platform === 'youtube') {
-        return { method: 'gift_sub', amount: Number(d.giftCount ?? 1), ref: byEvent, ...NO_WORDS };
+        return { method: 'gift_sub', amount: Number(d.giftCount ?? 1), ref, ...NO_WORDS };
       }
       if (event.platform !== 'tiktok') return null;
       return {
         method: 'gift',
         amount: Number(d.diamondCount ?? 0) * Number(d.repeatCount ?? 1),
-        ref: byEvent,
+        ref,
         ...NO_WORDS,
         giftName: text(d.giftName),
       };
     case 'subscribe':
       // A gifted sub is counted once, with the giver's 'subscribe.gift'.
       if (d.isGift === true || event.platform === 'kofi') return null;
-      return { method: 'sub', amount: 1, ref: byEvent, ...NO_WORDS };
+      // Patreon also reports changed pledges; only a new one is a new sub.
+      if (event.platform === 'patreon' && !text(d.event).startsWith('members:pledge:create')) {
+        return null;
+      }
+      return { method: 'sub', amount: 1, ref, ...NO_WORDS };
     case 'subscribe.gift': {
       // On YouTube this is one receiver of a gift; the giver's event is 'gift' above.
       if (event.platform === 'youtube') return null;
       const amount = Number(d.total ?? d.count ?? 1);
-      return { method: 'gift_sub', amount, ref: byEvent, ...NO_WORDS };
+      return { method: 'gift_sub', amount, ref, ...NO_WORDS };
     }
     default:
       return null;

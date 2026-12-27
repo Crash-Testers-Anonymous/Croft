@@ -127,11 +127,18 @@ export class TwitchChatClient {
     }
     await this.publish(draft);
   }
+}
 
-  /** Talks in another channel as the bot; only for guest streamers (see guests.ts). */
-  async sayIn(channelLogin: string, text: string): Promise<void> {
-    await this.client.say(channelLogin, text);
-  }
+/** In a Shared Chat every message also shows up in the other channels. A copy has its writer's
+ * channel in `source-room-id`, which then differs from `room-id`; in the channel it was written in
+ * the two are equal, and outside a Shared Chat the tag is missing (dev.twitch.tv/docs/chat/irc). */
+function sharedChatOrigin(msg: { tags?: Map<string, string> }): {
+  copiedFromRoom?: string;
+  sourceMessageId?: string;
+} {
+  const from = msg.tags?.get('source-room-id');
+  if (!from || from === msg.tags?.get('room-id')) return {};
+  return { copiedFromRoom: from, sourceMessageId: msg.tags?.get('source-id') };
 }
 
 /** One chat message as an event. Also used for guests' chats. */
@@ -145,6 +152,7 @@ export function chatDraft(user: string, text: string, msg: any): Draft {
   const isCommand = text.startsWith(COMMAND_PREFIX);
   const [commandName, ...args] = isCommand ? text.slice(COMMAND_PREFIX.length).split(' ') : [];
   const userLevel = resolveUserLevel(msg.userInfo);
+  const shared = sharedChatOrigin(msg);
   return {
     platform: 'twitch',
     type: isCommand ? 'chat.command' : 'chat.message',
@@ -157,6 +165,7 @@ export function chatDraft(user: string, text: string, msg: any): Draft {
           bits: msg.bits,
           userLevel,
           messageId: msg.id,
+          ...shared,
         }
       : {
           text,
@@ -165,6 +174,7 @@ export function chatDraft(user: string, text: string, msg: any): Draft {
           emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
           userLevel,
           messageId: msg.id,
+          ...shared,
         },
     raw: msg,
   };

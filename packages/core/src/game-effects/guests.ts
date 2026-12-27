@@ -8,11 +8,16 @@ import { type Database, gameEffectRequests, guestChannels, platformAccounts } fr
 import {
   createLogger,
   decryptSecret,
+  EVENTS_DLQ_STREAM,
   encryptSecret,
+  findGamePack,
+  GUEST_EVENTS_STREAM,
+  isPlayerName,
   TWITCH_GUEST_SCOPES,
 } from '@streamtool/shared';
 import { and, asc, eq, gt } from 'drizzle-orm';
-import { countOpen, type Guest, getSettings, lastStreamEnd } from './store.js';
+import type { Redis } from 'ioredis';
+import { countOpen, type Guest, getGame, getSettings, lastStreamEnd } from './store.js';
 
 const log = createLogger('core').child({ module: 'guests' });
 
@@ -63,6 +68,7 @@ export async function startSession(
   input: { login: string; playerName?: string | null; regular?: boolean },
 ): Promise<Guest> {
   const login = parseLogin(input.login);
+  await checkPlayerName(db, input.playerName);
   const [known] = await db.select().from(guestChannels).where(eq(guestChannels.login, login));
   if (known?.removing) {
     throw new GuestError(
@@ -97,7 +103,25 @@ export async function updateGuest(
   id: number,
   patch: Partial<Pick<Guest, 'playerName' | 'regular'>>,
 ): Promise<void> {
-  await db.update(guestChannels).set(patch).where(eq(guestChannels.id, id));
+  await checkPlayerName(db, patch.playerName);
+  const [guest] = await db
+    .update(guestChannels)
+    .set(patch)
+    .where(eq(guestChannels.id, id))
+    .returning();
+  // Outside a session only regulars are kept, so this is the same as removing them.
+  if (guest && !guest.active && !guest.regular) await endSession(db, id, true);
+}
+
+/** A name that cannot work would only show when somebody has paid. */
+export async function checkPlayerName(db: Database, name: string | null | undefined) {
+  if (!name) return;
+  const { activeGameId } = await getSettings(db);
+  const game = activeGameId === null ? null : await getGame(db, activeGameId);
+  const pack = game && findGamePack(game.packId);
+  if (!isPlayerName(name, pack?.playerPattern ?? '[A-Za-z0-9_.-]{1,64}')) {
+    throw new GuestError(`Player name: ${pack?.playerHelp ?? 'letters, numbers, _ . and -'}`);
+  }
 }
 
 /** A new link; an older one for the same guest stops working. */
@@ -317,7 +341,13 @@ async function revokeAll(db: Database, guest: Guest): Promise<boolean> {
 const revokeAfter = new Map<number, number>();
 
 /** Called with every tick: ends sessions when the stream is over, and removes finished guests. */
-export async function keepSessions(db: Database, live: boolean, now = new Date()): Promise<void> {
+export async function keepSessions(
+  db: Database,
+  redis: Redis,
+  live: boolean,
+  leaveMs: number,
+  now = new Date(),
+): Promise<void> {
   const all = await listGuests(db);
   if (all.length === 0) return;
   for (const guest of all) {
@@ -335,12 +365,44 @@ export async function keepSessions(db: Database, live: boolean, now = new Date()
         if (over) await endSession(db, guest.id, false);
       }
     } else if (guest.removing) {
-      await removeGuest(db, guest, now);
+      await removeGuest(db, redis, guest, leaveMs, now);
     }
   }
 }
 
-async function removeGuest(db: Database, guest: Guest, now: Date): Promise<void> {
+/** Takes a guest's events out of Valkey: the guest stream, the dead letters and the retry list. */
+async function deleteEvents(redis: Redis, guestId: number): Promise<void> {
+  const theirs = (json: string | undefined): boolean => {
+    try {
+      const parsed = JSON.parse(json ?? '');
+      return (parsed.event ?? parsed).channel?.guestId === guestId;
+    } catch {
+      return false;
+    }
+  };
+  for (const stream of [GUEST_EVENTS_STREAM, EVENTS_DLQ_STREAM]) {
+    for (let from = '-'; ; ) {
+      const entries = await redis.xrange(stream, from, '+', 'COUNT', 500);
+      const ids = entries
+        .filter(([, fields]) => theirs(fields[fields.indexOf('data') + 1]))
+        .map(([id]) => id);
+      if (ids.length > 0) await redis.xdel(stream, ...ids);
+      if (entries.length < 500) break;
+      from = `(${entries[entries.length - 1][0]}`;
+    }
+  }
+  for (const entry of await redis.lrange('streamtool:game-effects:retry', 0, -1)) {
+    if (theirs(entry)) await redis.lrem('streamtool:game-effects:retry', 1, entry);
+  }
+}
+
+async function removeGuest(
+  db: Database,
+  redis: Redis,
+  guest: Guest,
+  leaveMs: number,
+  now: Date,
+): Promise<void> {
   if (guest.accessToken) {
     if ((revokeAfter.get(guest.id) ?? 0) > now.getTime()) return;
     const endedFor = now.getTime() - (guest.endedAt ?? now).getTime();
@@ -362,6 +424,9 @@ async function removeGuest(db: Database, guest: Guest, now: Date): Promise<void>
   }
   // Their requests go with the row, so first everything has to be undone and given back.
   if ((await countOpen(db, { guestId: guest.id })) > 0) return;
+  // The Twitch service notices a moment later; what it still sends must not stay behind.
+  if (now.getTime() - (guest.endedAt ?? now).getTime() < leaveMs) return;
+  await deleteEvents(redis, guest.id);
   await db.delete(gameEffectRequests).where(eq(gameEffectRequests.guestId, guest.id));
   await db.delete(guestChannels).where(eq(guestChannels.id, guest.id));
   log.info('guest removed', { guestId: guest.id });

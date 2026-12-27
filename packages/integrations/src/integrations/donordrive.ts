@@ -151,6 +151,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
             amount: donation.amount,
             message: donation.message ?? undefined,
             donationId: donation.donationID,
+            sentAt: donation.createdDateUTC,
             instanceName: row.name,
           },
           raw: donation,

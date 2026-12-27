@@ -20,7 +20,15 @@ if (!gotLock) {
   let tray: AppTray;
   const keyHelper = new KeyHelper(createKeyPresser(process.platform), () => broadcastState());
   // Never leave a key pressed down behind.
-  app.on('before-quit', () => keyHelper.stop());
+  let released = false;
+  app.on('before-quit', (event) => {
+    if (released) return;
+    event.preventDefault();
+    void keyHelper.stop().finally(() => {
+      released = true;
+      app.quit();
+    });
+  });
 
   app.on('second-instance', () => {
     openSettingsWindow();
@@ -101,9 +109,9 @@ if (!gotLock) {
     ipcMain.handle(
       'keys:set',
       async (_event: IpcMainInvokeEvent, settings: Partial<KeySettings>, on: boolean) => {
-        keyHelper.stop();
+        await keyHelper.stop();
         await store.setKeySettings(settings);
-        if (on) keyHelper.start(store.getBaseUrl(), store.getKeySettings());
+        if (on) await keyHelper.start(store.getBaseUrl(), store.getKeySettings());
         broadcastState();
         return getRendererState();
       },

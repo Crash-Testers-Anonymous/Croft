@@ -160,7 +160,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
     });
     this.chat.connect();
 
-    this.guests = new GuestChannels(this.db!, this.publisher);
+    this.guests = new GuestChannels(this.db!, this.publisher, auth.authProvider);
     this.guests.start();
 
     const commandDeps: CommandDeps = {
@@ -171,6 +171,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
       publisher: this.publisher,
       guests: this.guests,
       redis: this.publisher,
+      hasScope,
     };
     subscribeToCommands(this.subscriber, commandDeps);
   }

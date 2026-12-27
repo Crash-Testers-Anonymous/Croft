@@ -29,16 +29,22 @@ overlay "game-effects"   integrations: game console          overlays: /overlays
 database transaction and are kept as times on the request; the others are its status.
 
 - **Paid once.** Points are taken in the same database transaction that creates the request, and every
-  request has a unique payment reference (chat message, redemption, web click), so an event that is
-  delivered twice cannot pay or run twice.
+  request has a unique payment reference: the platform's own id (chat message, notification,
+  redemption, transaction). A message that is delivered or read again cannot pay or run twice. An
+  event older than 5 minutes runs nothing; if it was paid and never handled, it is given back.
+- **Not lost.** An event that fails on the database is kept in Valkey and tried again.
 - **Given back once.** The refund changes `failed` to `refunded` and credits the points in one
-  transaction. Channel points go back through Twitch. Bits, tips and subs cannot be given back by us:
+  transaction. Channel points go back through
+  Twitch, which only cancels a redemption that is not fulfilled yet; so a timed effect is fulfilled when
+  its time is up. Bits, tips and subs cannot be given back by us:
   the viewer gets loyalty points instead and chat says so.
 - **An operation runs at most once.** Before a connector touches the game it claims the operation id in
   Redis. When core gives up waiting it claims the same id, so a late connector finds it taken.
 - **Undo is stored before the effect starts.** A timed effect has its undo in the database before the
   first command is sent. After a restart the loop continues from there; an undo is repeated until the
   game confirms it.
+- **An undo can wait.** When the player is away or the chunk is not loaded, the undo is repeated until it
+  works. Meanwhile only the same kind of effect waits, not the queue.
 - **No confirmation means failed.** Each command has a pattern for the reply that proves it worked.
   Anything else is undone and given back.
 
@@ -52,12 +58,17 @@ database transaction and are kept as times on the request; the others are its st
   given back. Dashboard button and mod command `!pausefx`.
 - Nothing starts while the stream is offline, unless you switch that on. Requests that wait too long are
   given back.
-- Banned and timed-out viewers cannot request; what they had waiting is given back. A name that trips an
+- Banned and timed-out viewers cannot request until that is lifted (Twitch tells us when the
+  `channel:moderate` permission is there, otherwise use the dashboard); what they had waiting is given back. A name that trips an
   Auto-Moderation word rule is shown as "A viewer".
 - Keys: only a fixed list of single keys, off by default, only while the window you named is in front.
 - Online games with anti-cheat are not supported and get no pack.
 
 ## Guest streamers
+
+In a Twitch Shared Chat a message counts once, in the chat it was written in. Answers in a guest's chat
+are limited and use a connection of their own. A guest's events are kept for 15 minutes at most and are
+deleted with the guest.
 
 A guest's events never enter the normal event stream. They carry `channel` and go to a stream of their
 own that only game effects reads, and every normal reader drops an event with a guest channel. So

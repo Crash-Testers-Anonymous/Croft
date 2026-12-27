@@ -57,6 +57,8 @@ export interface CommandDeps {
   /** Guest streamers of game effects; absent in tests that do not need them. */
   guests?: GuestChannels;
   redis?: Redis;
+  /** What the streamer's token was really granted. */
+  hasScope?: (scope: string) => boolean;
 }
 
 /** Shared by twitch.followage/twitch.accountage — payload always carries the caller's own
@@ -326,21 +328,23 @@ export async function handleCommand(command: OutboundCommand, deps: CommandDeps)
     // Game effects: fulfil or give back a channel point redemption. Reports back, see game-ops.ts.
     case 'twitch.redemption.update': {
       if (!deps.redis) return;
-      await runGameOp(deps.redis, String(payload.opId), 'twitch', () =>
-        api.settleRedemption(
-          apiClient,
-          broadcasterId,
-          String(payload.rewardId),
-          String(payload.redemptionId),
-          payload.status === 'FULFILLED' ? 'FULFILLED' : 'CANCELED',
-        ),
+      const allowed = deps.hasScope?.('channel:manage:redemptions') ?? true;
+      await runGameOp(deps.redis, String(payload.opId), 'twitch', async () =>
+        allowed
+          ? api.settleRedemption(
+              apiClient,
+              broadcasterId,
+              String(payload.rewardId),
+              String(payload.redemptionId),
+              payload.status === 'FULFILLED' ? 'FULFILLED' : 'CANCELED',
+            )
+          : { ok: false, error: 'no permission' },
       );
       return;
     }
     // Only ever into the chat of a guest of the running session.
     case 'guest.chat.send': {
-      const channel = await deps.guests?.channelFor(Number(payload.guestId));
-      if (channel && chat) await chat.sayIn(channel, String(payload.message ?? '').slice(0, 450));
+      await deps.guests?.say(Number(payload.guestId), String(payload.message ?? '').slice(0, 450));
       return;
     }
     default:

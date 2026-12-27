@@ -142,7 +142,7 @@ async function main() {
     stream: GUEST_EVENTS_STREAM,
     groupName: 'core-guest-consumers',
     consumerName: EVENTS_CONSUMER_NAME,
-    onEvent: (event) => effectsEngine.onEvent(event),
+    onEvent: (event) => effectsEngine.receive(event),
     logger: log,
   });
   guestEventsGroup.done.catch((err) => {
@@ -193,7 +193,7 @@ async function main() {
     );
     countChatLine(event);
     const effects = effectsEngine
-      .onEvent(event)
+      .receive(event)
       .catch((err) => log.error('game effects failed on an event', { error: err }));
     void logInboundEvent(event, db); // best-effort dashboard log write, not part of the delivery
     // guarantee below — same fire-and-forget treatment it got under the old PUBLISH/SUBSCRIBE path.

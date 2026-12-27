@@ -57,6 +57,8 @@ export function mapLiveChatMessageToEvent(
     ...(isPostingChannel(source.userId) ? { fromSelf: true } : {}),
     ...(context?.liveChatId ? { liveChatId: context.liveChatId } : {}),
     ...(context?.broadcastId ? { broadcastId: context.broadcastId } : {}),
+    // A reconnect reads old messages again; this tells them from new ones.
+    ...(snippet.publishedAt ? { sentAt: snippet.publishedAt } : {}),
   };
 
   switch (snippet.type) {

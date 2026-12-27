@@ -100,7 +100,7 @@ describe('paymentOf', () => {
     expect(paymentOf(event('chat.message', data), {})).toMatchObject({
       method: 'bits',
       amount: 100,
-      ref: 'bits:m1',
+      ref: 'twitch:m1',
       words: ['mob', 'zombie'],
     });
     expect(paymentOf(event('cheer', { bits: 100, message: 'mob' }), {})).toBeNull();

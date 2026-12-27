@@ -9,9 +9,10 @@ const forPlayer = (lua: string): ConsoleCommand => ({
   run: `/silent-command local p=game.get_player("{player}"); if p and p.connected and p.character then ${lua}; rcon.print("croft-ok") end`,
   ok: '^croft-ok',
 });
-/** Undo that also counts as done when the player left or died: the change is on the character. */
+/** The change is on the character, so without one (dead, or not in the game) it waits and is tried
+ * again. After a death the new character has the normal values, which this then sets once more. */
 const undoPlayer = (lua: string): ConsoleCommand => ({
-  run: `/silent-command local p=game.get_player("{player}"); if p and p.character then ${lua} end; rcon.print("croft-ok")`,
+  run: `/silent-command local p=game.get_player("{player}"); if p and not p.character then rcon.print("waiting for the player to come back") else if p then ${lua} end; rcon.print("croft-ok") end`,
   ok: '^croft-ok',
 });
 const world = (lua: string): ConsoleCommand => ({
