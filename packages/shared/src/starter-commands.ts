@@ -325,6 +325,21 @@ export const STARTER_COMMANDS: Record<
     label: '!lurk — thanks the viewer and lists them as lurking',
   },
   rank: { command: 'rank', stepType: 'rank.show', label: '!rank — your viewer rank' },
+  translate: {
+    command: 'translate',
+    stepType: 'translate.command',
+    label: '!translate [to:es] <text> — translate a message (or the last one)',
+  },
+  light: {
+    command: 'light',
+    stepType: 'lights.colour',
+    label: '!light <colour> — set the room lights for a moment',
+  },
+  song: {
+    command: 'song',
+    stepType: 'song.current',
+    label: '!song — say what is playing',
+  },
 };
 
 // Chat features (STREAM-48, STREAM-53), seeded by the same migration as their tables.

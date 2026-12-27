@@ -38,6 +38,8 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'highlight.show',
   'toy.play',
   'pixel.set',
+  'captions.line',
+  'now-playing.update',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {

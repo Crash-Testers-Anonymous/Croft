@@ -13,6 +13,7 @@ import { ensureClipsDir } from './clips.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
 import { createHttpApp } from './http.js';
+import { createNowPlaying } from './now-playing.js';
 import { usePokeCache } from './pokeball.js';
 import {
   consumeEventsGroup,
@@ -136,7 +137,11 @@ async function main() {
   }, 2_000);
   const screenFilterTimer = startScreenFilterPolling(db);
 
-  const app = createHttpApp(db, healthRedis);
+  const nowPlaying = createNowPlaying(db, (track) =>
+    pushToOverlay('now-playing', 'now-playing.update', { track }),
+  );
+  const stopNowPlaying = nowPlaying.start();
+  const app = createHttpApp(db, healthRedis, nowPlaying);
   const server = createServer(app);
   createOverlayWsServer(server, async (overlay) =>
     settingsSchema(overlay) ? liveSettings(db, overlay) : null,
@@ -239,6 +244,7 @@ async function main() {
       () => clearInterval(shoutoutTimer),
       () => clearInterval(screenFilterTimer),
       () => supportTracker.stop(),
+      () => stopNowPlaying(),
       async () => {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected

@@ -36,6 +36,9 @@ overview; this doc is the "how do I actually get this running" companion.
 - [25. Alerts, emote effects and shoutout card](#25-alerts-emote-effects-and-shoutout-card)
 - [26. Subathon, goals, event list, labels and stream screens](#26-subathon-goals-event-list-labels-and-stream-screens)
 - [27. Highlight, Q&A, chat badges and screen toys](#27-highlight-qa-chat-badges-and-screen-toys)
+- [28. Live captions and chat translation](#28-live-captions-and-chat-translation)
+- [29. Room lights (Home Assistant)](#29-room-lights-home-assistant)
+- [30. Now playing](#30-now-playing)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -582,6 +585,9 @@ the Commands page's **Starter commands** section.
 | `!permit <user>` | **mod-only** | Grants that viewer a one-time exemption from the link filter below |
 | `!automod add\|remove\|list\|enable\|disable` | **mod-only** | Manages auto-moderation rules from chat — see §13 |
 | `!join` / `!position` / `!queue` | everyone (`!queue` sub-commands `next`/`remove`/`clear`/`max` are mod-only) | Viewer game queue — see §15 |
+| `!translate [to:es] [text]` | everyone, **off** until enabled | Translates the text, or the last chat message — see §22 |
+| `!light <colour>` | everyone, **off** until enabled | Sets the room lights for a moment. Silent until Room Lights is set up — see §23 |
+| `!song` | everyone, **off** until enabled | Says what is playing. Silent until Now Playing is set up — see §24 |
 
 **Link filter** (not a `!command` — it fires on every chat message, seeded as
 its own action named "Link filter (!permit enforcement)"): any message
@@ -1113,6 +1119,56 @@ was, also after OBS or Croft restarted in the middle.
 
 **Pixel canvas** (`/overlays/pixel-canvas`): open it on the Screen Toys page. A channel point reward
 with text input and the step `pixel.paint` paints too. The picture is kept in the database.
+
+## 28. Live captions and chat translation
+
+Speech stays on your own hardware: the dashboard's **Captions** page records
+your microphone and the `ai` service sends it to a speech-to-text server you
+run (anything with the OpenAI `/v1/audio/transcriptions` API, e.g. LocalAI
+with a Whisper model). The browser's cloud speech feature is never used.
+
+- `STT_URL` — the speech-to-text server, required: the audio is never sent to
+  the chat model's address just because one is set. `STT_API_KEY` is its key and
+  `STT_MODEL` defaults to `localai/whisper-1`. The Captions page names the host
+  the audio goes to.
+- `TRANSLATE_MODEL` — the default translation model (a local one).
+  `TRANSLATE_MODELS` lists others the Captions page may offer.
+- Captions show as soon as you have spoken; the second language follows. Anything
+  more than a few seconds late is dropped, so the first sentence after the speech
+  model has been idle may be missing.
+- The dashboard needs `AI_URL` (compose and the Helm chart set it).
+
+Add `/overlays/captions` to OBS, open **Captions**, press start, and keep that
+tab open while you stream. Browsers only give the microphone to `https://` or
+`localhost` pages. Automatic chat translation is off until you switch it on.
+TikTok cannot receive chat messages from Croft, so its translations appear on
+the overlay. Messages with links, or that auto-moderation would catch, are not
+translated, and neither is a translation that would contain them.
+
+## 29. Room lights (Home Assistant)
+
+On **Room Lights**, enter the Home Assistant address and a long-lived access
+token (Home Assistant profile page → Security), save, wait about 15 seconds,
+then tick the lights Croft may use and the events that should light them. Each
+effect remembers how the lights looked and puts them back, also after a restart.
+A short effect during a longer one hands back to the longer one.
+The `integrations` service must be able to reach Home Assistant, and the
+dashboard needs `INTEGRATIONS_URL`.
+
+## 30. Now playing
+
+Add `/overlays/now-playing` to OBS. It is hidden while nothing plays. Sources:
+
+- **Tuna** (OBS plugin): turn on its web server, then enter
+  `http://localhost:1608/` as the Tuna address in the overlay's settings.
+- **Anything that can POST**: create a player token on the **Now Playing**
+  page (it is shown once); the page shows the address and body.
+- **ListenBrainz-compatible players** (Navidrome, multi-scrobbler): use the
+  ListenBrainz address shown on the same page and the player token.
+- **Navidrome / Subsonic** or a **ListenBrainz server**: Croft asks it every
+  few seconds.
+- **Spotify**: create your own app at developer.spotify.com, add the redirect
+  URI shown on the page, save the client ID and secret, then **Connect Spotify**.
 
 ## Troubleshooting
 

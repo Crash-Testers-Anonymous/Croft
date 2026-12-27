@@ -66,6 +66,22 @@ redis:
 ollama:
   url: http://ollama:11434
 
+# -- Self-hosted speech-to-text for live captions (OpenAI transcription API). Empty url = off;
+# the audio never goes to the AI chat endpoint unless it is named here.
+speech:
+  url: ""
+  model: localai/whisper-1
+  # Existing Secret holding the key sent to url (STT_API_KEY). Empty name = no key.
+  apiKeySecret:
+    name: ""
+    key: api-key
+
+# -- Models for chat and caption translation. model is the default, models the other choices the
+# dashboard may offer (comma-separated). Keep them local: chat and speech go to them.
+translation:
+  model: localai/qwen4:35b-a3b
+  models: ""
+
 # --- Feature flags (Flipt) ---
 # Read by the ai service. Leave url blank to run without Flipt (every flag keeps
 # its default behaviour).

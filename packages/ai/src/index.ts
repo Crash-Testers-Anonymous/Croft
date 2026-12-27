@@ -8,6 +8,7 @@ import {
   intEnv,
   registerGracefulShutdown,
 } from '@streamtool/shared';
+import { registerCaptionRoutes } from './captions-routes.js';
 import { handleAiCommand } from './commands.js';
 import { loadEngineConfigFromEnv, resolveChatEngine } from './engines/index.js';
 import { handleStreamEvent } from './events.js';
@@ -21,6 +22,8 @@ import {
   subscribeToCommands,
 } from './redis.js';
 import type { RespondDeps } from './respond.js';
+import { loadSttConfig } from './stt.js';
+import { queueChatTranslation } from './translate.js';
 
 const log = createLogger('ai');
 const PORT = Number(process.env.PORT ?? 4006);
@@ -91,6 +94,8 @@ async function main() {
   };
 
   const app = createHttpApp(deps, getEngine);
+  const speech = { db, publisher, engine, stt: loadSttConfig() };
+  registerCaptionRoutes(app, speech);
   const server = createServer(app);
 
   const eventsGroup = consumeEventsGroup({
@@ -131,6 +136,10 @@ async function main() {
     // every service's own commands.ts/index.ts is responsible for filtering to its own target,
     // same as twitch/tts/integrations' commands.ts already did before this consolidation.
     if (command.target !== 'ai') return;
+    if (command.type === 'translate.chat') {
+      void queueChatTranslation(speech, command.payload);
+      return;
+    }
     if (!engine) {
       log.warn(`dropping command "${command.type}" — no AI provider configured`, {
         commandType: command.type,

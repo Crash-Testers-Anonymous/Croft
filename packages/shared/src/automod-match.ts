@@ -1,4 +1,5 @@
-/** Which automod rule a chat message trips. Used by core's automod step and the stream screens. */
+/** Which automod rule a text trips. The one matcher: core's automod step, highlight, the overlays'
+ * filters and the ai service's translations all use it. */
 import type { UserLevel } from './types.js';
 
 export const USER_LEVEL_RANK: Record<UserLevel, number> = {
