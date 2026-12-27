@@ -80,6 +80,11 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   avatars: [], // chatters' characters, same
   // --- Twitch tools ---
   'ad-break': ['ad.warning', 'ad.begin', 'ad.end'],
+  // Viewer features — all driven by core's overlay.trigger pushes.
+  'stamp-card': [],
+  lurkers: [],
+  'viewer-podium': [],
+  'walk-on': [],
 };
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
@@ -299,6 +304,31 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         },
       },
     },
+    'stamp-card': {
+      type: 'checkin.stamp',
+      data: { name: 'TestUser', streak: 5, total: 12, bonus: 100, label: 'points' },
+    },
+    lurkers: {
+      type: 'lurkers.update',
+      data: {
+        entries: [{ name: 'TestUser' }, { name: 'QuietViewer' }],
+        welcome: { name: 'BackAgain', away: '12m' },
+      },
+    },
+    'viewer-podium': {
+      type: 'podium.update',
+      data: {
+        entries: [
+          { username: 'TopViewer', value: 4200 },
+          { username: 'SecondPlace', value: 3100 },
+          { username: 'ThirdPlace', value: 1800 },
+        ],
+      },
+    },
+    'walk-on': {
+      type: 'walkon.show',
+      data: { name: 'TestUser', greeting: 'Welcome back!', soundUrl: '', imageUrl: '' },
+    },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -469,5 +499,56 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
       default: false,
     },
     { key: 'chime', type: 'switch', label: 'Chime when the ads are over', default: false },
+  ],
+  'stamp-card': [
+    { key: 'cardSize', type: 'number', label: 'Stamps per card', default: 10, min: 3, max: 20 },
+    { key: 'seconds', type: 'number', label: 'Seconds on screen', default: 6, min: 2, max: 30 },
+    {
+      key: 'position',
+      type: 'choice',
+      label: 'Position',
+      default: 'bottom-right',
+      options: ['bottom-right', 'bottom-left', 'top-right', 'top-left'],
+    },
+    { key: 'sound', type: 'switch', label: 'Stamp sound', default: true },
+  ],
+  lurkers: [
+    { key: 'title', type: 'text', label: 'List title', default: 'Lurking', maxLength: 40 },
+    { key: 'max', type: 'number', label: 'Names shown', default: 8, min: 1, max: 20 },
+    {
+      key: 'position',
+      type: 'choice',
+      label: 'Position',
+      default: 'top-left',
+      options: ['bottom-right', 'bottom-left', 'top-right', 'top-left'],
+    },
+  ],
+  'viewer-podium': [
+    {
+      key: 'title',
+      type: 'text',
+      label: 'Title',
+      default: 'Viewers of the month',
+      maxLength: 60,
+    },
+    {
+      key: 'month',
+      type: 'choice',
+      label: 'Month',
+      default: 'current',
+      options: ['current', 'previous'],
+    },
+    {
+      key: 'basis',
+      type: 'choice',
+      label: 'Ranked by',
+      default: 'points',
+      options: ['points', 'hours'],
+    },
+  ],
+  'walk-on': [
+    { key: 'seconds', type: 'number', label: 'Seconds on screen', default: 6, min: 2, max: 20 },
+    { key: 'volume', type: 'number', label: 'Volume (%)', default: 80, min: 0, max: 100 },
+    { key: 'jingle', type: 'switch', label: 'Play a jingle when there is no sound', default: true },
   ],
 };

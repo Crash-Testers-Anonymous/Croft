@@ -35,6 +35,7 @@ import { registerDropSteps } from './builtin/screen-drop.js';
 import type { BuiltinStepDeps } from './builtin/shared.js';
 import { registerStreamInfoSteps } from './builtin/stream-info.js';
 import { registerVariableSteps } from './builtin/variables.js';
+import { registerViewerSteps } from './builtin/viewers.js';
 
 export type { BuiltinStepDeps };
 // Kept re-exported from this same path (rather than pointing callers at ./builtin/chat.js
@@ -63,4 +64,5 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerAvatarSteps(deps);
   registerPointsGameSteps(deps);
   registerEffectSteps(deps);
+  registerViewerSteps(deps);
 }

@@ -302,4 +302,16 @@ export const STARTER_COMMANDS: Record<
     label: '!kappagen [emotes] — explodes emotes over the screen (emote-fx overlay, 30s cooldown)',
     cooldownMs: 30_000,
   },
+  // Viewer features (Viewers page).
+  checkin: {
+    command: 'checkin',
+    stepType: 'checkin.claim',
+    label: '!checkin — check in once per stream and build a streak',
+  },
+  lurk: {
+    command: 'lurk',
+    stepType: 'lurk.start',
+    label: '!lurk — thanks the viewer and lists them as lurking',
+  },
+  rank: { command: 'rank', stepType: 'rank.show', label: '!rank — your viewer rank' },
 };
