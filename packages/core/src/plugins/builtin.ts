@@ -25,6 +25,7 @@ import { registerMiscSteps } from './builtin/misc.js';
 import { registerQueueSteps } from './builtin/queue.js';
 import { registerQuoteSteps } from './builtin/quotes.js';
 import { registerRafflePollSteps } from './builtin/raffles.js';
+import { registerAvatarSteps } from './builtin/screen-avatars.js';
 import { registerScreenBlockSteps } from './builtin/screen-block.js';
 import { registerCatchSteps } from './builtin/screen-catch.js';
 import { registerDropSteps } from './builtin/screen-drop.js';
@@ -55,4 +56,5 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerCatchSteps(deps);
   registerScreenBlockSteps(deps);
   registerDropSteps(deps);
+  registerAvatarSteps(deps);
 }

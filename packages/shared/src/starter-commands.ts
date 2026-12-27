@@ -191,6 +191,19 @@ export const STARTER_COMMANDS: Record<
     stepType: 'drop.parachute',
     label: '!drop [emote] — parachute down to the target for points',
   },
+  jump: { command: 'jump', stepType: 'avatar.jump', label: '!jump — your stream avatar jumps' },
+  dance: {
+    command: 'dance',
+    stepType: 'avatar.dance',
+    label: '!dance — your stream avatar dances',
+  },
+  hug: { command: 'hug', stepType: 'avatar.hug', label: '!hug <name> — hug another avatar' },
+  hugs: { command: 'hugs', stepType: 'avatar.hugs', label: '!hugs on|off — allow hugs or not' },
+  outfit: {
+    command: 'outfit',
+    stepType: 'avatar.outfit',
+    label: '!outfit [name] — list, buy and wear avatar outfits',
+  },
   plinko: {
     command: 'plinko',
     stepType: 'drop.plinko',

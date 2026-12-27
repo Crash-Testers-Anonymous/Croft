@@ -1,5 +1,6 @@
 'use server';
 
+import { OUTFITS } from '@streamtool/shared';
 import { revalidatePath } from 'next/cache';
 import { requireExactRoles, requireRole } from '@/lib/authz';
 import { core } from '@/lib/core';
@@ -46,6 +47,18 @@ export async function saveDropSettings(form: FormData) {
       .split(',')
       .map((v) => Number(v.trim())),
     timezone: String(form.get('timezone') ?? ''),
+  });
+  refresh();
+}
+
+export async function saveAvatarSettings(form: FormData) {
+  await requireRole('editor');
+  await core.put('/screen-games/avatars/settings', {
+    enabled: flag(form, 'enabled'),
+    maxOnScreen: num(form, 'maxOnScreen'),
+    idleMinutes: num(form, 'idleMinutes'),
+    hugs: flag(form, 'hugs'),
+    outfitPrices: Object.fromEntries(OUTFITS.map((o) => [o.id, num(form, `price_${o.id}`)])),
   });
   refresh();
 }
