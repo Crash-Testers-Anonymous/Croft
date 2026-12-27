@@ -14,6 +14,7 @@
     "./event-stream-metrics": "./dist/event-stream-metrics.js",
     "./first-time-chatters": "./dist/first-time-chatters.js",
     "./format-duration": "./dist/format-duration.js",
+    "./game-effects": "./dist/game-effects.js",
     "./http-auth": "./dist/http-auth.js",
     "./logger": "./dist/logger.js",
     "./metrics": "./dist/metrics.js",

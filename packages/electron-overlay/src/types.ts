@@ -1,3 +1,5 @@
+import type { KeySettings } from './key-helper.js';
+
 export interface Bounds {
   x: number;
   y: number;
@@ -23,6 +25,8 @@ export interface AppConfig {
   /** The overlays service's OVERLAYS_TOKEN, appended to every overlay URL. */
   token?: string;
   overlays: OverlayWindowConfig[];
+  /** Key press helper. Whether it is on is not kept: it is off after every start. */
+  keys?: KeySettings;
 }
 
 /** Entry from the overlays service's GET /overlays endpoint. */
@@ -33,8 +37,15 @@ export interface AvailableOverlay {
   eventTypes: string[] | '*';
 }
 
+export interface KeyHelperState extends KeySettings {
+  on: boolean;
+  status: string;
+  allowed: readonly string[];
+}
+
 export interface RendererState {
   baseUrl: string;
   token: string;
   overlays: OverlayWindowConfig[];
+  keyHelper: KeyHelperState;
 }

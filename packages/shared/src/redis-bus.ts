@@ -32,6 +32,7 @@ import { markChatterSeen } from './first-time-chatters.js';
 import type { Logger } from './logger.js';
 import {
   COMMANDS_CHANNEL,
+  GUEST_EVENTS_STREAM,
   type OutboundCommand,
   STREAM_EVENTS_STREAM,
   type StreamEvent,
@@ -142,7 +143,9 @@ export async function publishEvent(
     id: crypto.randomUUID(),
     timestamp: new Date().toISOString(),
   };
-  if (full.type === 'chat.message' || full.type === 'chat.command') {
+  // A guest streamer's events live in a stream of their own (see StreamEventChannel).
+  const isGuest = full.channel?.kind === 'guest';
+  if (!isGuest && (full.type === 'chat.message' || full.type === 'chat.command')) {
     (full.data as Record<string, unknown>).isFirstTimeChatter = await markChatterSeen(
       publisher,
       full.platform,
@@ -164,7 +167,8 @@ export async function publishEvent(
   propagation.inject(context.active(), carrier);
   const fields: string[] = ['data', payload];
   if (carrier.traceparent) fields.push('traceparent', carrier.traceparent);
-  await publisher.xadd(STREAM_EVENTS_STREAM, 'MAXLEN', '~', EVENTS_STREAM_MAXLEN, '*', ...fields);
+  const stream = isGuest ? GUEST_EVENTS_STREAM : STREAM_EVENTS_STREAM;
+  await publisher.xadd(stream, 'MAXLEN', '~', EVENTS_STREAM_MAXLEN, '*', ...fields);
 }
 
 /** Commands and events share one pub/sub connection cleanly via separate channel names. */
@@ -227,6 +231,9 @@ export interface ConsumeEventsGroupOptions {
    * won't interleave other commands on the same connection while a blocking call is outstanding.
    * Use `createRedisClient()` to make one. */
   redis: Redis;
+  /** Stream to read. Default STREAM_EVENTS_STREAM; core's game effects also reads
+   * GUEST_EVENTS_STREAM with a second loop. */
+  stream?: string;
   /** Consumer group name — shared across every replica that should split the stream's entries
    * between them (each entry goes to exactly one group member). */
   groupName: string;
@@ -429,6 +436,7 @@ export async function reapStaleConsumers(options: ReapStaleConsumersOptions): Pr
 export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeEventsGroupHandle {
   const {
     redis,
+    stream = STREAM_EVENTS_STREAM,
     groupName,
     consumerName,
     onEvent,
@@ -454,7 +462,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
   const lastErrors = new Map<string, string>();
 
   async function deadLetter(id: string, deliveryCount: number, lastError: string | undefined) {
-    const range = await redis.xrange(STREAM_EVENTS_STREAM, id, id);
+    const range = await redis.xrange(stream, id, id);
     const fields = range[0]?.[1] ?? [];
     await redis.xadd(
       dlqStream,
@@ -470,7 +478,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       lastError ?? '(unknown — reclaimed/dead-lettered by a different consumer or process restart)',
       ...fields,
     );
-    await redis.xack(STREAM_EVENTS_STREAM, groupName, id);
+    await redis.xack(stream, groupName, id);
     lastErrors.delete(id);
     logger.error(`event ${id} exceeded max delivery attempts, moved to dead-letter stream`, {
       eventId: id,
@@ -486,7 +494,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
    * (e.g. a concurrent reclaim already handled it) or the lookup itself failed. */
   async function deliveryCountFor(id: string): Promise<number | undefined> {
     try {
-      const res = (await redis.xpending(STREAM_EVENTS_STREAM, groupName, 'IDLE', 0, id, id, 1)) as
+      const res = (await redis.xpending(stream, groupName, 'IDLE', 0, id, id, 1)) as
         | XPendingRow[]
         | null;
       return res?.[0] ? Number(res[0][3]) : undefined;
@@ -527,7 +535,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
         groupName,
       });
       lastErrors.delete(id);
-      await redis.xack(STREAM_EVENTS_STREAM, groupName, id);
+      await redis.xack(stream, groupName, id);
       return;
     }
     try {
@@ -552,7 +560,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       // dead-letter above) is what resolves this, not a plain infinite-retry loop.
     }
     lastErrors.delete(id);
-    await redis.xack(STREAM_EVENTS_STREAM, groupName, id);
+    await redis.xack(stream, groupName, id);
   }
 
   function dispatch(id: string, fields: string[]): void {
@@ -565,7 +573,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
           eventId: id,
         },
       );
-      void redis.xack(STREAM_EVENTS_STREAM, groupName, id).catch(() => {});
+      void redis.xack(stream, groupName, id).catch(() => {});
       return;
     }
     let event: StreamEvent;
@@ -579,7 +587,14 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
           error: err,
         },
       );
-      void redis.xack(STREAM_EVENTS_STREAM, groupName, id).catch(() => {});
+      void redis.xack(stream, groupName, id).catch(() => {});
+      return;
+    }
+    // Second lock on the guest rule: even if a guest's event ends up in the normal stream, no
+    // normal reader (alerts, points, goals, AI, counters) gets to see it.
+    if (stream === STREAM_EVENTS_STREAM && event.channel?.kind === 'guest') {
+      logger.warn(`dropped a guest channel event from the normal stream`, { eventId: event.id });
+      void redis.xack(stream, groupName, id).catch(() => {});
       return;
     }
     // M8: the other half of publishEvent's injection above — extract the producer's traceparent
@@ -602,7 +617,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     let pending: XPendingRow[] | null;
     try {
       pending = (await redis.xpending(
-        STREAM_EVENTS_STREAM,
+        stream,
         groupName,
         'IDLE',
         claimIdleMs,
@@ -632,7 +647,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     let claimed: StreamEntries;
     try {
       claimed = (await redis.xclaim(
-        STREAM_EVENTS_STREAM,
+        stream,
         groupName,
         consumerName,
         claimIdleMs,
@@ -656,14 +671,14 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     await reapStaleConsumers({
       redis,
       groupName,
-      stream: STREAM_EVENTS_STREAM,
+      stream,
       staleMs: staleConsumerMs,
       logger,
     }).catch((err) => logger.error('stale-consumer reap pass failed', { error: err, groupName }));
   }
 
   const done = (async () => {
-    await redis.xgroup('CREATE', STREAM_EVENTS_STREAM, groupName, '$', 'MKSTREAM').catch((err) => {
+    await redis.xgroup('CREATE', stream, groupName, '$', 'MKSTREAM').catch((err) => {
       if (!String(err).includes('BUSYGROUP')) throw err; // group already exists — fine
     });
 
@@ -705,7 +720,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
           'BLOCK',
           blockMs,
           'STREAMS',
-          STREAM_EVENTS_STREAM,
+          stream,
           '>',
         )) as XReadGroupReply;
       } catch (err) {

@@ -89,6 +89,7 @@ connector/integration service picks it up (see [Architecture](Architecture)).
 | `tts.speak` | `tts` | Queues text for TTS playback |
 | `sfx.play` | `tts` | Queues an SFX file for playback |
 | `media.play` | `tts` | Fetches a YouTube URL via `yt-dlp` and queues it for playback — also fires an `overlay.trigger` so the video renders visually in OBS via the media-request overlay. This is one coordinated system (TTS owns sequenced audio playback, the overlay shows the muted visual), not two competing playback paths, even though it looks that way from the two call sites |
+| `rcon.command` | `integrations` | Runs a raw command on a server of the `rcon` integration (`server`, `command`) |
 | `queue.skip` | `tts` | Skips whatever's currently playing — a TTS line, an SFX cue, or a song, since all three share one sequenced queue |
 | `overlay.trigger` | `overlays` | Fires a named event to overlay WS clients |
 

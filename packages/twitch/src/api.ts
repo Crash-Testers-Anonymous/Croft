@@ -274,3 +274,29 @@ export async function updateRedemptionStatus(
     status,
   );
 }
+
+/**
+ * Sets a redemption to fulfilled or cancelled (Twitch then returns the points), safe to repeat: when
+ * Twitch refuses, it looks whether it already has that status. `error: 'refused'` means it cannot be
+ * done, e.g. for a reward that was not made by this app; a network problem throws instead.
+ */
+export async function settleRedemption(
+  api: ApiClient,
+  broadcasterId: string,
+  rewardId: string,
+  redemptionId: string,
+  status: 'FULFILLED' | 'CANCELED',
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await updateRedemptionStatus(api, broadcasterId, rewardId, redemptionId, status);
+    return { ok: true };
+  } catch (err) {
+    const code = (err as { statusCode?: number }).statusCode;
+    if (code === undefined || code >= 500 || code === 429 || code === 401) throw err;
+    const now = await api.channelPoints
+      .getRedemptionById(broadcasterId, rewardId, redemptionId)
+      .catch(() => null);
+    const already = status === 'CANCELED' ? now?.isCanceled : now?.isFulfilled;
+    return already ? { ok: true } : { ok: false, error: 'refused' };
+  }
+}

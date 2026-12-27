@@ -25,6 +25,7 @@ function isViewerOAuthConfigured(): boolean {
 
 function safeRedirectTarget(raw: string | undefined): string {
   if (!raw) return '/';
+  if (raw === '/effects/menu') return raw; // this service's own page (gameEffects.ts)
   try {
     const url = new URL(raw, config.publicOrigins[0] ?? 'http://localhost');
     const allowed = config.publicOrigins.length === 0 || config.publicOrigins.includes(url.origin);

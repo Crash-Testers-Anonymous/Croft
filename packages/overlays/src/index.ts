@@ -12,6 +12,7 @@ import { startAlertsGatePolling } from './alerts-gate.js';
 import { ensureClipsDir } from './clips.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
+import { GameLinks } from './game-link.js';
 import { createHttpApp } from './http.js';
 import {
   consumeEventsGroup,
@@ -98,6 +99,8 @@ async function main() {
   createOverlayWsServer(server, async (overlay) =>
     settingsSchema(overlay) ? liveSettings(db, overlay) : null,
   );
+  const gameLinks = new GameLinks(db, healthRedis);
+  gameLinks.attach(server);
 
   // Every StreamEvent this service needs — broadcastStreamEvent (fan-out to connected overlay
   // WS clients) and the tip-cup total's financial-event bump — arrives here. Streams-backed (via
@@ -158,6 +161,7 @@ async function main() {
   subscribeToCommands(commandsSubscriber, (command) => {
     try {
       handleCommand(command);
+      gameLinks.onCommand(command);
     } catch (err) {
       log.error('command handling failed', { error: err });
     }
@@ -187,6 +191,7 @@ async function main() {
     onStop: [
       () => commandsSubscriber.unsubscribe(),
       () => clearInterval(alertsGateTimer),
+      () => gameLinks.stop(),
       async () => {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected

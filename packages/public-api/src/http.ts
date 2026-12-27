@@ -8,6 +8,7 @@ import cookieParser from 'cookie-parser';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { config } from './config.js';
 import { CoreApiError, coreApi } from './coreClient.js';
+import { registerGameEffectRoutes } from './gameEffects.js';
 import { requireViewer, resolveViewer } from './identity.js';
 import { rateLimit } from './rateLimit.js';
 import { logout, twitchCallback, twitchLogin } from './twitchOAuth.js';
@@ -179,6 +180,8 @@ export function createHttpApp(): Express {
       res.status(result.ok ? 201 : 400).json(result);
     }),
   );
+
+  registerGameEffectRoutes(app);
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof CoreApiError) {
