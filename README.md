@@ -94,6 +94,7 @@ New features go in behind a flag (wiki: Flipt - feature flags).
 ## Overlays
 
 Overlay settings, uploaded files and how to add an overlay: [docs/OVERLAYS.md](docs/OVERLAYS.md).
+Alerts, emote effects and the shoutout card: [docs/SETUP.md](docs/SETUP.md#22-alerts-emote-effects-and-shoutout-card).
 
 ## Plugins
 

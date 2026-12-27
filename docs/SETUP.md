@@ -30,6 +30,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [19. Random steps, queues and run history](#19-random-steps-queues-and-run-history)
 - [20. OBS actions](#20-obs-actions)
 - [21. Mark the moment](#21-mark-the-moment)
+- [22. Alerts, emote effects and shoutout card](#22-alerts-emote-effects-and-shoutout-card)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -858,6 +859,33 @@ moderators and you can use it (30 second cooldown).
   `discordWebhook` on the step to the name of a configured webhook.
 - Markers and clips are Twitch only, and Twitch accepts them only while you are
   live. A part that cannot run is named in Run History; the others still run.
+
+## 22. Alerts, emote effects and shoutout card
+
+**Sound in OBS.** Add each overlay as a Browser Source and tick **Control audio
+via OBS** to mix its sound; without it the sound plays on the desktop audio
+device. `?volume=50` on the URL overrides the volume.
+
+**Alerts** (Dashboard → Alerts, overlay `/overlays/alert-box`). A type with no
+variant looks as before. A variant has its own text, sound, picture or video,
+style and minimum amount (for example 100, 1000 and 5000 bits). The highest
+minimum reached wins; variants sharing it are picked at random. Upload files on
+the Overlays page. Each type and variant has a Test button. Viewer names and
+messages go through your auto-mod rules and blocked-user list first.
+
+**Emote effects** (`/overlays/emote-fx`): an emote combo counter and
+`!kappagen` (30s cooldown, editable on the Commands page). Any action can start
+an effect with the step `fx.start`, params `{ "effect": "confetti" }`
+(`confetti`, `fireworks`, `hearts` or `kappagen`). Twitch and Kick send their
+emotes; YouTube and TikTok do not send their own emote images, so only emoji and
+7TV/BTTV/FFZ words count there.
+
+**Shoutout card** (`/overlays/shoutout`): picture, last game and a clip, one
+card at a time. Automatic shoutouts for raiders (off by default) and for a list
+of streamer friends on their first message are set under *shoutout settings* on
+the Overlays page. Use the step `shoutout.card` for a chat command. Clips and
+last game are Twitch only. Twitch clip embeds need the overlay served from a
+hostname with HTTPS (or `localhost`).
 
 ## Troubleshooting
 
