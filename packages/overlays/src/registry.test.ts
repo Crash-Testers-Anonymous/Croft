@@ -22,6 +22,7 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'subathon.update',
   'goals.update',
   'supporters.update',
+  'countdown.update',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {

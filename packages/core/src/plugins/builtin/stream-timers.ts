@@ -5,9 +5,11 @@
  */
 import {
   controlSubathon,
+  getCountdown,
   getSubathon,
   parseDuration,
   type SubathonCommand,
+  setCountdown,
   subathonSnapshot,
 } from '@streamtool/db';
 import { formatDuration, type UserLevel } from '@streamtool/shared';
@@ -37,6 +39,38 @@ export function registerStreamTimerSteps(deps: BuiltinStepDeps): void {
       payload: { overlay, type, data },
     });
   }
+
+  // `!countdown 10m | off` — the time on the starting soon, BRB and ending screens.
+  registerActionStep(manifest('countdown.control'), {
+    type: 'countdown.control',
+    schema: { type: 'object', properties: { duration: { type: 'string' } } },
+    async execute(context, params) {
+      const fromParams = typeof params.duration === 'string' && params.duration !== '';
+      const text = fromParams ? String(params.duration) : commandArgs(context.event).join('');
+      const reply = (message: string) =>
+        sendChatMessage(publisher, undefined, context.event, message);
+      const level = (context.event.data as { userLevel?: UserLevel }).userLevel;
+      if (!fromParams && level !== 'moderator' && level !== 'broadcaster') {
+        return { ok: true };
+      }
+
+      if (!text) {
+        const { endsAt } = await getCountdown(db);
+        const left = endsAt ? Date.parse(endsAt) - Date.now() : 0;
+        await reply(left > 0 ? `Countdown: ${formatDuration(left)} left.` : 'No countdown is set.');
+        return { ok: true };
+      }
+
+      const ms = text.toLowerCase() === 'off' ? 0 : parseDuration(text);
+      if (ms === null || ms < 0 || ms > 86_400_000) {
+        await reply('Usage: !countdown <time up to 24h, like 10m> | off');
+        return { ok: true };
+      }
+      await pushOverlay('screens', 'countdown.update', await setCountdown(db, ms));
+      await reply(ms ? `Countdown set to ${formatDuration(ms)}.` : 'Countdown cleared.');
+      return { ok: true };
+    },
+  });
 
   registerActionStep(manifest('subathon.control'), {
     type: 'subathon.control',

@@ -30,6 +30,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [19. Random steps, queues and run history](#19-random-steps-queues-and-run-history)
 - [20. OBS actions](#20-obs-actions)
 - [21. Mark the moment](#21-mark-the-moment)
+- [22. Subathon, goals, event list, labels and stream screens](#22-subathon-goals-event-list-labels-and-stream-screens)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -858,6 +859,35 @@ moderators and you can use it (30 second cooldown).
   `discordWebhook` on the step to the name of a configured webhook.
 - Markers and clips are Twitch only, and Twitch accepts them only while you are
   live. A part that cannot run is named in Run History; the others still run.
+
+## 22. Subathon, goals, event list, labels and stream screens
+
+All five are browser sources copied from **Overlays** in the dashboard, where their options are set.
+They are transparent (the stream screens have their own background) and everything they count is
+kept in Postgres, so it survives restarts.
+
+| Source | What it shows | Options that matter |
+|---|---|---|
+| `subathon` | the countdown and the time just added | seconds per sub, gift, bits, tip, superchat and TikTok coins; maximum length |
+| `goals` | follower, sub, bits and tip bars (all off until switched on) | targets, what you already have, joke mode, `?show=sub` |
+| `event-list` | recent follows and support, as a list or a ticker | which kinds, how many, `?layout=ticker` |
+| `labels` | one name, such as latest follower or top tipper | `?label=top-tipper`, this stream or all time |
+| `screens` | starting soon, BRB or ending screen | `?screen=brb`, titles, social links, chat, background |
+
+**Subathon.** Start, pause, resume, add and stop it on the **Subathon** page, or with
+`!subathon start [time] | pause | resume | add 5m | stop` (mods). The clock is stored as an end
+time, so it keeps running while a service is down. Each support event is counted once, and only
+events that happen after the start add time.
+
+**Countdown.** Set it on the **Stream screens** page or with `!countdown 10m` / `!countdown off`
+(mods). Chat messages that an automod rule would act on are not shown on the screens.
+
+**`!subathon` and `!countdown`** are added by the upgrade unless an action of that name exists.
+
+**What each platform reports.** Follows: Twitch, TikTok, Kick (not YouTube). Subs: Twitch, YouTube
+members, Kick, Ko-fi and Patreon (not TikTok). Bits and raids: Twitch. Superchats: YouTube. Coins:
+TikTok. Tips: Ko-fi, PayPal, StreamElements, DonorDrive, TITS and Throne. Viewers whose name
+contains a blocked automod word are left off the screen; a ban hides that viewer's earlier entries.
 
 ## Troubleshooting
 

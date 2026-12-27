@@ -6,6 +6,7 @@ import { isAlertsEnabled } from './alerts-gate.js';
 import { OVERLAYS_TOKEN } from './config.js';
 import { getUserOverlay } from './discovery.js';
 import { BUILTIN_EVENT_TYPES, isBuiltinOverlayName, isSafeOverlayName } from './registry.js';
+import { isShownOnScreens } from './screen-filter.js';
 import type { LiveSettings } from './settings.js';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -162,6 +163,8 @@ export function broadcastStreamEvent(event: StreamEvent): void {
     // !alerts mod command (alerts-gate.ts) — mutes only the alert-box overlay's popups/FX,
     // every other overlay (chat-box, sub-train, home feed, etc.) keeps receiving events normally.
     if (overlay === 'alert-box' && !isAlertsEnabled()) continue;
+    // the stream screens show no chat that automod would act on (screen-filter.ts)
+    if (overlay === 'screens' && !isShownOnScreens(event)) continue;
     const filter = filterCache.get(overlay) ?? eventTypesFor(overlay);
     if (filter === '*' || filter?.includes(event.type as never)) {
       sendToOverlay(overlay, { kind: 'event', event: safeEvent });

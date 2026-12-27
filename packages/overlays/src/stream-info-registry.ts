@@ -3,7 +3,6 @@ import { SUBATHON_DEFAULTS, type SubathonRules } from '@streamtool/db';
 import type { EventType } from '@streamtool/shared';
 import type { SettingField } from './settings-schema.js';
 
-/** All of these are fed by server pushes, not by raw StreamEvents. */
 const person = (id: number, kind: string, name: string, quantity = 1, money = 0) => ({
   id,
   kind,
@@ -38,11 +37,13 @@ const TEST_SUPPORTERS = {
   },
 };
 
+/** All but the screens' chat are fed by server pushes, not by raw StreamEvents. */
 export const STREAM_INFO_EVENT_TYPES: Record<string, EventType[]> = {
   subathon: [],
   goals: [],
   'event-list': [],
   labels: [],
+  screens: ['chat.message', 'message.delete', 'ban', 'timeout', 'moderation.flag'],
 };
 
 export const STREAM_INFO_TEST_EVENTS: Record<
@@ -69,6 +70,10 @@ export const STREAM_INFO_TEST_EVENTS: Record<
   },
   'event-list': { type: 'supporters.update', data: TEST_SUPPORTERS },
   labels: { type: 'supporters.update', data: TEST_SUPPORTERS },
+  screens: {
+    type: 'countdown.update',
+    data: { preview: true, remainingMs: 300_000, supporters: TEST_SUPPORTERS },
+  },
 };
 
 const amount = (key: keyof SubathonRules, label: string, hint?: string): SettingField => ({
@@ -175,6 +180,30 @@ export const STREAM_INFO_SETTINGS: Record<string, SettingField[]> = {
       default: 'stream',
       options: ['stream', 'all-time'],
     },
+  ],
+  screens: [
+    {
+      key: 'screen',
+      type: 'choice',
+      label: 'Screen',
+      default: 'starting',
+      options: ['starting', 'brb', 'ending'],
+      hint: 'One browser source per scene: add ?screen=brb or ?screen=ending to the URL.',
+    },
+    { key: 'startingTitle', type: 'text', label: 'Starting title', default: 'Starting soon' },
+    { key: 'brbTitle', type: 'text', label: 'BRB title', default: 'Be right back' },
+    { key: 'endingTitle', type: 'text', label: 'Ending title', default: 'Thanks for watching' },
+    toggle('showBackground', 'Animated background'),
+    toggle('showChat', 'Chat', 'Messages automod would act on are left out.'),
+    toggle('showEvents', 'Latest events'),
+    {
+      key: 'socialLinks',
+      type: 'list',
+      label: 'Social links, one shown at a time',
+      default: [],
+      maxItems: 12,
+    },
+    { key: 'rotateSeconds', type: 'number', label: 'Seconds per link', default: 8, min: 2 },
   ],
   subathon: [
     { key: 'title', type: 'text', label: 'Title', default: 'Subathon', maxLength: 40 },
