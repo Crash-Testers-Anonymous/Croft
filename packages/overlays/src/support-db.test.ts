@@ -119,4 +119,32 @@ describe.skipIf(!admin)('support ledger in Postgres', () => {
     );
     expect(rows.map((r) => r.enabled)).toEqual([false, false]);
   });
+
+  it('"this stream" starts at the running stream, not at one whose end was missed', async () => {
+    await run('DELETE FROM support_events');
+    await run('DELETE FROM stream_sessions');
+    await run(`INSERT INTO stream_sessions (platform, started_at, last_seen_at) VALUES
+      ('kick', now() - interval '3 days', now() - interval '2 days'),
+      ('twitch', now() - interval '2 hours', now()),
+      ('youtube', now() - interval '1 hour', now())`);
+    const tip = (txnId: string, amount: number, name: string, hoursAgo: number) =>
+      recordSupport(
+        db,
+        event(
+          'donation',
+          'kofi',
+          { amount, currency: 'USD', txnId },
+          name,
+          new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
+        ),
+      );
+    await tip('old', 500, 'Earlier', 60);
+    await tip('new', 5, 'Now', 1.5); // after Twitch went live, before YouTube did
+    expect((await getSupporters(db, 'stream')).top.tipper?.name).toBe('Now');
+    // Every end was missed: still the last stream, not the oldest.
+    await run(`UPDATE stream_sessions SET last_seen_at = now() - interval '1 day'
+      WHERE platform <> 'youtube'`);
+    await run(`DELETE FROM stream_sessions WHERE platform = 'youtube'`);
+    expect((await getSupporters(db, 'stream')).top.tipper?.name).toBe('Now');
+  });
 });

@@ -11,6 +11,7 @@ import {
   type UserLevel,
 } from '@streamtool/shared';
 import { and, eq, isNull } from 'drizzle-orm';
+import { publicUserId } from './public-ids.js';
 import { getSettings } from './settings.js';
 
 const log = createLogger('overlays');
@@ -46,7 +47,9 @@ export function setFilterState(next: {
 
 export const alertTextFiltered = (type: string) => filterAllAlerts || variantTypes.has(type);
 
-export const isBlocked = (userId: string) => blocked.has(userId);
+/** An id copied from an overlay is the public one, so both forms count. */
+export const isBlocked = (userId: string) =>
+  blocked.has(userId) || blocked.has(publicUserId(userId));
 
 export function nameAllowed(name: string, level: UserLevel = 'everyone'): boolean {
   if (level === 'broadcaster') return true;
@@ -67,7 +70,7 @@ const TEXT_KEYS = ['message', 'comment', 'text', 'rawText'] as const;
  */
 export function filterEvent(event: StreamEvent, filterText = true): StreamEvent | null {
   const { userId, username } = event.source;
-  if (blocked.has(userId || username)) return null;
+  if (isBlocked(userId || username)) return null;
   if (!filterText) return event;
   const data = event.data as Record<string, unknown>;
   const level = (data.userLevel as UserLevel | undefined) ?? 'everyone';
@@ -95,7 +98,7 @@ export function filterEvent(event: StreamEvent, filterText = true): StreamEvent 
 
 /** fx.start from core carries the chat line that asked for it; null = do not show at all. */
 export function filterFxData(data: Record<string, unknown>): Record<string, unknown> | null {
-  if (typeof data.userId === 'string' && blocked.has(data.userId)) return null;
+  if (typeof data.userId === 'string' && isBlocked(data.userId)) return null;
   if (typeof data.text !== 'string') return data;
   const level = (data.userLevel as UserLevel | undefined) ?? 'everyone';
   if (textAllowed(data.text, level, data.emoteOffsets)) {

@@ -84,8 +84,8 @@ function memoryKnown() {
   /** Accounts with points, watch time or history, as Postgres would report them. */
   const history = new Set<string>();
   const known: KnownStore = {
-    async seen(platform, userId, at, privileged) {
-      const key = `${platform}:${userId}`;
+    async seen({ platform, userId, username }, at, privileged) {
+      const key = `${platform}:${userId || username}`;
       const old = seen.get(key);
       seen.set(key, { at: old?.at ?? at, privileged: privileged || Boolean(old?.privileged) });
     },

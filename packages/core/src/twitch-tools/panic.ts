@@ -7,7 +7,7 @@
  * followed or posted the repeated message during the wave AND Croft knows nothing else about it.
  */
 import { createHash } from 'node:crypto';
-import { type Database, schema } from '@streamtool/db';
+import { type Database, rememberViewers, type SeenViewer, schema } from '@streamtool/db';
 import {
   createLogger,
   type OutboundCommand,
@@ -80,7 +80,7 @@ export interface PanicStore {
 /** What Croft already knows about an account, from any time before the wave. */
 export interface KnownStore {
   /** Remembers the first time an account was seen. privileged: sub, VIP, mod or supporter. */
-  seen(platform: string, userId: string, at: Date, privileged: boolean): Promise<void>;
+  seen(viewer: SeenViewer, at: Date, privileged: boolean): Promise<void>;
   knownBefore(platform: string, userId: string, before: Date): Promise<boolean>;
 }
 
@@ -242,7 +242,7 @@ export class PanicService {
     if (this.activeId === undefined) await this.loadActive();
     const cutoff = (this.activeSince ?? now) - settings.lookbackSeconds * 1000;
     const known = privileged || (await this.isKnown(event.platform, userId, cutoff));
-    await this.remember(event.platform, userId, now, privileged);
+    await this.remember(event, now, privileged);
     if (known) return;
 
     const account = (reason: AccountReason): WaveAccount => ({
@@ -609,11 +609,11 @@ export class PanicService {
     return known;
   }
 
-  private async remember(platform: string, userId: string, at: number, privileged: boolean) {
-    const key = `${platform}:${userId}:${privileged}`;
+  private async remember({ platform, source }: StreamEvent, at: number, privileged: boolean) {
+    const key = `${platform}:${source.userId || source.username}:${privileged}`;
     if (this.recorded.has(key)) return;
     this.recorded.add(key);
-    await this.deps.known.seen(platform, userId, new Date(at), privileged);
+    await this.deps.known.seen({ platform, ...source }, new Date(at), privileged);
   }
 
   private async setAlertsAndTts(alerts: unknown, tts: unknown): Promise<void> {
@@ -739,32 +739,21 @@ export function pgPanicStore(db: Database): PanicStore {
 const SUPPORT_TYPES = [...SUPPORT_EVENTS];
 
 export function pgKnownStore(db: Database): KnownStore {
-  const { knownAccounts, chatMessages, events, loyaltyPoints, activeViewers, tempVips } = schema;
+  const { seenViewers, chatMessages, events, loyaltyPoints, activeViewers, tempVips } = schema;
   const found = async (query: PromiseLike<unknown[]>) => (await query).length > 0;
   return {
-    async seen(platform, userId, at, privileged) {
-      const insert = db
-        .insert(knownAccounts)
-        .values({ platform, userId, firstSeenAt: at, privileged });
-      if (!privileged) await insert.onConflictDoNothing();
-      else {
-        await insert.onConflictDoUpdate({
-          target: [knownAccounts.platform, knownAccounts.userId],
-          set: { privileged },
-        });
-      }
-    },
+    seen: (viewer, at, privileged) => rememberViewers(db, [viewer], { at, privileged }),
     async knownBefore(platform, userId, before) {
       const checks = [
         () =>
           db
-            .select({ x: knownAccounts.userId })
-            .from(knownAccounts)
+            .select({ x: seenViewers.userId })
+            .from(seenViewers)
             .where(
               and(
-                eq(knownAccounts.platform, platform),
-                eq(knownAccounts.userId, userId),
-                or(lt(knownAccounts.firstSeenAt, before), eq(knownAccounts.privileged, true)),
+                eq(seenViewers.platform, platform),
+                eq(seenViewers.userId, userId),
+                or(lt(seenViewers.firstSeenAt, before), eq(seenViewers.privileged, true)),
               ),
             )
             .limit(1),

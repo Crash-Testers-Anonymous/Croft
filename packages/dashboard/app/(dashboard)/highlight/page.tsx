@@ -74,8 +74,8 @@ export default async function HighlightPage() {
         <div className="callout">
           <div>
             Deleted and timed-out messages leave the screen by themselves on Twitch and YouTube.
-            TikTok and Kick do not tell Croft about moderation: use <b>Hide</b> or <b>Remove</b>{' '}
-            here.
+            TikTok tells Croft nothing about moderation and Kick only bans and timeouts: use{' '}
+            <b>Hide</b> or <b>Remove</b> here.
           </div>
         </div>
 

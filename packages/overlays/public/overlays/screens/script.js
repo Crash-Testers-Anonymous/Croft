@@ -144,6 +144,9 @@
       removeChat((d) => d.user === user);
     });
   }
+  streamtool.on('chat.clear', (event) => {
+    removeChat((d) => d.user.startsWith(`${event.platform}:`));
+  });
 
   streamtool.on('countdown.update', (event) => {
     clearTimeout(previewTimer);

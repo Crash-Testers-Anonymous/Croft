@@ -1186,7 +1186,7 @@ export const gamePlays = pgTable(
 
 // --- Twitch tools: ad breaks, raid out, panic button, temporary VIP ---
 
-/** One JSON settings (or small state) blob per feature, e.g. 'ads', 'ads-state', 'raid'. */
+/** One JSON settings (or small state) blob per feature, e.g. 'ads', 'ads-state', 'raid', 'viewers'. */
 export const featureSettings = pgTable('feature_settings', {
   feature: varchar('feature', { length: 64 }).primaryKey(),
   settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),
@@ -1266,18 +1266,6 @@ export const panicAccounts = pgTable(
   (t) => [uniqueIndex('panic_accounts_user_idx').on(t.panicId, t.platform, t.userId)],
 );
 
-/** Accounts Croft has seen, so the panic button never lists somebody it already knows. */
-export const knownAccounts = pgTable(
-  'known_accounts',
-  {
-    platform: varchar('platform', { length: 32 }).notNull(),
-    userId: varchar('user_id', { length: 255 }).notNull(),
-    firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull(),
-    privileged: boolean('privileged').default(false).notNull(), // sub, VIP, mod or supporter
-  },
-  (t) => [uniqueIndex('known_accounts_user_idx').on(t.platform, t.userId)],
-);
-
 /** Only VIPs Croft gave itself are ever in here, so only those can be taken away. */
 export const tempVips = pgTable(
   'temp_vips',
@@ -1328,19 +1316,6 @@ export const shoutoutQueue = pgTable(
   (t) => [index('shoutout_queue_status_idx').on(t.status, t.id)],
 );
 
-/** People seen chatting (one row each), so a streamer friend can be picked by display name. */
-export const seenChatters = pgTable(
-  'seen_chatters',
-  {
-    id: serial('id').primaryKey(),
-    platform: varchar('platform', { length: 32 }).notNull(),
-    userId: varchar('user_id', { length: 255 }).notNull(),
-    username: varchar('username', { length: 255 }).notNull(),
-    displayName: varchar('display_name', { length: 255 }).notNull(),
-  },
-  (t) => [uniqueIndex('seen_chatters_platform_user_idx').on(t.platform, t.userId)],
-);
-
 /** Streamer friends, shouted out on their first message of a stream. */
 export const shoutoutFriends = pgTable(
   'shoutout_friends',
@@ -1355,13 +1330,6 @@ export const shoutoutFriends = pgTable(
 );
 
 // --- Viewer features: check-in, lurk, watch time, viewer of the month, walk-ons ---
-
-/** Singleton (id 1). Shape: ViewerSettings in viewer-features.ts. */
-export const viewerFeatureSettings = pgTable('viewer_feature_settings', {
-  id: integer('id').primaryKey(),
-  settings: jsonb('settings').$type<Record<string, unknown>>().default({}).notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
 
 export const viewerCheckins = pgTable(
   'viewer_checkins',
@@ -1437,18 +1405,26 @@ export const viewerWalkons = pgTable(
   (t) => [uniqueIndex('viewer_walkons_platform_user_idx').on(t.platform, t.userId)],
 );
 
-/** Everyone Croft has seen, so viewer lists can show a display name and offer a person to pick. */
-export const viewerNames = pgTable(
-  'viewer_names',
+/**
+ * Everyone Croft has seen, one row each; rememberViewers (viewer-presence.ts) is the only writer.
+ * The panic button asks firstSeenAt and privileged (who is a stranger), the pickers and viewer
+ * lists ask the names.
+ */
+export const seenViewers = pgTable(
+  'seen_viewers',
   {
     id: serial('id').primaryKey(),
     platform: varchar('platform', { length: 32 }).notNull(),
     userId: varchar('user_id', { length: 255 }).notNull(),
     username: varchar('username', { length: 255 }).notNull(),
-    displayName: varchar('display_name', { length: 255 }).notNull(),
+    /** NULL when the platform gave no user id (userId is then the user name): not to be picked. */
+    displayName: varchar('display_name', { length: 255 }),
+    /** Never moved: seen for the first time during a wave is not "known". */
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).defaultNow().notNull(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow().notNull(),
+    privileged: boolean('privileged').default(false).notNull(), // sub, VIP, mod or supporter
   },
-  (t) => [uniqueIndex('viewer_names_platform_user_idx').on(t.platform, t.userId)],
+  (t) => [uniqueIndex('seen_viewers_platform_user_idx').on(t.platform, t.userId)],
 );
 
 // --- Info overlays: support ledger, subathon, goals, screen countdown (STREAM-29/46/47/49) ---

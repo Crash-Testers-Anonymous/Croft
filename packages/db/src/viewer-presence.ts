@@ -2,9 +2,9 @@
  * Who is watching, and what they are called. Used by core (chat and join events), the Twitch
  * service (its chatter list) and the dashboard (picking a viewer for a walk-on).
  */
-import { and, desc, eq, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
 import type { Database } from './client.js';
-import { activeViewers, platformAccounts, viewerNames } from './schema.js';
+import { activeViewers, platformAccounts, seenViewers } from './schema.js';
 
 /** Well-known chat bots: no watch time, no walk-on. Lower case logins. */
 const KNOWN_BOTS = new Set([
@@ -52,24 +52,81 @@ export async function viewerBotFilter(
   };
 }
 
-export async function rememberViewers(db: Database, viewers: SeenViewer[]): Promise<void> {
+/**
+ * The one writer of seen_viewers. firstSeenAt is set once and never moved, and privileged is only
+ * ever switched on, so a viewer cannot become "known" to the panic button by coming back during
+ * the same wave. Bots and own accounts are stored too (the panic button must know them); the
+ * pickers leave them out.
+ */
+export async function rememberViewers(
+  db: Database,
+  viewers: SeenViewer[],
+  { at = new Date(), privileged = false } = {},
+): Promise<void> {
   if (viewers.length === 0) return;
   await db
-    .insert(viewerNames)
-    .values(viewers)
+    .insert(seenViewers)
+    .values(
+      viewers.map((v) => ({
+        platform: v.platform,
+        userId: (v.userId || v.username).slice(0, 255),
+        username: v.username.slice(0, 255),
+        displayName: v.userId ? (v.displayName || v.username).slice(0, 255) : null,
+        firstSeenAt: at,
+        lastSeenAt: at,
+        privileged,
+      })),
+    )
     .onConflictDoUpdate({
-      target: [viewerNames.platform, viewerNames.userId],
+      target: [seenViewers.platform, seenViewers.userId],
       set: {
         username: sql`excluded.username`,
         displayName: sql`excluded.display_name`,
-        lastSeenAt: new Date(),
+        lastSeenAt: sql`excluded.last_seen_at`,
+        privileged: sql`${seenViewers.privileged} OR excluded.privileged`,
       },
     });
 }
 
+/** Where a viewer can be picked: donation services are not a chat. */
+const CHAT_PLATFORMS = ['twitch', 'youtube', 'tiktok', 'kick'];
+
+/** For a seen_viewers query: only rows that name a real viewer. */
+export const pickableViewer = and(
+  inArray(seenViewers.platform, CHAT_PLATFORMS),
+  isNotNull(seenViewers.displayName),
+);
+
+/** Leaves out bots and the streamer's own accounts. */
+export async function withoutBots<T extends { platform: string; userId: string; username: string }>(
+  db: Database,
+  viewers: T[],
+): Promise<T[]> {
+  const filters = new Map<string, Awaited<ReturnType<typeof viewerBotFilter>>>();
+  for (const { platform } of viewers) {
+    if (!filters.has(platform)) filters.set(platform, await viewerBotFilter(db, platform));
+  }
+  return viewers.filter((v) => !filters.get(v.platform)?.(v.userId, v.username));
+}
+
+const seenColumns = {
+  id: seenViewers.id,
+  platform: seenViewers.platform,
+  userId: seenViewers.userId,
+  username: seenViewers.username,
+  displayName: sql<string>`${seenViewers.displayName}`,
+  lastSeenAt: seenViewers.lastSeenAt,
+};
+
 /** Most recently seen first, for the dashboard's picker. */
 export async function listSeenViewers(db: Database, limit = 500) {
-  return db.select().from(viewerNames).orderBy(desc(viewerNames.lastSeenAt)).limit(limit);
+  const rows = await db
+    .select(seenColumns)
+    .from(seenViewers)
+    .where(pickableViewer)
+    .orderBy(desc(seenViewers.lastSeenAt))
+    .limit(limit);
+  return withoutBots(db, rows);
 }
 
 export const seenViewerLabel = (v: { platform: string; displayName: string }) =>
@@ -80,18 +137,18 @@ export async function findSeenViewers(db: Database, typed: string) {
   const text = typed.trim().replace(/^@/, '').toLowerCase();
   if (!text) return [];
   const label = /^(.*) \((twitch|youtube|tiktok|kick)\)$/.exec(text);
-  return db
-    .select()
-    .from(viewerNames)
+  const rows = await db
+    .select(seenColumns)
+    .from(seenViewers)
     .where(
-      label
-        ? and(
-            eq(sql`lower(${viewerNames.displayName})`, label[1]),
-            eq(viewerNames.platform, label[2]),
-          )
-        : eq(sql`lower(${viewerNames.displayName})`, text),
+      and(
+        pickableViewer,
+        eq(sql`lower(${seenViewers.displayName})`, label ? label[1] : text),
+        label ? eq(seenViewers.platform, label[2]) : undefined,
+      ),
     )
     .limit(10);
+  return withoutBots(db, rows);
 }
 
 /**

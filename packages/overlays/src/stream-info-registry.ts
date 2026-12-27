@@ -43,7 +43,7 @@ export const STREAM_INFO_EVENT_TYPES: Record<string, EventType[]> = {
   goals: [],
   'event-list': [],
   labels: [],
-  screens: ['chat.message', 'message.delete', 'ban', 'timeout', 'moderation.flag'],
+  screens: ['chat.message', 'message.delete', 'ban', 'timeout', 'chat.clear', 'moderation.flag'],
 };
 
 export const STREAM_INFO_TEST_EVENTS: Record<

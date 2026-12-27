@@ -104,6 +104,11 @@ describe('lurk.return', () => {
     expect(mocks.endLurk).not.toHaveBeenCalled();
   });
 
+  it('does treat another command with "lurk" in its name as coming back', async () => {
+    await run('lurk.return', { data: { command: 'unlurk' } });
+    expect(mocks.endLurk).toHaveBeenCalledTimes(1);
+  });
+
   it('shows no welcome on screen for a message with a blocked word', async () => {
     await run('lurk.return', { type: 'chat.message', data: { text: 'a slur' } });
     expect(overlays()[0].payload.data).toEqual({ entries: [] });

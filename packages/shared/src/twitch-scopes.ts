@@ -42,6 +42,19 @@ export const TWITCH_SCOPES = [
 
 /** What a missing scope keeps switched off, in the words the Platforms page shows. */
 const TWITCH_SCOPE_FEATURES: Record<string, string> = {
+  'chat:read': 'reading chat',
+  'chat:edit': 'sending chat messages',
+  'channel:manage:broadcast': 'stream title, category and markers',
+  'channel:manage:predictions': 'predictions',
+  'channel:manage:polls': 'polls',
+  'channel:manage:redemptions': 'channel point refunds',
+  'channel:read:redemptions': 'channel point rewards',
+  'clips:edit': 'clips',
+  'moderator:manage:banned_users': 'timeouts and bans',
+  'moderator:manage:chat_messages': 'deleting chat messages',
+  'moderator:manage:shoutouts': 'shoutouts',
+  'moderator:read:followers': 'follows',
+  'user:read:email': 'account e-mail',
   'channel:read:ads': 'ads',
   'channel:manage:raids': 'raids',
   'channel:manage:vips': 'VIPs',

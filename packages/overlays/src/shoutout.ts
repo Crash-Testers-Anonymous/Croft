@@ -6,7 +6,7 @@ import { type Database, shoutoutQueue } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { and, asc, eq, gt, inArray, lt, ne, or } from 'drizzle-orm';
 import { getSettings } from './settings.js';
-import { isFriend, recordSeen } from './shoutout-friends.js';
+import { isFriend } from './shoutout-friends.js';
 import {
   cardLength,
   isRepeat,
@@ -133,11 +133,9 @@ export async function currentShoutout(db: Database) {
 export async function shoutoutFromEvent(db: Database, event: StreamEvent): Promise<void> {
   if (event.type !== 'raid' && event.type !== 'chat.first_message') return;
   try {
-    let friend = false;
-    if (event.type === 'chat.first_message') {
-      await recordSeen(db, event);
-      friend = await isFriend(db, event.platform, event.source.userId);
-    }
+    const friend =
+      event.type === 'chat.first_message' &&
+      (await isFriend(db, event.platform, event.source.userId));
     const request = requestFor(event, await getSettings(db, 'shoutout'), friend);
     if (request && (await enqueueShoutout(db, request))) await tickShoutouts(db);
   } catch (err) {

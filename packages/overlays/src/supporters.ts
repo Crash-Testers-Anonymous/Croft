@@ -1,5 +1,5 @@
 /** Recent, latest and top supporters for the event list, labels and stream screens. */
-import { type Database, streamSessions, supportEvents } from '@streamtool/db';
+import { type Database, isSessionStale, streamSessions, supportEvents } from '@streamtool/db';
 import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { blockedWords, isBlockedName } from './name-filter.js';
 import type { SupportKind } from './support.js';
@@ -43,12 +43,13 @@ const LATEST: Record<keyof Supporters['latest'], SupportKind[]> = {
 
 /** Start of the running stream, else of the last one. */
 async function streamStart(db: Database): Promise<Date> {
-  const [live] = await db
-    .select({ at: streamSessions.startedAt })
+  const open = await db
+    .select({ at: streamSessions.startedAt, lastSeenAt: streamSessions.lastSeenAt })
     .from(streamSessions)
     .where(isNull(streamSessions.endedAt))
-    .orderBy(streamSessions.startedAt)
-    .limit(1);
+    .orderBy(streamSessions.startedAt);
+  // A missed stream end leaves its session open; that one is not running any more.
+  const live = open.find((s) => !isSessionStale(s.lastSeenAt));
   if (live) return live.at;
   const [last] = await db
     .select({ at: streamSessions.startedAt })

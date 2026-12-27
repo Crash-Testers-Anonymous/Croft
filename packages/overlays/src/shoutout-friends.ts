@@ -1,9 +1,15 @@
 /**
  * Streamer friends, stored by platform user id (names change and can be imitated). They are picked
- * from people Croft has seen: first messages (seen_chatters) and, if on, the chat log.
+ * from people Croft has seen: seen_viewers (core writes it) and, if on, the chat log.
  */
-import { chatMessages, type Database, seenChatters, shoutoutFriends } from '@streamtool/db';
-import type { StreamEvent } from '@streamtool/shared';
+import {
+  chatMessages,
+  type Database,
+  pickableViewer,
+  seenViewers,
+  shoutoutFriends,
+  withoutBots,
+} from '@streamtool/db';
 import { and, asc, eq, ilike, or } from 'drizzle-orm';
 
 const MAX_MATCHES = 10;
@@ -15,23 +21,13 @@ export interface Person {
   displayName: string;
 }
 
-export async function recordSeen(db: Database, event: StreamEvent): Promise<void> {
-  const { userId, username, displayName } = event.source;
-  if (!userId) return;
-  const names = { username: username.slice(0, 255), displayName: displayName.slice(0, 255) };
-  await db
-    .insert(seenChatters)
-    .values({ platform: event.platform, userId, ...names })
-    .onConflictDoUpdate({ target: [seenChatters.platform, seenChatters.userId], set: names });
-}
-
-/** People whose display name or login contains `query`. */
+/** People whose display name or login contains `query`, without bots and own accounts. */
 export async function findPeople(db: Database, query: string): Promise<Person[]> {
   const text = query.trim().replace(/^@/, '').slice(0, 40);
   if (!text) return [];
   const like = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
   const found = new Map<string, Person>();
-  for (const table of [seenChatters, chatMessages]) {
+  for (const table of [seenViewers, chatMessages]) {
     const rows = await db
       .selectDistinctOn([table.platform, table.userId], {
         platform: table.platform,
@@ -40,10 +36,15 @@ export async function findPeople(db: Database, query: string): Promise<Person[]>
         displayName: table.displayName,
       })
       .from(table)
-      .where(or(ilike(table.displayName, like), ilike(table.username, like)))
+      .where(
+        and(
+          table === seenViewers ? pickableViewer : undefined,
+          or(ilike(table.displayName, like), ilike(table.username, like)),
+        ),
+      )
       .orderBy(table.platform, table.userId)
       .limit(MAX_MATCHES);
-    for (const row of rows) {
+    for (const row of await withoutBots(db, rows)) {
       const key = `${row.platform}:${row.userId}`;
       if (!found.has(key)) {
         found.set(key, { ...row, displayName: row.displayName ?? row.username });
@@ -59,7 +60,7 @@ export function listFriends(db: Database) {
 
 /** false when Croft has never seen that id. */
 export async function addFriend(db: Database, platform: string, userId: string): Promise<boolean> {
-  for (const table of [seenChatters, chatMessages]) {
+  for (const table of [seenViewers, chatMessages]) {
     const [row] = await db
       .select({ username: table.username, displayName: table.displayName })
       .from(table)
