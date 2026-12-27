@@ -131,7 +131,7 @@ async function buildPuzzle(
     const emote = pick(deps, emotes);
     return {
       state: {},
-      secret: { answer: emote.name, imageUrl: emote.url },
+      secret: { answer: emote.name, imageUrl: emote.url, trusted: emote.trusted === true },
       prompt: 'Name the emote on screen: !guess <name>',
     };
   }

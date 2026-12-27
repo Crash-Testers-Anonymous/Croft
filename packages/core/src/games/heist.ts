@@ -18,6 +18,7 @@ import {
   originOf,
   pushRound,
   type Round,
+  recordPlay,
   roll,
   say,
   screenName,
@@ -25,6 +26,7 @@ import {
   type Tx,
   updateRound,
   viewerFrom,
+  withinLimits,
 } from './common.js';
 
 export const MAX_CREW = 50;
@@ -103,9 +105,13 @@ export async function joinHeist(
         return { refused: 'you are already in the crew.' };
       }
       if (members.length >= MAX_CREW) return { refused: 'the crew is full.' };
+      if (!(await withinLimits(tx, 'heist', viewer, settings, now))) {
+        // As with an unaffordable stake: do not leave a heist this viewer just opened.
+        throw new Refused('you have to wait before the next heist.');
+      }
       if (!(await spendPoints(tx, viewer, amount, 'heist-stake'))) {
         // Thrown, so that a heist this viewer just opened is not left behind empty.
-        throw new CannotAfford();
+        throw new Refused(`you don't have ${amount} points.`);
       }
       await tx.insert(gamePlayers).values({
         roundId: round.id,
@@ -115,6 +121,7 @@ export async function joinHeist(
         screenName: name,
         stake: amount,
       });
+      await recordPlay(tx, 'heist', viewer, now);
       const list = [
         ...members.map((m) => ({ name: m.screenName, stake: m.stake })),
         { name, stake: amount },
@@ -125,8 +132,8 @@ export async function joinHeist(
       return { round: updated, opened };
     });
   } catch (err) {
-    if (!(err instanceof CannotAfford)) throw err;
-    result = { refused: `you don't have ${amount} points.` };
+    if (!(err instanceof Refused)) throw err;
+    result = { refused: err.message };
   }
 
   if (result.refused) await reply(result.refused);
@@ -141,7 +148,8 @@ export async function joinHeist(
   }
 }
 
-class CannotAfford extends Error {}
+/** Rolls the join back; the message is for the viewer. */
+class Refused extends Error {}
 
 export async function refundHeist(tx: Tx, roundId: number): Promise<void> {
   for (const m of await crew(tx, roundId)) await creditPoints(tx, m, m.stake, 'heist-refund');
