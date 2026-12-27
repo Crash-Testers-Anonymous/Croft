@@ -9,6 +9,14 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
   const { initErrorReporting } = await import('@streamtool/shared/errreport');
   initErrorReporting({ component: 'dashboard' });
+  // Next serves no request until register() returns. No DATABASE_URL (a build, a bare `next dev`):
+  // nothing to wait for.
+  if (!process.env.DATABASE_URL) return;
+  const [{ waitForSchema }, { db }] = await Promise.all([
+    import('@streamtool/db'),
+    import('./lib/db'),
+  ]);
+  await waitForSchema(db());
 }
 
 export const onRequestError: Instrumentation.onRequestError = async (err) => {

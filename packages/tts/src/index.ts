@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { closeDb, createDb } from '@streamtool/db';
+import { closeDb, createDb, waitForSchema } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
@@ -72,6 +72,7 @@ async function main() {
   await sweepOrphanedCacheFiles();
 
   const db = createDb();
+  await waitForSchema(db);
   const { publisher, subscriber } = createRedisClients();
   // Dedicated connection for the chat-TTS events consumer-group loop — XREADGROUP's BLOCK
   // occupies whichever connection it's issued on for up to that loop's own blockMs at a time, so

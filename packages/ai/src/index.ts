@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { closeDb, createDb } from '@streamtool/db';
+import { closeDb, createDb, waitForSchema } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
@@ -48,6 +48,7 @@ async function main() {
   await initPyroscope('ai');
   const flags = await createFlags(process.env, (msg) => log.warn(msg));
   const db = createDb();
+  await waitForSchema(db);
   const { publisher, subscriber } = createRedisClients();
   // Dedicated connection for the events consumer-group loop — XREADGROUP's BLOCK occupies
   // whichever connection it's issued on for up to that loop's own blockMs at a time, so it can't

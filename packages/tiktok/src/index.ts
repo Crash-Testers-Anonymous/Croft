@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { closeDb, createDb, pingDb } from '@streamtool/db';
+import { closeDb, createDb, pingDb, waitForSchema } from '@streamtool/db';
 import {
   createLogger,
   createReadinessHandler,
@@ -22,6 +22,7 @@ async function main() {
   await initOtel('tiktok');
   await initPyroscope('tiktok');
   const db = createDb();
+  await waitForSchema(db);
   const connector = new TikTokConnector();
 
   // Dedicated connection for GET /ready's Redis ping, kept separate from the connector's own

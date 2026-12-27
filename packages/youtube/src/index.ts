@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { closeDb, createDb, pingDb } from '@streamtool/db';
+import { closeDb, createDb, pingDb, waitForSchema } from '@streamtool/db';
 import {
   createLogger,
   createReadinessHandler,
@@ -25,6 +25,7 @@ async function main() {
   if (!REDIS_URL) throw new Error('REDIS_URL is not set.');
 
   const db = createDb();
+  await waitForSchema(db);
   const connector = new YoutubeConnector();
   // Dedicated connection for GET /ready's Redis ping — the connector's own publisher/subscriber
   // only exist once a streamer account is connected (see connector.ts), but Redis is a required

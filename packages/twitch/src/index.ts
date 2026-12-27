@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { closeDb, createDb } from '@streamtool/db';
+import { closeDb, createDb, waitForSchema } from '@streamtool/db';
 import {
   createLogger,
   flushErrorSink,
@@ -21,6 +21,7 @@ async function main() {
   await initOtel('twitch');
   await initPyroscope('twitch');
   const db = createDb();
+  await waitForSchema(db);
   const connector = new TwitchConnector();
 
   // Mutated in place by onAuthChange below as the connector's own periodic Postgres poll picks

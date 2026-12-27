@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { closeDb, createDb, type Database } from '@streamtool/db';
+import { closeDb, createDb, type Database, waitForSchema } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
@@ -123,6 +123,7 @@ async function main() {
   await initOtel('overlays');
   await initPyroscope('overlays');
   const db = createDb();
+  await waitForSchema(db);
   usePokeCache(db);
   const { eventsConsumerRedis, commandsSubscriber, healthRedis } = createRedisClients();
 
