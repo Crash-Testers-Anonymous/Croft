@@ -137,8 +137,10 @@ export function createHttpApp(): Express {
   // build their own website and fetch this to show their command list. Descriptions are plain
   // text only (no markdown/rich-text editor exists for them — see packages/db/src/schema.ts),
   // so there's nothing to escape/sanitize here beyond what core already stores.
+  // /chat-commands is the same list for an address shared with the dashboard, whose Commands page
+  // is /commands. core leaves out what a viewer cannot use (publicCommands in core's commands.ts).
   app.get(
-    '/commands',
+    ['/commands', '/chat-commands'],
     asyncHandler(async (_req, res) => {
       res.json(await coreApi.getCommands());
     }),

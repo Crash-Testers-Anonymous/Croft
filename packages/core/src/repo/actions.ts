@@ -75,8 +75,8 @@ export interface LoadedActionWithTrigger {
  * All event-triggered actions with their trigger — enabled AND disabled, unlike
  * loadEnabledEventActions (which intentionally excludes disabled actions since it feeds the hot
  * event-matching path). Used by commands.ts's listCommands: a disabled command should still show
- * up on the Commands page/public listing, just marked disabled, rather than vanishing. Not
- * cached — read only from the Dashboard's Commands page and public-api's short-TTL-cached
+ * up on the Commands page, just marked disabled, rather than vanishing (publicCommands leaves it
+ * out). Not cached — read only from the Dashboard's Commands page and public-api's short-TTL-cached
  * /commands proxy, nowhere near the per-event hot path loadEnabledEventActions guards.
  */
 export async function loadAllEventActionsWithTriggers(
