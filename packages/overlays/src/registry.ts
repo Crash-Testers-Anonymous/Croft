@@ -1,4 +1,5 @@
 import type { EventType } from '@streamtool/shared';
+import type { SettingField } from './settings-schema.js';
 
 export interface OverlayDef {
   name: string;
@@ -155,3 +156,26 @@ const NAME_RE = /^[a-zA-Z0-9_-]+$/;
 export function isSafeOverlayName(name: string): boolean {
   return NAME_RE.test(name);
 }
+
+/**
+ * Settings per overlay: declare them here and the dashboard's Overlays page draws the form. See
+ * docs/OVERLAYS.md.
+ */
+export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
+  // The example overlay. Every default matches how it looked before it had settings.
+  custom: [
+    { key: 'title', type: 'text', label: 'Banner title', default: '', maxLength: 80 },
+    { key: 'seconds', type: 'number', label: 'Banner seconds', default: 4, min: 1, max: 60 },
+    { key: 'colour', type: 'colour', label: 'Banner text colour', default: '#ffffff' },
+    {
+      key: 'position',
+      type: 'choice',
+      label: 'Banner position',
+      default: 'top',
+      options: ['top', 'bottom'],
+    },
+    { key: 'debug', type: 'switch', label: 'Show the event log', default: true },
+    { key: 'ignore', type: 'list', label: 'Names to ignore', default: [] },
+    { key: 'sound', type: 'file', label: 'Banner sound', default: '', accept: 'sound' },
+  ],
+};

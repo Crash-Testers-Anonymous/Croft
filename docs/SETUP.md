@@ -155,14 +155,24 @@ limits.
    separate bot account, so chat messages/mod actions don't come from your
    main login. One app authorizes both roles.
 
+**After an upgrade that adds permissions**, the Platforms page shows "Reconnect
+Twitch to turn on: ...". Chat and alerts keep working until you do; only the
+listed features stay off. Reconnect the streamer account, and the bot account
+too if you use one (chat settings, announcements and shield mode run as the bot,
+which must be a moderator of your channel).
+
 The connector requests these scopes automatically (no need to configure
 them in the Twitch console): `chat:read`, `chat:edit`,
 `channel:manage:broadcast`, `channel:manage:predictions`,
 `channel:manage:polls`, `channel:manage:redemptions`,
 `channel:read:redemptions`, `clips:edit`, `moderator:manage:banned_users`,
 `moderator:manage:chat_messages`, `moderator:manage:shoutouts`,
-`user:read:email`. That's what enables EventSub, chat, moderation actions,
-predictions/polls, and channel point redemptions.
+`user:read:email`, `channel:read:ads`, `channel:manage:raids`,
+`channel:manage:vips`, `moderator:manage:shield_mode`,
+`moderator:manage:chat_settings`, `moderator:manage:announcements`,
+`user:read:follows`, `bits:read`, `channel:read:subscriptions`,
+`channel:read:goals`, `channel:read:hype_train`. That's what enables EventSub,
+chat, moderation actions, predictions/polls, and channel point redemptions.
 
 ## 5. Connect YouTube
 

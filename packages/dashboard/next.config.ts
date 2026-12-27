@@ -20,7 +20,12 @@ const nextConfig: NextConfig = {
   // to each worker child (next/dist/lib/worker.js cleanupWorkers); in the ARC job container that
   // kill fails with EACCES and fails the build after it has compiled and generated every page.
   // Threads have no child to signal.
-  experimental: { workerThreads: true },
+  experimental: {
+    workerThreads: true,
+    // Overlay asset uploads (videos up to 50MB) go through a server action; the default is 1MB.
+    serverActions: { bodySizeLimit: '52mb' },
+    proxyClientMaxBodySize: '52mb',
+  },
 };
 
 export default nextConfig;

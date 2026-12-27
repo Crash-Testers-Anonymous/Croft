@@ -44,6 +44,7 @@ import {
   isBuiltinOverlayName,
   isSafeOverlayName,
 } from './registry.js';
+import { registerSettingsRoutes } from './settings-routes.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
@@ -673,6 +674,8 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
       if (err) res.status(404).send('clip not found');
     });
   });
+
+  registerSettingsRoutes(app, db, requireToken);
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled
   // rejection from any route above would terminate the process (see packages/twitch/src/http.ts).

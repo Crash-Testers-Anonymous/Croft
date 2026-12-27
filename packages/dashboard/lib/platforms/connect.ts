@@ -188,5 +188,9 @@ export async function completeConnectCallback(
     refreshToken: (tokens.refresh_token as string | undefined) ?? null,
     externalUserId,
     username,
+    // Twitch returns the granted scopes as an array; the twitch service re-checks them.
+    ...(platform === 'twitch' && Array.isArray(tokens.scope)
+      ? { grantedScopes: tokens.scope as string[] }
+      : {}),
   };
 }

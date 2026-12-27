@@ -1,4 +1,5 @@
 import { schema } from '@streamtool/db';
+import { missingTwitchFeatures } from '@streamtool/shared';
 import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
 import { db } from '@/lib/db';
@@ -41,6 +42,17 @@ export default async function PlatformsPage({
   const tiktokLive = tiktok?.username ? await fetchTikTokLiveStatus() : null;
 
   const origin = await resolveOriginFromRequestHeaders();
+  const hasBot = Boolean(twitchBot?.connectedAt && twitchBot.enabled);
+  const reconnect = [
+    { label: 'Reconnect Twitch', account: twitchStreamer, role: 'streamer' as const },
+    { label: 'Reconnect the Twitch bot account', account: twitchBot, role: 'bot' as const },
+  ]
+    .filter((r) => r.account?.connectedAt && r.account.enabled)
+    .map((r) => ({
+      ...r,
+      features: missingTwitchFeatures(r.account?.grantedScopes, r.role, hasBot),
+    }))
+    .filter((r) => r.features.length > 0);
 
   return (
     <>
@@ -93,6 +105,17 @@ export default async function PlatformsPage({
           <div className="section-head">
             <h2>Twitch</h2>
           </div>
+          {reconnect.map((r) => (
+            <div key={r.role} className="callout" style={{ marginBottom: 14 }}>
+              <div>
+                <b>
+                  {r.label} to turn on: {r.features.join(', ')}.
+                </b>{' '}
+                Chat and alerts keep working as they are.{' '}
+                <a href={`/api/platforms/twitch/connect/start?role=${r.role}`}>Reconnect</a>
+              </div>
+            </div>
+          ))}
           <div className="grid" style={{ marginBottom: 16 }}>
             <AccountCard
               title="Streamer"

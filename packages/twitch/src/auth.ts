@@ -26,6 +26,8 @@ interface AccountRow {
   refreshToken: string;
   externalUserId: string;
   username: string | null;
+  grantedScopes: string[] | null;
+  connectedAt: Date | null;
 }
 
 async function loadRow(db: Database, role: AccountRole): Promise<AccountRow | null> {
@@ -61,6 +63,8 @@ async function loadRow(db: Database, role: AccountRole): Promise<AccountRow | nu
     refreshToken: decryptSecret(row.refreshToken),
     externalUserId: row.externalUserId,
     username: row.username,
+    grantedScopes: row.grantedScopes,
+    connectedAt: row.connectedAt,
   };
 }
 
@@ -73,15 +77,15 @@ async function loadRow(db: Database, role: AccountRole): Promise<AccountRow | nu
  * scope must NOT be left empty: RefreshingAuthProvider.getAccessTokenForIntent
  * checks this array locally (compareScopes in @twurple/auth) before ever
  * calling Twitch, and throws "does not have any of the requested scopes" for
- * an empty array regardless of what the real token actually has. connect.ts
- * always requests exactly TWITCH_SCOPES on connect, so that's what any
- * stored token genuinely has — this just tells twurple that up front.
+ * an empty array regardless of what the real token actually has. We claim what
+ * Twitch last reported as granted (see scopes.ts); before that is known we
+ * claim TWITCH_SCOPES, and the first refresh replaces it with the real list.
  */
 function toAccessToken(row: AccountRow): AccessToken {
   return {
     accessToken: row.accessToken,
     refreshToken: row.refreshToken,
-    scope: TWITCH_SCOPES,
+    scope: row.grantedScopes ?? TWITCH_SCOPES,
     expiresIn: 0,
     obtainmentTimestamp: 0,
   };
@@ -110,6 +114,8 @@ export interface TwitchAuth {
   streamerUsername: string | null;
   /** null when no separate bot account is configured — callers should fall back to streamerUserId. */
   botUserId: string | null;
+  /** Changes whenever either account is (re)connected, so the connector picks up the new token. */
+  sessionKey: string;
 }
 
 /**
@@ -154,5 +160,11 @@ export async function buildAuth(db: Database): Promise<TwitchAuth | null> {
     streamerUserId: streamerRow.externalUserId,
     streamerUsername: streamerRow.username,
     botUserId,
+    sessionKey: [
+      streamerRow.externalUserId,
+      streamerRow.connectedAt?.getTime(),
+      botUserId,
+      botRow?.connectedAt?.getTime(),
+    ].join(':'),
   };
 }

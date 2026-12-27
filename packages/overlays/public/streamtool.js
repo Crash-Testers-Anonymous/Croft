@@ -9,6 +9,8 @@
  *   streamtool.send({ type: 'my.custom.message', data: {} })
  *   streamtool.ready(() => { ... })
  *   streamtool.config // set once the WS handshake completes
+ *   streamtool.settings((s) => { ... }) // dashboard settings, now and on every change;
+ *                                       // a URL parameter of the same name wins
  */
 ((global) => {
   var RECONNECT_DELAY_MS = 2000;
@@ -17,6 +19,8 @@
     this._handlers = Object.create(null); // type -> Array<fn>
     this._wildcardHandlers = [];
     this._readyCallbacks = [];
+    this._settingsCallbacks = [];
+    this._settings = null;
     this._isReady = false;
     this._ws = null;
     this.config = {};
@@ -58,6 +62,13 @@
       if (message.kind === 'config') {
         this.config = message.config || {};
         this._markReady();
+        return;
+      }
+      if (message.kind === 'settings') {
+        this._settings = this._applyParams(message.settings || {}, message.types || {});
+        for (let i = 0; i < this._settingsCallbacks.length; i++) {
+          this._safeInvoke(this._settingsCallbacks[i], this._settings);
+        }
         return;
       }
       if (message.kind === 'event') {
@@ -114,6 +125,35 @@
     if (!list) return this;
     var idx = list.indexOf(handler);
     if (idx !== -1) list.splice(idx, 1);
+    return this;
+  };
+
+  StreamTool.prototype._applyParams = (settings, types) => {
+    var params = new URLSearchParams(global.location.search);
+    Object.keys(types).forEach((key) => {
+      var raw = params.get(key);
+      if (key === 'token' || raw === null) return;
+      if (types[key] === 'number') {
+        if (raw.trim() !== '' && Number.isFinite(Number(raw))) settings[key] = Number(raw);
+      } else if (types[key] === 'switch') {
+        settings[key] = raw === '1' || raw === 'true' || raw === 'on';
+      } else if (types[key] === 'list') {
+        settings[key] = raw.split(',').filter(Boolean);
+      } else if (types[key] === 'colour') {
+        // '#' starts the fragment in a URL, so ?colour=ff1493 is the usual form
+        if (/^#?[0-9a-fA-F]{6}$/.test(raw)) settings[key] = `#${raw.replace('#', '')}`;
+      } else if (types[key] !== 'file') {
+        settings[key] = raw;
+      }
+    });
+    return settings;
+  };
+
+  /** Calls back with the current settings once they arrive, and again after each change. */
+  StreamTool.prototype.settings = function (callback) {
+    if (typeof callback !== 'function') return this;
+    this._settingsCallbacks.push(callback);
+    if (this._settings) this._safeInvoke(callback, this._settings);
     return this;
   };
 

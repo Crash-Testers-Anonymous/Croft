@@ -23,6 +23,7 @@ import { TwitchChatClient } from './chat.js';
 import { type CommandDeps, subscribeToCommands } from './commands.js';
 import { EventSubClient } from './eventsub.js';
 import { StreamReconciler } from './reconcile.js';
+import { syncGrantedScopes } from './scopes.js';
 
 const log = createLogger('twitch');
 
@@ -50,8 +51,8 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
   private chat: TwitchChatClient | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private connected = false;
-  /** `${streamerUserId}:${botUserId ?? ''}` for the currently-connected session — used to tell
-   * "nothing changed, skip the reconnect" apart from "a different account is now configured." */
+  /** TwitchAuth.sessionKey of the connected session — tells "nothing changed, skip the
+   * reconnect" apart from "an account was changed or reconnected." */
   private currentAccountKey: string | null = null;
 
   async connect(config: TwitchConnectorConfig): Promise<void> {
@@ -86,7 +87,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
       return;
     }
 
-    const key = `${auth.streamerUserId}:${auth.botUserId ?? ''}`;
+    const key = auth.sessionKey;
     if (this.connected && key === this.currentAccountKey) return; // unchanged — most polls land here
 
     setConnectorState('twitch', 'connecting');
@@ -119,7 +120,14 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
     this.publisher = new Redis(redisUrl);
     this.subscriber = new Redis(redisUrl);
 
-    this.eventSub = new EventSubClient(apiClient, this.publisher, auth.streamerUserId, moderatorId);
+    const hasScope = await syncGrantedScopes(this.db!, auth);
+    this.eventSub = new EventSubClient(
+      apiClient,
+      this.publisher,
+      auth.streamerUserId,
+      moderatorId,
+      hasScope,
+    );
     this.eventSub.connect();
 
     this.reconciler = new StreamReconciler(
