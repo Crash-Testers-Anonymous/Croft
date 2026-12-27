@@ -95,6 +95,7 @@ export const QUIET_STEPS: ReadonlySet<string> = new Set([
   'avatar.seen',
   'lurk.return',
   'walkon.play',
+  'translate.auto',
 ]);
 
 export function isQuietAction(steps: StepLike[]): boolean {

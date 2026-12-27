@@ -1,11 +1,11 @@
 /**
  * Shared by core, overlays and the dashboard for the viewer features: daily check-in, lurk, ranks,
- * viewer of the month and walk-ons. Settings live in viewer_feature_settings (not secret: overlay
+ * viewer of the month and walk-ons. Settings live in feature_settings, row 'viewers' (not secret: overlay
  * pages show parts of them).
  */
 import { eq, sql } from 'drizzle-orm';
 import type { Database } from './client.js';
-import { automodRules, viewerFeatureSettings } from './schema.js';
+import { automodRules, featureSettings } from './schema.js';
 
 /** The month and every "which day is it" decision for viewers is made in this zone. */
 export const VIEWER_TIME_ZONE = 'America/Los_Angeles';
@@ -112,11 +112,10 @@ export function checkViewerSettings(input: ViewerSettings): ViewerSettings {
   return out;
 }
 
+const FEATURE = 'viewers';
+
 export async function getViewerSettings(db: Database): Promise<ViewerSettings> {
-  const [row] = await db
-    .select()
-    .from(viewerFeatureSettings)
-    .where(eq(viewerFeatureSettings.id, 1));
+  const [row] = await db.select().from(featureSettings).where(eq(featureSettings.feature, FEATURE));
   return { ...DEFAULT_VIEWER_SETTINGS, ...(row?.settings as Partial<ViewerSettings> | undefined) };
 }
 
@@ -126,10 +125,10 @@ export async function saveViewerSettings(
 ): Promise<ViewerSettings> {
   const settings = checkViewerSettings({ ...(await getViewerSettings(db)), ...patch });
   await db
-    .insert(viewerFeatureSettings)
-    .values({ id: 1, settings: { ...settings } })
+    .insert(featureSettings)
+    .values({ feature: FEATURE, settings: { ...settings } })
     .onConflictDoUpdate({
-      target: viewerFeatureSettings.id,
+      target: featureSettings.feature,
       set: { settings: { ...settings }, updatedAt: new Date() },
     });
   return settings;
@@ -242,7 +241,7 @@ export async function getMonthLeaders(
       FROM watched
       FULL OUTER JOIN earned USING (platform, user_id)
       LEFT JOIN loyalty_points lp USING (platform, user_id)
-      LEFT JOIN viewer_names vn USING (platform, user_id)
+      LEFT JOIN seen_viewers vn USING (platform, user_id)
     ) totals
     WHERE ${order} > 0 AND display_name IS NOT NULL
     ORDER BY ${order} DESC, display_name

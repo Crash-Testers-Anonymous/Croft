@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { isAlertsEnabled } from './alerts-gate.js';
 import { OVERLAYS_TOKEN } from './config.js';
 import { getUserOverlay } from './discovery.js';
+import { toOverlayJson } from './public-ids.js';
 import { BUILTIN_EVENT_TYPES, isBuiltinOverlayName, isSafeOverlayName } from './registry.js';
 import { toScreenEvent } from './screen-filter.js';
 import type { LiveSettings } from './settings.js';
@@ -106,7 +107,7 @@ export function createOverlayWsServer(
       (user && isBuiltinOverlayName(overlay) ? undefined : loadSettings?.(overlay))
         ?.then((live) => {
           if (live && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ kind: 'settings', ...live }));
+            ws.send(toOverlayJson({ kind: 'settings', ...live }));
           }
         })
         .catch((err) => log.error('failed to load overlay settings', { overlay, error: err }));
@@ -131,7 +132,7 @@ export function createOverlayWsServer(
 function sendToOverlay(overlay: string, payload: unknown): number {
   const sockets = clientsByOverlay.get(overlay);
   if (!sockets) return 0;
-  const message = JSON.stringify(payload);
+  const message = toOverlayJson(payload);
   let sent = 0;
   for (const socket of sockets) {
     if (socket.readyState === WebSocket.OPEN) {
@@ -173,7 +174,7 @@ export function broadcastStreamEvent(event: StreamEvent): void {
       }
     }
     if (out && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ kind: 'event', event: out }));
+      socket.send(toOverlayJson({ kind: 'event', event: out }));
     }
   }
 }

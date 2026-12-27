@@ -955,10 +955,10 @@ source; add the ones you use in OBS with the URL shown on that page.
   games, the best of the day and the leader lists. Hide someone by the name you
   see; a YouTube viewer can only be hidden once they have chatted while a game
   or the chat log was on. While at least one game is on, bans and timeouts from
-  Twitch and YouTube are added automatically, a timeout for as long as it lasts
+  Twitch, YouTube and Kick are added automatically, a timeout for as long as it lasts
   (10 minutes if the platform gives no time). A Twitch unban lifts them;
-  YouTube reports no unban, so remove those on the page. Croft gets no bans
-  from TikTok or Kick. Auto-moderation word rules also apply to names.
+  YouTube and Kick report no unban, so remove those on the page. Croft gets no
+  bans from TikTok. Auto-moderation word rules also apply to names.
 - **TikTok** cannot send chat messages, so TikTok viewers only see results on
   screen.
 - **Old rows.** Drop throws and Pokemon appearances are deleted after a week;
@@ -1082,7 +1082,7 @@ names and messages of the built-in alerts through auto-mod** in the alert-box
 settings. Patreon alerts show the first name only.
 
 **Emote effects** (`/overlays/emote-fx`): an emote combo counter and
-`!kappagen` (30s cooldown, editable on the Commands page). Any action can start
+`!kappagen` (arrives switched off, 30s cooldown, editable on the Commands page). Any action can start
 an effect with the step `fx.start`, params `{ "effect": "confetti" }`
 (`confetti`, `fireworks`, `hearts` or `kappagen`). Twitch and Kick send their
 emotes; YouTube and TikTok do not send their own emote images, so only emoji and
@@ -1155,8 +1155,8 @@ hours at most, to make this work. Automod rules apply to what can be shown, judg
 level; a question automod refuses is marked on the list.
 
 **Moderation.** A deleted message, a timeout, a ban or `/clear` takes the message off the highlight
-overlay and both chat boxes at once, on Twitch and YouTube. TikTok and Kick report no moderation
-events: hide or remove those by hand. Removals are remembered for a day, so a later reply cannot
+overlay and both chat boxes at once, on Twitch and YouTube. Kick reports bans and timeouts, but not
+a single deleted message; TikTok reports nothing. Hide or remove those by hand. Removals are remembered for a day, so a later reply cannot
 bring a message back. `/clear` leaves waiting questions on the list. Twitch moderation is read from chat itself, so no extra
 permission is needed.
 
@@ -1278,8 +1278,9 @@ can change cooldowns and permissions).
 - **Streaks** count the streams on the viewer's own platform: a Twitch-only stream does not break a
   YouTube viewer's streak.
 - **Walk-ons** are set by picking someone Croft has already seen chat.
-- **Chat replies** do not reach TikTok. **Kick** does not report when a stream starts, so Kick
-  viewers can check in, walk on or earn watch time only while you are also live on another platform.
+- **Chat replies** do not reach TikTok. **Kick** reports going live through its webhooks (see
+  go-live posts); without them Kick viewers can check in, walk on or earn watch time only while you
+  are also live on another platform.
 - **Walk-on files** are uploaded on the Overlays page (png, jpg, gif, webp, mp3, wav, ogg).
 - **Hidden viewers** (bots, blocked people) and anything tripping an auto-moderation word rule are
   never shown on screen.

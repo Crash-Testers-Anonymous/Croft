@@ -177,8 +177,8 @@ export default async function AlertsPage() {
           </div>
           <p className="hint">
             Add <code className="mono">{overlayPublicUrl('/overlays/emote-fx')}</code> to OBS.{' '}
-            <code>!kappagen</code> is on the Commands page (30s cooldown). To start an effect from
-            any event or reward, add the step{' '}
+            <code>!kappagen</code> is on the Commands page, switched off (30s cooldown). To start an
+            effect from any event or reward, add the step{' '}
             <code className="mono">
               {'{ "stepType": "fx.start", "params": { "effect": "fireworks" } }'}
             </code>{' '}

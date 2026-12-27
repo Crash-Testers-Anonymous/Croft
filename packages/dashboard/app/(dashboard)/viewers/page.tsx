@@ -136,12 +136,12 @@ export default async function ViewersPage({
         <div className="callout">
           <div>
             <b>What each platform can do.</b> Check-in by channel points is Twitch only. TikTok does
-            not let Croft send chat replies (the overlays still work). Kick does not say when a
-            stream starts, so Kick viewers can only check in, walk on or earn watch time while you
-            are also live on Twitch, YouTube or TikTok. Watched hours come from Twitch&rsquo;s list
-            of who is in chat and TikTok&rsquo;s joins; YouTube and Kick have no such list, so a
-            viewer there counts for 10 minutes after each chat message. Bots and your own accounts
-            are left out.
+            not let Croft send chat replies (the overlays still work). Kick tells Croft that you are
+            live through its webhooks; without them Kick viewers can only check in, walk on or earn
+            watch time while you are also live on Twitch, YouTube or TikTok. Watched hours come from
+            Twitch&rsquo;s list of who is in chat and TikTok&rsquo;s joins; YouTube and Kick have no
+            such list, so a viewer there counts for 10 minutes after each chat message. Bots and
+            your own accounts are left out.
           </div>
         </div>
         {data?.noChatters ? (

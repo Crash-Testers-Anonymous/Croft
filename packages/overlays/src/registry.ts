@@ -96,7 +96,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'screen-toys': [], // driven by the toy.play step and the OBS integration's overlay.trigger pushes
   'pixel-canvas': [], // driven by the pixel.paint step's overlay.trigger pushes
   // Captions arrive as overlay.trigger pushes; these remove a moderated viewer's translation.
-  captions: ['ban', 'timeout', 'message.delete'],
+  captions: ['ban', 'timeout', 'message.delete', 'chat.clear'],
   'now-playing': [], // pushed by now-playing.ts
 };
 

@@ -153,7 +153,7 @@ export function registerViewerSteps(deps: BuiltinStepDeps): void {
       if (!event.source.userId || (await isOwnPost(db, event))) return { ok: true };
       // "!lurk" again is not coming back.
       const command = String((event.data as { command?: unknown }).command ?? '').toLowerCase();
-      if (event.type === 'chat.command' && command.includes('lurk')) return { ok: true };
+      if (event.type === 'chat.command' && command === 'lurk') return { ok: true };
       const away = await endLurk(
         db,
         event.platform,

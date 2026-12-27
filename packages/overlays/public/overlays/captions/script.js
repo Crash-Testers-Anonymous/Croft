@@ -81,7 +81,10 @@
   streamtool.on('ban', removeUser);
   streamtool.on('timeout', removeUser);
   streamtool.on('message.delete', (event) => {
-    var id = event.data?.messageId;
+    var id = event.data?.messageId || event.data?.deletedMessageId; // Twitch, YouTube
     if (id) remove((d) => d.messageId === String(id));
+  });
+  streamtool.on('chat.clear', (event) => {
+    remove((d) => d.userId.startsWith(`${event.platform}:`));
   });
 })();
