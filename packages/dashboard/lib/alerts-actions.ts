@@ -34,3 +34,11 @@ export async function testFireAlert(eventType: string, variantId: number | null,
     amount,
   });
 }
+
+export async function testEffect(effect: string) {
+  await requireRole('editor');
+  return overlaysApi.post<{ delivered: number }>('/overlays/emote-fx/test', {
+    type: 'fx.start',
+    data: { effect },
+  });
+}

@@ -1,6 +1,11 @@
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
-import { deleteAlertVariant, saveAlertVariant, testFireAlert } from '@/lib/alerts-actions';
+import {
+  deleteAlertVariant,
+  saveAlertVariant,
+  testEffect,
+  testFireAlert,
+} from '@/lib/alerts-actions';
 import { getCurrentUserRole } from '@/lib/authz';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
 import { Control, type Field, type OverlayAsset } from '../overlays/OverlaySettings';
@@ -140,6 +145,35 @@ export default async function AlertsPage() {
             </div>
           </div>
         ) : null}
+
+        <div className="section">
+          <div className="section-head">
+            <h2>Emote effects</h2>
+            <span className="meta">
+              emotes and combos from Twitch and Kick chat; emoji and 7TV/BTTV/FFZ words from every
+              platform. YouTube and TikTok do not send their own emote images.
+            </span>
+          </div>
+          <p className="hint">
+            Add <code className="mono">{overlayPublicUrl('/overlays/emote-fx')}</code> to OBS.{' '}
+            <code>!kappagen</code> is on the Commands page (30s cooldown). To start an effect from
+            any event or reward, add the step{' '}
+            <code className="mono">
+              {'{ "stepType": "fx.start", "params": { "effect": "fireworks" } }'}
+            </code>{' '}
+            to its action (confetti, fireworks, hearts or kappagen). Combo and size settings are on
+            the Overlays page.
+          </p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {['kappagen', 'confetti', 'fireworks', 'hearts'].map((effect) => (
+              <TestButton
+                key={effect}
+                label={`Test ${effect}`}
+                action={testEffect.bind(null, effect)}
+              />
+            ))}
+          </div>
+        </div>
 
         {data.types.map((type) => {
           const variants = data.variants.filter((v) => v.eventType === type.type);

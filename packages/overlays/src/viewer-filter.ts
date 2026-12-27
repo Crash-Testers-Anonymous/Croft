@@ -75,6 +75,17 @@ export function filterEvent(event: StreamEvent): StreamEvent | null {
   };
 }
 
+/** fx.start from core carries the chat line that asked for it; null = do not show at all. */
+export function filterFxData(data: Record<string, unknown>): Record<string, unknown> | null {
+  if (typeof data.userId === 'string' && blocked.has(data.userId)) return null;
+  if (typeof data.text !== 'string') return data;
+  const level = (data.userLevel as UserLevel | undefined) ?? 'everyone';
+  if (textAllowed(data.text, level, data.emoteOffsets)) {
+    return { ...data, text: data.text.slice(0, MAX_TEXT) };
+  }
+  return null;
+}
+
 const blockedRow = and(
   eq(variables.scope, 'global'),
   eq(variables.key, BLOCKED_KEY),
