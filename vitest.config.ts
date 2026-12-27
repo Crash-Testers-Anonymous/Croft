@@ -9,6 +9,7 @@ export default defineConfig({
       'packages/dashboard/app/**/*.test.ts',
     ],
     environment: 'node',
+    globalSetup: './vitest.global-setup.ts',
     // Worker threads, not child processes: in the ARC job container, killing a forked vitest
     // worker (tinypool ProcessWorker.terminate) fails with EACCES and fails the run after the
     // tests have passed. Threads have no child process to signal.

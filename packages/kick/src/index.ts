@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { closeDb, createDb } from '@streamtool/db';
+import { closeDb, createDb, waitForSchema } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
@@ -18,6 +18,7 @@ async function main() {
   await initOtel('kick');
   await initPyroscope('kick');
   const db = createDb();
+  await waitForSchema(db);
   const connector = new KickConnector();
 
   if (!REDIS_URL) {

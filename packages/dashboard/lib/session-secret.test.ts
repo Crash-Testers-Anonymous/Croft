@@ -7,7 +7,7 @@
  */
 import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const NONCE_PATH = join(tmpdir(), 'streamtool-dashboard-session-nonce');
@@ -17,6 +17,11 @@ function cleanupNonceFile() {
 }
 
 describe('resolveSessionPassword', () => {
+  // This file deletes NONCE_PATH, so it must never be the one a running dashboard uses.
+  it('runs in a temp folder of its own, not the shared one', () => {
+    expect(basename(tmpdir())).toMatch(/^streamtool-test-/);
+  });
+
   beforeEach(() => {
     vi.resetModules();
     cleanupNonceFile();
