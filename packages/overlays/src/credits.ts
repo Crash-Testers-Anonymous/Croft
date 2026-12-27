@@ -127,6 +127,12 @@ async function findMostRecentSession(
   return row ?? null;
 }
 
+/** PayPal donors recorded before names were cut to the first one still have their full legal
+ * name in the database; this tokenless route never shows it. */
+export function publicName(platform: string, username: string): string {
+  return platform === 'paypal' ? (username.trim().split(/\s+/)[0] ?? username) : username;
+}
+
 export async function getCreditsSnapshot(db: Database): Promise<CreditsSnapshot> {
   const config = await getCreditsConfig(db);
 
@@ -183,7 +189,7 @@ export async function getCreditsSnapshot(db: Database): Promise<CreditsSnapshot>
     recentSupporters = supporterRows.map((r) => ({
       type: r.type,
       platform: r.platform,
-      username: r.username ?? 'anonymous',
+      username: publicName(r.platform, r.username ?? 'anonymous'),
       data: r.data ?? {},
       createdAt: r.createdAt.toISOString(),
     }));
@@ -191,7 +197,7 @@ export async function getCreditsSnapshot(db: Database): Promise<CreditsSnapshot>
 
   return {
     config,
-    topPoints: topPointsRows,
+    topPoints: topPointsRows.map((r) => ({ ...r, username: publicName(r.platform, r.username) })),
     session: session
       ? { platform: session.platform, startedAt: session.startedAt.toISOString() }
       : null,

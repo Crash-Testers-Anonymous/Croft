@@ -49,7 +49,9 @@
   }
 
   function load() {
-    fetch('/overlays/supporters')
+    if (!settings) return;
+    var kinds = Object.keys(FILTERS).filter((kind) => settings[FILTERS[kind]] !== false);
+    fetch(`/overlays/supporters?kinds=${kinds.join(',')}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((next) => {
         if (!next) return;

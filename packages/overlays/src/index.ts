@@ -24,9 +24,10 @@ import {
 import { BUILTIN_OVERLAY_NAMES } from './registry.js';
 import { startScreenFilterPolling } from './screen-filter.js';
 import { liveSettings, settingsSchema } from './settings.js';
+import { supportKey } from './support.js';
 import { startSupportTracker } from './support-tracker.js';
 import {
-  addUnits,
+  addUnitsOnce,
   currentPeriodKey,
   extractUnits,
   FINANCIAL_EVENT_TYPES,
@@ -121,7 +122,8 @@ async function main() {
       const units = extractUnits(event, config.conversionRates);
       if (units === null || units === 0) return;
       const periodKey = currentPeriodKey(config.resetPeriod, config.timezone);
-      const total = await addUnits(db, periodKey, units);
+      const total = await addUnitsOnce(db, supportKey(event), periodKey, units);
+      if (total === null) return;
       pushToOverlay('tip-cup', 'tip-cup.update', {
         total,
         goal: config.goalUnits,

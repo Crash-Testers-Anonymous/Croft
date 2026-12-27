@@ -30,6 +30,8 @@ export interface SubathonClock {
   remainingMs: number;
   grantedMs: number;
   startedAt: Date | null;
+  /** Earned time short of a whole second. */
+  carryMs: number;
 }
 
 export const IDLE_CLOCK: SubathonClock = {
@@ -38,6 +40,7 @@ export const IDLE_CLOCK: SubathonClock = {
   remainingMs: 0,
   grantedMs: 0,
   startedAt: null,
+  carryMs: 0,
 };
 
 export type SubathonCommand =
@@ -58,6 +61,9 @@ export function remainingMs(clock: SubathonClock, now: number): number {
   return Math.max(0, clock.endsAt.getTime() - now);
 }
 
+/** Settings may be fractions; the database keeps whole milliseconds. */
+const maxMs = (rules: SubathonRules) => Math.round(rules.maxHours * 3_600_000);
+
 /** Adds (or with a negative `ms` removes) time, as of `at`: the moment the support happened, which
  * may be earlier than now when a service was down. */
 function addTime(
@@ -71,7 +77,8 @@ function addTime(
   if (clock.status === 'running' && remainingMs(clock, at) === 0) {
     return refuse('The subathon has ended.');
   }
-  const room = Math.max(0, rules.maxHours * 3_600_000 - clock.grantedMs);
+  const room = Math.max(0, maxMs(rules) - clock.grantedMs);
+  ms = Math.round(ms);
   const addedMs = ms >= 0 ? Math.min(ms, room) : Math.max(ms, -remainingMs(clock, at));
   if (addedMs === 0) return refuse('The subathon is at its maximum length.');
   const next = { ...clock, grantedMs: clock.grantedMs + addedMs };
@@ -91,7 +98,7 @@ export function applySubathon(
   switch (cmd.command) {
     case 'start': {
       if (clock.status !== 'idle' && !ended) return refuse('A subathon is already running.');
-      const ms = Math.min(cmd.ms ?? rules.initialMinutes * 60_000, rules.maxHours * 3_600_000);
+      const ms = Math.min(Math.round(cmd.ms ?? rules.initialMinutes * 60_000), maxMs(rules));
       if (!(ms > 0)) return refuse('The starting time must be more than zero.');
       return {
         clock: {
@@ -100,6 +107,7 @@ export function applySubathon(
           remainingMs: 0,
           grantedMs: ms,
           startedAt: new Date(now),
+          carryMs: 0,
         },
         addedMs: 0,
       };
@@ -143,7 +151,12 @@ export function applySupport(
   if (seconds <= 0 || !clock.startedAt || occurredAt < clock.startedAt.getTime()) {
     return { clock, addedMs: 0 };
   }
-  return addTime(clock, seconds * 1000, rules, occurredAt);
+  const earned = clock.carryMs + seconds * 1000;
+  const whole = Math.floor((earned + 1e-6) / 1000) * 1000;
+  const next = { ...clock, carryMs: Math.max(0, earned - whole) };
+  if (whole === 0) return { clock: next, addedMs: 0 };
+  const result = addTime(next, whole, rules, occurredAt);
+  return result.error ? { ...result, clock } : result;
 }
 
 export interface SubathonSnapshot {
@@ -197,10 +210,18 @@ export async function updateSubathon(
       .for('update');
     const result = change(row as SubathonClock);
     if (!result.error) {
-      const { status, endsAt, remainingMs: left, grantedMs, startedAt } = result.clock;
+      const { status, endsAt, remainingMs: left, grantedMs, startedAt, carryMs } = result.clock;
       await tx
         .update(subathonState)
-        .set({ status, endsAt, remainingMs: left, grantedMs, startedAt, updatedAt: new Date() })
+        .set({
+          status,
+          endsAt,
+          remainingMs: left,
+          grantedMs,
+          startedAt,
+          carryMs,
+          updatedAt: new Date(),
+        })
         .where(eq(subathonState.id, ROW_ID));
     }
     return result;

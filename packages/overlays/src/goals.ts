@@ -4,8 +4,9 @@
  * In joke mode the target moves away each time chat gets close.
  */
 import { type Database, goalState, supportEvents, type Tx } from '@streamtool/db';
-import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { SupportKind } from './support.js';
+import { unratedCurrency } from './tip-cup.js';
 
 export const GOAL_KINDS = ['follow', 'sub', 'bits', 'tip'] as const;
 export type GoalKind = (typeof GOAL_KINDS)[number];
@@ -147,6 +148,19 @@ export async function goalViews(
     });
   }
   return views;
+}
+
+/** Currencies the tip goal has received but cannot count, for lack of a conversion rate. */
+export async function unratedSinceGoal(
+  db: Database,
+  rates: Record<string, number>,
+): Promise<string[]> {
+  const [goal] = await db.select().from(goalState).where(eq(goalState.kind, 'tip'));
+  const rows = await db
+    .selectDistinct({ currency: supportEvents.unratedCurrency })
+    .from(supportEvents)
+    .where(and(isNotNull(supportEvents.unratedCurrency), gt(supportEvents.id, goal?.afterId ?? 0)));
+  return rows.flatMap((r) => unratedCurrency(r.currency, rates) ?? []);
 }
 
 /** Starts a goal over: it counts from now and its target is back where it was. */
