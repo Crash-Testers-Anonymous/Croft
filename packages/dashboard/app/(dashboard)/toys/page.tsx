@@ -95,8 +95,9 @@ export default async function ToysPage() {
             <p>
               Viewers paint with <code>!pixel &lt;column&gt; &lt;row&gt; &lt;colour&gt;</code>, or a
               reward with text input whose step is <code>pixel.paint</code>. The picture survives a
-              restart. Mods clear it with <code>!pixel clear</code>. Browser source:{' '}
-              <code>/overlays/pixel-canvas</code>.
+              restart. Opening the canvas switches <code>!pixel</code> on (an own command of that
+              name is left alone: give it the step <code>pixel.paint</code>). Mods clear it with{' '}
+              <code>!pixel clear</code>. Browser source: <code>/overlays/pixel-canvas</code>.
             </p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <ActionForm action={setCanvasOpenAction.bind(null, !open)}>

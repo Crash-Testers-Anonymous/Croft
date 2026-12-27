@@ -1023,7 +1023,10 @@ export const qnaQuestions = pgTable(
     username: varchar('username', { length: 255 }).notNull(),
     displayName: varchar('display_name', { length: 255 }).notNull(),
     content: text('content').notNull(),
-    status: varchar('status', { length: 16 }).default('queued').notNull(), // 'queued'|'showing'|'done'
+    /** The asker's level when asked: automod judges the question by it again when it is shown. */
+    userLevel: varchar('user_level', { length: 16 }).default('everyone').notNull(),
+    // 'queued' | 'showing' | 'done' | 'blocked' (automod refused to show it)
+    status: varchar('status', { length: 16 }).default('queued').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('qna_questions_status_idx').on(t.status, t.createdAt)],
@@ -1063,4 +1066,29 @@ export const pixelCanvas = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('pixel_canvas_xy_idx').on(t.x, t.y)],
+);
+
+/** What moderators removed from chat, so a later reply cannot bring it back on screen. */
+export const chatRemoved = pgTable(
+  'chat_removed',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    /** 'message' (ref = message id) | 'user' (ref = user id) | 'all' (ref = '') */
+    kind: varchar('kind', { length: 8 }).notNull(),
+    ref: varchar('ref', { length: 255 }).notNull(),
+    removedAt: timestamp('removed_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('chat_removed_ref_idx').on(t.platform, t.kind, t.ref)],
+);
+
+/** Where an OBS source was before a screen toy moved it; the row stays until it is back. */
+export const obsToyRestores = pgTable(
+  'obs_toy_restores',
+  {
+    sceneName: varchar('scene_name', { length: 255 }).notNull(),
+    sourceName: varchar('source_name', { length: 255 }).notNull(),
+    transform: jsonb('transform').$type<Record<string, number>>().notNull(),
+  },
+  (t) => [uniqueIndex('obs_toy_restores_source_idx').on(t.sceneName, t.sourceName)],
 );

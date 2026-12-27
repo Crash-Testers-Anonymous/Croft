@@ -1,8 +1,9 @@
 /** Highlight, Q&A, badge and pixel storage against a real Postgres. */
-import { chatRecent } from '@streamtool/db';
+import { chatRecent, chatRemoved, qnaQuestions } from '@streamtool/db';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
+import { startChatFeatureCleanup } from '../src/chat-features.js';
 import * as repo from '../src/repo/chat-features.js';
 
 const message = (n: number, userId = 'u1', platform = 'twitch') => ({
@@ -104,9 +105,14 @@ describe('chat feature storage', () => {
     expect(await repo.addQuestion(db, message(9))).toEqual({ ok: false, reason: 'too-many' });
     await repo.addQuestion(db, message(10, 'u2'));
 
-    const first = await repo.nextQuestion(db);
+    const next = async () => {
+      await repo.finishShownQuestion(db);
+      const id = await repo.oldestWaitingQuestion(db);
+      return id === null ? null : repo.showQuestion(db, id);
+    };
+    const first = await next();
     expect(first?.content).toBe('hello 1');
-    const second = await repo.nextQuestion(db);
+    const second = await next();
     expect(second?.content).toBe('hello 2');
     const open = await repo.listQuestions(db);
     expect(open.filter((q) => q.status === 'showing').map((q) => q.content)).toEqual(['hello 2']);
@@ -140,5 +146,28 @@ describe('chat feature storage', () => {
     expect(await repo.listGrants(db)).toEqual([]);
     await repo.deleteBadge(db, badge?.id ?? 0);
     expect(await repo.listBadges(db)).toEqual([]);
+  });
+
+  it('clears out finished questions, old chat and old removals on a timer', async () => {
+    const { db } = testDb;
+    await repo.recordChatMessage(db, message(1));
+    await repo.addQuestion(db, message(1));
+    await repo.addQuestion(db, message(2, 'u2'));
+    await repo.showQuestion(db, (await repo.oldestWaitingQuestion(db)) as number);
+    await repo.finishShownQuestion(db);
+    await repo.applyRemoval(db, { platform: 'youtube', messageId: 'gone' });
+    await db.update(chatRecent).set({ createdAt: sql`now() - interval '3 hours'` });
+    await db.update(chatRemoved).set({ removedAt: sql`now() - interval '25 hours'` });
+
+    const timer = startChatFeatureCleanup(db, 20);
+    try {
+      await vi.waitFor(async () => {
+        expect(await db.select().from(chatRecent)).toEqual([]);
+        expect(await db.select().from(chatRemoved)).toEqual([]);
+        expect((await db.select().from(qnaQuestions)).map((q) => q.status)).toEqual(['queued']);
+      });
+    } finally {
+      clearInterval(timer);
+    }
   });
 });

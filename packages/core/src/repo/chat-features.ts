@@ -3,9 +3,12 @@
  * ../chat-features.ts for the rules on top.
  */
 import {
+  actionSteps,
+  actions,
   chatBadgeGrants,
   chatBadges,
   chatRecent,
+  chatRemoved,
   type Database,
   highlightState,
   overlaySettings,
@@ -19,7 +22,10 @@ export const RECENT_MAX = 200;
 export const RECENT_MAX_AGE_MS = 2 * 60 * 60_000;
 export const QUESTIONS_MAX = 100;
 export const QUESTIONS_PER_USER = 3;
-const OPEN = ['queued', 'showing'];
+/** On the list: still to answer, on screen, or refused by automod. */
+const OPEN = ['queued', 'showing', 'blocked'];
+/** How long a removal is remembered, so a reply to an old message cannot bring it back. */
+export const REMOVED_KEEP_MS = 24 * 60 * 60_000;
 
 export type RecentMessage = typeof chatRecent.$inferSelect;
 export type Question = typeof qnaQuestions.$inferSelect;
@@ -90,6 +96,7 @@ export async function latestByUser(
   platform: string,
   name: string,
 ): Promise<RecentMessage | null> {
+  // YouTube display names are often handles, written with or without the "@".
   const wanted = name.replace(/^@/, '').toLowerCase();
   const [row] = await db
     .select()
@@ -100,7 +107,7 @@ export async function latestByUser(
         fresh(),
         or(
           sql`lower(${chatRecent.username}) = ${wanted}`,
-          sql`lower(${chatRecent.displayName}) = ${wanted}`,
+          sql`ltrim(lower(${chatRecent.displayName}), '@') = ${wanted}`,
         ),
       ),
     )
@@ -111,30 +118,135 @@ export async function latestByUser(
 
 // --- Moderation ---
 
-/** Removes what a moderator removed from chat, everywhere it could be shown again. */
+/**
+ * Removes what a moderator removed from chat, everywhere it could be shown again, and remembers
+ * it. `/clear` only clears what is on screen: questions still waiting are kept.
+ */
 export async function applyRemoval(
   db: Database,
   removal: ChatRemoval,
 ): Promise<{ highlightHidden: boolean; questionsRemoved: number }> {
+  const { platform, messageId, userId, all } = removal;
   // Every ChatRemoval names a message, a viewer or "all"; anything else matches nothing.
   const match = (table: typeof chatRecent | typeof qnaQuestions | typeof highlightState) => {
-    const onPlatform = eq(table.platform, removal.platform);
-    if (removal.messageId) return and(onPlatform, eq(table.messageId, removal.messageId));
-    if (removal.userId) return and(onPlatform, eq(table.userId, removal.userId));
-    return removal.all ? onPlatform : sql`false`;
+    const onPlatform = eq(table.platform, platform);
+    if (messageId) return and(onPlatform, eq(table.messageId, messageId));
+    if (userId) return and(onPlatform, eq(table.userId, userId));
+    return all ? onPlatform : sql`false`;
   };
   return db.transaction(async (tx) => {
-    await tx.delete(chatRecent).where(match(chatRecent));
+    const gone = await tx
+      .delete(chatRecent)
+      .where(match(chatRecent))
+      .returning({ messageId: chatRecent.messageId });
     const hidden = await tx
       .delete(highlightState)
       .where(match(highlightState))
       .returning({ id: highlightState.id });
-    const questions = await tx
-      .delete(qnaQuestions)
-      .where(match(qnaQuestions))
-      .returning({ id: qnaQuestions.id });
-    return { highlightHidden: hidden.length > 0, questionsRemoved: questions.length };
+    let questionsRemoved = 0;
+    if (messageId || userId) {
+      const rows = await tx
+        .delete(qnaQuestions)
+        .where(match(qnaQuestions))
+        .returning({ id: qnaQuestions.id });
+      questionsRemoved = rows.length;
+    } else if (hidden.length > 0) {
+      // The one on screen went with the screen; it is not "on screen" any more.
+      await tx
+        .update(qnaQuestions)
+        .set({ status: 'done' })
+        .where(and(eq(qnaQuestions.platform, platform), eq(qnaQuestions.status, 'showing')));
+    }
+    const ids = new Set(gone.map((row) => row.messageId).concat(messageId ?? null));
+    const remembered = [...ids].flatMap((ref) => (ref ? [{ platform, kind: 'message', ref }] : []));
+    if (!messageId && userId) remembered.push({ platform, kind: 'user', ref: userId });
+    if (all) remembered.push({ platform, kind: 'all', ref: '' });
+    if (remembered.length > 0) await tx.insert(chatRemoved).values(remembered);
+    return { highlightHidden: hidden.length > 0, questionsRemoved };
   });
+}
+
+/**
+ * True when a message must not come back. With `buffered` false nothing tells how old the message
+ * is, so any removal of its writer, or a `/clear`, counts too.
+ */
+export async function wasRemoved(
+  db: Database,
+  line: { platform: string; messageId: string; userId: string },
+  buffered: boolean,
+): Promise<boolean> {
+  const is = (kind: string, ref: string) =>
+    and(eq(chatRemoved.kind, kind), eq(chatRemoved.ref, ref));
+  const [row] = await db
+    .select({ id: chatRemoved.id })
+    .from(chatRemoved)
+    .where(
+      and(
+        eq(chatRemoved.platform, line.platform),
+        gte(chatRemoved.removedAt, new Date(Date.now() - REMOVED_KEEP_MS)),
+        buffered
+          ? is('message', line.messageId)
+          : or(is('message', line.messageId), is('user', line.userId), is('all', '')),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/** What piles up otherwise: finished questions, chat past its age and forgotten removals. */
+export async function pruneChatFeatures(db: Database): Promise<void> {
+  await db.delete(qnaQuestions).where(eq(qnaQuestions.status, 'done'));
+  await db.delete(chatRecent).where(lt(chatRecent.createdAt, oldest()));
+  await db
+    .delete(chatRemoved)
+    .where(lt(chatRemoved.removedAt, new Date(Date.now() - REMOVED_KEEP_MS)));
+}
+
+// --- The starter commands that belong to a feature ---
+
+const COMMAND_STEPS = { highlight: 'highlight.show', ask: 'qna.ask', pixel: 'pixel.paint' };
+export type FeatureCommand = keyof typeof COMMAND_STEPS;
+export type FeatureCommandState = 'on' | 'off' | 'absent';
+
+export const isFeatureCommand = (name: string): name is FeatureCommand =>
+  Object.hasOwn(COMMAND_STEPS, name);
+
+/** The seeded action: its name and its step, so an own command of that name is never touched. */
+async function featureActions(db: Database, command: FeatureCommand) {
+  return db
+    .select({ id: actions.id, enabled: actions.enabled })
+    .from(actions)
+    .innerJoin(actionSteps, eq(actionSteps.actionId, actions.id))
+    .where(
+      and(
+        sql`lower(${actions.name}) = ${`!${command}`}`,
+        eq(actionSteps.stepType, COMMAND_STEPS[command]),
+      ),
+    );
+}
+
+export async function featureCommandStates(
+  db: Database,
+): Promise<Record<FeatureCommand, FeatureCommandState>> {
+  const states = { highlight: 'absent', ask: 'absent', pixel: 'absent' } as Record<
+    FeatureCommand,
+    FeatureCommandState
+  >;
+  for (const command of Object.keys(COMMAND_STEPS) as FeatureCommand[]) {
+    const [action] = await featureActions(db, command);
+    if (action) states[command] = action.enabled ? 'on' : 'off';
+  }
+  return states;
+}
+
+export async function setFeatureCommand(
+  db: Database,
+  command: FeatureCommand,
+  enabled: boolean,
+): Promise<void> {
+  const ids = (await featureActions(db, command)).map((a) => a.id);
+  if (ids.length === 0) return;
+  await db.update(actions).set({ enabled, updatedAt: new Date() }).where(inArray(actions.id, ids));
 }
 
 // --- Highlight ---
@@ -175,7 +287,7 @@ export async function clearHighlight(db: Database): Promise<boolean> {
 
 export async function addQuestion(
   db: Database,
-  line: ChatLine,
+  line: ChatLine & { userLevel?: string },
 ): Promise<{ ok: true; position: number } | { ok: false; reason: 'full' | 'too-many' }> {
   const open = await db
     .select({ platform: qnaQuestions.platform, userId: qnaQuestions.userId })
@@ -191,6 +303,7 @@ export async function addQuestion(
     username: line.username,
     displayName: line.displayName,
     content: line.content,
+    userLevel: line.userLevel,
   });
   return { ok: true, position: open.length + 1 };
 }
@@ -221,16 +334,34 @@ export async function showQuestion(db: Database, id: number): Promise<Question |
   });
 }
 
-/** Finishes the question on screen and shows the oldest waiting one, if any. */
-export async function nextQuestion(db: Database): Promise<Question | null> {
-  await db.update(qnaQuestions).set({ status: 'done' }).where(eq(qnaQuestions.status, 'showing'));
+export async function getOpenQuestion(db: Database, id: number): Promise<Question | null> {
+  const [row] = await db
+    .select()
+    .from(qnaQuestions)
+    .where(and(eq(qnaQuestions.id, id), inArray(qnaQuestions.status, OPEN)));
+  return row ? row : null;
+}
+
+export async function oldestWaitingQuestion(db: Database): Promise<number | null> {
   const [next] = await db
     .select({ id: qnaQuestions.id })
     .from(qnaQuestions)
     .where(eq(qnaQuestions.status, 'queued'))
     .orderBy(asc(qnaQuestions.id))
     .limit(1);
-  return next ? showQuestion(db, next.id) : null;
+  return next?.id ?? null;
+}
+
+export async function finishShownQuestion(db: Database): Promise<void> {
+  await db.update(qnaQuestions).set({ status: 'done' }).where(eq(qnaQuestions.status, 'showing'));
+}
+
+/** Automod refused it. The question on screen stays the one on screen. */
+export async function blockQuestion(db: Database, id: number): Promise<void> {
+  await db
+    .update(qnaQuestions)
+    .set({ status: 'blocked' })
+    .where(and(eq(qnaQuestions.id, id), inArray(qnaQuestions.status, ['queued', 'blocked'])));
 }
 
 export async function removeQuestion(db: Database, id: number): Promise<boolean> {

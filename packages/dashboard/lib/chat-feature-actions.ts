@@ -10,8 +10,12 @@ const allow = () => requireExactRoles(['owner', 'editor', 'mod']);
 
 async function run(path: string, call: () => Promise<unknown>) {
   await allow();
-  await call();
-  revalidatePath(path);
+  // Also after a refusal: it can change what the page shows (a question marked as blocked).
+  try {
+    await call();
+  } finally {
+    revalidatePath(path);
+  }
 }
 
 export async function highlightMessageAction(id: number) {
@@ -22,10 +26,20 @@ export async function hideHighlightAction() {
   await run('/highlight', () => core.del('/highlight'));
 }
 
+// The seeded commands start switched off; turning their feature on switches them on. Closing
+// leaves them: they stay silent, and mods can still `!pixel clear`.
+const switchCommand = (command: 'highlight' | 'ask' | 'pixel', enabled: boolean) =>
+  core.post(`/chat-features/commands/${command}`, { enabled });
+
+export async function setHighlightCommandAction(enabled: boolean) {
+  await run('/highlight', () => switchCommand('highlight', enabled === true));
+}
+
 export async function setQuestionsOpenAction(open: boolean) {
-  await run('/highlight', () =>
-    overlaysApi.post('/overlays/settings/highlight', { questionsOpen: open === true }),
-  );
+  await run('/highlight', async () => {
+    await overlaysApi.post('/overlays/settings/highlight', { questionsOpen: open === true });
+    if (open === true) await switchCommand('ask', true);
+  });
 }
 
 export async function nextQuestionAction() {
@@ -78,9 +92,10 @@ export async function playToyAction(toy: string) {
 }
 
 export async function setCanvasOpenAction(open: boolean) {
-  await run('/toys', () =>
-    overlaysApi.post('/overlays/settings/pixel-canvas', { open: open === true }),
-  );
+  await run('/toys', async () => {
+    await overlaysApi.post('/overlays/settings/pixel-canvas', { open: open === true });
+    if (open === true) await switchCommand('pixel', true);
+  });
 }
 
 export async function clearCanvasAction() {

@@ -6,14 +6,18 @@ import {
   CHAT_OVERLAYS,
   hideHighlight,
   pushOverlay,
+  putQuestionOnScreen,
   type ShowResult,
+  showNextQuestion,
   showOnScreen,
-  showQuestion,
 } from '../chat-features.js';
 import type { ExecutorDeps } from '../executor.js';
+import { publishActionsChanged } from '../redis.js';
 import * as repo from '../repo/chat-features.js';
+import { invalidateActionCache } from '../repo.js';
 import { validate } from '../validation.js';
 
+const enabledSchema = z.object({ enabled: z.boolean() });
 const showSchema = z.object({ id: z.number().int().positive() });
 const badgeSchema = z.object({
   name: z.string().trim().min(1).max(40),
@@ -49,6 +53,29 @@ export function registerChatFeatureRoutes(app: Express, deps: ExecutorDeps): voi
       await hideHighlight(db, publisher);
     }
   };
+
+  app.get(
+    '/chat-features/commands',
+    asyncHandler(async (_req, res) => {
+      res.json({ commands: await repo.featureCommandStates(db) });
+    }),
+  );
+
+  app.post(
+    '/chat-features/commands/:command',
+    validate(enabledSchema),
+    asyncHandler(async (req, res) => {
+      const command = String(req.params.command);
+      if (!repo.isFeatureCommand(command)) {
+        res.status(404).json({ error: 'No such command.' });
+        return;
+      }
+      await repo.setFeatureCommand(db, command, req.body.enabled);
+      invalidateActionCache();
+      await publishActionsChanged(publisher);
+      res.json({ ok: true });
+    }),
+  );
 
   app.get(
     '/chat/recent',
@@ -95,23 +122,20 @@ export function registerChatFeatureRoutes(app: Express, deps: ExecutorDeps): voi
   app.post(
     '/questions/next',
     asyncHandler(async (_req, res) => {
-      const question = await repo.nextQuestion(db);
-      const result = await showQuestion(db, publisher, question);
       // An empty list is not an error: the screen is simply cleared.
-      if (!question) res.json({ ok: true });
-      else sendShown(res, result);
+      sendShown(res, (await showNextQuestion(db, publisher)) ?? { ok: true });
     }),
   );
 
   app.post(
     '/questions/:id/show',
     asyncHandler(async (req, res) => {
-      const question = await repo.showQuestion(db, Number(req.params.id) || 0);
-      if (!question) {
+      const result = await putQuestionOnScreen(db, publisher, Number(req.params.id) || 0);
+      if (!result) {
         res.status(404).json({ error: 'That question is gone.' });
         return;
       }
-      sendShown(res, await showQuestion(db, publisher, question));
+      sendShown(res, result);
     }),
   );
 

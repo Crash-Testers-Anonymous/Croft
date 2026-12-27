@@ -17,7 +17,7 @@ import {
   startEventStreamMetricsPoller,
 } from '@streamtool/shared';
 import { initErrorReporting } from '@streamtool/shared/errreport';
-import { handleChatFeatureEvent } from './chat-features.js';
+import { handleChatFeatureEvent, startChatFeatureCleanup } from './chat-features.js';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { countChatLine } from './engine/chat-lines.js';
 import { startRunEngine } from './engine/start.js';
@@ -253,6 +253,8 @@ async function main() {
     log.info(`listening on :${PORT} (HTTP + WS at /ws)`, { port: PORT });
   });
 
+  const chatFeatureCleanup = startChatFeatureCleanup(db);
+
   registerGracefulShutdown({
     serviceName: 'core',
     server,
@@ -262,6 +264,7 @@ async function main() {
       () => clearInterval(watchTimeLoop),
       () => clearInterval(retentionPruneLoop),
       () => clearInterval(writeBatcherLoop),
+      () => clearInterval(chatFeatureCleanup),
       () => eventStreamMetricsPoller.stop(),
       // Stop taking new inbound events before waiting for whatever's already running/queued to
       // finish — otherwise the subscriber could keep handing eventLimiter more work for the

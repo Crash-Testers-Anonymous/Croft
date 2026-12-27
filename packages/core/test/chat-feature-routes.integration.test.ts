@@ -1,6 +1,7 @@
 /** Dashboard API for the highlight, Q&A, badges, toys and canvas, on a real Postgres. */
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { actionSteps, actions, automodRules, qnaQuestions } from '@streamtool/db';
 import type { OutboundCommand } from '@streamtool/shared';
 import express from 'express';
 import type { Redis } from 'ioredis';
@@ -129,5 +130,46 @@ describe('chat feature routes', () => {
     await call('DELETE', '/pixels');
     expect(await repo.listPixels(testDb.db, { width: 32, height: 18 })).toEqual([]);
     expect(commands.map((c) => c.payload.type)).toEqual(['toy.play', 'pixel.clear']);
+  });
+
+  it('says a question was refused, and keeps the one on screen', async () => {
+    await repo.addQuestion(testDb.db, line('first?'));
+    await repo.addQuestion(testDb.db, line('nasty one?'));
+    await call('POST', '/questions/next');
+    await testDb.db
+      .insert(automodRules)
+      .values({ name: 'bad', ruleType: 'word', pattern: 'nasty' });
+    invalidateAutomodRulesCache();
+
+    const refused = await call('POST', '/questions/next');
+
+    expect(refused.status).toBe(422);
+    expect(refused.body.error).toContain('bad');
+    const listed = (await call('GET', '/questions')).body.questions;
+    expect(listed.map((q: { status: string }) => q.status)).toEqual(['showing', 'blocked']);
+    expect((await call('GET', '/highlight')).body.highlight.content).toBe('first?');
+    await call('DELETE', '/questions');
+    expect(await testDb.db.select().from(qnaQuestions)).toEqual([]);
+  });
+
+  it('switches a seeded command on and off, and never an own one of the same name', async () => {
+    const add = async (name: string, stepType: string) => {
+      const [action] = await testDb.db.insert(actions).values({ name, enabled: false }).returning();
+      await testDb.db
+        .insert(actionSteps)
+        .values({ actionId: action.id, position: 0, stepType, params: {} });
+    };
+    await add('!ask', 'qna.ask');
+    await add('!pixel', 'chat.send');
+    const state = async () => (await call('GET', '/chat-features/commands')).body.commands;
+    expect(await state()).toEqual({ highlight: 'absent', ask: 'off', pixel: 'absent' });
+
+    await call('POST', '/chat-features/commands/ask', { enabled: true });
+    await call('POST', '/chat-features/commands/pixel', { enabled: true });
+
+    expect(await state()).toEqual({ highlight: 'absent', ask: 'on', pixel: 'absent' });
+    const rows = await testDb.db.select().from(actions);
+    expect(rows.find((a) => a.name === '!pixel')?.enabled).toBe(false);
+    expect((await call('POST', '/chat-features/commands/ban', { enabled: true })).status).toBe(404);
   });
 });
