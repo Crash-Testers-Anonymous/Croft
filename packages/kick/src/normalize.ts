@@ -109,3 +109,24 @@ export function subscribeGift(payload: KickSubscriptionPayload): Draft {
     data: { count: gifteeCount },
   };
 }
+
+export interface KickBanPayload {
+  moderator?: KickUser & { user_id?: number | string };
+  banned_user?: KickUser & { user_id?: number | string };
+  metadata?: { reason?: string; created_at?: string; expires_at?: string | null };
+}
+
+export function ban(payload: KickBanPayload): Draft {
+  const banned = payload.banned_user;
+  const { reason, created_at, expires_at } = payload.metadata ?? {};
+  const seconds = expires_at
+    ? Math.round((Date.parse(expires_at) - Date.parse(created_at ?? '')) / 1000)
+    : 0;
+  return {
+    platform: 'kick',
+    // An expiry means a timeout; a permanent ban has none.
+    type: expires_at ? 'timeout' : 'ban',
+    source: kickUserSource(banned && { ...banned, id: banned.user_id ?? banned.id }),
+    data: { reason, ...(seconds > 0 ? { durationSeconds: seconds } : {}) },
+  };
+}

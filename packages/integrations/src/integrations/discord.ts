@@ -10,7 +10,7 @@
  * system doesn't need to know Discord is different.
  */
 import { createLogger } from '@streamtool/shared';
-import { Client, Events, GatewayIntentBits } from 'discord.js';
+import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import type {
   ActionStepResult,
   IntegrationDeps,
@@ -57,12 +57,21 @@ interface DiscordConfig {
   channels?: DiscordChannelMapping[];
   botToken?: string;
   commandPrefix?: string;
+  /** The Discord mirror (social/mirror.ts) is off until one of these names a channel. */
+  mirrorChannelId?: string;
+  mirrorWebhook?: string;
 }
 
 function create(deps: IntegrationDeps): RunningIntegration {
   const config = deps.config as DiscordConfig;
   let client: Client | null = null;
   let botConnected = false;
+  let mirrorError: string | null = null;
+  // Keeps a failing mirror visible on the Integrations page.
+  const mirrorResult = (payload: Record<string, unknown>, result: ActionStepResult) => {
+    if (payload.mirror) mirrorError = result.ok ? null : `Chat mirror: ${result.error}`;
+    return result;
+  };
 
   return {
     name: 'discord',
@@ -124,84 +133,96 @@ function create(deps: IntegrationDeps): RunningIntegration {
       // reflects the optional bot connection, which is the only stateful part.
       return botConnected;
     },
-    async handleCommand(_type, payload): Promise<ActionStepResult> {
-      const message = String(payload.message ?? '');
+    lastError: () => mirrorError,
+    async handleCommand(type, payload): Promise<ActionStepResult> {
+      return mirrorResult(payload, await send(type, payload));
+    },
+  };
 
-      // Resolution precedence: explicit channelId > purpose (looked up in config.channels) >
-      // webhook (original, still-supported behavior). The first of these present wins — an
-      // action that only ever set `webhook` keeps working unchanged; channelId/purpose route
-      // through the bot's own identity instead of a webhook, which is required for the bot to
-      // actually reply/react as itself (a webhook is a separate, decoupled identity that can't).
-      let channelId = payload.channelId ? String(payload.channelId) : undefined;
-      if (!channelId && payload.purpose) {
-        const mapping = (config.channels ?? []).find((c) => c.purpose === String(payload.purpose));
-        if (!mapping)
-          return {
-            ok: false,
-            error: `no Discord channel configured for purpose "${payload.purpose}"`,
-          };
-        channelId = mapping.channelId;
-      }
+  async function send(_type: string, payload: Record<string, unknown>): Promise<ActionStepResult> {
+    const message = String(payload.message ?? '');
 
-      if (channelId) {
-        if (!client || !botConnected)
-          return {
-            ok: false,
-            error: 'Discord bot is not connected — configure a botToken to send as the bot',
-          };
-        try {
-          const channel = await client.channels.fetch(channelId);
-          if (!channel?.isSendable())
-            return { ok: false, error: `Discord channel "${channelId}" is not sendable` };
-          await channel.send({
-            content: message,
-            // Same opt-in-only mention policy as the webhook path below — a bot-authenticated
-            // send has the same risk of an interpolated message pinging @everyone/a role.
-            allowedMentions: payload.allowMentions ? undefined : { parse: [] },
-          });
-          return { ok: true };
-        } catch (err) {
-          return { ok: false, error: (err as Error).message };
-        }
-      }
-
-      const webhookName = String(payload.webhook ?? '');
-      const webhook = (config.webhooks ?? []).find((w) => w.name === webhookName);
-      if (!webhook)
-        return { ok: false, error: `no Discord webhook configured with name "${webhookName}"` };
-      if (!isAllowedWebhookUrl(webhook.url)) {
+    // Resolution precedence: explicit channelId > purpose (looked up in config.channels) >
+    // webhook (original, still-supported behavior). The first of these present wins — an
+    // action that only ever set `webhook` keeps working unchanged; channelId/purpose route
+    // through the bot's own identity instead of a webhook, which is required for the bot to
+    // actually reply/react as itself (a webhook is a separate, decoupled identity that can't).
+    let channelId = payload.channelId ? String(payload.channelId) : undefined;
+    if (!channelId && payload.purpose) {
+      const mapping = (config.channels ?? []).find((c) => c.purpose === String(payload.purpose));
+      if (!mapping)
         return {
           ok: false,
-          error: `webhook "${webhookName}" is not a discord.com/discordapp.com HTTPS URL — refusing to send`,
+          error: `no Discord channel configured for purpose "${payload.purpose}"`,
         };
-      }
+      channelId = mapping.channelId;
+    }
+
+    if (channelId) {
+      if (!client || !botConnected)
+        return {
+          ok: false,
+          error: 'Discord bot is not connected — configure a botToken to send as the bot',
+        };
       try {
-        const response = await fetch(webhook.url, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          signal: AbortSignal.timeout(WEBHOOK_FETCH_TIMEOUT_MS),
-          body: JSON.stringify({
-            content: message,
-            username: payload.username ? String(payload.username) : undefined,
-            avatar_url: payload.avatarUrl ? String(payload.avatarUrl) : undefined,
-            // An action whose message interpolates chat input (e.g. a
-            // command echoing the viewer's text) could otherwise be made to
-            // ping @everyone/@here or an arbitrary role. Opt in explicitly
-            // via payload.allowMentions rather than defaulting to Discord's
-            // "parse everything" behavior.
-            allowed_mentions: payload.allowMentions
-              ? undefined
-              : { parse: [], roles: [], users: [] },
-          }),
+        const channel = await client.channels.fetch(channelId);
+        if (!channel?.isSendable())
+          return { ok: false, error: `Discord channel "${channelId}" is not sendable` };
+        await channel.send({
+          content: message,
+          // Same opt-in-only mention policy as the webhook path below — a bot-authenticated
+          // send has the same risk of an interpolated message pinging @everyone/a role.
+          allowedMentions: payload.allowMentions ? undefined : { parse: [] },
+          // A mirror full of link previews is unreadable.
+          ...(payload.mirror ? { flags: MessageFlags.SuppressEmbeds as const } : {}),
         });
-        if (!response.ok)
-          return { ok: false, error: `Discord webhook returned ${response.status}` };
         return { ok: true };
       } catch (err) {
         return { ok: false, error: (err as Error).message };
       }
-    },
-  };
+    }
+
+    const webhookName = String(payload.webhook ?? '');
+    const webhook = (config.webhooks ?? []).find((w) => w.name === webhookName);
+    if (!webhook)
+      return { ok: false, error: `no Discord webhook configured with name "${webhookName}"` };
+    if (!isAllowedWebhookUrl(webhook.url)) {
+      return {
+        ok: false,
+        error: `webhook "${webhookName}" is not a discord.com/discordapp.com HTTPS URL — refusing to send`,
+      };
+    }
+    try {
+      const response = await fetch(webhook.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(WEBHOOK_FETCH_TIMEOUT_MS),
+        body: JSON.stringify({
+          content: message,
+          username: payload.username ? String(payload.username) : undefined,
+          avatar_url: payload.avatarUrl ? String(payload.avatarUrl) : undefined,
+          // An action whose message interpolates chat input (e.g. a
+          // command echoing the viewer's text) could otherwise be made to
+          // ping @everyone/@here or an arbitrary role. Opt in explicitly
+          // via payload.allowMentions rather than defaulting to Discord's
+          // "parse everything" behavior.
+          allowed_mentions: payload.allowMentions ? undefined : { parse: [], roles: [], users: [] },
+          flags: payload.mirror ? MessageFlags.SuppressEmbeds : undefined,
+        }),
+      });
+      if (!response.ok) {
+        const retryAfter = response.status === 429 && Number(response.headers.get('retry-after'));
+        return {
+          ok: false,
+          error: `Discord webhook returned ${response.status}`,
+          ...(retryAfter ? { output: { retryAfterMs: retryAfter * 1000 } } : {}),
+        };
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  }
 }
 
 export const discordModule: IntegrationModule = {
@@ -225,6 +246,8 @@ export const discordModule: IntegrationModule = {
       },
       botToken: { type: 'string' },
       commandPrefix: { type: 'string' },
+      mirrorChannelId: { type: 'string' },
+      mirrorWebhook: { type: 'string' },
     },
   },
   commandTypes: ['discord.send'],

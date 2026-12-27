@@ -33,6 +33,7 @@ const WEBHOOK_EVENT_NAMES = [
   'channel.subscription.new',
   'channel.subscription.renewal',
   'channel.subscription.gifts',
+  'moderation.banned',
 ];
 
 export interface KickConnectorConfig {

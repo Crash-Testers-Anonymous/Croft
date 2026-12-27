@@ -93,6 +93,8 @@ export function createHttpApp(deps: HttpDeps): Express {
             return normalize.subscribe(payload);
           case 'channel.subscription.gifts':
             return normalize.subscribeGift(payload);
+          case 'moderation.banned':
+            return normalize.ban(payload);
           default:
             return null;
         }
