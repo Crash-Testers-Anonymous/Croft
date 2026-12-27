@@ -235,10 +235,11 @@ export default async function OverlaysPage() {
               </span>
             </div>
             <p className="hint">
+              Sounds, pictures, texts and amount tiers are on the <a href="/alerts">Alerts</a> page.{' '}
               <code>?duration=8</code> — how long an alert stays up, in seconds (default 5).{' '}
-              <code>&amp;bg=1a1a2e</code> — card background color, hex without <code>#</code>.{' '}
-              <code>&amp;text=ffcc00</code> — text color, hex without <code>#</code>. Combine with{' '}
-              <code>&amp;</code>, e.g.{' '}
+              <code>&amp;volume=50</code> — sound volume in percent. <code>&amp;bg=1a1a2e</code> —
+              card background color, hex without <code>#</code>. <code>&amp;text=ffcc00</code> —
+              text color, hex without <code>#</code>. Combine with <code>&amp;</code>, e.g.{' '}
               <code className="mono">
                 {overlayPublicUrl('/overlays/alert-box', {
                   duration: '8',

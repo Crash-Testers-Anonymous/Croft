@@ -192,6 +192,7 @@
       body.appendChild(node);
     });
     el.appendChild(body);
+    window.chatExtras?.decorate(el, nameEl, event);
 
     container.appendChild(el);
 

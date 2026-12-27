@@ -36,7 +36,13 @@ const YOUTUBE_SCOPES = [
 
 // UNVERIFIED: exact scope names — modeled on Kick's documented OAuth scope catalog
 // (docs.kick.com). Confirm against a live Kick Developer app before relying on this.
-const KICK_SCOPES = ['user:read', 'channel:read', 'chat:write', 'events:subscribe'].join(' ');
+const KICK_SCOPES = [
+  'user:read',
+  'channel:read',
+  'channel:write',
+  'chat:write',
+  'events:subscribe',
+].join(' ');
 
 function base64url(input: Buffer): string {
   return input.toString('base64url');

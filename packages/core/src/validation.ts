@@ -79,7 +79,12 @@ export const testFireSchema = z.object({
 // --- Stream info ---
 
 export const updateStreamTitleSchema = z.object({
-  title: z.string().trim().min(1, 'title is required'),
+  title: z.string().trim().min(1, 'title is required').max(140),
+  createIfNone: z.boolean().optional(),
+  createVertical: z.boolean().optional(),
+  broadcastId: z.string().max(64).optional(),
+  startAt: z.iso.datetime().optional(),
+  privacy: z.enum(['public', 'unlisted', 'private']).optional(),
 });
 
 // --- Variables ---

@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { closeDb, createDb } from '@streamtool/db';
+import { closeDb, createDb, type Database } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
@@ -8,11 +8,12 @@ import {
   type OutboundCommand,
   registerGracefulShutdown,
 } from '@streamtool/shared';
-import { startAlertsGatePolling } from './alerts-gate.js';
+import { setAlertsEnabled, startAlertsGatePolling } from './alerts-gate.js';
 import { ensureClipsDir } from './clips.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
 import { createHttpApp } from './http.js';
+import { createNowPlaying } from './now-playing.js';
 import { usePokeCache } from './pokeball.js';
 import {
   consumeEventsGroup,
@@ -23,9 +24,13 @@ import {
   TTS_QUEUE_CHANNEL,
 } from './redis.js';
 import { BUILTIN_OVERLAY_NAMES } from './registry.js';
+import { startScreenFilterPolling } from './screen-filter.js';
 import { liveSettings, settingsSchema } from './settings.js';
+import { enqueueShoutout, shoutoutFromEvent, tickShoutouts } from './shoutout.js';
+import { supportKey } from './support.js';
+import { startSupportTracker } from './support-tracker.js';
 import {
-  addUnits,
+  addUnitsOnce,
   currentPeriodKey,
   extractUnits,
   FINANCIAL_EVENT_TYPES,
@@ -33,6 +38,7 @@ import {
   markSessionStart,
 } from './tip-cup.js';
 import { TTS_PLAYER_OVERLAY, toPlayerItem } from './tts-player.js';
+import { filterFxData, recordBlock, startViewerFilter } from './viewer-filter.js';
 import { broadcastStreamEvent, createOverlayWsServer, pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
@@ -50,10 +56,21 @@ const EVENTS_CONSUMER_GROUP = process.env.OVERLAYS_EVENTS_CONSUMER_GROUP ?? 'ove
 // C3 background on why this replaced a hostname+pid pattern.
 const EVENTS_CONSUMER_NAME = resolveEventsConsumerName('OVERLAYS_CONSUMER_NAME');
 
-function handleOverlayTriggerCommand(command: OutboundCommand): void {
+function handleOverlayTriggerCommand(database: Database, command: OutboundCommand): void {
   const overlay = typeof command.payload.overlay === 'string' ? command.payload.overlay : undefined;
   const type = typeof command.payload.type === 'string' ? command.payload.type : 'overlay.trigger';
   const data = (command.payload.data as Record<string, unknown>) ?? {};
+  if (
+    (type === 'alert.block_user' || type === 'alert.unblock_user') &&
+    typeof data.userId === 'string'
+  ) {
+    void recordBlock(database, data.userId, type === 'alert.block_user');
+  }
+  if (overlay === 'emote-fx') {
+    const shown = filterFxData(data);
+    if (shown) pushToOverlay(overlay, type, shown);
+    return;
+  }
   if (overlay) {
     pushToOverlay(overlay, type, data);
     return;
@@ -70,13 +87,31 @@ const DIRECT_COMMAND_TARGET_OVERLAY: Record<string, string> = {
   'media.skip': 'media-request',
 };
 
-function handleCommand(command: OutboundCommand): void {
+function handleCommand(database: Database, command: OutboundCommand): void {
   // subscribeToCommands is now the generic @streamtool/shared version (no target filtering,
   // per docs/redis-streams-migration.md's Phase 0 consolidation) — filter to our own target here,
   // same as twitch/tts/integrations' commands.ts already did before this consolidation.
   if (command.target !== 'overlays') return;
+  if (command.type === 'shoutout.request') {
+    const { platform, login, userId } = command.payload as Record<string, string | undefined>;
+    if (!login) return;
+    void enqueueShoutout(database, {
+      platform: platform ?? 'twitch',
+      login,
+      displayName: login,
+      userId,
+      reason: 'manual',
+    })
+      .then((queued) => (queued ? tickShoutouts(database) : undefined))
+      .catch((err) => log.error('shoutout request failed', { error: err }));
+    return;
+  }
   if (command.type === 'overlay.trigger') {
-    handleOverlayTriggerCommand(command);
+    handleOverlayTriggerCommand(database, command);
+    return;
+  }
+  if (command.type === 'alerts.gate') {
+    setAlertsEnabled(command.payload.enabled !== false);
     return;
   }
   const overlay = DIRECT_COMMAND_TARGET_OVERLAY[command.type];
@@ -94,8 +129,19 @@ async function main() {
   await startUserOverlayDiscovery(db);
   await ensureClipsDir();
   const alertsGateTimer = startAlertsGatePolling(db);
+  const viewerFilterTimer = await startViewerFilter(db);
 
-  const app = createHttpApp(db, healthRedis);
+  // Starts waiting shoutouts and writes off cards nobody reported done.
+  const shoutoutTimer = setInterval(() => {
+    tickShoutouts(db).catch((err) => log.error('shoutout tick failed', { error: err }));
+  }, 2_000);
+  const screenFilterTimer = startScreenFilterPolling(db);
+
+  const nowPlaying = createNowPlaying(db, (track) =>
+    pushToOverlay('now-playing', 'now-playing.update', { track }),
+  );
+  const stopNowPlaying = nowPlaying.start();
+  const app = createHttpApp(db, healthRedis, nowPlaying);
   const server = createServer(app);
   createOverlayWsServer(server, async (overlay) =>
     settingsSchema(overlay) ? liveSettings(db, overlay) : null,
@@ -110,6 +156,7 @@ async function main() {
   // just means the total lags one event behind, not something worth retrying/redelivering.
   async function onEvent(event: StreamEvent): Promise<void> {
     broadcastStreamEvent(event);
+    void shoutoutFromEvent(db, event);
 
     // skip the config lookup (and its DB round trip on a cache miss) entirely for the vast
     // majority of events — only cheer/subscribe/superchat/gift/donation ever move the total
@@ -120,7 +167,8 @@ async function main() {
       const units = extractUnits(event, config.conversionRates);
       if (units === null || units === 0) return;
       const periodKey = currentPeriodKey(config.resetPeriod, config.timezone);
-      const total = await addUnits(db, periodKey, units);
+      const total = await addUnitsOnce(db, supportKey(event), periodKey, units);
+      if (total === null) return;
       pushToOverlay('tip-cup', 'tip-cup.update', {
         total,
         goal: config.goalUnits,
@@ -157,9 +205,12 @@ async function main() {
     process.exit(1);
   });
 
+  // Follows and support for the subathon clock, counted once each (support-tracker.ts).
+  const supportTracker = startSupportTracker(db);
+
   subscribeToCommands(commandsSubscriber, (command) => {
     try {
-      handleCommand(command);
+      handleCommand(db, command);
     } catch (err) {
       log.error('command handling failed', { error: err });
     }
@@ -189,12 +240,17 @@ async function main() {
     onStop: [
       () => commandsSubscriber.unsubscribe(),
       () => clearInterval(alertsGateTimer),
+      () => clearInterval(viewerFilterTimer),
+      () => clearInterval(shoutoutTimer),
+      () => clearInterval(screenFilterTimer),
+      () => supportTracker.stop(),
+      () => stopNowPlaying(),
       async () => {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected
       },
     ],
-    redisClients: [eventsConsumerRedis, commandsSubscriber, healthRedis],
+    redisClients: [eventsConsumerRedis, commandsSubscriber, healthRedis, supportTracker.redis],
     pgPool: { end: closeDb },
   });
 }

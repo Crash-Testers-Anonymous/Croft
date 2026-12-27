@@ -13,8 +13,11 @@ import {
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
 import multer, { MulterError } from 'multer';
+import { getAdBreakSnapshot } from './ad-break.js';
+import { registerAlertRoutes } from './alert-routes.js';
 import { twitchAvatarUrl } from './avatar-lookup.js';
 import { getBingoBoardSnapshot } from './bingo.js';
+import { registerChatRoutes } from './chat-routes.js';
 import {
   ALLOWED_CLIP_EXTENSIONS,
   CLIPS_DIR,
@@ -25,11 +28,19 @@ import {
   listClipUploads,
 } from './clips.js';
 import { getClipPool } from './clips-snapshot.js';
-import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } from './config.js';
+import {
+  BUILTIN_OVERLAYS_DIR,
+  OVERLAYS_TOKEN,
+  PRONOUNS_API_URL,
+  PUBLIC_DIR,
+  USER_OVERLAYS_DIR,
+} from './config.js';
 import { getCounterSnapshot } from './counters.js';
 import { getCreditsSnapshot, updateCreditsConfig } from './credits.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
 import { registerGameOverlayRoutes } from './games.js';
+import { createNowPlaying, type NowPlaying } from './now-playing.js';
+import { registerNowPlayingRoutes } from './now-playing-routes.js';
 import {
   getActivePokemon,
   getSprite,
@@ -37,6 +48,7 @@ import {
   setActivePokemon,
   UnknownPokemonError,
 } from './pokeball.js';
+import { createPronounLookup } from './pronouns.js';
 import { getQueueSnapshot } from './queue.js';
 import { getPollSnapshot, getRaffleSnapshot } from './raffles.js';
 import {
@@ -48,6 +60,9 @@ import {
 } from './registry.js';
 import { getAvatarSnapshot, getCatchSnapshot, getDropSnapshot } from './screen-games.js';
 import { registerSettingsRoutes } from './settings-routes.js';
+import { currentShoutout, enqueueShoutout, finishShoutout, tickShoutouts } from './shoutout.js';
+import { addFriend, findPeople, listFriends, removeFriend } from './shoutout-friends.js';
+import { registerStreamInfoRoutes } from './stream-info-routes.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
@@ -57,7 +72,8 @@ import {
   updateTipCupConfig,
 } from './tip-cup.js';
 import { ackPlayed, fetchCurrentItem, fetchMedia } from './tts-player.js';
-import { pushToOverlay } from './ws-server.js';
+import { getLurkerSnapshot, getPodiumSnapshot } from './viewers.js';
+import { connectedOverlayNames, pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
 
@@ -211,7 +227,11 @@ const uploadClip = multer({
   },
 });
 
-export function createHttpApp(db: Database, healthRedis: Redis): Express {
+export function createHttpApp(
+  db: Database,
+  healthRedis: Redis,
+  nowPlaying: NowPlaying = createNowPlaying(db, () => undefined),
+): Express {
   assertOverlaysTokenConfigured();
 
   const app = express();
@@ -249,6 +269,18 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
   app.get('/emotes.js', (_req, res) => {
     res.sendFile(join(PUBLIC_DIR, 'emotes.js'));
   });
+
+  // Shared by both chat boxes: themes, own badges, pronouns and removal of moderated messages.
+  for (const file of ['chat-extras.js', 'chat-extras.css']) {
+    app.get(`/${file}`, (_req, res) => {
+      res.sendFile(join(PUBLIC_DIR, file));
+    });
+  }
+
+  // Before the built-in overlays' /overlays/:name/:asset route below.
+  const lookupPronouns = createPronounLookup({ baseUrl: PRONOUNS_API_URL });
+  // healthRedis is the service's one plain connection (the others block or subscribe).
+  registerChatRoutes(app, db, requireToken, lookupPronouns, healthRedis);
 
   // --- Dashboard integration ---
 
@@ -308,6 +340,13 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
     res.json(snapshot);
   });
 
+  // --- Ad break overlay (snapshot on connect; live updates are ad.* events) ---
+
+  app.get('/overlays/ad-break/state', async (_req, res) => {
+    // null rather than 404: "no ad running" is the normal answer
+    res.json({ ad: await getAdBreakSnapshot(db) });
+  });
+
   // --- Raffle + poll overlays (initial snapshots only — live updates arrive via overlay.trigger pushes) ---
 
   app.get('/overlays/raffle/state', async (_req, res) => {
@@ -341,6 +380,29 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
     res.sendFile(join(PUBLIC_DIR, 'games.css'));
   });
   registerGameOverlayRoutes(app, db);
+
+  // --- Viewer features (see viewers.ts) ---
+
+  app.get(
+    '/overlays/lurkers/state',
+    asyncHandler(async (_req, res) => {
+      res.json(await getLurkerSnapshot(db));
+    }),
+  );
+
+  app.get(
+    '/overlays/viewer-podium/state',
+    asyncHandler(async (req, res) => {
+      res.json(
+        await getPodiumSnapshot(db, {
+          month: req.query.month === 'previous' ? 'previous' : 'current',
+          basis: req.query.basis === 'hours' ? 'hours' : 'points',
+        }),
+      );
+    }),
+  );
+
+  registerStreamInfoRoutes(app, db, requireToken);
 
   // --- Pokeball (see pokeball.ts) ---
 
@@ -499,6 +561,87 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
     });
     res.json({ ok: true });
   });
+
+  // --- Shoutout card (see shoutout.ts) ---
+
+  app.get(
+    '/overlays/shoutout/current',
+    asyncHandler(async (_req, res) => {
+      res.json({ card: await currentShoutout(db) });
+    }),
+  );
+
+  app.post(
+    '/overlays/shoutout/done',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = req.body?.id;
+      if (!Number.isInteger(id)) return res.status(400).json({ error: 'id must be an integer' });
+      await finishShoutout(db, id);
+      res.json({ ok: true });
+    }),
+  );
+
+  // The dashboard's "shout out now" box.
+  app.post(
+    '/overlays/shoutout/queue',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const login = String(req.body?.login ?? '')
+        .trim()
+        .replace(/^@/, '');
+      if (!/^[A-Za-z0-9_]{1,25}$/.test(login)) {
+        return res.status(400).json({ error: 'a Twitch channel name is required' });
+      }
+      const queued = await enqueueShoutout(db, {
+        platform: 'twitch',
+        login,
+        displayName: login,
+        reason: 'manual',
+      });
+      if (queued) await tickShoutouts(db);
+      res.json({ queued, open: connectedOverlayNames().includes('shoutout') });
+    }),
+  );
+
+  app.get(
+    '/overlays/shoutout/friends',
+    requireToken,
+    asyncHandler(async (_req, res) => {
+      res.json(await listFriends(db));
+    }),
+  );
+
+  app.get(
+    '/overlays/shoutout/people',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      res.json(await findPeople(db, String(req.query.q ?? '')));
+    }),
+  );
+
+  app.post(
+    '/overlays/shoutout/friends',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const { platform, userId } = req.body ?? {};
+      if (!(await addFriend(db, String(platform ?? ''), String(userId ?? '')))) {
+        return res.status(404).json({ error: 'nobody Croft has seen has that id' });
+      }
+      res.status(201).json({ ok: true });
+    }),
+  );
+
+  app.delete(
+    '/overlays/shoutout/friends/:id',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id)) return res.status(400).json({ error: 'id must be an integer' });
+      await removeFriend(db, id);
+      res.status(204).end();
+    }),
+  );
 
   // --- Clips overlay (D5) — BRB filler drawing from Twitch's own clips + locally-uploaded files ---
 
@@ -720,7 +863,10 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
     });
   });
 
+  // Before the settings routes: their error handler covers both.
+  registerAlertRoutes(app, db, requireToken);
   registerSettingsRoutes(app, db, requireToken);
+  registerNowPlayingRoutes(app, db, nowPlaying);
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled
   // rejection from any route above would terminate the process (see packages/twitch/src/http.ts).

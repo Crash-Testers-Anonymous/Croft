@@ -13,6 +13,9 @@ import { publishEvent } from './redis.js';
 
 const log = createLogger('twitch');
 const COMMAND_PREFIX = '!';
+// Twitch puts "@parent " in front of a reply's text, which would hide this command. Only this one
+// is unwrapped, so no other reply starts behaving as a command.
+const HIGHLIGHT_REPLY = /^@\S+\s+(?=!highlight(?:\s|$))/i;
 
 type Draft = Omit<StreamEvent, 'id' | 'timestamp'>;
 
@@ -84,6 +87,15 @@ export class TwitchChatClient {
         raw: msg,
       }).catch((err) => log.error('chat: failed to publish message.delete event', { error: err })),
     );
+    this.client.onChatClear((_channel, msg) =>
+      this.publish({
+        platform: 'twitch',
+        type: 'chat.clear',
+        source: { userId: '', username: this.channelLogin, displayName: this.channelLogin },
+        data: {},
+        raw: msg,
+      }).catch((err) => log.error('chat: failed to publish chat.clear event', { error: err })),
+    );
     this.client.onJoin((_channel, user) =>
       this.publish({
         platform: 'twitch',
@@ -126,8 +138,21 @@ export class TwitchChatClient {
       username: user,
       displayName: msg.userInfo?.displayName ?? user,
     };
-    const isCommand = text.startsWith(COMMAND_PREFIX);
-    const [commandName, ...args] = isCommand ? text.slice(COMMAND_PREFIX.length).split(' ') : [];
+    const replyCommand = msg.isReply && HIGHLIGHT_REPLY.test(text);
+    const commandText = replyCommand ? text.replace(HIGHLIGHT_REPLY, '') : text;
+    const isCommand = commandText.startsWith(COMMAND_PREFIX);
+    const [commandName, ...args] = isCommand
+      ? commandText.slice(COMMAND_PREFIX.length).split(' ')
+      : [];
+    const parent = replyCommand
+      ? {
+          parentMessageId: msg.parentMessageId,
+          parentMessageText: msg.parentMessageText,
+          parentUserId: msg.parentMessageUserId,
+          parentUserName: msg.parentMessageUserName,
+          parentDisplayName: msg.parentMessageUserDisplayName,
+        }
+      : {};
     const userLevel = resolveUserLevel(msg.userInfo);
 
     if (isCommand) {
@@ -142,11 +167,12 @@ export class TwitchChatClient {
         ? {
             command: commandName,
             args,
-            rawText: text,
+            rawText: commandText,
             bits: msg.bits,
             emoteOffsets: Object.fromEntries(msg.emoteOffsets ?? []),
             userLevel,
             messageId: msg.id,
+            ...parent,
           }
         : {
             text,

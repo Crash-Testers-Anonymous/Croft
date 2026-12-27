@@ -129,6 +129,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
           displayName: String(data.displayName ?? username),
         },
         data: {
+          messageId: naturalId ? String(naturalId) : undefined,
           amount: data.amount,
           currency: data.currency,
           message: data.message,

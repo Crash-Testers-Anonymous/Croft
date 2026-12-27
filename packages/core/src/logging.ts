@@ -15,6 +15,7 @@ import type { Database } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { isLoggableEvent } from './event-log.js';
 import * as repo from './repo.js';
+import { trackSeenViewer } from './viewer/presence.js';
 import * as batcher from './write-batcher.js';
 
 const log = createLogger('core').child({ module: 'logging' });
@@ -69,6 +70,12 @@ async function handleStreamOffline(db: Database, platform: string): Promise<void
  * — kept in its own try/catch, separate from logInboundEvent's, so a presence-tracking hiccup
  * can't also take down chat/event logging for the same event (and vice-versa). */
 async function trackViewerPresence(event: StreamEvent, db: Database): Promise<void> {
+  // Its own catch: a failure here must not stop the presence bookkeeping below.
+  const isBot = await trackSeenViewer(db, event).catch((err) => {
+    log.error('failed to record a seen viewer', { eventId: event.id, error: err });
+    return false;
+  });
+  if (isBot) return;
   try {
     if (event.type === 'viewer.join' && event.source.userId) {
       await repo.upsertActiveViewer(db, event.platform, event.source.userId, event.source.username);

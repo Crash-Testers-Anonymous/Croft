@@ -1,0 +1,75 @@
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: Montserrat, "Segoe UI", Arial, sans-serif;
+  color: #fff;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  position: fixed;
+  top: 32px;
+  left: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 20px;
+  border: 2px solid #ff2bd6;
+  border-radius: 14px;
+  background: rgba(22, 8, 40, 0.88);
+  box-shadow: 0 0 12px rgba(255, 43, 214, 0.5);
+  font-size: 28px;
+  white-space: nowrap;
+}
+
+.list li.new {
+  animation: slide 0.5s ease;
+}
+
+.icon {
+  color: #39ff14;
+}
+
+.name {
+  font-weight: 800;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.what {
+  color: #c79bff;
+}
+
+.list.ticker {
+  top: auto;
+  left: 0;
+  bottom: 24px;
+  flex-direction: row;
+  width: max-content;
+  padding-left: 100vw;
+  animation: scroll var(--duration, 30s) linear infinite;
+}
+
+@keyframes slide {
+  from {
+    opacity: 0;
+    transform: translateX(-60px);
+  }
+}
+
+@keyframes scroll {
+  to {
+    transform: translateX(-100%);
+  }
+}

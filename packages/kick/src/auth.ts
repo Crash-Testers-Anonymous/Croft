@@ -26,7 +26,7 @@
  */
 import { type Database, schema } from '@streamtool/db';
 import { createLogger, decryptSecret, encryptSecret } from '@streamtool/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 const log = createLogger('kick');
 
@@ -43,6 +43,8 @@ export interface KickAccount {
   refreshToken: string;
   externalUserId: string | null;
   username: string | null;
+  /** Set on every (re)connect from the Dashboard: tells one authorisation from the next. */
+  connectedAt?: Date | null;
 }
 
 async function loadRow(db: Database, role: AccountRole): Promise<KickAccount | null> {
@@ -73,6 +75,7 @@ async function loadRow(db: Database, role: AccountRole): Promise<KickAccount | n
     refreshToken: decryptSecret(row.refreshToken),
     externalUserId: row.externalUserId,
     username: row.username,
+    connectedAt: row.connectedAt,
   };
 }
 
@@ -119,7 +122,15 @@ export async function refreshAccessToken(db: Database, account: KickAccount): Pr
       refreshToken: encryptSecret(account.refreshToken),
       updatedAt: new Date(),
     })
-    .where(eq(schema.platformAccounts.id, account.id))
+    .where(
+      and(
+        eq(schema.platformAccounts.id, account.id),
+        // Reconnected or disconnected while this ran: the newer tokens stay.
+        account.connectedAt
+          ? eq(schema.platformAccounts.connectedAt, account.connectedAt)
+          : isNull(schema.platformAccounts.connectedAt),
+      ),
+    )
     .catch((err) => {
       log.error('failed to persist refreshed kick token', { accountId: account.id, error: err });
       throw err;

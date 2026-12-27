@@ -6,7 +6,7 @@
  */
 import type { StreamEvent, StreamEventSource } from '@streamtool/shared';
 import type {
-  EventSubChannelBanEvent,
+  EventSubChannelAdBreakBeginEvent,
   EventSubChannelCheerEvent,
   EventSubChannelFollowEvent,
   EventSubChannelHypeTrainBeginEvent,
@@ -26,6 +26,7 @@ import type {
   EventSubChannelSubscriptionMessageEvent,
   EventSubChannelUnbanEvent,
   EventSubChannelUpdateEvent,
+  EventSubChannelVipEvent,
   EventSubStreamOfflineEvent,
   EventSubStreamOnlineEvent,
 } from '@twurple/eventsub-base';
@@ -131,6 +132,34 @@ export function raid(event: EventSubChannelRaidEvent): Draft {
   };
 }
 
+export function adBegin(event: EventSubChannelAdBreakBeginEvent): Draft {
+  return {
+    platform: 'twitch',
+    type: 'ad.begin',
+    source: {
+      userId: event.broadcasterId,
+      username: event.broadcasterName,
+      displayName: event.broadcasterDisplayName,
+    },
+    data: {
+      durationSeconds: event.durationSeconds,
+      startedAt: event.startDate.toISOString(),
+      isAutomatic: event.isAutomatic,
+    },
+    raw: event,
+  };
+}
+
+export function vipRemove(event: EventSubChannelVipEvent): Draft {
+  return {
+    platform: 'twitch',
+    type: 'vip.remove',
+    source: { userId: event.userId, username: event.userName, displayName: event.userDisplayName },
+    data: {},
+    raw: event,
+  };
+}
+
 export function redemptionAdd(event: EventSubChannelRedemptionAddEvent): Draft {
   return {
     platform: 'twitch',
@@ -177,23 +206,10 @@ export function channelUpdate(event: EventSubChannelUpdateEvent): Draft {
     platform: 'twitch',
     type: 'stream.category_change',
     source: broadcasterSource(event),
-    data: { categoryId: event.categoryId, categoryName: event.categoryName },
-    raw: event,
-  };
-}
-
-export function ban(event: EventSubChannelBanEvent): Draft {
-  return {
-    platform: 'twitch',
-    type: event.isPermanent ? 'ban' : 'timeout',
-    source: { userId: event.userId, username: event.userName, displayName: event.userDisplayName },
     data: {
-      moderatorId: event.moderatorId,
-      moderatorUsername: event.moderatorName,
-      reason: event.reason,
-      bannedAt: event.startDate.toISOString(),
-      endsAt: event.endDate?.toISOString(),
-      isPermanent: event.isPermanent,
+      categoryId: event.categoryId,
+      categoryName: event.categoryName,
+      ...(event.streamTitle ? { title: event.streamTitle } : {}),
     },
     raw: event,
   };

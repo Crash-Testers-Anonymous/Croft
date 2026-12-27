@@ -8,6 +8,13 @@ import * as repo from '../../repo.js';
 import { registerActionStep } from '../registry.js';
 import { type BuiltinStepDeps, commandArgs, manifest, sendChatMessage } from './shared.js';
 
+/** Lets the linked action (temporary VIP) give the points back if it cannot deliver. */
+function notePayment(event: { data: unknown }, cost: number): void {
+  if (event.data && typeof event.data === 'object') {
+    (event.data as { redeemed?: { cost: number } }).redeemed = { cost };
+  }
+}
+
 export function registerLoyaltySteps(deps: BuiltinStepDeps): void {
   const { db, publisher } = deps;
 
@@ -57,6 +64,7 @@ export function registerLoyaltySteps(deps: BuiltinStepDeps): void {
         result.item?.fulfillmentType === 'action_trigger' &&
         result.item.linkedActionId
       ) {
+        notePayment(context.event, result.item.cost);
         context.log(
           `points.redeem: item ${result.item.id} fired linked action ${result.item.linkedActionId}`,
         );
@@ -113,6 +121,7 @@ export function registerLoyaltySteps(deps: BuiltinStepDeps): void {
         await reply(result.error ?? 'Redemption failed.');
         return { ok: true };
       }
+      notePayment(context.event, item.cost);
       await reply(`${context.event.source.username} redeemed ${item.name}!`);
 
       if (result.item?.fulfillmentType === 'action_trigger' && result.item.linkedActionId) {

@@ -103,26 +103,19 @@ const youtubeBan = (channel: string, name: string, details: object) =>
     },
   }) as Draft;
 const banned = { userId: '7', userName: 'troll', userDisplayName: 'Troll' };
-const twitchBan = (endDate: Date | null) =>
-  twitch.ban({
-    ...banned,
-    moderatorId: '1',
-    moderatorName: 'mod',
-    reason: '',
-    startDate: new Date(),
-    endDate,
-    isPermanent: endDate === null,
-  } as never) as Draft;
+/** Bans and timeouts come from Twitch chat, only an unban comes from EventSub. */
+const twitchBan = async () => {
+  await chat.handlers.onBan('#c', 'troll', { targetUserId: '7' });
+  return chat.published.at(-1) as Draft;
+};
 const chatTimeout = async (seconds: number) => {
   await chat.handlers.onTimeout('#c', 'troll', seconds, { targetUserId: '7' });
   return chat.published.at(-1) as Draft;
 };
-const inMinutes = (n: number) => new Date(Date.now() + n * 60_000);
 
 describe('bans and timeouts', () => {
   it.each([
     ['Twitch chat timeout (durationSeconds)', () => chatTimeout(1200), 20],
-    ['Twitch EventSub timeout (endsAt)', async () => twitchBan(inMinutes(30)), 30],
     [
       'YouTube temporary ban (banDurationSeconds)',
       async () => youtubeBan('7', 'Troll', { banType: 'temporary', banDurationSeconds: '300' }),
@@ -134,7 +127,7 @@ describe('bans and timeouts', () => {
       async () => youtubeBan('7', 'Troll', { banType: 'temporary' }),
       10,
     ],
-    ['a permanent Twitch ban', async () => twitchBan(null), null],
+    ['a permanent Twitch ban', twitchBan, null],
     [
       'a permanent YouTube ban',
       async () => youtubeBan('7', 'Troll', { banType: 'permanent' }),
@@ -150,7 +143,7 @@ describe('bans and timeouts', () => {
 
   it('an unban lifts the platform block but not a manual hide', async () => {
     await enable('avatars');
-    await fire(twitchBan(null));
+    await fire(await twitchBan());
     await fire(twitch.unban({ ...banned, moderatorId: '1', moderatorName: 'mod' } as never));
     expect(await blocks()).toHaveLength(0);
 
@@ -163,7 +156,7 @@ describe('bans and timeouts', () => {
   });
 
   it('does nothing while every screen game is off', async () => {
-    await fire(twitchBan(null));
+    await fire(await twitchBan());
     expect(await blocks()).toHaveLength(0);
     expect(h.sent).toHaveLength(0);
   });
