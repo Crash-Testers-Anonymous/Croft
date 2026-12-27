@@ -61,6 +61,7 @@ import {
   updateTipCupConfig,
 } from './tip-cup.js';
 import { ackPlayed, fetchCurrentItem, fetchMedia } from './tts-player.js';
+import { getLurkerSnapshot, getPodiumSnapshot } from './viewers.js';
 import { connectedOverlayNames, pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
@@ -352,6 +353,27 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
     res.sendFile(join(PUBLIC_DIR, 'games.css'));
   });
   registerGameOverlayRoutes(app, db);
+
+  // --- Viewer features (see viewers.ts) ---
+
+  app.get(
+    '/overlays/lurkers/state',
+    asyncHandler(async (_req, res) => {
+      res.json(await getLurkerSnapshot(db));
+    }),
+  );
+
+  app.get(
+    '/overlays/viewer-podium/state',
+    asyncHandler(async (req, res) => {
+      res.json(
+        await getPodiumSnapshot(db, {
+          month: req.query.month === 'previous' ? 'previous' : 'current',
+          basis: req.query.basis === 'hours' ? 'hours' : 'points',
+        }),
+      );
+    }),
+  );
 
   // --- Pokeball (see pokeball.ts) ---
 

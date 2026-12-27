@@ -178,7 +178,7 @@ them in the Twitch console): `chat:read`, `chat:edit`,
 `channel:manage:vips`, `moderator:manage:shield_mode`,
 `moderator:manage:chat_settings`, `moderator:manage:announcements`,
 `user:read:follows`, `bits:read`, `channel:read:subscriptions`,
-`channel:read:goals`, `channel:read:hype_train`. That's what enables EventSub,
+`channel:read:goals`, `channel:read:hype_train`, `moderator:read:chatters`. That's what enables EventSub,
 chat, moderation actions, predictions/polls, and channel point redemptions.
 
 ## 5. Connect YouTube
@@ -798,13 +798,16 @@ emote rendering.
 Currently-active viewers earn loyalty points once a minute just for
 watching. The per-minute rate is configurable **per platform** (Settings
 page) — defaults to 1 point/minute for any platform you haven't explicitly
-set. Twitch and TikTok have reliable per-viewer presence data (`viewer.join`/
-`viewer.leave` events); **YouTube does not** — there's no public API for
-per-viewer presence, so YouTube's accrual only ever starts if/when a
-connector begins reporting real viewer join/leave activity for it, and is
-best-effort even then. Setting YouTube's own rate has no effect until that
-changes — it's not a bug, it's the actual state of YouTube's public API
-surface.
+set. Where the viewers come from depends on the platform:
+
+- **Twitch:** the list of who is in chat (Get Chatters), read every minute while live. It needs the
+  `moderator:read:chatters` scope, so reconnect Twitch after upgrading; a separate bot account has
+  to be a moderator. Without it no Twitch viewer earns anything.
+- **TikTok:** join events.
+- **YouTube and Kick:** neither has a viewer list, so a viewer counts for 10 minutes after each chat
+  message, while something is live.
+
+Known chat bots and your own connected accounts are left out.
 
 ## 19. Random steps, queues and run history
 
@@ -1053,3 +1056,35 @@ hostname with HTTPS (or `localhost`).
 - **Health checks:** every service exposes `GET /health` — `docker compose
   ps` shows health status, or curl `http://localhost:<port>/health`
   directly (ports listed in `.env.example`).
+
+## Viewers: check-in, lurk, ranks and walk-ons
+
+Set up on the dashboard's **Check-in & Ranks** page. Everything is off after an install or upgrade;
+each **Turn on** button enables the matching actions (also visible on the Actions page, where you
+can change cooldowns and permissions).
+
+| Feature | What viewers do | Overlay |
+|---|---|---|
+| Daily check-in | `!checkin` or a channel point reward, once per stream | `stamp-card` |
+| Lurk | `!lurk`; their next message says how long they were away | `lurkers` |
+| Ranks | `!rank` | `viewer-podium` (top three of the month) |
+| Walk-ons | a chosen viewer's first chat of a stream | `walk-on` |
+
+- A **stream** is everything that overlaps: two platforms at once count once, and a restart or
+  dropped connection within 30 minutes is the same stream. Streaks count streams in a row, not days.
+- **Channel point check-in** is Twitch only: create the reward in Twitch and enter its exact title.
+  Pause it while offline, or viewers spend points without checking in.
+- **Viewer of the month** resets on the 1st, Pacific time. Points count what was earned (watching and
+  bonuses), not spending, gifts or gambling.
+- **Watched hours** are counted from this version on; see *Watch-time loyalty accrual* for how each
+  platform is counted.
+- **Streaks** count the streams on the viewer's own platform: a Twitch-only stream does not break a
+  YouTube viewer's streak.
+- **Walk-ons** are set by picking someone Croft has already seen chat.
+- **Chat replies** do not reach TikTok. **Kick** does not report when a stream starts, so Kick
+  viewers can check in, walk on or earn watch time only while you are also live on another platform.
+- **Walk-on files** are uploaded on the Overlays page (png, jpg, gif, webp, mp3, wav, ogg).
+- **Hidden viewers** (bots, blocked people) and anything tripping an auto-moderation word rule are
+  never shown on screen.
+
+Add each overlay to OBS as a 1920×1080 browser source.

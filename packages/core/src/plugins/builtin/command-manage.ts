@@ -67,8 +67,13 @@ export function registerCommandManageStep(deps: BuiltinStepDeps): void {
           await reply(usage);
           return { ok: true };
         }
-        if (await findCommand(name)) {
-          await reply(`!${name} already exists.`);
+        const existing = await findCommand(name);
+        if (existing) {
+          await reply(
+            existing.row.enabled
+              ? `!${name} already exists.`
+              : `!${name} already exists but is off. Turn it on with !command enable ${name}, or replace it by deleting that action on the dashboard and adding yours again.`,
+          );
           return { ok: true };
         }
         const [action] = await db

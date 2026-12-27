@@ -26,6 +26,11 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'game.play',
   'fx.start',
   'shoutout.show',
+  // The viewer overlays are driven by core's overlay.trigger pushes too.
+  'checkin.stamp',
+  'lurkers.update',
+  'podium.update',
+  'walkon.show',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {
