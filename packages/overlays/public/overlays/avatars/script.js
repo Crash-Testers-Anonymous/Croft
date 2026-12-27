@@ -4,20 +4,26 @@
  *   avatar.seen   { id, name, outfit }
  *   avatar.action { id, name, outfit, action: 'jump'|'dance'|'hug', targetId?, target? }
  *   avatar.remove { id }
- * URL options: ?max=<lower limit>, ?scale=<0.5-2>, ?names=0
+ * Settings (dashboard Overlays page, URL overrides): scale (0.5-2), names.
+ * URL only: ?max=<lower limit than the dashboard's>
  */
 (() => {
   var params = new URLSearchParams(location.search);
   var floor = document.getElementById('floor');
-  var scale = Number(params.get('scale'));
-  if (!(scale >= 0.5 && scale <= 2)) scale = 1;
-  floor.style.transform = `scale(${scale})`;
+  var scale = 1;
   var urlMax = Number(params.get('max'));
-  var showNames = params.get('names') !== '0';
+  var showNames = true;
   var max = 20;
   var idleMs = 10 * 60000;
   var avatars = new Map(); // id -> character
   var WIDTH = 96;
+
+  streamtool.settings((settings) => {
+    scale = settings.scale >= 0.5 && settings.scale <= 2 ? settings.scale : 1;
+    floor.style.transform = `scale(${scale})`;
+    showNames = settings.names !== false;
+    for (const a of avatars.values()) a.name.hidden = !showNames;
+  });
 
   // Own drawing: a round-headed blob. The colour comes from the id, the outfit is layered on top.
   var COLORS = ['#ff2d95', '#39ff14', '#9d4edd', '#00e5ff', '#ffd23f', '#ff7a3d'];

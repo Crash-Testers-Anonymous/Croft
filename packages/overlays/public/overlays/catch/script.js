@@ -3,10 +3,9 @@
  *   catch.spawn { spawnId, pokemon: { id, name }, expiresAt | seconds }
  *   catch.throw { spawnId, user, ball, caught }
  *   catch.flee  { spawnId }
- * URL options: ?x=<0-100 position>&scale=<0.5-2>&sound=0
+ * Settings (dashboard Overlays page, URL overrides): x (0-100 position), scale (0.5-2), sound
  */
 (() => {
-  var params = new URLSearchParams(location.search);
   var stage = document.getElementById('stage');
   var banner = document.getElementById('banner');
   var wild = document.getElementById('wild');
@@ -14,14 +13,16 @@
   var ball = document.getElementById('ball');
   var thrower = document.getElementById('thrower');
   var bar = document.getElementById('bar');
-  var soundOn = params.get('sound') !== '0';
+  var soundOn = true;
   var MAX_QUEUE = 6; // a burst of throws never builds an endless replay
   var STATE_POLL_MS = 15000; // picks up anything missed while reconnecting
 
-  var x = Number(params.get('x'));
-  if (x > 0 && x < 100) stage.style.setProperty('--x', `${x}%`);
-  var scale = Number(params.get('scale'));
-  if (scale >= 0.5 && scale <= 2) stage.style.setProperty('--scale', String(scale));
+  streamtool.settings((settings) => {
+    soundOn = settings.sound !== false;
+    if (settings.x > 0 && settings.x < 100) stage.style.setProperty('--x', `${settings.x}%`);
+    if (settings.scale >= 0.5 && settings.scale <= 2)
+      stage.style.setProperty('--scale', String(settings.scale));
+  });
 
   var current = null; // { spawnId, name, endsAt, total }
   var queue = [];

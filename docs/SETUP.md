@@ -789,11 +789,11 @@ All three are **off** until you switch them on, each on its own dashboard page
 (Catching Game, Drop Game, Stream Avatars). Each also has its own browser
 source; add the ones you use in OBS with the URL shown on that page.
 
-| Game | Commands | Overlay | URL options |
+| Game | Commands | Overlay | Look (Overlays page; URL parameter overrides) |
 |---|---|---|---|
 | Catching game | `!catch`, `!catch great`, `!catch ultra`, `!pokedex` | `/overlays/catch` | `x`, `scale`, `sound=0` |
-| Drop game | `!drop [emote]`, `!plinko [emote]` | `/overlays/drop` | `sound=0`, `best=0`, `scale`, `channel`, `twitchUserId` |
-| Stream avatars | `!jump`, `!dance`, `!hug <name>`, `!hugs on\|off`, `!outfit [name]` | `/overlays/avatars` | `max`, `scale`, `names=0` |
+| Drop game | `!drop [emote]`, `!plinko [emote]` | `/overlays/drop` | `sound=0`, `best=0`, `scale`; URL only: `channel`, `twitchUserId` |
+| Stream avatars | `!jump`, `!dance`, `!hug <name>`, `!hugs on\|off`, `!outfit [name]` | `/overlays/avatars` | `scale`, `names=0`; URL only: `max` |
 
 - **Points.** Balls, drop entries and outfits are paid with loyalty points,
   which are kept per platform. Prices and prizes are set on each page.
