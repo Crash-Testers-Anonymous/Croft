@@ -8,6 +8,7 @@
   "exports": {
     ".": "./dist/index.js",
     "./async-handler": "./dist/async-handler.js",
+    "./chat-features": "./dist/chat-features.js",
     "./crypto": "./dist/crypto.js",
     "./env": "./dist/env.js",
     "./errreport": "./dist/errreport.js",
