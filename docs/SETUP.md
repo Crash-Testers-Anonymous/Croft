@@ -27,6 +27,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [16. Game queue](#16-game-queue)
 - [17. Chat overlay: platform badges, third-party emotes, horizontal layout](#17-chat-overlay-platform-badges-third-party-emotes-horizontal-layout)
 - [18. Watch-time loyalty accrual](#18-watch-time-loyalty-accrual)
+- [19. Raid out, ad breaks, panic button, temporary VIP](#19-raid-out-ad-breaks-panic-button-temporary-vip)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -781,6 +782,37 @@ connector begins reporting real viewer join/leave activity for it, and is
 best-effort even then. Setting YouTube's own rate has no effect until that
 changes — it's not a bug, it's the actual state of YouTube's public API
 surface.
+
+## 19. Raid out, ad breaks, panic button, temporary VIP
+
+All four have a dashboard page. They need Twitch permissions added in this
+version, so **reconnect Twitch once** on the Platforms page; each page says
+what is still missing. `core` reaches the `twitch` service at `TWITCH_URL`
+(default `http://twitch:4001`, already set in docker-compose and the chart).
+
+**Raid out** (Raid Out page). Pick a live channel you follow, or start a chat
+vote (`!pick 1`). Croft starts the raid and posts your raid message for viewers
+to copy. Twitch only; YouTube and Kick chat can vote too.
+
+**Ad breaks** (Ad Breaks page). Chat messages are off until you switch them on.
+Add `/overlays/ad-break` in OBS for the countdown. Actions can trigger on the
+events `ad.warning`, `ad.begin` and `ad.end`. Twitch only.
+
+**Panic button** (Panic Button page, or `!panic` / `!panic off` for mods). Turns
+on Shield Mode, mutes alerts and TTS and lists the accounts that just arrived.
+Undo restores alerts, TTS, Shield Mode and the chat settings from before. The
+automatic triggers (follow burst, repeated message) are off until you switch
+them on. Shield Mode and chat settings exist on Twitch only; accounts can be
+removed on Twitch and YouTube.
+
+**Temporary VIP** (Temporary VIP page). Off until switched on. Give it through a
+channel point reward (enter its title on the page) or through a Rewards Store
+item linked to an action with the step `vip.grant`; use one or the other per
+reward. Twitch only lets Croft refund channel points for rewards Croft itself
+created, so for a reward you made by hand chat is told a mod should refund.
+`!checkvip [@user]` shows the time left. Croft removes only VIPs it gave. One
+limit: if you remove such a VIP by hand and add it again while Croft is not
+running, Croft cannot tell and will remove it when the time is up.
 
 ## Troubleshooting
 
