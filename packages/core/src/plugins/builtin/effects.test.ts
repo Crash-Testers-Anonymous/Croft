@@ -44,3 +44,29 @@ describe('effect steps', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 });
+
+describe('shoutout.card', () => {
+  const step = (event: object, params: Record<string, unknown> = {}) =>
+    actionStepRegistry
+      .get('shoutout.card')
+      ?.execute({ event } as unknown as ActionStepContext, params);
+  const chat = { platform: 'twitch', type: 'chat.command', source: {}, data: { args: ['@Pal'] } };
+
+  it('takes the name from the command or the params', async () => {
+    await step(chat);
+    expect(sent()).toEqual({ platform: 'twitch', login: 'Pal' });
+    await step(chat, { user: 'other' });
+    expect(sent().login).toBe('other');
+  });
+
+  it('takes the raider on a raid, and refuses with no name', async () => {
+    await step({
+      platform: 'twitch',
+      type: 'raid',
+      source: { username: 'r', userId: '9' },
+      data: {},
+    });
+    expect(sent()).toMatchObject({ login: 'r', userId: '9' });
+    expect(await step({ ...chat, data: {} })).toMatchObject({ ok: false });
+  });
+});

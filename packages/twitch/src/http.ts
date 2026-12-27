@@ -56,6 +56,21 @@ export function createHttpApp(deps: HttpDeps): Express {
     }),
   );
 
+  // The overlays service's shoutout card (see packages/overlays/src/shoutout.ts).
+  app.get(
+    '/shoutout/:login',
+    asyncHandler(async (req, res) => {
+      if (!deps.api) return res.status(409).json({ error: 'streamer account not connected' });
+      const { login } = req.params;
+      if (!/^[A-Za-z0-9_]{1,25}$/.test(login)) {
+        return res.status(400).json({ error: 'invalid channel name' });
+      }
+      const info = await api.getShoutoutInfo(deps.api, login);
+      if (!info) return res.status(404).json({ error: 'no such channel' });
+      res.json(info);
+    }),
+  );
+
   app.get(
     '/rewards',
     asyncHandler(async (_req, res) => {

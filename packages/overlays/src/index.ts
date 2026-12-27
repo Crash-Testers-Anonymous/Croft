@@ -23,6 +23,7 @@ import {
 } from './redis.js';
 import { BUILTIN_OVERLAY_NAMES } from './registry.js';
 import { liveSettings, settingsSchema } from './settings.js';
+import { enqueueShoutout, shoutoutFromEvent, tickShoutouts } from './shoutout.js';
 import {
   addUnits,
   currentPeriodKey,
@@ -86,6 +87,20 @@ function handleCommand(database: Database, command: OutboundCommand): void {
   // per docs/redis-streams-migration.md's Phase 0 consolidation) — filter to our own target here,
   // same as twitch/tts/integrations' commands.ts already did before this consolidation.
   if (command.target !== 'overlays') return;
+  if (command.type === 'shoutout.request') {
+    const { platform, login, userId } = command.payload as Record<string, string | undefined>;
+    if (!login) return;
+    void enqueueShoutout(database, {
+      platform: platform ?? 'twitch',
+      login,
+      displayName: login,
+      userId,
+      reason: 'manual',
+    })
+      .then((queued) => (queued ? tickShoutouts(database) : undefined))
+      .catch((err) => log.error('shoutout request failed', { error: err }));
+    return;
+  }
   if (command.type === 'overlay.trigger') {
     handleOverlayTriggerCommand(database, command);
     return;
@@ -106,6 +121,11 @@ async function main() {
   const alertsGateTimer = startAlertsGatePolling(db);
   const viewerFilterTimer = await startViewerFilter(db);
 
+  // Starts waiting shoutouts and writes off cards nobody reported done.
+  const shoutoutTimer = setInterval(() => {
+    tickShoutouts(db).catch((err) => log.error('shoutout tick failed', { error: err }));
+  }, 2_000);
+
   const app = createHttpApp(db, healthRedis);
   const server = createServer(app);
   createOverlayWsServer(server, async (overlay) =>
@@ -121,6 +141,7 @@ async function main() {
   // just means the total lags one event behind, not something worth retrying/redelivering.
   async function onEvent(event: StreamEvent): Promise<void> {
     broadcastStreamEvent(event);
+    void shoutoutFromEvent(db, event);
 
     // skip the config lookup (and its DB round trip on a cache miss) entirely for the vast
     // majority of events — only cheer/subscribe/superchat/gift/donation ever move the total
@@ -201,6 +222,7 @@ async function main() {
       () => commandsSubscriber.unsubscribe(),
       () => clearInterval(alertsGateTimer),
       () => clearInterval(viewerFilterTimer),
+      () => clearInterval(shoutoutTimer),
       async () => {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected

@@ -46,6 +46,7 @@ import {
   isSafeOverlayName,
 } from './registry.js';
 import { registerSettingsRoutes } from './settings-routes.js';
+import { currentShoutout, enqueueShoutout, finishShoutout, tickShoutouts } from './shoutout.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
@@ -55,7 +56,7 @@ import {
   updateTipCupConfig,
 } from './tip-cup.js';
 import { ackPlayed, fetchCurrentItem, fetchMedia } from './tts-player.js';
-import { pushToOverlay } from './ws-server.js';
+import { connectedOverlayNames, pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
 
@@ -455,6 +456,48 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
     });
     res.json({ ok: true });
   });
+
+  // --- Shoutout card (see shoutout.ts) ---
+
+  app.get(
+    '/overlays/shoutout/current',
+    asyncHandler(async (_req, res) => {
+      res.json({ card: await currentShoutout(db) });
+    }),
+  );
+
+  app.post(
+    '/overlays/shoutout/done',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = req.body?.id;
+      if (!Number.isInteger(id)) return res.status(400).json({ error: 'id must be an integer' });
+      await finishShoutout(db, id);
+      res.json({ ok: true });
+    }),
+  );
+
+  // The dashboard's "shout out now" box.
+  app.post(
+    '/overlays/shoutout/queue',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const login = String(req.body?.login ?? '')
+        .trim()
+        .replace(/^@/, '');
+      if (!/^[A-Za-z0-9_]{1,25}$/.test(login)) {
+        return res.status(400).json({ error: 'a Twitch channel name is required' });
+      }
+      const queued = await enqueueShoutout(db, {
+        platform: 'twitch',
+        login,
+        displayName: login,
+        reason: 'manual',
+      });
+      if (queued) await tickShoutouts(db);
+      res.json({ queued, open: connectedOverlayNames().includes('shoutout') });
+    }),
+  );
 
   // --- Clips overlay (D5) — BRB filler drawing from Twitch's own clips + locally-uploaded files ---
 

@@ -63,6 +63,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
   // Kappagen, emote combos and confetti/fireworks/hearts (fx.start pushes from action steps).
   'emote-fx': ['chat.message', 'chat.command'],
+  shoutout: [], // one card at a time, pushed by shoutout.ts
   custom: '*',
 };
 
@@ -147,6 +148,18 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
     custom: { type: 'follow', data: {} },
     'emote-fx': { type: 'fx.start', data: { effect: 'kappagen' } },
+    shoutout: {
+      type: 'shoutout.show',
+      data: {
+        card: {
+          platform: 'twitch',
+          displayName: 'TestStreamer',
+          avatarUrl: null,
+          game: 'Just Chatting',
+          clip: null,
+        },
+      },
+    },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -209,6 +222,38 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
       default: '',
       maxLength: 20,
       hint: 'For 7TV and BTTV emotes.',
+    },
+  ],
+  shoutout: [
+    {
+      key: 'raiders',
+      type: 'switch',
+      label: 'Shout out raiders by itself (Twitch)',
+      default: false,
+    },
+    {
+      key: 'friends',
+      type: 'list',
+      label: 'Streamer friends: shout out on their first message of the stream',
+      default: [],
+      hint: 'One channel name per line.',
+    },
+    { key: 'clips', type: 'switch', label: 'Play one of their clips', default: true },
+    {
+      key: 'seconds',
+      type: 'number',
+      label: 'Longest clip, seconds',
+      default: 30,
+      min: 5,
+      max: 60,
+    },
+    {
+      key: 'cardSeconds',
+      type: 'number',
+      label: 'Seconds without a clip',
+      default: 8,
+      min: 3,
+      max: 30,
     },
   ],
   // The example overlay. Every default matches how it looked before it had settings.

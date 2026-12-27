@@ -1,7 +1,7 @@
 /** Screen effects on the emote-fx overlay. Any trigger or reward-linked action can use them. */
 import { publishCommand } from '../../redis.js';
 import { registerActionStep } from '../registry.js';
-import { type BuiltinStepDeps, chatMessageText, manifest } from './shared.js';
+import { type BuiltinStepDeps, chatMessageText, commandArgs, manifest } from './shared.js';
 
 export const EFFECTS = ['confetti', 'fireworks', 'hearts', 'kappagen'] as const;
 
@@ -43,6 +43,31 @@ export function registerEffectSteps({ publisher }: BuiltinStepDeps): void {
         return { ok: true };
       },
     });
+
+  // The card on the shoutout overlay, one at a time. The channel: params.user, else the first
+  // word after the command, else whoever raided.
+  registerActionStep(manifest('shoutout.card'), {
+    type: 'shoutout.card',
+    schema: { type: 'object', properties: { user: { type: 'string' } } },
+    async execute(context, params) {
+      const { event } = context;
+      const raid = event.type === 'raid';
+      const login = String(
+        params.user ?? commandArgs(event)[0] ?? (raid ? event.source.username : ''),
+      ).replace(/^@/, '');
+      if (!login) return { ok: false, error: 'no channel name to shout out' };
+      await publishCommand(publisher, {
+        target: 'overlays',
+        type: 'shoutout.request',
+        payload: {
+          platform: event.platform === 'internal' ? 'twitch' : event.platform,
+          login,
+          userId: raid && !params.user ? event.source.userId : undefined,
+        },
+      });
+      return { ok: true };
+    },
+  });
 
   register('fx.kappagen', {}, () => 'kappagen');
   register(

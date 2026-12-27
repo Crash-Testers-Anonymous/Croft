@@ -9,6 +9,7 @@ import {
 import { getCurrentUserRole } from '@/lib/authz';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
 import { Control, type Field, type OverlayAsset } from '../overlays/OverlaySettings';
+import { ShoutoutForm } from './ShoutoutForm';
 import { TestButton } from './TestButton';
 
 interface AlertType {
@@ -173,6 +174,25 @@ export default async function AlertsPage() {
               />
             ))}
           </div>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>Shoutout card</h2>
+            <span className="meta">
+              clips and last game are Twitch only; other platforms show name and picture. Automatic
+              raid shoutouts are Twitch only; friends work wherever they chat.
+            </span>
+          </div>
+          <p className="hint">
+            Add <code className="mono">{overlayPublicUrl('/overlays/shoutout')}</code> to OBS.
+            Raiders (off by default) and your friends list are on the Overlays page under shoutout
+            settings. For a chat command, make a mod-only command with the step{' '}
+            <code className="mono">{'{ "stepType": "shoutout.card", "params": {} }'}</code> (and{' '}
+            <code className="mono">twitch.shoutout</code> if you want Twitch's own too). Cards play
+            one at a time.
+          </p>
+          <ShoutoutForm />
         </div>
 
         {data.types.map((type) => {
