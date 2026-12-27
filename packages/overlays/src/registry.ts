@@ -62,7 +62,16 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'emote-wall': ['chat.message'],
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
   custom: '*',
+  // Chat features (STREAM-48/53). The highlight also hears moderation, to take a message down.
+  highlight: ['message.delete', 'ban', 'timeout', 'chat.clear'],
+  'screen-toys': [], // driven by the toy.play step and the OBS integration's overlay.trigger pushes
+  'pixel-canvas': [], // driven by the pixel.paint step's overlay.trigger pushes
 };
+
+// Both chat boxes take deleted and timed-out messages off screen (STREAM-48).
+for (const name of ['chat-box', 'chat-box-horizontal']) {
+  (BUILTIN_EVENT_TYPES[name] as EventType[]).push('message.delete', 'ban', 'timeout', 'chat.clear');
+}
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
 
@@ -144,6 +153,17 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     // Shows off the example overlay's alert-banner handling out of the box, rather than the
     // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
     custom: { type: 'follow', data: {} },
+    highlight: {
+      type: 'highlight.show',
+      data: {
+        kind: 'message',
+        platform: 'twitch',
+        name: 'TestViewer',
+        text: 'This is a highlighted test message!',
+      },
+    },
+    'screen-toys': { type: 'toy.play', data: { toy: 'tomatoes', count: 12, seconds: 6 } },
+    'pixel-canvas': { type: 'pixel.set', data: { x: 3, y: 2, colour: '#ff1493' } },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -178,4 +198,53 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
     { key: 'ignore', type: 'list', label: 'Names to ignore', default: [] },
     { key: 'sound', type: 'file', label: 'Banner sound', default: '', accept: 'sound' },
   ],
+  // Chat features (STREAM-48/53/54). Everything that changes an existing overlay starts off.
+  highlight: [
+    {
+      key: 'questionsOpen',
+      type: 'switch',
+      label: 'Q&A open (!ask collects questions)',
+      default: false,
+    },
+    { key: 'colour', type: 'colour', label: 'Accent colour', default: '#ff1493' },
+    {
+      key: 'position',
+      type: 'choice',
+      label: 'Position',
+      default: 'bottom',
+      options: ['top', 'middle', 'bottom'],
+    },
+  ],
+  'chat-box': chatBoxSettings(),
+  'chat-box-horizontal': chatBoxSettings(),
+  'screen-toys': [
+    { key: 'sound', type: 'switch', label: 'Sound effects', default: true },
+    { key: 'volume', type: 'number', label: 'Volume (0-100)', default: 60, min: 0, max: 100 },
+  ],
+  'pixel-canvas': [
+    { key: 'open', type: 'switch', label: 'Viewers may paint', default: false },
+    { key: 'width', type: 'number', label: 'Width in pixels', default: 32, min: 8, max: 64 },
+    { key: 'height', type: 'number', label: 'Height in pixels', default: 18, min: 8, max: 36 },
+    { key: 'coordinates', type: 'switch', label: 'Show column and row numbers', default: true },
+  ],
 };
+
+function chatBoxSettings(): SettingField[] {
+  return [
+    {
+      key: 'theme',
+      type: 'choice',
+      label: 'Theme',
+      default: 'classic',
+      options: ['classic', 'neon', 'bubble', 'terminal', 'minimal'],
+    },
+    {
+      key: 'pronouns',
+      type: 'switch',
+      label: 'Show Twitch pronouns',
+      hint: 'Looked up by the server at pr.alejo.io, where viewers set their own.',
+      default: false,
+    },
+    { key: 'badges', type: 'switch', label: 'Show your own badges', default: true },
+  ];
+}
