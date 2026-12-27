@@ -1295,7 +1295,8 @@ A website of your own can use `public-api` (viewer menu, points, store, song que
 
 - **Address.** `public-api` can share the dashboard's address: send only `/effects`, `/guest`, `/auth/twitch`,
   `/auth/logout`, `/me`, `/leaderboard`, `/store`, `/songqueue` and `/chat-commands` to it, as whole path parts,
-  and everything else to the dashboard. `/chat-commands` is the same list as `/commands`, which is a dashboard page.
+  and everything else to the dashboard. `/chat-commands` is the public list of
+  commands (`/commands` is a dashboard page): only what viewers can use, so no disabled or moderator commands.
 - **Public reads** (`/effects`, `/leaderboard`, `/store`, `/songqueue`, `/chat-commands`): call them straight
   from the browser. Set `PUBLIC_API_ORIGINS` to your site's exact origin, for example `https://www.example.com`.
 - **Signed-in calls** (`/me`, buying an effect, redeeming, requesting a song): the session cookie is

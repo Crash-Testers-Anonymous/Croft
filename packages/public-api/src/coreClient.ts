@@ -73,6 +73,11 @@ async function cachedGet<T>(path: string, ttlMs = config.cacheTtlMs): Promise<T>
   return value;
 }
 
+type StoreItem = Record<string, unknown>;
+
+/** A store item without the number of the action behind it; core runs that itself on redeeming. */
+const publicItem = ({ linkedActionId: _internal, ...item }: StoreItem) => item;
+
 export const coreApi = {
   // Used by GET /ready (see http.ts) — core's own /health is a pure liveness check (no auth
   // required, see DEFAULT_PUBLIC_PATHS in @streamtool/shared), which is exactly what "is core
@@ -83,10 +88,16 @@ export const coreApi = {
     request<{ balance: number }>('GET', `/loyalty/${platform}/${encodeURIComponent(userId)}`),
   getHistory: (platform: string, userId: string, limit: number) =>
     request('GET', `/loyalty/${platform}/${encodeURIComponent(userId)}/history?limit=${limit}`),
-  getStore: () => cachedGet('/store'),
-  getCommands: () => cachedGet('/commands'),
-  redeem: (itemId: number, platform: string, userId: string, username: string) =>
-    requestOrBusinessError('POST', `/store/${itemId}/redeem`, { platform, userId, username }),
+  getStore: async () => (await cachedGet<StoreItem[]>('/store')).map(publicItem),
+  getCommands: () => cachedGet('/commands/public'),
+  redeem: async (itemId: number, platform: string, userId: string, username: string) => {
+    const result = await requestOrBusinessError<{ ok: boolean; error?: string; item?: StoreItem }>(
+      'POST',
+      `/store/${itemId}/redeem`,
+      { platform, userId, username },
+    );
+    return result.item ? { ...result, item: publicItem(result.item) } : result;
+  },
   getSongQueue: () => cachedGet('/songqueue'),
   submitSongRequest: (platform: string, userId: string, username: string, query: string) =>
     requestOrBusinessError('POST', '/songqueue', { platform, userId, username, query }),

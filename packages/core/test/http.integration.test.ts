@@ -262,6 +262,7 @@ describe('core http API (real Postgres via Testcontainers)', () => {
       const res = await get('/commands');
       expect(res.status).toBe(200);
       expect(Array.isArray(await res.json())).toBe(true);
+      expect((await get('/commands/public')).status).toBe(200);
     });
 
     it('lists the known logged event types', async () => {
