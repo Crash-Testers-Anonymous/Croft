@@ -6,7 +6,6 @@
  */
 import type { StreamEvent, StreamEventSource } from '@streamtool/shared';
 import type {
-  EventSubChannelBanEvent,
   EventSubChannelCheerEvent,
   EventSubChannelFollowEvent,
   EventSubChannelHypeTrainBeginEvent,
@@ -177,23 +176,6 @@ export function channelUpdate(event: EventSubChannelUpdateEvent): Draft {
     type: 'stream.category_change',
     source: broadcasterSource(event),
     data: { categoryId: event.categoryId, categoryName: event.categoryName },
-    raw: event,
-  };
-}
-
-export function ban(event: EventSubChannelBanEvent): Draft {
-  return {
-    platform: 'twitch',
-    type: event.isPermanent ? 'ban' : 'timeout',
-    source: { userId: event.userId, username: event.userName, displayName: event.userDisplayName },
-    data: {
-      moderatorId: event.moderatorId,
-      moderatorUsername: event.moderatorName,
-      reason: event.reason,
-      bannedAt: event.startDate.toISOString(),
-      endsAt: event.endDate?.toISOString(),
-      isPermanent: event.isPermanent,
-    },
     raw: event,
   };
 }

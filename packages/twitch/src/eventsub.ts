@@ -76,7 +76,6 @@ export class EventSubClient {
     l.onStreamOnline(broadcasterId, (e) => this.publish(normalize.streamOnline(e)));
     l.onStreamOffline(broadcasterId, (e) => this.publish(normalize.streamOffline(e)));
     l.onChannelUpdate(broadcasterId, (e) => this.publish(normalize.channelUpdate(e)));
-    l.onChannelBan(broadcasterId, (e) => this.publish(normalize.ban(e)));
 
     l.onChannelPredictionBegin(broadcasterId, (e) =>
       this.publish(normalize.prediction('prediction.begin', e)),
