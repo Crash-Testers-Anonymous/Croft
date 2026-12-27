@@ -1,3 +1,23 @@
+### Version 0.9.0
+
+- Merge pull request #68 from Crash-Testers-Anonymous/stream-batch-1
+- fix(overlays): no missing picture on a cancelled or test round
+- fix: Kick chat replies, game lanes on the new run engine (STREAM-61)
+- feat(db): one migration for the screen games and points games
+- Merge worktree-STREAM-41 (STREAM-41, STREAM-51, STREAM-52, STREAM-60)
+- Merge STREAM-42-screen-games (STREAM-42, STREAM-43, STREAM-44)
+- fix: points games review findings, overlay paths (STREAM-41, STREAM-60)
+- fix: screen game review findings (STREAM-42, STREAM-43, STREAM-44)
+- fix(games): asset paths, emote images, viewer limits (STREAM-41)
+- feat(games): guessing games, wiring and dashboard (STREAM-52)
+- feat(games): boss fight, heist, slots and fishing (STREAM-51)
+- feat(games): points game foundation and prize wheel (STREAM-41)
+- feat: screen games use shared overlay settings (STREAM-42)
+- fix: screen game overlay assets, avatar labels, docs
+- feat: stream avatars with outfits, hugs and on-screen limit (STREAM-44)
+- feat: parachute and plinko drop game (STREAM-43)
+- feat: Pokemon catching game (STREAM-42)
+
 ### Version 0.8.0
 
 - feat: action flow, run history, timers, OBS, mark the moment (STREAM-35, STREAM-27, STREAM-28, STREAM-36) (#57)
