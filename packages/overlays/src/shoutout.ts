@@ -6,7 +6,9 @@ import { type Database, shoutoutQueue } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { and, asc, eq, gt, inArray, lt, ne, or } from 'drizzle-orm';
 import { getSettings } from './settings.js';
+import { isFriend, recordSeen } from './shoutout-friends.js';
 import {
+  cardLength,
   isRepeat,
   MAX_WAITING,
   nextAction,
@@ -59,7 +61,10 @@ export function enqueueShoutout(db: Database, request: ShoutoutRequest): Promise
   });
 }
 
-async function buildCard(row: typeof shoutoutQueue.$inferSelect) {
+async function buildCard(
+  row: typeof shoutoutQueue.$inferSelect,
+  settings: Record<string, unknown>,
+) {
   const info = row.platform === 'twitch' ? await fetchShoutoutInfo(row.login) : null;
   return {
     id: row.id,
@@ -69,6 +74,7 @@ async function buildCard(row: typeof shoutoutQueue.$inferSelect) {
     avatarUrl: info?.avatarUrl ?? row.avatarUrl,
     game: info?.game || null,
     clip: info?.clip ?? null,
+    seconds: cardLength(info?.clip ?? null, settings),
   };
 }
 
@@ -77,9 +83,10 @@ export function tickShoutouts(db: Database): Promise<void> {
   return serial(async () => {
     const rows = await db.select().from(shoutoutQueue).where(active).orderBy(asc(shoutoutQueue.id));
     if (rows.length === 0) return;
-    const { seconds } = await getSettings(db, 'shoutout');
+    const settings = await getSettings(db, 'shoutout');
     const open = connectedOverlayNames().includes('shoutout');
-    const { finish, start } = nextAction(rows, Date.now(), Number(seconds), open);
+    const longest = Math.max(Number(settings.seconds) + 2, Number(settings.cardSeconds));
+    const { finish, start } = nextAction(rows, Date.now(), longest, open);
     if (finish.length > 0) {
       await db
         .update(shoutoutQueue)
@@ -88,12 +95,18 @@ export function tickShoutouts(db: Database): Promise<void> {
     }
     const row = rows.find((r) => r.id === start);
     if (!row) return;
-    const card = await buildCard(row);
+    const card = await buildCard(row, settings);
     await db
       .update(shoutoutQueue)
       .set({ status: 'playing', startedAt: new Date(), card })
       .where(eq(shoutoutQueue.id, row.id));
-    pushToOverlay('shoutout', 'shoutout.show', { card });
+    if (pushToOverlay('shoutout', 'shoutout.show', { card }) === 0) {
+      // closed while we looked the channel up: keep it waiting
+      await db
+        .update(shoutoutQueue)
+        .set({ status: 'queued', startedAt: null })
+        .where(eq(shoutoutQueue.id, row.id));
+    }
   });
 }
 
@@ -120,7 +133,12 @@ export async function currentShoutout(db: Database) {
 export async function shoutoutFromEvent(db: Database, event: StreamEvent): Promise<void> {
   if (event.type !== 'raid' && event.type !== 'chat.first_message') return;
   try {
-    const request = requestFor(event, await getSettings(db, 'shoutout'));
+    let friend = false;
+    if (event.type === 'chat.first_message') {
+      await recordSeen(db, event);
+      friend = await isFriend(db, event.platform, event.source.userId);
+    }
+    const request = requestFor(event, await getSettings(db, 'shoutout'), friend);
     if (request && (await enqueueShoutout(db, request))) await tickShoutouts(db);
   } catch (err) {
     log.error('automatic shoutout failed', { error: err });

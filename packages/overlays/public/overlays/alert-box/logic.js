@@ -8,6 +8,62 @@
     return Number.isFinite(n) ? n : 0;
   }
 
+  var DEFAULT_SECONDS = 5;
+
+  /** Subs in a gift event: Twitch says total, Kick count, YouTube giftCount. */
+  function giftsOf(data) {
+    var d = data || {};
+    return number(d.total || d.count || d.giftCount) || 1;
+  }
+
+  /** What a `gift` alert's amount counts; other types have only one unit. */
+  function unitOf(event) {
+    var d = event.data || {};
+    if (event.type !== 'gift') return null;
+    if (d.diamondCount !== undefined) return 'coins';
+    if (d.giftCount !== undefined) return 'memberships';
+    return 'money';
+  }
+
+  /** Rough value in dollars, only to decide which alert a full queue gives up. */
+  function worthOf(event) {
+    var d = event.data || {};
+    var amount = amountOf(event);
+    switch (event.type) {
+      case 'subscribe':
+        return 5 * (amount >= 3 ? 5 : amount);
+      case 'subscribe.milestone':
+        return 5;
+      case 'subscribe.gift':
+        return 5 * amount;
+      case 'cheer':
+        return amount / 100;
+      case 'superchat':
+      case 'donation':
+        return amount;
+      case 'gift':
+        if (unitOf(event) === 'coins') return amount * 0.013;
+        if (d.giftCount !== undefined) return 5 * amount;
+        return amount;
+      case 'raid':
+        return 5 + amount / 10;
+      default:
+        return 0;
+    }
+  }
+
+  /** Volume for an audio or video element, which throws outside 0..1. */
+  function clampVolume(value) {
+    return Math.min(1, Math.max(0, number(value)));
+  }
+
+  /** ?duration wins when above 0, then the variant, then the dashboard's setting. */
+  function secondsFor(urlDuration, variant, setting) {
+    if (number(urlDuration) > 0) return number(urlDuration);
+    if (number(variant?.seconds) > 0) return number(variant.seconds);
+    return number(setting) > 0 ? number(setting) : DEFAULT_SECONDS;
+  }
+
   /** What amount tiers compare against. See ALERT_TYPES in alert-variants.ts. */
   function amountOf(event) {
     var d = event.data || {};
@@ -17,7 +73,7 @@
       case 'subscribe':
         return number(d.tier) >= 1000 ? number(d.tier) / 1000 : 1;
       case 'subscribe.gift':
-        return number(d.total) || 1;
+        return giftsOf(d);
       case 'subscribe.milestone':
         return number(d.cumulativeMonths || d.memberMonths || d.months);
       case 'superchat':
@@ -41,11 +97,17 @@
     if (forced) return (variants || []).find((v) => v.id === forced) || null;
     var amount = amountOf(event);
     var fits = (variants || []).filter(
-      (v) => v.enabled && v.eventType === event.type && amount >= v.minAmount,
+      (v) =>
+        v.enabled &&
+        v.eventType === event.type &&
+        (!v.unit || v.unit === 'any' || v.unit === unitOf(event)) &&
+        amount >= v.minAmount,
     );
     if (fits.length === 0) return null;
     var tier = Math.max(...fits.map((v) => v.minAmount));
     var best = fits.filter((v) => v.minAmount === tier);
+    var exact = best.filter((v) => v.unit && v.unit !== 'any');
+    if (exact.length > 0) best = exact;
     return best[Math.floor(random() * best.length)];
   }
 
@@ -69,7 +131,7 @@
       name: nameOf(event),
       amount: String(money).slice(0, 40),
       months: String(d.cumulativeMonths || d.memberMonths || d.months || ''),
-      total: String(d.total || d.giftCount || 1),
+      total: String(giftsOf(d)),
       viewers: String(d.viewers || 0),
       message: messageOf(event),
       platform: event.platform === 'internal' ? '' : String(event.platform || ''),
@@ -120,13 +182,19 @@
    * `show(event)` puts one alert on screen; the page calls done() when it has gone.
    * A 1000-sub gift bomb must not queue 80 minutes of alerts, hence maxQueue; gift trains from
    * one gifter collapse into one alert.
+   *
+   * A gift also arrives as one event per recipient (Twitch: subscribe with isGift; YouTube:
+   * subscribe.gift with gifterChannelId), before or after the gift itself. Those are held for
+   * holdMs and left out when the gift accounts for them.
    */
-  function createQueue({ show, maxQueue = 20, coalesceMs = 3000 }) {
+  function createQueue({ show, maxQueue = 20, coalesceMs = 3000, holdMs = 5000 }) {
     var queue = [];
     var showing = false;
     var paused = false;
     var blocked = new Set();
     var pendingGifts = new Map(); // userId -> { event, timer }
+    var covered = new Map(); // gift key -> { left, until }: recipients still to come
+    var held = []; // { key, event, timer }
 
     function next() {
       if (showing || paused || queue.length === 0) return;
@@ -138,15 +206,68 @@
       var userId = userIdOf(event);
       if (userId && blocked.has(userId)) return;
       if (queue.length >= maxQueue) {
-        console.warn('[alert-box] queue full, dropping alert:', event.type);
-        return;
+        // make room only for something worth more than the least valuable one waiting
+        const lowest = queue.reduce(
+          (low, q, i) => (worthOf(q) <= worthOf(queue[low]) ? i : low),
+          0,
+        );
+        if (worthOf(event) <= worthOf(queue[lowest])) {
+          console.warn('[alert-box] queue full, dropping alert:', event.type);
+          return;
+        }
+        console.warn('[alert-box] queue full, dropping alert:', queue[lowest].type);
+        queue.splice(lowest, 1);
       }
       queue.push(event);
       next();
     }
 
+    /** The gift this event is a recipient of, or the one it announces. */
+    function giftKey(event) {
+      var d = event.data || {};
+      if (event.platform === 'twitch') return `twitch:${d.tier}`;
+      if (event.platform !== 'youtube') return null;
+      return `youtube:${event.type === 'gift' ? userIdOf(event) : d.gifterChannelId}`;
+    }
+
+    function isRecipient(event) {
+      var d = event.data || {};
+      if (event.type === 'subscribe') return d.isGift === true;
+      return event.type === 'subscribe.gift' && Boolean(d.gifterChannelId);
+    }
+
+    function cover(event, count) {
+      var key = giftKey(event);
+      if (!key || event.data?.test) return;
+      held = held.filter((h) => {
+        if (h.key !== key || count <= 0) return true;
+        count--;
+        clearTimeout(h.timer);
+        return false;
+      });
+      var old = covered.get(key);
+      var left = count + (old && old.until > Date.now() ? old.left : 0);
+      covered.set(key, { left, until: Date.now() + 60_000 });
+    }
+
+    function recipient(event) {
+      var key = giftKey(event);
+      var gift = covered.get(key);
+      if (gift && gift.left > 0 && gift.until > Date.now()) {
+        gift.left--;
+        return;
+      }
+      var entry = { key, event, timer: null };
+      entry.timer = setTimeout(() => {
+        held = held.filter((h) => h !== entry);
+        enqueue(event);
+      }, holdMs);
+      held.push(entry);
+    }
+
     function gift(event) {
       var gifterId = userIdOf(event);
+      cover(event, giftsOf(event.data));
       if (!gifterId || event.data?.test) {
         enqueue(event);
         return;
@@ -156,7 +277,7 @@
         clearTimeout(pending.timer);
         pending.event.data = {
           ...pending.event.data,
-          total: Number(pending.event.data.total || 1) + Number(event.data.total || 1),
+          total: giftsOf(pending.event.data) + giftsOf(event.data),
         };
       } else {
         pending = { event: { ...event, data: { ...event.data } }, timer: null };
@@ -170,8 +291,14 @@
 
     return {
       add(event) {
-        if (event.type === 'subscribe.gift') gift(event);
-        else enqueue(event);
+        if (isRecipient(event)) recipient(event);
+        else if (event.type === 'subscribe.gift') gift(event);
+        else {
+          if (event.type === 'gift' && event.data?.giftCount !== undefined) {
+            cover(event, number(event.data.giftCount));
+          }
+          enqueue(event);
+        }
       },
       done() {
         showing = false;
@@ -190,6 +317,10 @@
           clearTimeout(p.timer);
         });
         pendingGifts.clear();
+        held.forEach((h) => {
+          clearTimeout(h.timer);
+        });
+        held = [];
       },
       block(userId) {
         blocked.add(userId);
@@ -214,5 +345,9 @@
     defaultTitle,
     messageOf,
     createQueue,
+    unitOf,
+    clampVolume,
+    secondsFor,
+    DEFAULT_SECONDS,
   };
 })(globalThis);

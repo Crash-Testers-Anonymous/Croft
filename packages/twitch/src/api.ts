@@ -161,9 +161,10 @@ export async function getTopClips(
 export async function getShoutoutInfo(api: ApiClient, login: string) {
   const user = await api.users.getUserByName(login);
   if (!user) return null;
+  // Each part is optional: a failing clips call must not take the picture and game with it.
   const [channel, clips] = await Promise.all([
-    api.channels.getChannelInfoById(user.id),
-    api.clips.getClipsForBroadcaster(user.id, { limit: 20 }),
+    api.channels.getChannelInfoById(user.id).catch(() => null),
+    api.clips.getClipsForBroadcaster(user.id, { limit: 20 }).catch(() => ({ data: [] })),
   ]);
   const clip = clips.data[Math.floor(Math.random() * clips.data.length)];
   return {

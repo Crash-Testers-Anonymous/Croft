@@ -36,7 +36,7 @@
   };
 
   var settings = {
-    duration: Number(params.get('duration')) > 0 ? Number(params.get('duration')) : 5,
+    duration: logic.DEFAULT_SECONDS,
     volume: 80,
     variants: [],
   };
@@ -67,7 +67,7 @@
   });
 
   function playSound(variant) {
-    var volume = (Number(variant.volume) / 100) * (Number(settings.volume) / 100);
+    var volume = logic.clampVolume((variant.volume / 100) * (settings.volume / 100));
     if (volume <= 0) return () => {};
     if (variant.soundFile) {
       const audio = new Audio(variant.soundFile);
@@ -91,7 +91,7 @@
       el.src = variant.video;
       el.autoplay = true;
       el.loop = true;
-      el.volume = Math.min(1, (variant.volume / 100) * (settings.volume / 100));
+      el.volume = logic.clampVolume((variant.volume / 100) * (settings.volume / 100));
     } else if (variant?.image) {
       el = document.createElement('img');
       el.src = variant.image;
@@ -104,8 +104,12 @@
     icon.textContent = el ? '' : ICONS[event.type] || '🎉';
   }
 
-  function show(event) {
-    var variant = logic.pickVariant(settings.variants, event);
+  function dismissAfter(seconds) {
+    clearTimeout(dismissTimer);
+    dismissTimer = setTimeout(hideBox, seconds * 1000);
+  }
+
+  function draw(event, variant) {
     var values = logic.valuesFor(event);
     var box = document.getElementById('alert-box');
     box.dataset.style = variant?.style || 'classic';
@@ -124,12 +128,20 @@
     requestAnimationFrame(() => {
       box.classList.add('visible');
     });
-    stopSound = variant ? playSound(variant) : () => {};
+    if (variant) stopSound = playSound(variant);
+  }
 
-    var seconds = params.get('duration')
-      ? settings.duration
-      : variant?.seconds || settings.duration;
-    dismissTimer = setTimeout(hideBox, seconds * 1000);
+  function show(event) {
+    // The timer comes first: whatever fails below, the alert goes and the queue moves on.
+    dismissAfter(logic.DEFAULT_SECONDS);
+    stopSound = () => {};
+    try {
+      const variant = logic.pickVariant(settings.variants, event);
+      dismissAfter(logic.secondsFor(params.get('duration'), variant, settings.duration));
+      draw(event, variant);
+    } catch (err) {
+      console.error('[alert-box] could not show an alert', err);
+    }
   }
 
   var queue = logic.createQueue({ show });
@@ -139,7 +151,11 @@
     box.classList.remove('visible');
     hideTimer = setTimeout(() => {
       box.classList.add('hidden');
-      stopSound();
+      try {
+        stopSound();
+      } catch (err) {
+        console.warn('[alert-box] could not stop the sound', err);
+      }
       document.getElementById('alert-media').replaceChildren();
       queue.done();
     }, 300);
@@ -154,7 +170,6 @@
     if (!queue.isShowing()) return;
     clearTimeout(dismissTimer);
     clearTimeout(hideTimer);
-    stopSound();
     hideBox();
   });
   streamtool.on('alert.clear', () => queue.clear());

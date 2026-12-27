@@ -7,7 +7,7 @@ import { OVERLAYS_TOKEN } from './config.js';
 import { getUserOverlay } from './discovery.js';
 import { BUILTIN_EVENT_TYPES, isBuiltinOverlayName, isSafeOverlayName } from './registry.js';
 import type { LiveSettings } from './settings.js';
-import { FILTERED_OVERLAYS, filterEvent } from './viewer-filter.js';
+import { alertTextFiltered, FILTERED_OVERLAYS, filterEvent } from './viewer-filter.js';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const log = createLogger('overlays');
@@ -165,7 +165,9 @@ export function broadcastStreamEvent(event: StreamEvent): void {
     if (overlay === 'alert-box' && !isAlertsEnabled()) continue;
     const filter = filterCache.get(overlay) ?? eventTypesFor(overlay);
     if (filter === '*' || filter?.includes(event.type as never)) {
-      const shown = FILTERED_OVERLAYS.has(overlay) ? filterEvent(safeEvent) : safeEvent;
+      const shown = FILTERED_OVERLAYS.has(overlay)
+        ? filterEvent(safeEvent, overlay !== 'alert-box' || alertTextFiltered(event.type))
+        : safeEvent;
       if (shown) sendToOverlay(overlay, { kind: 'event', event: shown });
     }
   }

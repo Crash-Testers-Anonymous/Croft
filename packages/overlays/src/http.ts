@@ -47,6 +47,7 @@ import {
 } from './registry.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import { currentShoutout, enqueueShoutout, finishShoutout, tickShoutouts } from './shoutout.js';
+import { addFriend, findPeople, listFriends, removeFriend } from './shoutout-friends.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
@@ -496,6 +497,45 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
       });
       if (queued) await tickShoutouts(db);
       res.json({ queued, open: connectedOverlayNames().includes('shoutout') });
+    }),
+  );
+
+  app.get(
+    '/overlays/shoutout/friends',
+    requireToken,
+    asyncHandler(async (_req, res) => {
+      res.json(await listFriends(db));
+    }),
+  );
+
+  app.get(
+    '/overlays/shoutout/people',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      res.json(await findPeople(db, String(req.query.q ?? '')));
+    }),
+  );
+
+  app.post(
+    '/overlays/shoutout/friends',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const { platform, userId } = req.body ?? {};
+      if (!(await addFriend(db, String(platform ?? ''), String(userId ?? '')))) {
+        return res.status(404).json({ error: 'nobody Croft has seen has that id' });
+      }
+      res.status(201).json({ ok: true });
+    }),
+  );
+
+  app.delete(
+    '/overlays/shoutout/friends/:id',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id)) return res.status(400).json({ error: 'id must be an integer' });
+      await removeFriend(db, id);
+      res.status(204).end();
     }),
   );
 

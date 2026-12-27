@@ -42,7 +42,7 @@ export const ALERT_TYPES = [
     type: 'gift',
     label: 'Gift',
     platforms: ['TikTok', 'YouTube (gifted memberships)', 'Throne'],
-    amount: 'diamonds (TikTok), memberships (YouTube) or price (Throne)',
+    amount: 'TikTok coins, YouTube memberships or Throne price: pick the unit',
   },
   {
     type: 'donation',
@@ -57,6 +57,14 @@ export const ALERT_TYPES = [
 export const SYNTH_SOUNDS = ['none', 'chime', 'fanfare', 'coin', 'pop', 'sparkle'];
 
 export const VARIANT_FIELDS: SettingField[] = [
+  {
+    key: 'unit',
+    type: 'choice',
+    label: 'What "from amount" counts',
+    default: 'any',
+    options: ['any', 'coins', 'memberships', 'money'],
+    hint: 'coins = TikTok, memberships = YouTube gifted memberships, money = Throne. "any" only with an amount of 0.',
+  },
   {
     key: 'title',
     type: 'text',
@@ -145,6 +153,11 @@ export function checkVariant(input: Record<string, unknown>): VariantInput {
       Object.hasOwn(raw, f.key) ? checkValue(f, raw[f.key]) : f.default,
     ]),
   );
+  // Only `gift` mixes units; 100 coins and 100 memberships are very different gifts.
+  if (eventType !== 'gift') config.unit = 'any';
+  else if (minAmount > 0 && config.unit === 'any') {
+    throw new InvalidSettingError('Pick what the amount counts: coins, memberships or money.');
+  }
   return { eventType, name, minAmount, enabled: input.enabled !== false, config };
 }
 

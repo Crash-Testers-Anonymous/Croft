@@ -83,7 +83,12 @@ function create(deps: IntegrationDeps): RunningIntegration {
           }
           const patronId = payload.data.relationships?.patron?.data?.id;
           const patron = payload.included?.find((i) => i.type === 'user' && i.id === patronId);
-          const name = String(patron?.attributes.full_name ?? 'unknown patron');
+          // First name only: full_name is often a legal name and this goes on stream.
+          const { first_name: first, full_name: full } = patron?.attributes ?? {};
+          const name =
+            String(first || full || '')
+              .trim()
+              .split(/\s+/)[0] || 'unknown patron';
 
           await deps.publish({
             platform: 'patreon',

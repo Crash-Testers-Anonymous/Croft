@@ -1009,3 +1009,29 @@ export const shoutoutQueue = pgTable(
   },
   (t) => [index('shoutout_queue_status_idx').on(t.status, t.id)],
 );
+
+/** People seen chatting (one row each), so a streamer friend can be picked by display name. */
+export const seenChatters = pgTable(
+  'seen_chatters',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+  },
+  (t) => [uniqueIndex('seen_chatters_platform_user_idx').on(t.platform, t.userId)],
+);
+
+/** Streamer friends, shouted out on their first message of a stream. */
+export const shoutoutFriends = pgTable(
+  'shoutout_friends',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+  },
+  (t) => [uniqueIndex('shoutout_friends_platform_user_idx').on(t.platform, t.userId)],
+);
