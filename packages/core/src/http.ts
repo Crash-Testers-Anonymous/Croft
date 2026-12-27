@@ -21,6 +21,7 @@ import {
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { ExecutorDeps } from './executor.js';
 import { registerActionRoutes } from './routes/actions.js';
+import { registerChatFeatureRoutes } from './routes/chat-features.js';
 import { registerCounterRoutes } from './routes/counters.js';
 import { registerGameRoutes } from './routes/games.js';
 import { registerLoyaltyRoutes } from './routes/loyalty.js';
@@ -87,6 +88,7 @@ export function createHttpApp(deps: ExecutorDeps, twitchTools?: TwitchToolsServi
   registerScreenGameRoutes(app, deps);
   registerGameRoutes(app, deps);
   if (twitchTools) registerTwitchToolRoutes(app, twitchTools);
+  registerChatFeatureRoutes(app, deps);
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled
   // rejection from any route above would terminate the process (see packages/twitch/src/http.ts).

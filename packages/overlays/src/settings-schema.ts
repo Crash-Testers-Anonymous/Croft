@@ -13,7 +13,7 @@ interface BaseField {
 export type SettingField = BaseField &
   (
     | { type: 'text'; default: string; maxLength?: number }
-    | { type: 'number'; default: number; min?: number; max?: number }
+    | { type: 'number'; default: number; min?: number; max?: number; integer?: boolean }
     | { type: 'colour'; default: string }
     | { type: 'choice'; default: string; options: string[] }
     | { type: 'switch'; default: boolean }

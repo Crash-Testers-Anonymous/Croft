@@ -1,5 +1,6 @@
 export * from './async-handler.js';
 export * from './automod-match.js';
+export * from './chat-features.js';
 export * from './crypto.js';
 export * from './env.js';
 export * from './event-stream-metrics.js';

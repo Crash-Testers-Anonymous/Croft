@@ -108,7 +108,7 @@ export class EventSubClient {
     l.onStreamOnline(broadcasterId, (e) => this.publish(normalize.streamOnline(e)));
     l.onStreamOffline(broadcasterId, (e) => this.publish(normalize.streamOffline(e)));
     l.onChannelUpdate(broadcasterId, (e) => this.publish(normalize.channelUpdate(e)));
-    l.onChannelBan(broadcasterId, (e) => this.publish(normalize.ban(e)));
+    // Bans and timeouts come from chat (chat.ts); chat never tells about an unban.
     l.onChannelUnban(broadcasterId, (e) => this.publish(normalize.unban(e)));
 
     l.onChannelPredictionBegin(broadcasterId, (e) =>

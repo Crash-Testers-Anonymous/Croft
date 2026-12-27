@@ -35,6 +35,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [24. Raid out, ad breaks, panic button, temporary VIP](#24-raid-out-ad-breaks-panic-button-temporary-vip)
 - [25. Alerts, emote effects and shoutout card](#25-alerts-emote-effects-and-shoutout-card)
 - [26. Subathon, goals, event list, labels and stream screens](#26-subathon-goals-event-list-labels-and-stream-screens)
+- [27. Highlight, Q&A, chat badges and screen toys](#27-highlight-qa-chat-badges-and-screen-toys)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -1068,6 +1069,50 @@ a timeout hides them until it ends, and a deleted message leaves the lists.
 **Goals** page. A rate added later applies to new support only.
 
 **PayPal names.** Donors are shown by first name, or as Anonymous (a switch on the PayPal card).
+
+## 27. Highlight, Q&A, chat badges and screen toys
+
+Everything here is off, closed or unused until you use it: `!highlight`, `!ask` and `!pixel` start
+switched off. `!highlight` has its own button on the Highlight & Q&A page; opening Q&A or the
+canvas switches `!ask` or `!pixel` on. If you already have a command of that name, yours is left
+alone and you can give it the step yourself. Overlay URLs come from the Overlays page
+(they carry your overlays token); their options are on the same page.
+
+| Command | Who | What it does |
+|---|---|---|
+| `!highlight <viewer>`, or reply to a message with `!highlight` (Twitch) | mod | Shows that message large on `/overlays/highlight` |
+| `!highlight off` | mod | Takes it down |
+| `!ask <question>` | everyone | Adds to the question list while Q&A is open (at most 3 waiting each); silent when closed |
+| `!pixel <column> <row> <colour>` | everyone | Paints one pixel while the canvas is open; silent when closed |
+| `!pixel clear` | mod | Wipes the canvas |
+
+**Highlight and Q&A** (dashboard page of the same name): click a recent message to show it, open or
+close Q&A, and go through the questions one by one. Croft keeps the last 200 chat messages, for two
+hours at most, to make this work. Automod rules apply to what can be shown, judged by the writer's
+level; a question automod refuses is marked on the list.
+
+**Moderation.** A deleted message, a timeout, a ban or `/clear` takes the message off the highlight
+overlay and both chat boxes at once, on Twitch and YouTube. TikTok and Kick report no moderation
+events: hide or remove those by hand. Removals are remembered for a day, so a later reply cannot
+bring a message back. `/clear` leaves waiting questions on the list. Twitch moderation is read from chat itself, so no extra
+permission is needed.
+
+**Chat box looks.** Each chat box has a theme (`classic` is the old look; `?theme=neon` on the URL
+overrides), your own badges (dashboard Chat Badges page; an action can hand one out with
+`badge.grant`) and Twitch pronouns. Pronouns are off by default: when on, the overlays service asks
+`pronouns.alejo.io` about each Twitch chatter and caches the answer for some hours. That needs
+outbound HTTPS from the overlays service; `PRONOUNS_API_URL` points it elsewhere.
+
+**Screen toys** (`/overlays/screen-toys`, full screen): make an action triggered by a reward (or a
+command) with the step `toy.play`, for example `{"toy":"tomatoes","count":20}`. Toys: `tomatoes`,
+`roses`, `bad-connection`, `barrel-roll`, `game-boy` (a handheld camera), `wasted`. All art and
+sound is drawn and synthesised by Croft. With the OBS integration connected, `barrel-roll` also turns
+a source (`sceneName` and `sourceName`) and `game-boy` shows a camera (`sourceName`). That starts
+when the toy starts on screen, so the overlay has to be open. A turned source is put back where it
+was, also after OBS or Croft restarted in the middle.
+
+**Pixel canvas** (`/overlays/pixel-canvas`): open it on the Screen Toys page. A channel point reward
+with text input and the step `pixel.paint` paints too. The picture is kept in the database.
 
 ## Troubleshooting
 
