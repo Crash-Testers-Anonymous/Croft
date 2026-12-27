@@ -32,7 +32,7 @@ export const FINANCIAL_EVENT_TYPES: ReadonlySet<string> = new Set([
 
 // Sane defaults, overridable per-streamer via PATCH /overlays/tip-cup/config.
 // Values are "how many of this unit equal 1 configured unit (unitLabel)".
-const DEFAULT_RATES: Record<string, number> = {
+export const DEFAULT_RATES: Record<string, number> = {
   'twitch.cheer.bit': 0.01, // 100 bits = $1
   'twitch.subscribe.tier.1000': 4.99,
   'twitch.subscribe.tier.2000': 9.99,
