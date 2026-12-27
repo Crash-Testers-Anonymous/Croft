@@ -107,8 +107,9 @@ export class RunStore {
     };
   }
 
-  /** Records a run that is starting now. Null when history is off or the write failed; with
-   * `needsDatabase` a failed write is an error, for a caller that rather starts the action later. */
+  /** Records a run that is starting now. Null when history is off or the write failed. With
+   * `needsDatabase` it is an error when the database is away altogether, for a caller that rather
+   * starts the action later than half way. */
   async begin(run: NewRun, needsDatabase = false): Promise<number | null> {
     try {
       if ((await this.keepDays()) === 0) return null;
@@ -118,20 +119,21 @@ export class RunStore {
         .returning({ id: actionRuns.id });
       return row.id;
     } catch (err) {
-      if (needsDatabase) throw err;
+      if (needsDatabase) await this.db.execute(sql`SELECT 1`);
       log.error('failed to record action run', { actionId: run.actionId, error: err });
       return null;
     }
   }
 
-  /** The action was cut off by a crash. Its row, if it got one, is marked by recover(). */
-  async recordInterrupted(run: NewRun): Promise<void> {
+  /** The action does not run for this event any more; `note` says why. One that a crash cut off may
+   * have its row already, marked by recover(). */
+  async recordNotRun(run: NewRun, status: 'interrupted' | 'skipped', note: string): Promise<void> {
     try {
       if ((await this.keepDays()) === 0 || (await this.hasRun(run))) return;
       await this.db.insert(actionRuns).values({
         ...(await this.values(run)),
-        status: 'interrupted',
-        note: 'cut off before it was recorded; not run again',
+        status,
+        note,
         finishedAt: new Date(),
       });
     } catch (err) {

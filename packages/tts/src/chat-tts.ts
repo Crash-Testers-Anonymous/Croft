@@ -61,7 +61,7 @@ export function startChatTtsConsumer(
     blockMs: intEnv('TTS_CHAT_EVENTS_BLOCK_MS', 5000),
     count: intEnv('TTS_CHAT_EVENTS_READ_COUNT', 32),
     claimIdleMs: intEnv('TTS_CHAT_EVENTS_CLAIM_IDLE_MS', 30_000),
-    claimIntervalMs: intEnv('TTS_CHAT_EVENTS_CLAIM_INTERVAL_MS', 30_000),
+    claimIntervalMs: intEnv('TTS_CHAT_EVENTS_CLAIM_INTERVAL_MS', 10_000),
     claimBatchSize: intEnv('TTS_CHAT_EVENTS_CLAIM_BATCH', 50),
     maxDeliveries: intEnv('TTS_CHAT_EVENTS_MAX_DELIVERIES', 5),
     async onEvent(event, parts) {

@@ -114,4 +114,20 @@ describe('runMigrations (real Postgres via Testcontainers)', () => {
       await testDb.db.execute(`DROP DATABASE ${raceDbName}`);
     }
   });
+
+  it('waits for another process as long as it takes, whatever time limits the pool has', async () => {
+    const connectionString = testDb.db.$client.options.connectionString as string;
+    const pool = new Pool({ connectionString, statement_timeout: 100, query_timeout: 150 });
+    const other = new Pool({ connectionString });
+    const holder = await other.connect();
+    try {
+      await holder.query('SELECT pg_advisory_lock(837461029)');
+      const migrating = runMigrations(drizzle(pool, { schema }));
+      setTimeout(() => void holder.query('SELECT pg_advisory_unlock(837461029)'), 600);
+      await expect(migrating).resolves.toBeUndefined();
+    } finally {
+      holder.release();
+      await Promise.all([pool.end(), other.end()]);
+    }
+  });
 });

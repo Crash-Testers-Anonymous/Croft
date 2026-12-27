@@ -32,6 +32,16 @@ dlqDepthGauge.addCallback((observableResult) => {
   observableResult.observe(currentDlqDepth);
 });
 
+const RECENT_DLQ_MS = 10 * 60_000;
+const dlqRecentGauge = meter.createObservableGauge('streamtool_events_dlq_recent', {
+  description:
+    'Entries added to the events dead-letter stream in the last 10 minutes (at most 1000)',
+});
+let currentDlqRecent = 0;
+dlqRecentGauge.addCallback((observableResult) => {
+  observableResult.observe(currentDlqRecent);
+});
+
 const consumerLagGauge = meter.createObservableGauge('streamtool_events_consumer_lag', {
   description:
     "Number of stream entries not yet delivered to a consumer group (XINFO GROUPS' own \"lag\" field) — nonzero and growing means that group's consumer(s) can't keep up with inbound events",
@@ -126,6 +136,8 @@ export function startEventStreamMetricsPoller(
   async function poll(): Promise<void> {
     try {
       currentDlqDepth = await redis.xlen(dlqStream);
+      const since = String(Date.now() - RECENT_DLQ_MS); // entry ids begin with their time
+      currentDlqRecent = (await redis.xrange(dlqStream, since, '+', 'COUNT', 1000)).length;
     } catch (err) {
       logger.error('failed to poll DLQ depth (XLEN)', { dlqStream, error: err });
     }

@@ -64,10 +64,19 @@ export function startSocial(
     groupName: process.env.INTEGRATIONS_EVENTS_CONSUMER_GROUP ?? 'integrations-consumers',
     consumerName: resolveEventsConsumerName('INTEGRATIONS_CONSUMER_NAME'),
     logger: log,
-    // Both are safe to repeat: docs/redis-streams-migration.md section 4.
+    // Safe to repeat: docs/redis-streams-migration.md section 4. A chat line is not tried again, so
+    // one that a moderator removed in the meantime is never sent.
     onEvent: async (event: StreamEvent, parts) => {
-      await parts.safe('mirror', () => queue(() => mirror.add(event)));
-      await parts.safe('go-live', () => golive(() => handleStreamEvent(db, event)));
+      if (event.type !== 'chat.message' && event.type !== 'chat.command') {
+        await parts.safe('mirror', () => queue(() => mirror.add(event)));
+      } else if (!parts.late) {
+        await queue(() => mirror.add(event)).catch((err) =>
+          log.error('chat line not mirrored', { eventId: event.id, error: err }),
+        );
+      }
+      await parts.safe('go-live', () =>
+        golive(() => handleStreamEvent(db, event, new Date(), parts.late)),
+      );
     },
     ...reader,
   });

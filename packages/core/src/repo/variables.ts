@@ -34,6 +34,8 @@ export async function setVariable(
   key: string,
   value: unknown,
   userId?: string,
+  /** When the value became so, for one that comes from an event. */
+  at = new Date(),
 ): Promise<void> {
   // Explicit update-then-insert, not `.onConflictDoUpdate` — Postgres unique indexes treat every
   // NULL as distinct from every other NULL, so a global-scope row (userId IS NULL) never conflicts
@@ -47,11 +49,11 @@ export async function setVariable(
   );
   const [updated] = await db
     .update(variables)
-    .set({ value, updatedAt: new Date() })
+    .set({ value, updatedAt: at })
     .where(matchClause)
     .returning({ id: variables.id });
   if (updated) return;
-  await db.insert(variables).values({ scope, key, userId, value, updatedAt: new Date() });
+  await db.insert(variables).values({ scope, key, userId, value, updatedAt: at });
 }
 
 /** Listing is dashboard-only (browsing/editing all variables) — action steps only ever fetch by key. */

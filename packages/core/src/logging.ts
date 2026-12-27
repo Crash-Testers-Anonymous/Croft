@@ -14,6 +14,7 @@
 import type { Database } from '@streamtool/db';
 import { createLogger, directParts, type EventParts, type StreamEvent } from '@streamtool/shared';
 import { isLoggableEvent } from './event-log.js';
+import { eventTime } from './event-order.js';
 import * as repo from './repo.js';
 import { trackSeenViewer } from './viewer/presence.js';
 import * as batcher from './write-batcher.js';
@@ -46,16 +47,6 @@ const PRESENCE_REFRESH_EVENT_TYPES: ReadonlySet<StreamEvent['type']> = new Set([
 // `undefined` = not yet resolved this process, `null` = resolved and no session is open.
 const openSessionIdByPlatform = new Map<string, number | null>();
 
-const newestHandled = new Map<string, number>();
-
-/** True for a redelivered event when a newer one about the same thing was handled in between. */
-export function isOvertaken(about: string, event: StreamEvent, redelivered: boolean): boolean {
-  const at = Date.parse(event.timestamp) || 0;
-  const newest = newestHandled.get(about) ?? 0;
-  if (at > newest) newestHandled.set(about, at);
-  return redelivered && at < newest;
-}
-
 async function resolveOpenSessionId(db: Database, platform: string): Promise<number | null> {
   const cached = openSessionIdByPlatform.get(platform);
   if (cached !== undefined) return cached;
@@ -71,13 +62,13 @@ async function handleStreamOnline(db: Database, platform: string): Promise<void>
   openSessionIdByPlatform.set(platform, id);
 }
 
-async function handleStreamOffline(db: Database, platform: string): Promise<void> {
-  await repo.endStreamSession(db, platform);
+async function handleStreamOffline(db: Database, platform: string, at: Date): Promise<void> {
+  await repo.endStreamSession(db, platform, at);
   openSessionIdByPlatform.set(platform, null);
 }
 
 /** Active-viewer presence for watch-time loyalty accrual (see scheduler.ts's startWatchTimeLoop). */
-async function trackViewerPresence(event: StreamEvent, db: Database): Promise<void> {
+async function trackViewerPresence(event: StreamEvent, db: Database, late: boolean): Promise<void> {
   // A failure here must not stop the presence bookkeeping below.
   let seenError: unknown;
   const isBot = await trackSeenViewer(db, event).catch((err) => {
@@ -88,7 +79,8 @@ async function trackViewerPresence(event: StreamEvent, db: Database): Promise<vo
   if (event.type === 'viewer.join' && event.source.userId) {
     await repo.upsertActiveViewer(db, event.platform, event.source.userId, event.source.username);
   } else if (event.type === 'viewer.leave' && event.source.userId) {
-    await repo.removeActiveViewer(db, event.platform, event.source.userId);
+    const notSeenSince = late ? eventTime(event) : undefined;
+    await repo.removeActiveViewer(db, event.platform, event.source.userId, notSeenSince);
   } else if (PRESENCE_REFRESH_EVENT_TYPES.has(event.type) && event.source.userId) {
     // H3 in the engineering review: this fires on nearly every chat message (see
     // PRESENCE_REFRESH_EVENT_TYPES above), previously a synchronous per-message UPDATE —
@@ -102,18 +94,17 @@ async function trackViewerPresence(event: StreamEvent, db: Database): Promise<vo
 /** Session lifecycle runs regardless of the logging opt-in — streamSessions backs the
  * Analytics/Recap page's session picker (see packages/dashboard/app/(dashboard)/analytics),
  * which is presented as "no new data collection" and isn't gated by the chat/event opt-in. */
-async function trackSession(event: StreamEvent, db: Database, redelivered: boolean): Promise<void> {
+async function trackSession(event: StreamEvent, db: Database): Promise<void> {
   if (event.type === 'viewer.count') {
     const viewerCount = Number(event.data.viewerCount ?? event.data.count ?? 0);
     if (Number.isFinite(viewerCount)) {
       await repo.bumpSessionPeakViewers(db, event.platform, viewerCount);
     }
-    return;
+  } else if (event.type === 'stream.online') {
+    await handleStreamOnline(db, event.platform);
+  } else if (event.type === 'stream.offline') {
+    await handleStreamOffline(db, event.platform, eventTime(event));
   }
-  if (event.type !== 'stream.online' && event.type !== 'stream.offline') return;
-  if (isOvertaken(`session:${event.platform}`, event, redelivered)) return;
-  if (event.type === 'stream.online') await handleStreamOnline(db, event.platform);
-  else await handleStreamOffline(db, event.platform);
 }
 
 /** Chat and event log rows. Nothing after `begin` can fail: buffering is a push in memory. */
@@ -168,9 +159,11 @@ export async function logInboundEvent(
   parts: EventParts = directParts((part, err) =>
     log.error(`failed to log inbound event (${part})`, { eventId: event.id, error: err }),
   ),
+  /** Why a late event must not change the session any more. */
+  outdated: string | null = null,
 ): Promise<void> {
-  await parts.safe('presence', () => trackViewerPresence(event, db));
-  await parts.safe('session', () => trackSession(event, db, parts.redelivered));
+  await parts.safe('presence', () => trackViewerPresence(event, db, parts.late));
+  await parts.safe('session', () => trackSession(event, db), { outdated });
   await parts.once('log', (begin) => logRows(event, db, begin));
 }
 
@@ -178,5 +171,4 @@ export async function logInboundEvent(
  * test's fake platform names into the next test's assertions. */
 export function _resetSessionCacheForTests(): void {
   openSessionIdByPlatform.clear();
-  newestHandled.clear();
 }

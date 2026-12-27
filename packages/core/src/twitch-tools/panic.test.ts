@@ -71,8 +71,8 @@ function memoryWindow(): WindowStore {
       const set = data.get(key) ?? new Map<string, number>();
       data.set(key, set.set(member, at));
     },
-    since: async (key, at) =>
-      [...(data.get(key) ?? [])].filter(([, t]) => t >= at).map(([member]) => member),
+    since: async (key, at, until = Number.POSITIVE_INFINITY) =>
+      [...(data.get(key) ?? [])].filter(([, t]) => t >= at && t <= until).map(([member]) => member),
     async clear(keys) {
       for (const key of keys) data.delete(key);
     },
@@ -107,7 +107,7 @@ function event(
     id: `${type}-${user}`,
     platform: 'twitch',
     type,
-    timestamp: new Date().toISOString(),
+    timestamp: new Date(clock).toISOString(),
     source: { userId: user, username: user, displayName: user },
     data,
   };
@@ -344,6 +344,25 @@ describe('PanicService', () => {
     expect(memory.panics).toHaveLength(0);
     clock += 301_000;
     for (let i = 0; i < 6; i++) await service.observe(follow(`bot${i}`));
+    expect(memory.panics).toHaveLength(1);
+  });
+
+  it('counts a late event by its own time, and a late raid too', async () => {
+    settings = panicSettingsSchema.parse({
+      autoFollows: true,
+      followThreshold: 5,
+      followWindowSeconds: 10,
+    });
+    const early = Array.from({ length: 4 }, (_, i) => follow(`early${i}`));
+    const raid = event('raid', 'friendlystreamer', { viewers: 80 });
+    clock += 600_000;
+    // Four from ten minutes ago, delivered now, are no wave together with four of this moment.
+    for (const e of early) await service.observe(e);
+    for (let i = 0; i < 4; i++) await service.observe(follow(`new${i}`));
+    expect(memory.panics).toHaveLength(0);
+    // Nor does an old raid, delivered now, excuse a wave of this moment.
+    await service.observe(raid);
+    await service.observe(follow('new4'));
     expect(memory.panics).toHaveLength(1);
   });
 

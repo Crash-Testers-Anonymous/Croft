@@ -132,6 +132,7 @@ describe('a flush that fails', () => {
       .spyOn(repo, 'insertChatMessages')
       .mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
       .mockResolvedValue(undefined);
+    vi.spyOn(repo, 'chatMessageExists').mockResolvedValue(false);
     startWriteBatcher(fakeDb);
     bufferChatMessage(row('one'));
     await flushAll();
@@ -141,18 +142,38 @@ describe('a flush that fails', () => {
     expect(insert.mock.calls.map(contents)).toEqual([['one'], ['one', 'two']]);
   });
 
-  it('drops rows the database itself refuses, so they do not hold up the rest', async () => {
-    const refused = Object.assign(new Error('Failed query'), { cause: { code: '22021' } });
+  it('does not write a batch again that was stored although its answer was lost', async () => {
     const insert = vi
       .spyOn(repo, 'insertChatMessages')
-      .mockRejectedValueOnce(refused)
+      .mockRejectedValueOnce(new Error('Connection terminated unexpectedly'))
       .mockResolvedValue(undefined);
+    const exists = vi
+      .spyOn(repo, 'chatMessageExists')
+      .mockRejectedValueOnce(new Error('connect ECONNREFUSED')) // still away: ask again later
+      .mockResolvedValue(true);
     startWriteBatcher(fakeDb);
-    bufferChatMessage(row('bad'));
+    bufferChatMessage(row('one'));
     await flushAll();
-    bufferChatMessage(row('good'));
+    bufferChatMessage(row('two'));
     await flushAll();
-    expect(insert.mock.calls.map(contents)).toEqual([['bad'], ['good']]);
+    expect(insert).toHaveBeenCalledTimes(1);
+    await flushAll();
+    expect(insert.mock.calls.map(contents)).toEqual([['one'], ['two']]);
+    expect(exists).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops only the row the database refuses', async () => {
+    const stored: string[] = [];
+    vi.spyOn(repo, 'insertChatMessages').mockImplementation(async (_db, rows) => {
+      if (rows.some((r) => r.content === 'bad')) {
+        throw Object.assign(new Error('Failed query'), { cause: { code: '22021' } });
+      }
+      stored.push(...rows.map((r) => r.content));
+    });
+    startWriteBatcher(fakeDb);
+    for (const content of ['a', 'b', 'bad', 'c', 'd', 'e']) bufferChatMessage(row(content));
+    await flushAll();
+    expect(stored).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 });
 

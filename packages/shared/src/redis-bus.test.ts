@@ -615,30 +615,6 @@ describe('consumeEventsGroup', () => {
       );
     });
 
-    it('fails open (processes the event) if the dedup SET NX call itself errors', async () => {
-      const redis = fakeRedis();
-      redis.set.mockRejectedValueOnce(new Error('redis down'));
-      const onEvent = vi.fn().mockResolvedValue(undefined);
-      const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
-      redis.xreadgroup
-        .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]])
-        .mockImplementation(async () => {
-          box.handle?.stop();
-          return null;
-        });
-
-      box.handle = consumeEventsGroup({
-        redis: redis as never,
-        groupName: 'g',
-        consumerName: 'c1',
-        onEvent,
-        logger: fakeLogger(),
-      });
-      await box.handle.done;
-
-      expect(onEvent).toHaveBeenCalledTimes(1);
-    });
-
     it('skips the dedup check entirely when dedupTtlSeconds is 0', async () => {
       const redis = fakeRedis();
       redis.set.mockResolvedValue(null); // would look like "already seen" if dedup ran
@@ -910,6 +886,42 @@ describe('consumeEventsGroup markers', () => {
     await vi.waitFor(() => expect(redis.xack).toHaveBeenCalled());
     await stop();
     expect(onEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start without its marker, and starts normally on the next pass', async () => {
+    const redis = fakeRedis();
+    const id = `${Date.now()}-0`; // an old id could have had a marker that has expired
+    redis.set.mockRejectedValueOnce(new Error('redis down'));
+    redis.xreadgroup
+      .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [[id, streamEntryFields(sampleEvent)]]]])
+      .mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(null), 2)));
+    // Idle from the start: the pass after the failure takes it.
+    redis.xpending.mockImplementation(async () =>
+      redis.xack.mock.calls.length ? [] : [[id, 'c', 60_000, 1]],
+    );
+    redis.xclaim.mockImplementation(async () => [[id, streamEntryFields(sampleEvent)]]);
+    const post = vi.fn(async () => {});
+    const seen: boolean[] = [];
+    const group = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'g',
+      consumerName: 'c',
+      onEvent: async (_event, parts) => {
+        seen.push(parts.redelivered);
+        await parts.once('post', post);
+      },
+      logger: fakeLogger(),
+      blockMs: 2,
+      claimIntervalMs: 20,
+    });
+    await vi.waitFor(() => expect(redis.xack).toHaveBeenCalled());
+    group.stop();
+    await group.done;
+    expect(post).toHaveBeenCalledTimes(1);
+    const [claimed] = redis.xclaim.mock.invocationCallOrder;
+    expect(post.mock.invocationCallOrder[0]).toBeGreaterThan(claimed as number);
+    expect(seen).toEqual([false]); // nobody had started it
+    expect(redis.xadd).not.toHaveBeenCalled();
   });
 
   it('runs nothing while the marker of a redelivered entry cannot be read or written', async () => {

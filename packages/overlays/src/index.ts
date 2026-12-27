@@ -152,7 +152,7 @@ async function main() {
     blockMs: intEnv('OVERLAYS_EVENTS_BLOCK_MS', 5000),
     count: intEnv('OVERLAYS_EVENTS_READ_COUNT', 32),
     claimIdleMs: intEnv('OVERLAYS_EVENTS_CLAIM_IDLE_MS', 30_000),
-    claimIntervalMs: intEnv('OVERLAYS_EVENTS_CLAIM_INTERVAL_MS', 30_000),
+    claimIntervalMs: intEnv('OVERLAYS_EVENTS_CLAIM_INTERVAL_MS', 10_000),
     claimBatchSize: intEnv('OVERLAYS_EVENTS_CLAIM_BATCH', 50),
     maxDeliveries: intEnv('OVERLAYS_EVENTS_MAX_DELIVERIES', 5),
   });
