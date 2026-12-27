@@ -1289,6 +1289,27 @@ stops it on their own page. Then their sign-in is revoked and everything about t
 you saved them as a regular. Croft cannot give a guest channel's points back; those viewers get loyalty
 points instead.
 
+## 32. A website for your viewers
+
+A website of your own can use `public-api` (viewer menu, points, store, song queue, commands).
+
+- **Address.** `public-api` can share the dashboard's address: send only `/effects`, `/guest`, `/auth/twitch`,
+  `/auth/logout`, `/me`, `/leaderboard`, `/store`, `/songqueue` and `/chat-commands` to it, as whole path parts,
+  and everything else to the dashboard. `/chat-commands` is the same list as `/commands`, which is a dashboard page.
+- **Public reads** (`/effects`, `/leaderboard`, `/store`, `/songqueue`, `/chat-commands`): call them straight
+  from the browser. Set `PUBLIC_API_ORIGINS` to your site's exact origin, for example `https://www.example.com`.
+- **Signed-in calls** (`/me`, buying an effect, redeeming, requesting a song): the session cookie is
+  `SameSite=Lax`, so a browser does not send it from another site. Let your website pass `/api/...` on its own
+  domain through to `public-api`, without the `/api`, and call that. Set `TWITCH_VIEWER_REDIRECT_URI` (and the
+  redirect URL of the viewer Twitch app) to `https://www.example.com/api/auth/twitch/callback`. The pass-through
+  must also change the cookie path `/auth/twitch` to `/api/auth/twitch`, or signing in ends with "Invalid or
+  expired OAuth state". Start signing in at `/api/auth/twitch/login?redirect=<full address of your page>`.
+- **Request limit.** 60 requests a minute per visitor address. Behind a reverse proxy set `TRUST_PROXY=true`, but
+  only when that proxy overwrites `X-Forwarded-For`. Calls through your website's pass-through all come from the
+  website's address and share one limit, so settle that (`PUBLIC_API_RATE_LIMIT_MAX`) before you switch signing in on.
+
+Without `TWITCH_VIEWER_*` everything else works and `/auth/twitch/login` answers 503.
+
 ## Troubleshooting
 
 - **A service refuses to start, complaining about a missing env var.**
