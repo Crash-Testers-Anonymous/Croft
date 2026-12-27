@@ -122,4 +122,23 @@ export function registerTwitchToolRoutes(app: Express, tools: TwitchToolsService
       return tools.panic.remove(ids);
     }),
   );
+
+  // --- Temporary VIP (STREAM-33) ---
+
+  app.get(
+    '/temp-vips',
+    handle(async () => ({
+      ...(await tools.vip.state()),
+      settings: await getSettings(db, 'vip'),
+      scope: await tools.hasScope('channel:manage:vips'),
+    })),
+  );
+  app.post(
+    '/temp-vips/:id/remove',
+    handle(async (req) => tools.vip.removeNow(Number(req.params.id))),
+  );
+  app.post(
+    '/temp-vips/:id/extend',
+    handle(async (req) => tools.vip.extend(Number(req.params.id), Number(req.body?.minutes))),
+  );
 }

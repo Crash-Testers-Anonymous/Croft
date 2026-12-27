@@ -91,4 +91,12 @@ BEGIN
     VALUES (new_action_id, 'event', '{"kind":"and","children":[{"kind":"clause","clause":{"kind":"eventType","values":["chat.command"]}},{"kind":"clause","clause":{"kind":"keyword","field":"command","pattern":"panic"}},{"kind":"clause","clause":{"kind":"userLevel","min":"moderator"}}]}'::jsonb, 5000, 'global');
     INSERT INTO action_steps (action_id, position, step_type, params) VALUES (new_action_id, 0, 'panic.command', '{}'::jsonb);
   END IF;
+
+  -- Says nothing until temporary VIP is switched on.
+  IF NOT EXISTS (SELECT 1 FROM actions WHERE name = '!checkvip') THEN
+    INSERT INTO actions (name, enabled) VALUES ('!checkvip', true) RETURNING id INTO new_action_id;
+    INSERT INTO triggers (action_id, trigger_type, condition_tree, cooldown_ms, cooldown_scope)
+    VALUES (new_action_id, 'event', '{"kind":"and","children":[{"kind":"clause","clause":{"kind":"eventType","values":["chat.command"]}},{"kind":"clause","clause":{"kind":"keyword","field":"command","pattern":"checkvip"}}]}'::jsonb, 10000, 'per-user');
+    INSERT INTO action_steps (action_id, position, step_type, params) VALUES (new_action_id, 0, 'vip.check', '{}'::jsonb);
+  END IF;
 END $$;
