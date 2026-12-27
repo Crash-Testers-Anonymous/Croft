@@ -139,6 +139,9 @@
     var aLeft = a.x <= b.x;
     a.goal = { x: middle - (aLeft ? 28 : -28), other: b };
     b.goal = { x: middle + (aLeft ? 28 : -28), other: a };
+    // The two end up closer than a name is wide, so one name moves up a line.
+    a.node.classList.add('lifted');
+    setTimeout(() => a.node.classList.remove('lifted'), 6000);
   }
 
   function act(data) {

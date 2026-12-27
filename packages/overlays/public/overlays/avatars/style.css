@@ -37,13 +37,16 @@ body {
 .jumping svg {
   animation: jump 0.7s ease-out 2;
 }
+.jumping .name {
+  animation: jump-name 0.7s ease-out 2;
+}
 .dancing svg {
   animation: dance 0.5s ease-in-out 8;
   transform-origin: 50% 100%;
 }
 .name {
   position: absolute;
-  bottom: 112px;
+  bottom: 128px;
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
@@ -54,9 +57,12 @@ body {
     0 1px 3px #000,
     0 0 6px #000;
 }
+.lifted .name {
+  bottom: 150px;
+}
 .heart {
   position: absolute;
-  bottom: 120px;
+  bottom: 172px;
   left: 30px;
   font-size: 38px;
   color: #ff2d95;
@@ -75,6 +81,11 @@ body {
 @keyframes jump {
   40% {
     transform: translateY(-110px);
+  }
+}
+@keyframes jump-name {
+  40% {
+    translate: 0 -110px;
   }
 }
 @keyframes dance {
