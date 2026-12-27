@@ -1,3 +1,8 @@
+### Version 0.7.0
+
+- feat: Twitch permissions and overlay settings groundwork (STREAM-23) (#56)
+- ci: container-ci v2.6.1, images get scanned and signed (#55)
+
 ### Version 0.6.2
 
 - chore(deps): update dependency node to v26 (#52)
