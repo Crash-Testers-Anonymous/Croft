@@ -10,7 +10,13 @@ import type { GoogleAccountAuth } from './google-auth.js';
 import type { YoutubeChatPoller } from './poller.js';
 import type { ChatSendLimiter } from './rate-limiter.js';
 import { addCroftBroadcasts, getDashboardSettingsRow, setShortsBroadcastId } from './repo.js';
-import { applyTitle, type CroftBroadcast, listBroadcasts, type TitleOptions } from './title.js';
+import {
+  applyTitle,
+  type CroftBroadcast,
+  listBroadcasts,
+  retitleLive,
+  type TitleOptions,
+} from './title.js';
 import {
   deleteLiveChatMessage,
   getChannelCreationDate,
@@ -190,31 +196,29 @@ export function createCommandHandler(
           return;
         }
 
-        let shortsBroadcastId: string | null = null;
-        if (deps.db) {
-          try {
-            const settings = await getDashboardSettingsRow(deps.db);
-            if (typeof settings.youtubeShortsBroadcastId === 'string') {
-              shortsBroadcastId = settings.youtubeShortsBroadcastId;
-            }
-          } catch (err) {
-            log.error('stream.update_info: failed to fetch dashboard settings', { error: err });
-          }
-        }
-
         const baseTitle = command.payload.title as string | undefined;
         const description = command.payload.description as string | undefined;
         const categoryId = command.payload.categoryId as string | undefined;
 
-        for (const bId of broadcastIds) {
-          let title = baseTitle;
-          if (title !== undefined && shortsBroadcastId && bId === shortsBroadcastId) {
-            if (!title.endsWith(' [Shorts]')) {
-              title = `${title} [Shorts]`;
-            }
+        let titleFor: ((id: string) => string) | undefined;
+        if (baseTitle !== undefined && deps.db) {
+          try {
+            const settings = await getDashboardSettingsRow(deps.db);
+            titleFor = await retitleLive(
+              deps.streamerAuth.youtube,
+              baseTitle,
+              verticalSettings(settings),
+            );
+          } catch (err) {
+            log.error('stream.update_info: could not tell the vertical broadcast apart', {
+              error: err,
+            });
           }
+        }
+
+        for (const bId of broadcastIds) {
           await updateStreamInfo(deps.streamerAuth.youtube, bId, {
-            title,
+            title: titleFor?.(bId) ?? baseTitle,
             description,
             categoryId,
           });
@@ -228,6 +232,21 @@ export function createCommandHandler(
   };
 }
 
+const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+/** How the saved settings tell the vertical broadcast apart and name it. */
+function verticalSettings(settings: Record<string, unknown>) {
+  return {
+    verticalBroadcastId: text(settings.youtubeShortsBroadcastId),
+    verticalStreamId: text(settings.youtubeVerticalStreamId),
+    croft: Array.isArray(settings.youtubeCroftBroadcasts)
+      ? (settings.youtubeCroftBroadcasts as CroftBroadcast[])
+      : [],
+    verticalPrefix: text(settings.youtubeVerticalPrefix),
+    verticalSuffix: text(settings.youtubeVerticalSuffix),
+  };
+}
+
 async function runTitle(
   db: Database,
   auth: GoogleAccountAuth,
@@ -237,20 +256,14 @@ async function runTitle(
   if (!batchId) return;
   try {
     const settings = await getDashboardSettingsRow(db);
-    const verticalBroadcastId =
-      typeof settings.youtubeShortsBroadcastId === 'string'
-        ? settings.youtubeShortsBroadcastId
-        : null;
+    const vertical = verticalSettings(settings);
     const report =
       command.type === 'youtube.broadcasts'
-        ? await listBroadcasts(auth.youtube, verticalBroadcastId)
+        ? await listBroadcasts(auth.youtube, vertical)
         : await applyTitle(auth.youtube, {
             ...(command.payload.youtube as Partial<TitleOptions> | undefined),
+            ...vertical,
             title: String(command.payload.title ?? ''),
-            verticalBroadcastId,
-            croft: Array.isArray(settings.youtubeCroftBroadcasts)
-              ? (settings.youtubeCroftBroadcasts as CroftBroadcast[])
-              : [],
           });
     await addCroftBroadcasts(db, report.created ?? []);
     if (report.newVerticalBroadcastId) {

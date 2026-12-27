@@ -63,13 +63,12 @@ Covers Live Chat read/moderate, membership/superchat events, and identity.
   specific broadcast that triggered it. `chat.send` targets the broadcast
   the triggering event came from (or fans out to every active chat if
   none is given); `mod.ban`/`mod.timeout` apply to all active chats.
-- **Multi-broadcast & Shorts, Dashboard side**: the Settings page has a
-  "YouTube Multi-Broadcast & Shorts" section listing every currently
-  live broadcast, letting you designate one as the "Shorts" broadcast.
-  This is a title-annotation convenience only — it appends `" [Shorts]"`
-  to that specific broadcast's title on `!title`/`stream.update_info`,
-  nothing else. It does not tag chat events or overlay data with a Shorts
-  flag; there's no `isShorts` field on `StreamEvent`.
+- **Multi-broadcast & Shorts**: the vertical broadcast is recognised by the
+  vertical stream key saved on the Stream page (or picked by hand on the
+  Settings page) and gets its own title, or the main title with your prefix
+  and suffix — see "One title for every platform" in `docs/SETUP.md`. It does
+  not tag chat events or overlay data with a Shorts flag; there's no
+  `isShorts` field on `StreamEvent`.
 - Tracks and rate-limits against your quota — see
   `packages/youtube/src/quota.ts` / `rate-limiter.ts`. If you're hitting
   limits, that's your signal to move the bot account to a separate Google

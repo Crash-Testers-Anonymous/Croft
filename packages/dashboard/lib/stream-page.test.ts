@@ -32,6 +32,23 @@ describe('parseTitleForm', () => {
   });
 });
 
+it('sends a vertical title only when one was typed', () => {
+  const values = { title: 'Hi', youtube: '1', verticalTitle: ' Tall ' };
+  expect(parseTitleForm(form(values)).verticalTitle).toBe('Tall');
+  expect(parseTitleForm(form({ ...values, verticalTitle: ' ' }))).not.toHaveProperty(
+    'verticalTitle',
+  );
+});
+
+it('keeps the spaces of the prefix and suffix, which may be empty', () => {
+  const saved = parseYoutubeSettings(form({ verticalPrefix: '', verticalSuffix: ' #tall ' }));
+  expect(saved).toMatchObject({ youtubeVerticalPrefix: '', youtubeVerticalSuffix: ' #tall ' });
+  const long = parseYoutubeSettings(form({ verticalPrefix: `<${'a'.repeat(60)}` }));
+  expect(long.youtubeVerticalPrefix).toBe('a'.repeat(40));
+  // A form without the field leaves the default.
+  expect(parseYoutubeSettings(form({}))).not.toHaveProperty('youtubeVerticalSuffix');
+});
+
 it('keeps only known privacy values', () => {
   expect(parseYoutubeSettings(form({ privacy: 'everyone' })).youtubePrivacy).toBe('public');
 });

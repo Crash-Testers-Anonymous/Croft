@@ -80,6 +80,7 @@ export const testFireSchema = z.object({
 
 export const updateStreamTitleSchema = z.object({
   title: z.string().trim().min(1, 'title is required').max(140),
+  verticalTitle: z.string().trim().max(140).optional(),
   createIfNone: z.boolean().optional(),
   createVertical: z.boolean().optional(),
   broadcastId: z.string().max(64).optional(),
