@@ -27,6 +27,9 @@ overview; this doc is the "how do I actually get this running" companion.
 - [16. Game queue](#16-game-queue)
 - [17. Chat overlay: platform badges, third-party emotes, horizontal layout](#17-chat-overlay-platform-badges-third-party-emotes-horizontal-layout)
 - [18. Watch-time loyalty accrual](#18-watch-time-loyalty-accrual)
+- [19. Random steps, queues and run history](#19-random-steps-queues-and-run-history)
+- [20. OBS actions](#20-obs-actions)
+- [21. Mark the moment](#21-mark-the-moment)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -721,6 +724,20 @@ individually to see what's scheduled. Create/edit a timer trigger the same
 way as always, from an Action's own edit page — this page is a read+toggle
 surface on top of that, not a separate place to author one.
 
+The one thing you can author here is a **rotating message**: a list of lines,
+posted one after the next. It is meant for promos, so it can wait:
+
+- **only while live** — the interval is counted from going live. "Live" is
+  known from Twitch, YouTube and TikTok; Kick does not report it.
+- **after N chat lines** — nothing posts until chat has said that much since
+  the last post.
+
+Any timer can be given these two rules in the "waits for" column; existing
+timers have neither and behave as before. A timer that had to wait does not
+catch up with a burst: waiting timers post one at a time, at least a minute
+apart. Rotating messages post to Twitch, YouTube and Kick (TikTok cannot be
+posted to).
+
 ## 16. Game queue
 
 A **viewer** queue — "who's up next to play with the streamer" / a co-op
@@ -781,6 +798,56 @@ connector begins reporting real viewer join/leave activity for it, and is
 best-effort even then. Setting YouTube's own rate has no effect until that
 changes — it's not a bug, it's the actual state of YouTube's public API
 surface.
+
+## 19. Random steps, queues and run history
+
+On an Action's edit page, **Add a step** builds the new step types (you can
+also edit the JSON):
+
+- **random** picks one branch by weight (3 is picked three times as often as 1).
+- **action.run** runs another action. A loop (A calls B calls A) is refused, a
+  chain stops at 5 actions deep, and one run stops after 500 steps.
+
+**Queue**: actions with the same queue name run one at a time, which keeps
+alerts from talking over each other. The queue moves on when the last step is
+done, so end an alert with a `delay` step as long as the alert shows. A queue
+holds at most 100 waiting runs; more are recorded as skipped. Waiting runs
+survive a restart, but ones older than 10 minutes are dropped.
+
+**Run History** shows what ran, with which values, and what failed (including
+what OBS, Twitch or Discord answered). Runs are kept for 7 days; change that
+on the page (up to 365; 0 keeps no history). Values that look like passwords,
+tokens, keys or webhook URLs are removed before they are stored. Do not rely on
+that for secrets typed into ordinary text. **Run again** repeats a run with the
+same values, except runs that move loyalty points, which would pay or charge a
+viewer twice.
+
+## 20. OBS actions
+
+Besides scene switching, source show/hide and start/stop of stream and
+recording, actions can switch a source filter on or off, mute, set volume,
+change a text source, restart media, save the replay buffer and add a recording
+chapter. All need the OBS integration (section 7).
+
+- **Replay buffer** must be running in OBS before it can be saved.
+- **Recording chapters** need OBS 30.2 or newer, a running recording and the
+  Hybrid MP4 format.
+- **obs.raw** sends any other obs-websocket request. Because it can do anything
+  OBS can, only the **owner** role can add it in the dashboard.
+
+## 21. Mark the moment
+
+`!moment [note]` sets a Twitch stream marker and an OBS recording chapter,
+saves the replay buffer, makes a Twitch clip and posts the clip to Discord. It
+is **off** until you enable the `!moment` action on the Actions page, and only
+moderators and you can use it (30 second cooldown).
+
+- **Stream Deck**: through the Streamer.bot-compatible WebSocket, run
+  `DoAction` with the action's id.
+- **Discord**: map a channel purpose named `clips` (needs the bot token), or set
+  `discordWebhook` on the step to the name of a configured webhook.
+- Markers and clips are Twitch only, and Twitch accepts them only while you are
+  live. A part that cannot run is named in Run History; the others still run.
 
 ## Troubleshooting
 

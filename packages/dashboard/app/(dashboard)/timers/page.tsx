@@ -144,8 +144,14 @@ export default async function TimersPage() {
               <label htmlFor="messages">Messages, one per line</label>
               <textarea id="messages" name="messages" rows={4} required />
             </div>
-            <label className="checkbox-toggle">
-              <input type="checkbox" name="onlyWhenLive" defaultChecked /> only while live
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+              <input
+                type="checkbox"
+                className="checkbox-toggle"
+                name="onlyWhenLive"
+                defaultChecked
+              />
+              only while live
             </label>
             <div className="hint" style={{ marginBottom: 12 }}>
               Posts to Twitch, YouTube and Kick; TikTok cannot be posted to. &quot;Live&quot; is
@@ -191,12 +197,13 @@ export default async function TimersPage() {
                         action={saveTimerRule.bind(null, t.actionId)}
                         style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}
                       >
-                        <label className="checkbox-toggle">
+                        <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                           <input
                             type="checkbox"
+                            className="checkbox-toggle"
                             name="onlyWhenLive"
                             defaultChecked={t.onlyWhenLive ?? false}
-                          />{' '}
+                          />
                           live
                         </label>
                         <input

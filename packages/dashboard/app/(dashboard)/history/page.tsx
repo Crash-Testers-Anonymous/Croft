@@ -128,13 +128,13 @@ export default async function HistoryPage({
         <div className="section">
           <div className="section-head">
             <h2>Latest runs</h2>
-            <span className="meta">
+            <span className="meta" style={{ display: 'flex', gap: 10 }}>
               {FILTERS.map((f) => (
                 <Link
                   key={f || 'all'}
                   href={f ? `/history?status=${f}` : '/history'}
                   className="link-btn"
-                  style={{ marginLeft: 10, textDecoration: f === status ? 'underline' : 'none' }}
+                  style={{ textDecoration: f === status ? 'underline' : 'none' }}
                 >
                   {f || 'all'}
                 </Link>
