@@ -124,6 +124,7 @@ export class KickConnector implements PlatformConnector<KickConnectorConfig> {
       db,
       broadcasterUserId: streamer.externalUserId,
       account: bot ?? streamer,
+      streamer,
     };
     subscribeToCommands(this.subscriber, commandDeps);
   }

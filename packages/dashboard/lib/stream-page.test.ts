@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { describeResult, parseTitleForm, parseYoutubeSettings } from './stream-page';
+
+function form(values: Record<string, string>) {
+  const data = new FormData();
+  for (const [k, v] of Object.entries(values)) data.set(k, v);
+  return data;
+}
+
+describe('parseTitleForm', () => {
+  it('sends only the title when no YouTube choices were shown', () => {
+    expect(parseTitleForm(form({ title: ' Hi ' }))).toEqual({ title: 'Hi' });
+  });
+
+  it('reads the YouTube choices and refuses a start time in the past', () => {
+    const values = { title: 'Hi', youtube: '1', createIfNone: 'on', privacy: 'unlisted' };
+    expect(parseTitleForm(form(values))).toEqual({
+      title: 'Hi',
+      createIfNone: true,
+      createVertical: false,
+      privacy: 'unlisted',
+    });
+    expect(() => parseTitleForm(form({ ...values, startAt: '2020-01-01T00:00:00Z' }))).toThrow(
+      /future/,
+    );
+    expect(() => parseTitleForm(form({ title: ' ' }))).toThrow(/required/);
+  });
+});
+
+it('keeps only known privacy values', () => {
+  expect(parseYoutubeSettings(form({ privacy: 'everyone' })).youtubePrivacy).toBe('public');
+});
+
+describe('describeResult', () => {
+  const row = { status: 'pending', detail: null, createdAt: new Date(0) };
+
+  it('says when a service never answered, and never hides a missing platform', () => {
+    expect(describeResult(row, 1000).label).toBe('sending…');
+    expect(describeResult(row, 60_000).label).toBe('no answer');
+    expect(describeResult(undefined).label).toBe('not connected');
+  });
+});
