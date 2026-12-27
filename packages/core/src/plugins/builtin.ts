@@ -34,6 +34,7 @@ import { registerCatchSteps } from './builtin/screen-catch.js';
 import { registerDropSteps } from './builtin/screen-drop.js';
 import type { BuiltinStepDeps } from './builtin/shared.js';
 import { registerStreamInfoSteps } from './builtin/stream-info.js';
+import { registerStreamTimerSteps } from './builtin/stream-timers.js';
 import { registerVariableSteps } from './builtin/variables.js';
 import { registerViewerSteps } from './builtin/viewers.js';
 
@@ -65,4 +66,5 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerPointsGameSteps(deps);
   registerEffectSteps(deps);
   registerViewerSteps(deps);
+  registerStreamTimerSteps(deps);
 }

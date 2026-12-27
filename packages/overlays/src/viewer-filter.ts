@@ -4,9 +4,9 @@
  */
 import { alertVariants, automodRules, type Database, variables } from '@streamtool/db';
 import {
+  type AutomodMatchRule,
   createLogger,
   findTrippedRule,
-  type MatchableRule,
   type StreamEvent,
   type UserLevel,
 } from '@streamtool/shared';
@@ -23,7 +23,7 @@ const MAX_TEXT = 300;
 /** Overlays that show viewer names or text and go through filterEvent. */
 export const FILTERED_OVERLAYS = new Set(['alert-box', 'emote-fx']);
 
-let rules: MatchableRule[] = [];
+let rules: AutomodMatchRule[] = [];
 let blocked = new Set<string>();
 /** Counts block changes, so a refresh that read an older list does not put it back. */
 let blockChanges = 0;
@@ -33,7 +33,7 @@ let filterAllAlerts = false;
 let variantTypes = new Set<string>();
 
 export function setFilterState(next: {
-  rules?: MatchableRule[];
+  rules?: AutomodMatchRule[];
   blocked?: string[];
   filterAllAlerts?: boolean;
   variantTypes?: string[];
@@ -120,8 +120,9 @@ export async function refreshViewerFilter(db: Database): Promise<void> {
     .select({ eventType: alertVariants.eventType })
     .from(alertVariants)
     .where(eq(alertVariants.enabled, true));
+  const ruleRows = await db.select().from(automodRules).where(eq(automodRules.enabled, true));
   const next = {
-    rules: await db.select().from(automodRules).where(eq(automodRules.enabled, true)),
+    rules: ruleRows.map((r) => ({ ...r, exemptAtLevel: r.exemptAtLevel as UserLevel })),
     filterAllAlerts: (await getSettings(db, 'alert-box')).filter === true,
     variantTypes: variants.map((v) => v.eventType),
   };

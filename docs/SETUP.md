@@ -34,6 +34,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [23. Points games and the prize wheel](#23-points-games-and-the-prize-wheel)
 - [24. Raid out, ad breaks, panic button, temporary VIP](#24-raid-out-ad-breaks-panic-button-temporary-vip)
 - [25. Alerts, emote effects and shoutout card](#25-alerts-emote-effects-and-shoutout-card)
+- [26. Subathon, goals, event list, labels and stream screens](#26-subathon-goals-event-list-labels-and-stream-screens)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -1029,6 +1030,44 @@ card at a time. Automatic shoutouts for raiders (off by default) are under
 by searching their display name; they have to have chatted once. Use the step `shoutout.card` for a chat command. Clips and
 last game are Twitch only. Twitch clip embeds need the overlay served from a
 hostname with HTTPS (or `localhost`).
+
+## 26. Subathon, goals, event list, labels and stream screens
+
+All five are browser sources copied from **Overlays** in the dashboard, where their options are set.
+They are transparent (the stream screens have their own background) and everything they count is
+kept in Postgres, so it survives restarts.
+
+| Source | What it shows | Options that matter |
+|---|---|---|
+| `subathon` | the countdown and the time just added | seconds per sub, gift, bits, tip, superchat and TikTok coins; maximum length |
+| `goals` | follower, sub, bits and tip bars (all off until switched on) | targets, what you already have, joke mode, `?show=sub` |
+| `event-list` | recent follows and support, as a list or a ticker | which kinds, how many, `?layout=ticker` |
+| `labels` | one name, such as latest follower or top tipper | `?label=top-tipper`, this stream or all time |
+| `screens` | starting soon, BRB or ending screen | `?screen=brb`, titles, social links, chat, background |
+
+**Subathon.** Start, pause, resume, add and stop it on the **Subathon** page, or with
+`!subathon start [time] | pause | resume | add 5m | stop` (mods). The clock is stored as an end
+time, so it keeps running while a service is down. Each support event is counted once, and only
+events that happen after the start add time.
+
+**Countdown.** Set it on the **Stream screens** page or with `!countdown 10m` / `!countdown off`
+(mods). Chat messages that an automod rule would act on are not shown on the screens.
+
+**`!subathon` and `!countdown`** are added by the upgrade unless an action of that name exists.
+They arrive **switched off**: enable them on the Actions page.
+
+**What each platform reports.** Follows: Twitch, TikTok, Kick (not YouTube). Subs: Twitch, YouTube
+members, Kick, Ko-fi and Patreon (not TikTok). Bits and raids: Twitch. Superchats: YouTube. Coins:
+TikTok. Tips: Ko-fi, PayPal, StreamElements, DonorDrive, TITS and Throne. Viewers whose name
+contains a blocked automod word are left off the screen; a ban hides that viewer's earlier entries,
+a timeout hides them until it ends, and a deleted message leaves the lists.
+
+**Currencies.** Tips and superchats are converted with the tip cup's rates
+(`donation.currency.XXX` = how much of it makes one unit). The defaults are rough; edit them under
+**Overlays**. A currency without a rate counts as nothing, adds no time, and is named on the
+**Goals** page. A rate added later applies to new support only.
+
+**PayPal names.** Donors are shown by first name, or as Anonymous (a switch on the PayPal card).
 
 ## Troubleshooting
 

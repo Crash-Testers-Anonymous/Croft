@@ -23,10 +23,13 @@ import {
   TTS_QUEUE_CHANNEL,
 } from './redis.js';
 import { BUILTIN_OVERLAY_NAMES } from './registry.js';
+import { startScreenFilterPolling } from './screen-filter.js';
 import { liveSettings, settingsSchema } from './settings.js';
 import { enqueueShoutout, shoutoutFromEvent, tickShoutouts } from './shoutout.js';
+import { supportKey } from './support.js';
+import { startSupportTracker } from './support-tracker.js';
 import {
-  addUnits,
+  addUnitsOnce,
   currentPeriodKey,
   extractUnits,
   FINANCIAL_EVENT_TYPES,
@@ -131,6 +134,7 @@ async function main() {
   const shoutoutTimer = setInterval(() => {
     tickShoutouts(db).catch((err) => log.error('shoutout tick failed', { error: err }));
   }, 2_000);
+  const screenFilterTimer = startScreenFilterPolling(db);
 
   const app = createHttpApp(db, healthRedis);
   const server = createServer(app);
@@ -158,7 +162,8 @@ async function main() {
       const units = extractUnits(event, config.conversionRates);
       if (units === null || units === 0) return;
       const periodKey = currentPeriodKey(config.resetPeriod, config.timezone);
-      const total = await addUnits(db, periodKey, units);
+      const total = await addUnitsOnce(db, supportKey(event), periodKey, units);
+      if (total === null) return;
       pushToOverlay('tip-cup', 'tip-cup.update', {
         total,
         goal: config.goalUnits,
@@ -195,6 +200,9 @@ async function main() {
     process.exit(1);
   });
 
+  // Follows and support for the subathon clock, counted once each (support-tracker.ts).
+  const supportTracker = startSupportTracker(db);
+
   subscribeToCommands(commandsSubscriber, (command) => {
     try {
       handleCommand(db, command);
@@ -229,12 +237,14 @@ async function main() {
       () => clearInterval(alertsGateTimer),
       () => clearInterval(viewerFilterTimer),
       () => clearInterval(shoutoutTimer),
+      () => clearInterval(screenFilterTimer),
+      () => supportTracker.stop(),
       async () => {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected
       },
     ],
-    redisClients: [eventsConsumerRedis, commandsSubscriber, healthRedis],
+    redisClients: [eventsConsumerRedis, commandsSubscriber, healthRedis, supportTracker.redis],
     pgPool: { end: closeDb },
   });
 }

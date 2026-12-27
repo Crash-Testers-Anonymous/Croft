@@ -1,5 +1,10 @@
 import type { EventType } from '@streamtool/shared';
 import type { SettingField } from './settings-schema.js';
+import {
+  STREAM_INFO_EVENT_TYPES,
+  STREAM_INFO_SETTINGS,
+  STREAM_INFO_TEST_EVENTS,
+} from './stream-info-registry.js';
 
 export interface OverlayDef {
   name: string;
@@ -74,6 +79,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   // Kappagen, emote combos and confetti/fireworks/hearts (fx.start pushes from action steps).
   'emote-fx': ['chat.message', 'chat.command'],
   shoutout: [], // one card at a time, pushed by shoutout.ts
+  ...STREAM_INFO_EVENT_TYPES,
   custom: '*',
   catch: [], // catching game, pushed by core via overlay.trigger (screen-games.ts)
   drop: [], // parachute and plinko drops, same
@@ -329,6 +335,7 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
       type: 'walkon.show',
       data: { name: 'TestUser', greeting: 'Welcome back!', soundUrl: '', imageUrl: '' },
     },
+    ...STREAM_INFO_TEST_EVENTS,
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -451,6 +458,7 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
       max: 30,
     },
   ],
+  ...STREAM_INFO_SETTINGS,
   // The example overlay. Every default matches how it looked before it had settings.
   custom: [
     { key: 'title', type: 'text', label: 'Banner title', default: '', maxLength: 80 },

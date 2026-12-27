@@ -96,7 +96,14 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     hint: "No secret to paste — verified by round-tripping each payload through PayPal itself. Set the IPN URL in PayPal to the address shown in docs/SETUP.md's Integrations section, then enable this card.",
     helpUrl: 'https://www.paypal.com/businessmanage/preferences/notifications',
     helpLabel: 'Turn on Instant Payment Notifications (IPN)',
-    fields: [{ key: 'sandbox', label: 'Sandbox mode (testing only)', type: 'checkbox' }],
+    fields: [
+      {
+        key: 'anonymous',
+        label: 'Show donors as Anonymous (otherwise first name only)',
+        type: 'checkbox',
+      },
+      { key: 'sandbox', label: 'Sandbox mode (testing only)', type: 'checkbox' },
+    ],
   },
   {
     name: 'throne',

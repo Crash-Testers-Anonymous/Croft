@@ -20,6 +20,7 @@ import {
   saveSettings,
   settingsSchema,
 } from './settings.js';
+import { refreshGoals } from './support-tracker.js';
 import { refreshViewerFilter } from './viewer-filter.js';
 import { pushSettings } from './ws-server.js';
 
@@ -59,6 +60,8 @@ export function registerSettingsRoutes(
       const values = await saveSettings(db, overlay, req.body ?? {});
       if (overlay === 'alert-box') await refreshViewerFilter(db);
       pushSettings(overlay, await liveSettings(db, overlay));
+      // A new target or switch changes the bars at once.
+      if (overlay === 'goals') await refreshGoals(db);
       res.json({ values });
     }),
   );

@@ -182,7 +182,7 @@ const word = {
   pattern: 'badword',
   threshold: null,
   minLength: null,
-  exemptAtLevel: 'vip',
+  exemptAtLevel: 'vip' as const,
 };
 
 describe('the text filter is opt-in for alerts', () => {

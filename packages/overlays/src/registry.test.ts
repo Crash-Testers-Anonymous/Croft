@@ -31,6 +31,10 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'lurkers.update',
   'podium.update',
   'walkon.show',
+  'subathon.update',
+  'goals.update',
+  'supporters.update',
+  'countdown.update',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {

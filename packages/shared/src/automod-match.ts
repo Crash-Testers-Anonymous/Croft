@@ -1,27 +1,7 @@
-/**
- * The automod matching itself, shared so overlays can respect the same rules before viewer text
- * goes on screen. core's automod.check acts on a match; see its builtin/automod.ts.
- */
+/** Which automod rule a chat message trips. Used by core's automod step and the stream screens. */
 import type { UserLevel } from './types.js';
 
-export type AutomodRuleType =
-  | 'word'
-  | 'symbol_spam'
-  | 'color_spam'
-  | 'caps_spam'
-  | 'longmessage'
-  | 'repeated_chars'
-  | 'emote_spam';
-
-export interface MatchableRule {
-  ruleType: string;
-  pattern: string | null;
-  threshold: number | null;
-  minLength: number | null;
-  exemptAtLevel: string;
-}
-
-const LEVEL_RANK: Record<string, number> = {
+export const USER_LEVEL_RANK: Record<UserLevel, number> = {
   everyone: 0,
   follower: 1,
   subscriber: 2,
@@ -29,6 +9,14 @@ const LEVEL_RANK: Record<string, number> = {
   moderator: 4,
   broadcaster: 5,
 };
+
+export interface AutomodMatchRule {
+  ruleType: string;
+  pattern: string | null;
+  threshold: number | null;
+  minLength: number | null;
+  exemptAtLevel: UserLevel;
+}
 
 /** A Twitch/IRC-style mIRC color-control byte (0x03) or a run of 5+ identical non-alphanumeric
  * characters — the two things "color spam" plausibly means in a text-only chat message (actual
@@ -115,15 +103,15 @@ function countEmoteReferences(text: string, emoteOffsets: unknown): number {
  * match, since only one action can be taken per message and "first configured rule" is a simple,
  * predictable precedence a streamer can reason about by reordering isn't even needed for (rules
  * aren't reorderable in this schema; id order = creation order). */
-export function findTrippedRule<R extends MatchableRule>(
+export function findTrippedRule<R extends AutomodMatchRule>(
   text: string,
   rules: R[],
   userLevel: UserLevel,
   emoteOffsets?: unknown,
 ): R | null {
-  const rank = LEVEL_RANK[userLevel] ?? 0;
+  const rank = USER_LEVEL_RANK[userLevel] ?? 0;
   for (const rule of rules) {
-    if (rank >= LEVEL_RANK[rule.exemptAtLevel]) continue; // this user is exempt from this rule
+    if (rank >= USER_LEVEL_RANK[rule.exemptAtLevel]) continue; // this user is exempt from this rule
     if (rule.ruleType === 'word') {
       if (rule.pattern && text.toLowerCase().includes(rule.pattern.toLowerCase())) return rule;
     } else if (rule.ruleType === 'symbol_spam') {

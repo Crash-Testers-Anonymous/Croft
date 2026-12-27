@@ -18,6 +18,7 @@ type Draft = Omit<StreamEvent, 'id' | 'timestamp'>;
 
 export class EventSubClient {
   private readonly listener: EventSubWsListener;
+  private messageId: string | undefined;
 
   constructor(
     api: ApiClient,
@@ -30,7 +31,30 @@ export class EventSubClient {
     this.listener.onSubscriptionCreateFailure((subscription, error) =>
       log.error('EventSub subscription failed', { subscription: subscription.id, error }),
     );
+    this.keepMessageId();
     this.registerSubscriptions(broadcasterId, moderatorId);
+  }
+
+  /** Twurple's handlers are not given EventSub's message id, which is what stays the same when
+   * Twitch sends a notification again. Its (private) dispatch calls the handler synchronously,
+   * so the id is noted around that call. */
+  private keepMessageId(): void {
+    const listener = this.listener as unknown as {
+      _handleSingleEventPayload?: (subscription: unknown, payload: unknown, id: string) => void;
+    };
+    const dispatch = listener._handleSingleEventPayload?.bind(listener);
+    if (!dispatch) {
+      log.warn('EventSub message ids unavailable: the Twurple internals changed');
+      return;
+    }
+    listener._handleSingleEventPayload = (subscription, payload, id) => {
+      this.messageId = id;
+      try {
+        dispatch(subscription, payload, id);
+      } finally {
+        this.messageId = undefined;
+      }
+    };
   }
 
   connect(): void {
@@ -42,6 +66,7 @@ export class EventSubClient {
   }
 
   private publish(draft: Draft): void {
+    if (this.messageId) draft.data.eventId = this.messageId;
     void publishEvent(this.publisher, draft).catch((err) =>
       log.error('failed to publish EventSub event', { error: err }),
     );
