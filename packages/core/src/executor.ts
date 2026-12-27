@@ -279,7 +279,12 @@ export async function runAction(
   try {
     ok = await runSteps(
       action.steps,
-      { actionId: action.id, chain: [...(from.chain ?? []), action.id], depth: chainDepth, level: 0 },
+      {
+        actionId: action.id,
+        chain: [...(from.chain ?? []), action.id],
+        depth: chainDepth,
+        level: 0,
+      },
       state,
       () => ranSteps++,
     );

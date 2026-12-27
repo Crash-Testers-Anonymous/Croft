@@ -96,9 +96,9 @@ describe('selectTimers', () => {
   const ids = (list: { actionId: number }[]) => list.map((t) => t.actionId);
 
   it('leaves ungated timers alone', () => {
-    expect(ids(selectTimers([timer(1, 90_000), timer(2, 90_000)], new Map(), null, null, now))).toEqual(
-      [1, 2],
-    );
+    expect(
+      ids(selectTimers([timer(1, 90_000), timer(2, 90_000)], new Map(), null, null, now)),
+    ).toEqual([1, 2]);
   });
 
   it('holds a live-only timer while offline and for one interval after going live', () => {

@@ -1,6 +1,8 @@
 import { notFound } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
+import { StepBuilder } from '@/components/StepBuilder';
 import {
+  addStep,
   deleteAction,
   renameAction,
   saveChatCommandTrigger,
@@ -8,7 +10,9 @@ import {
   saveTrigger,
   updateActionDescription,
 } from '@/lib/actions-core';
+import { getCurrentUserRole } from '@/lib/authz';
 import { core } from '@/lib/core';
+import { saveQueue } from '@/lib/run-actions';
 import { TestFireButton } from './TestFireButton';
 
 interface ActionRow {
@@ -44,6 +48,9 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
   let steps: StepRow[] = [];
   let manifests: StepManifest[] = [];
   let error: string | null = null;
+  let queue: string | null = null;
+  let allActions: ActionRow[] = [];
+  const user = await getCurrentUserRole();
 
   try {
     [action, trigger, steps, manifests] = await Promise.all([
@@ -51,6 +58,10 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
       core.get<TriggerRow | null>(`/actions/${id}/trigger`),
       core.get<StepRow[]>(`/actions/${id}/steps`),
       core.get<StepManifest[]>('/action-steps'),
+    ]);
+    [{ queue }, allActions] = await Promise.all([
+      core.get<{ queue: string | null }>(`/actions/${id}/queue`),
+      core.get<ActionRow[]>('/actions'),
     ]);
   } catch (err) {
     error = err instanceof Error ? err.message : 'Could not reach the core service.';
@@ -280,6 +291,8 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
                 <div className="field">
                   <label htmlFor="steps">Steps (JSON array, run in order)</label>
                   <textarea
+                    // Remounts when the saved steps change, e.g. after "Add step" below.
+                    key={JSON.stringify(steps)}
                     id="steps"
                     name="steps"
                     rows={10}
@@ -296,6 +309,44 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
                 </div>
                 <button type="submit" className="btn primary">
                   Save steps
+                </button>
+              </ActionForm>
+            </div>
+
+            <div className="section">
+              <div className="section-head">
+                <h2>Add a step</h2>
+                <span className="meta">appended after the steps above</span>
+              </div>
+              <StepBuilder
+                action={addStep.bind(null, id)}
+                actions={allActions.filter((a) => a.id !== id)}
+                isOwner={user?.role === 'owner'}
+              />
+            </div>
+
+            <div className="section">
+              <div className="section-head">
+                <h2>Queue</h2>
+                <span className="meta">actions with the same queue name run one at a time</span>
+              </div>
+              <ActionForm action={saveQueue.bind(null, id)} className="form-card">
+                <div className="field">
+                  <label htmlFor="queue">Queue name</label>
+                  <input
+                    id="queue"
+                    name="queue"
+                    maxLength={64}
+                    placeholder="alerts"
+                    defaultValue={queue ?? ''}
+                  />
+                  <div className="hint">
+                    Empty: runs right away. A queue moves on when the action&apos;s last step is
+                    done, so end an alert with a delay step as long as the alert shows.
+                  </div>
+                </div>
+                <button type="submit" className="btn primary">
+                  Save queue
                 </button>
               </ActionForm>
             </div>

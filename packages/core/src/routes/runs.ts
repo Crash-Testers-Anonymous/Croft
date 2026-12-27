@@ -9,8 +9,8 @@ import { flattenSteps, POINT_MOVING_STEPS, type StepLike } from '../engine/flow.
 import { MAX_KEEP_DAYS } from '../engine/runs.js';
 import { type ExecutorDeps, startAction } from '../executor.js';
 import { publishActionsChanged } from '../redis.js';
-import * as repo from '../repo.js';
 import { setTimerRule } from '../repo/timer-rules.js';
+import * as repo from '../repo.js';
 import { validate } from '../validation.js';
 
 const settingsSchema = z.object({ keepDays: z.number().int().min(0).max(MAX_KEEP_DAYS) });

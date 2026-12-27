@@ -1,10 +1,5 @@
 /** Gates on timer triggers: only while live, and after enough chat lines. */
-import {
-  actions,
-  type Database,
-  scheduledTriggers,
-  timerRules,
-} from '@streamtool/db';
+import { actions, type Database, scheduledTriggers, timerRules } from '@streamtool/db';
 import { eq, gt, or, sql } from 'drizzle-orm';
 import type { TimerGate } from '../engine/timers.js';
 
@@ -39,7 +34,10 @@ export async function setTimerRule(
   actionId: number,
   rule: { onlyWhenLive: boolean; minChatLines: number },
 ): Promise<boolean> {
-  const [action] = await db.select({ id: actions.id }).from(actions).where(eq(actions.id, actionId));
+  const [action] = await db
+    .select({ id: actions.id })
+    .from(actions)
+    .where(eq(actions.id, actionId));
   if (!action) return false;
   await db
     .insert(timerRules)

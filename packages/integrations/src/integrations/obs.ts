@@ -148,10 +148,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
       if ('error' in request) return { ok: false, error: request.error };
       if (!connected) return { ok: false, error: 'OBS not connected' };
       try {
-        const output = await obs.call(
-          request.requestType as never,
-          request.requestData as never,
-        );
+        const output = await obs.call(request.requestType as never, request.requestData as never);
         return { ok: true, output };
       } catch (err) {
         return { ok: false, error: (err as Error).message };

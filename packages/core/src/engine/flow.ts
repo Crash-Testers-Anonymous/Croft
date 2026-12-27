@@ -59,10 +59,7 @@ export function refuseCall(chain: number[], depth: number, target: number): stri
 export function flattenSteps(steps: StepLike[]): StepLike[] {
   return steps.flatMap((step) =>
     step.stepType === 'random'
-      ? [
-          step,
-          ...parseBranches(step.params?.branches).flatMap((b) => flattenSteps(b.steps)),
-        ]
+      ? [step, ...parseBranches(step.params?.branches).flatMap((b) => flattenSteps(b.steps))]
       : [step],
   );
 }

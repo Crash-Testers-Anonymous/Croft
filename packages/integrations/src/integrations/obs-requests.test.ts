@@ -20,7 +20,12 @@ describe('buildObsRequest', () => {
       requestType: 'TriggerMediaInputAction',
     });
     expect(
-      named({ action: 'SetSourceFilterEnabled', sourceName: 'Cam', filterName: 'Blur', filterEnabled: false }),
+      named({
+        action: 'SetSourceFilterEnabled',
+        sourceName: 'Cam',
+        filterName: 'Blur',
+        filterEnabled: false,
+      }),
     ).toMatchObject({ requestData: { filterEnabled: false } });
     expect(named({ action: 'CreateRecordChapter' })).toEqual({
       requestType: 'CreateRecordChapter',
@@ -29,9 +34,15 @@ describe('buildObsRequest', () => {
   });
 
   it('rejects missing or out-of-range fields', () => {
-    expect(named({ action: 'SetInputMute', inputName: 'Mic', inputMuted: 'yes' })).toHaveProperty('error');
-    expect(named({ action: 'SetInputVolume', inputName: 'Mic', inputVolumeDb: 30 })).toHaveProperty('error');
-    expect(named({ action: 'SetInputVolume', inputName: 'Mic', inputVolumeDb: '' })).toHaveProperty('error');
+    expect(named({ action: 'SetInputMute', inputName: 'Mic', inputMuted: 'yes' })).toHaveProperty(
+      'error',
+    );
+    expect(named({ action: 'SetInputVolume', inputName: 'Mic', inputVolumeDb: 30 })).toHaveProperty(
+      'error',
+    );
+    expect(named({ action: 'SetInputVolume', inputName: 'Mic', inputVolumeDb: '' })).toHaveProperty(
+      'error',
+    );
     expect(named({ action: 'ToggleInputMute' })).toHaveProperty('error');
   });
 
@@ -43,6 +54,8 @@ describe('buildObsRequest', () => {
       requestData: {},
     });
     expect(buildObsRequest('obs.raw', { requestType: 'a b' })).toHaveProperty('error');
-    expect(buildObsRequest('obs.raw', { requestType: 'X', requestData: [1] })).toHaveProperty('error');
+    expect(buildObsRequest('obs.raw', { requestType: 'X', requestData: [1] })).toHaveProperty(
+      'error',
+    );
   });
 });

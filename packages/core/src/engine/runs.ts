@@ -17,14 +17,7 @@ export const MAX_QUEUED_PER_QUEUE = 100;
 export const STALE_QUEUED_MS = 10 * 60_000;
 const POLL_MS = 2000;
 
-export type RunOrigin =
-  | 'event'
-  | 'timer'
-  | 'manual'
-  | 'websocket'
-  | 'redeem'
-  | 'action'
-  | 'rerun';
+export type RunOrigin = 'event' | 'timer' | 'manual' | 'websocket' | 'redeem' | 'action' | 'rerun';
 
 export interface TraceEntry {
   stepType: string;
