@@ -43,11 +43,10 @@ export function normalizeChat(event: TikTokChatEvent): UnsentStreamEvent {
   // previously missing entirely on TikTok: every chat.command trigger (built-in or user-created)
   // silently never matched on TikTok, since there was no `command` field to match against.
   const [commandName, ...args] = isCommand ? text.slice(1).split(' ') : [];
-  return build(
-    isCommand ? 'chat.command' : 'chat.message',
-    source(event.user),
-    isCommand ? { command: commandName, args, rawText: text } : { text: event.content },
-  );
+  return build(isCommand ? 'chat.command' : 'chat.message', source(event.user), {
+    ...(isCommand ? { command: commandName, args, rawText: text } : { text: event.content }),
+    ...(event.msgId ? { messageId: event.msgId } : {}),
+  });
 }
 
 export function normalizeGift(event: TikTokGiftEvent): UnsentStreamEvent {
@@ -56,11 +55,12 @@ export function normalizeGift(event: TikTokGiftEvent): UnsentStreamEvent {
     giftName: event.giftName,
     diamondCount: event.diamondCount,
     repeatCount: event.repeatCount,
+    ...(event.msgId ? { messageId: event.msgId } : {}),
   });
 }
 
 export function normalizeFollow(event: TikTokFollowEvent): UnsentStreamEvent {
-  return build('follow', source(event.user), {});
+  return build('follow', source(event.user), event.msgId ? { messageId: event.msgId } : {});
 }
 
 export function normalizeShare(event: TikTokShareEvent): UnsentStreamEvent {

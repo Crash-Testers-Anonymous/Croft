@@ -36,6 +36,8 @@ export const TWITCH_SCOPES = [
   'channel:read:subscriptions',
   'channel:read:goals',
   'channel:read:hype_train',
+  // Tells when a ban is lifted (game effects let that viewer in again).
+  'channel:moderate',
 ];
 
 /** What a missing scope keeps switched off, in the words the Platforms page shows. */
@@ -51,6 +53,7 @@ const TWITCH_SCOPE_FEATURES: Record<string, string> = {
   'channel:read:subscriptions': 'subscriptions',
   'channel:read:goals': 'channel goals',
   'channel:read:hype_train': 'hype train',
+  'channel:moderate': 'lifted bans',
 };
 
 export type TwitchScopeRole = 'streamer' | 'bot';

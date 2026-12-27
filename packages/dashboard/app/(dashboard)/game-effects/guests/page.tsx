@@ -146,6 +146,11 @@ export default async function GuestsPage() {
                         className="checkbox-toggle"
                         defaultChecked={g.regular}
                       />
+                      {g.active ? null : (
+                        <div className="hint">
+                          Switching this off deletes them and their sign-in.
+                        </div>
+                      )}
                     </div>
                     <button type="submit" className="btn primary">
                       Save

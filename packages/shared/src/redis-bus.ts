@@ -55,6 +55,8 @@ export const EVENTS_DLQ_STREAM = 'streamtool:events:dlq';
  * group backlog stay cheap to reason about. See docs/redis-streams-migration.md Phase 1. */
 export const EVENTS_STREAM_MAXLEN = 50_000;
 
+const GUEST_EVENTS_KEEP_MS = 15 * 60_000;
+
 /** Caps EVENTS_DLQ_STREAM's length the same way EVENTS_STREAM_MAXLEN caps the main stream (C3 in
  * the engineering review — the DLQ had no MAXLEN at all and grew forever). Smaller than the main
  * stream's cap: dead-lettered entries are, by definition, already a failure an operator needs to
@@ -168,6 +170,12 @@ export async function publishEvent(
   const fields: string[] = ['data', payload];
   if (carrier.traceparent) fields.push('traceparent', carrier.traceparent);
   const stream = isGuest ? GUEST_EVENTS_STREAM : STREAM_EVENTS_STREAM;
+  if (isGuest) {
+    // Somebody else's viewers: kept for minutes only, and removed with the guest (core's guests.ts).
+    const oldest = Date.now() - GUEST_EVENTS_KEEP_MS;
+    await publisher.xadd(stream, 'MINID', oldest, '*', ...fields);
+    return;
+  }
   await publisher.xadd(stream, 'MAXLEN', '~', EVENTS_STREAM_MAXLEN, '*', ...fields);
 }
 

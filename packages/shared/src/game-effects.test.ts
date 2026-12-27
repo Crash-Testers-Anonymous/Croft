@@ -137,6 +137,19 @@ describe('definitionProblem', () => {
   });
 });
 
+describe('key effects', () => {
+  const problem = (key: object, seconds = 0) =>
+    definitionProblem({ keys: [{ key: 'c', ...key }] }, 'keys', seconds);
+  it('are refused when saved, if the helper would refuse them later', () => {
+    expect(problem({}, 30)).toBeNull();
+    expect(problem({}, 31)).toContain('30 seconds');
+    expect(problem({ holdMs: 30_001 })).toContain('30 seconds');
+    expect(problem({})).toContain('how long');
+    expect(problem({ key: 'enter', holdMs: 50 })).toContain('not allowed');
+    expect(problem({ holdMs: 50, times: 21 })).toContain('1 to 20');
+  });
+});
+
 describe('game packs', () => {
   const effects = GAME_PACKS.flatMap((pack) => pack.effects.map((effect) => ({ pack, effect })));
 

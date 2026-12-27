@@ -15,12 +15,13 @@ import {
   TWITCH_GUEST_SCOPES,
 } from '@streamtool/shared';
 import { ApiClient } from '@twurple/api';
-import { RefreshingAuthProvider } from '@twurple/auth';
+import { type AuthProvider, RefreshingAuthProvider } from '@twurple/auth';
 import { ChatClient } from '@twurple/chat';
 import { EventSubWsListener } from '@twurple/eventsub-ws';
 import { and, eq, or } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { chatDraft } from './chat.js';
+import { trackMessageId } from './eventsub-id.js';
 import * as normalize from './normalize.js';
 import { publishEvent } from './redis.js';
 
@@ -45,10 +46,12 @@ export class GuestChannels {
   private readonly sessions = new Map<number, Session>();
   private timer: NodeJS.Timeout | null = null;
   private polling = false;
+  private replies: ChatClient | null = null;
 
   constructor(
     private readonly db: Database,
     private readonly redis: Redis,
+    private readonly botAuth: AuthProvider,
   ) {}
 
   start(): void {
@@ -60,6 +63,20 @@ export class GuestChannels {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     for (const id of [...this.sessions.keys()]) this.leave(id);
+    this.replies?.quit();
+    this.replies = null;
+  }
+
+  /** Answers in a guest's chat as the bot. Over a connection of its own, so that its rate limiter can
+   * never hold up a message for our own chat. core limits how many there are. */
+  async say(guestId: number, text: string): Promise<void> {
+    const channel = await this.channelFor(guestId);
+    if (!channel) return;
+    if (!this.replies) {
+      this.replies = new ChatClient({ authProvider: this.botAuth, authIntents: ['chat'] });
+      this.replies.connect();
+    }
+    await this.replies.say(channel, text);
   }
 
   /** The guest's channel name when we may talk there: during the session, and while it is being
@@ -176,7 +193,9 @@ export class GuestChannels {
       obtainmentTimestamp: 0,
     });
     const listener = new EventSubWsListener({ apiClient: new ApiClient({ authProvider }) });
-    const pass = (draft: Draft) => this.publish(guest, draft);
+    const eventId = trackMessageId(listener);
+    const pass = (draft: Draft) =>
+      this.publish(guest, { ...draft, data: { ...draft.data, eventId: eventId() } });
     listener.onChannelSubscription(twitchUserId, (e) => pass(normalize.subscribe(e)));
     listener.onChannelSubscriptionGift(twitchUserId, (e) => pass(normalize.subscribeGift(e)));
     listener.onChannelRedemptionAdd(twitchUserId, (e) => pass(normalize.redemptionAdd(e)));

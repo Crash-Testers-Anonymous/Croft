@@ -53,7 +53,7 @@ describe('events of a guest channel', () => {
     const sadd = vi.fn(async () => 1);
     const redis = { xadd, sadd, expire: vi.fn() } as unknown as Redis;
     await publishEvent(redis, { ...draft, data: { ...draft.data }, channel });
-    expect(xadd.mock.calls[0]).toContain(GUEST_EVENTS_STREAM);
+    expect(xadd.mock.calls[0]).toEqual(expect.arrayContaining([GUEST_EVENTS_STREAM, 'MINID']));
     expect(xadd.mock.calls[0]).not.toContain(STREAM_EVENTS_STREAM);
     expect(sadd).not.toHaveBeenCalled();
   });

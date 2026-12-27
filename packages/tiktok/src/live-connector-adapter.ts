@@ -25,6 +25,13 @@ function toUser(raw: unknown): TikTokUser {
 }
 
 /** Concrete TikTokAdapter backed by the `tiktok-live-connector` package. */
+/** TikTok's id of a WebCast message, where the library passes one on. */
+function messageId(data: Record<string, unknown>): string | undefined {
+  const common = data.common as { msgId?: unknown } | undefined;
+  const id = data.msgId ?? common?.msgId;
+  return id ? String(id) : undefined;
+}
+
 export class LiveConnectorAdapter implements TikTokAdapter {
   private connection: TikTokLiveConnection | null = null;
   private readonly emitter = new EventEmitter();
@@ -64,7 +71,11 @@ export class LiveConnectorAdapter implements TikTokAdapter {
 
     connectionEvents.on('chat', (data: unknown) => {
       const d = data as Record<string, unknown>;
-      this.emitter.emit('chat', { user: toUser(d.user), content: String(d.content ?? '') });
+      this.emitter.emit('chat', {
+        user: toUser(d.user),
+        content: String(d.content ?? ''),
+        msgId: messageId(d),
+      });
     });
 
     connectionEvents.on('gift', (data: unknown) => {
@@ -81,6 +92,7 @@ export class LiveConnectorAdapter implements TikTokAdapter {
         diamondCount: Number(details.diamondCount ?? 0),
         repeatCount: Number(d.repeatCount ?? 1),
         repeatEnd,
+        msgId: messageId(d),
         groupId: String(d.groupId ?? `${d.giftId ?? ''}:${(d.user as { id?: string })?.id ?? ''}`),
       });
     });
@@ -91,7 +103,7 @@ export class LiveConnectorAdapter implements TikTokAdapter {
       const d = data as Record<string, unknown>;
       const user = toUser(d.user);
       if (d.action === 'follow') {
-        this.emitter.emit('follow', { user });
+        this.emitter.emit('follow', { user, msgId: messageId(d) });
       } else if (d.shareType || d.shareTarget) {
         this.emitter.emit('share', { user });
       }

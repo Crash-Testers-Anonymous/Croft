@@ -55,7 +55,14 @@ let onRedemption: () => Answer;
 let engines: Engine[];
 
 const db = () => testDb.db;
-const timings = { tickMs: 40, pickUpMs: 300, reportMs: 700, undoRetryMs: 60, refundRetryMs: 100 };
+const timings = {
+  tickMs: 40,
+  pickUpMs: 300,
+  reportMs: 700,
+  undoRetryMs: 60,
+  refundRetryMs: 100,
+  guestLeaveMs: 0,
+};
 
 beforeAll(async () => {
   process.env.SECRETS_KEY = Buffer.alloc(32, 7).toString('base64');
@@ -259,7 +266,7 @@ describe('timed effects', () => {
     await status('running');
     expect(phases()).toEqual(['apply']);
     await status('done');
-    expect(phases()).toEqual(['apply', 'undo']);
+    await vi.waitFor(() => expect(phases()).toEqual(['apply', 'undo']));
     expect(ops[1].commands?.[0].run).toBe('effect clear Steve minecraft:speed');
     expect(await balance()).toBe(850);
   });
@@ -273,7 +280,7 @@ describe('timed effects', () => {
     expect(phases()).toEqual(['apply']);
     running();
     await status('done');
-    expect(phases()).toEqual(['apply', 'undo']);
+    await vi.waitFor(() => expect(phases()).toEqual(['apply', 'undo']));
     expect(await ledger()).toEqual([-150]);
   });
 
@@ -301,7 +308,7 @@ describe('timed effects', () => {
     });
     running();
     await status('done');
-    expect(phases()).toEqual(['apply', 'undo']);
+    await vi.waitFor(() => expect(phases()).toEqual(['apply', 'undo']));
   });
 
   it('keep trying to undo until the game confirms it', async () => {
@@ -312,7 +319,7 @@ describe('timed effects', () => {
         : { ok: true };
     await ask(running(), 'speed');
     await status('done');
-    expect(phases()).toEqual(['apply', 'undo', 'undo', 'undo', 'undo']);
+    await vi.waitFor(() => expect(phases()).toEqual(['apply', 'undo', 'undo', 'undo', 'undo']));
   });
 
   it('are undone and given back when the game never answered', async () => {
@@ -330,7 +337,7 @@ describe('timed effects', () => {
       .where(eq(gameEffects.key, 'midnight'));
     await ask(running(), 'midnight');
     await status('done');
-    expect(phases()).toEqual(['capture', 'apply', 'undo']);
+    await vi.waitFor(() => expect(phases()).toEqual(['capture', 'apply', 'undo']));
     expect(ops[2].commands?.[0].run).toBe('time set 1000');
   });
 
@@ -341,7 +348,7 @@ describe('timed effects', () => {
     await status('running');
     expect((await rows())[1].status).toBe('queued');
     await status('done', 1);
-    expect(phases()).toEqual(['apply', 'undo', 'apply', 'undo']);
+    await vi.waitFor(() => expect(phases()).toEqual(['apply', 'undo', 'apply', 'undo']));
   });
 });
 
@@ -444,6 +451,77 @@ describe('money', () => {
       data: { redemptionId: randomUUID(), rewardId: 'w', rewardTitle: 'Spawn Mob', cost: 500 },
     });
 
+  it('fulfils a timed effect only when it is over, so that a pause can still cancel it', async () => {
+    await db()
+      .update(gameEffects)
+      .set({ rewardTitle: 'Run', durationSeconds: 1 })
+      .where(eq(gameEffects.key, 'speed'));
+    const run = () => {
+      const data = { redemptionId: randomUUID(), rewardId: 'w', rewardTitle: 'Run', cost: 5 };
+      return event({ type: 'redeem', data });
+    };
+    const e = running();
+    await e.onEvent(run());
+    await status('running');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(redemptions).toEqual([]);
+    await status('done');
+    await vi.waitFor(() => expect(redemptions).toEqual(['FULFILLED']));
+
+    await e.onEvent(run());
+    await status('running', 1);
+    await e.setPaused(true);
+    await status('refunded', 1);
+    expect(redemptions).toEqual(['FULFILLED', 'CANCELED']);
+    expect((await rows())[1].refundKind).toBe('channel_points');
+  });
+
+  it('gives points at once, and says why, when Twitch permission is missing', async () => {
+    onOp = () => ({ ok: false, error: 'no' });
+    onRedemption = () => ({ ok: false, error: 'no permission' });
+    await running().onEvent(redeem());
+    await status('refunded');
+    expect(await balance()).toBe(1300);
+    expect(redemptions).toEqual(['CANCELED']);
+    expect((await rows())[0].error).toContain('no Twitch permission');
+    const text = chat.join(' ');
+    expect(text).toContain('no Twitch permission');
+    expect(text).toContain('cannot give channel points back');
+    expect(text).not.toContain('guest');
+  });
+
+  it('gives points for a paid event that came in too late, once, and ignores an old command', async () => {
+    const sentAt = new Date(Date.now() - 20 * 60_000).toISOString();
+    const data = { amountMicros: '5000000', currency: 'USD', comment: 'mob', sentAt };
+    const old = () =>
+      event({ platform: 'youtube', type: 'superchat', data: { ...data, messageId: 'yt-1' } });
+    const e = running();
+    await e.onEvent(old());
+    await e.onEvent(old()); // a new event id, the same message
+    await status('refunded');
+    expect(ops).toEqual([]);
+    expect(await rows()).toHaveLength(1);
+    expect((await ledger()).filter((d) => d > 0)).toEqual([500]);
+  });
+
+  it('keeps a paid event when the database fails, and pays it once later', async () => {
+    const e = running();
+    const add = vi.spyOn(store, 'getSettings').mockRejectedValueOnce(new Error('db away'));
+    await e.receive(cheer('Cheer100 mob', 100));
+    add.mockRestore();
+    await status('done');
+    expect(await rows()).toHaveLength(1);
+    expect(await redis.llen('streamtool:game-effects:retry')).toBe(0);
+  });
+
+  it('ignores the copies of a Shared Chat', async () => {
+    const e = running();
+    const copy = cheer('Cheer100 mob', 100);
+    copy.data.copiedFromRoom = '999';
+    await e.onEvent(copy);
+    expect(await rows()).toEqual([]);
+  });
+
   it('fulfils a channel point redemption when the effect ran', async () => {
     await running().onEvent(redeem());
     await status('done');
@@ -510,6 +588,55 @@ describe('limits', () => {
       .set({ until: new Date(Date.now() - 1000) });
     expect((await ask(e, 'mob')).ok).toBe(true);
   });
+
+  it('lets a viewer in again when the ban is lifted', async () => {
+    const e = engine();
+    await e.onEvent(event({ type: 'ban' }));
+    expect((await ask(e, 'mob')).ok).toBe(false);
+    await e.onEvent(event({ type: 'unban' }));
+    expect((await ask(e, 'mob')).ok).toBe(true);
+  });
+
+  it('forgets a role that somebody lost', async () => {
+    const e = engine();
+    await e.kick();
+    await e.onEvent(event({ data: { text: 'hi', userLevel: 'moderator' } }));
+    await e.onEvent(event({ data: { text: 'hi', userLevel: 'everyone' } }));
+    expect(await e.knownLevel(ann)).toBe('everyone');
+  });
+
+  it('a waiting undo keeps its own effect busy, not the queue', async () => {
+    await store.updateSettings(db(), { maxParallel: 1 });
+    await db().update(gameEffects).set({ durationSeconds: 1 }).where(eq(gameEffects.key, 'speed'));
+    onOp = (op) => (op.phase === 'undo' ? { ok: false, error: 'not here' } : { ok: true });
+    const e = running();
+    await ask(e, 'speed');
+    await status('done');
+    await ask(e, 'friend');
+    await status('done', 1);
+    expect((await rows())[0].undoState).toBe('due');
+    await ask(e, 'speed');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect((await rows())[2].status).toBe('queued');
+  });
+
+  it('an undo that partly worked only repeats the rest', async () => {
+    await db()
+      .update(gameEffects)
+      .set({ durationSeconds: 1 })
+      .where(eq(gameEffects.key, 'mob_visit'));
+    let tries = 0;
+    onOp = (op) => {
+      if (op.phase !== 'undo') return { ok: true };
+      const [first] = op.commands ?? [];
+      tries += 1;
+      return tries < 3 ? { ok: false, confirmed: [first.run] } : { ok: true };
+    };
+    await ask(running(), 'mob visit');
+    await vi.waitFor(async () => expect((await rows())[0].undoState).toBe('done'), 10_000);
+    const undone = ops.filter((o) => o.phase === 'undo').map((o) => o.commands?.length);
+    expect(undone).toEqual([3, 2, 1]);
+  });
 });
 
 describe('surprises', () => {
@@ -524,7 +651,35 @@ describe('surprises', () => {
     await ask(running(), 'good surprise');
     await status('done');
     expect((await rows())[0].effectName).toBe('Good surprise: Speed');
-    expect(ops.map((o) => o.phase)).toEqual(['apply', 'undo']);
+    await vi.waitFor(() => expect(ops.map((o) => o.phase)).toEqual(['apply', 'undo']));
+  });
+
+  it('respect what the picked effect allows', async () => {
+    const e = engine();
+    const only = (patch: object) =>
+      db()
+        .update(gameEffects)
+        .set({ minLevel: 'everyone', viewerLimit: null, guestAllowed: true, ...patch })
+        .where(eq(gameEffects.key, 'speed'));
+    await db().update(gameEffects).set({ enabled: false });
+    for (const key of ['good_surprise', 'speed']) {
+      await db().update(gameEffects).set({ enabled: true }).where(eq(gameEffects.key, key));
+    }
+    e.start();
+    await only({ minLevel: 'vip' });
+    await ask(e, 'good surprise');
+    await status('refunded');
+    await only({ guestAllowed: false });
+    const guest = await guests.startSession(db(), { login: 'friend' });
+    await e.ask({ ...ann, guest }, ['good', 'surprise'], 'g');
+    await status('refunded', 1);
+    await only({ viewerLimit: 1 });
+    await db().update(gameEffects).set({ durationSeconds: 1 }).where(eq(gameEffects.key, 'speed'));
+    await ask(e, 'good surprise');
+    await status('done', 2);
+    expect((await ask(e, 'speed')).message).toContain('1x this stream');
+    await ask(e, 'good surprise');
+    await status('refunded', 3);
   });
 
   it('give the points back when there is nothing to pick', async () => {
@@ -574,7 +729,7 @@ describe('guests', () => {
     const guest = await guests.startSession(db(), { login: 'friend' });
     await db().update(gameEffects).set({ guestAllowed: false }).where(eq(gameEffects.key, 'mob'));
     await running().onEvent(guestAsks(guest.id, 'mob'));
-    await vi.waitFor(() => expect(guestChat[0]?.message).toContain('no effect "mob"'));
+    await vi.waitFor(() => expect(guestChat[0]?.message).toContain('no effect with that name'));
     expect(await rows()).toEqual([]);
   });
 
@@ -643,6 +798,62 @@ describe('guests', () => {
     expect(await balance()).toBe(1000);
     await e.onEvent(guestAsks(guest.id, 'mob'));
     expect(await rows()).toEqual([]);
+  });
+
+  it('gets few answers, and none while effects are off', async () => {
+    const guest = await guests.startSession(db(), { login: 'friend' });
+    const e = running();
+    const asks = (userId: string) =>
+      e.onEvent({
+        ...guestAsks(guest.id, 'nonsense'),
+        source: { userId, username: userId, displayName: userId },
+      });
+    for (let i = 0; i < 5; i++) await asks('same');
+    await vi.waitFor(() => expect(guestChat).toHaveLength(1));
+    for (let i = 0; i < 20; i++) await asks(`viewer${i}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(guestChat).toHaveLength(6);
+    await redis.flushall();
+    guestChat = [];
+    await store.updateSettings(db(), { enabled: false });
+    await asks('later');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(guestChat).toEqual([]);
+  });
+
+  it('are deleted when they stop being a regular outside a session', async () => {
+    const guest = await guests.startSession(db(), { login: 'friend', regular: true });
+    await guests.endSession(db(), guest.id, false);
+    expect(await guests.listGuests(db())).toHaveLength(1);
+    await guests.updateGuest(db(), guest.id, { regular: false });
+    await engine().kick();
+    expect(await guests.listGuests(db())).toEqual([]);
+  });
+
+  it('leave no events behind in Valkey', async () => {
+    const guest = await guests.startSession(db(), { login: 'friend' });
+    const other = await guests.startSession(db(), { login: 'other' });
+    const { publishEvent, GUEST_EVENTS_STREAM } = await import('@streamtool/shared');
+    for (const { id } of [guest, other, guest]) await publishEvent(redis, guestAsks(id, 'x'));
+    const e = engine();
+    await e.endGuest(guest.id, true);
+    await vi.waitFor(async () => {
+      await e.kick();
+      expect((await guests.listGuests(db())).map((g) => g.login)).toEqual(['other']);
+    });
+    const left = JSON.stringify(await redis.xrange(GUEST_EVENTS_STREAM, '-', '+'));
+    expect(left).toContain(`\\"guestId\\":${other.id}`);
+    expect(left).not.toContain(`\\"guestId\\":${guest.id}`);
+  });
+
+  it('need a possible player name when they are saved', async () => {
+    const start = (playerName: string) =>
+      guests.startSession(db(), { login: 'friend', playerName });
+    await expect(start('@a')).rejects.toThrow('Player name');
+    const guest = await start('Alex_1');
+    await expect(guests.updateGuest(db(), guest.id, { playerName: 'a b' })).rejects.toThrow(
+      '3 to 16',
+    );
   });
 
   it('end with the stream; a regular stays saved but is not listened to', async () => {

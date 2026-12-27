@@ -3,6 +3,7 @@
  * pages (also through public-api). See docs/GAME-EFFECTS.md.
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { hasTwitchScope } from '@streamtool/db';
 import {
   asyncHandler,
   definitionProblem,
@@ -147,6 +148,7 @@ export function registerGameEffectRoutes(app: Express, { db, publisher }: Execut
       res.json({
         settings,
         live: (await store.liveSince(db)) !== null,
+        canReturnChannelPoints: await hasTwitchScope(db, 'channel:manage:redemptions'),
         packs: GAME_PACKS.map((p) => ({
           id: p.id,
           name: p.name,
@@ -431,10 +433,12 @@ export function registerGameEffectRoutes(app: Express, { db, publisher }: Execut
   app.put(
     '/game-effects/guests/:id',
     validate(guestSchema.omit({ login: true })),
-    asyncHandler(async (req, res) => {
-      await guests.updateGuest(db, Number(req.params.id), req.body);
-      res.json({ ok: true });
-    }),
+    asyncHandler(
+      guestErrors(async (req, res) => {
+        await guests.updateGuest(db, Number(req.params.id), req.body);
+        res.json({ ok: true });
+      }),
+    ),
   );
 
   app.post(

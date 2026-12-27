@@ -103,6 +103,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
               displayName: payload.from_name,
             },
             data: {
+              messageId: payload.message_id,
               amount: Number(payload.amount),
               currency: payload.currency,
               message: payload.message,

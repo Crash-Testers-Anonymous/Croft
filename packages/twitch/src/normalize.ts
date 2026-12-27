@@ -24,6 +24,7 @@ import type {
   EventSubChannelSubscriptionEvent,
   EventSubChannelSubscriptionGiftEvent,
   EventSubChannelSubscriptionMessageEvent,
+  EventSubChannelUnbanEvent,
   EventSubChannelUpdateEvent,
   EventSubStreamOfflineEvent,
   EventSubStreamOnlineEvent,
@@ -194,6 +195,17 @@ export function ban(event: EventSubChannelBanEvent): Draft {
       endsAt: event.endDate?.toISOString(),
       isPermanent: event.isPermanent,
     },
+    raw: event,
+  };
+}
+
+/** A ban or a timeout was lifted. */
+export function unban(event: EventSubChannelUnbanEvent): Draft {
+  return {
+    platform: 'twitch',
+    type: 'unban',
+    source: { userId: event.userId, username: event.userName, displayName: event.userDisplayName },
+    data: {},
     raw: event,
   };
 }

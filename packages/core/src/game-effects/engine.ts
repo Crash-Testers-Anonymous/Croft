@@ -30,6 +30,7 @@ import {
   type UserLevel,
 } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
+import { USER_LEVEL_RANK } from '../conditions.js';
 import { findTrippedRule } from '../plugins/builtin/automod.js';
 import { sendChatMessage } from '../plugins/builtin/shared.js';
 import { publishCommand } from '../redis.js';
@@ -42,6 +43,8 @@ import {
   cleanName,
   type Effect,
   effectForPayment,
+  eventRef,
+  isOld,
   type PayMethod,
   type Payment,
   paymentOf,
@@ -61,6 +64,14 @@ const LEVEL_TTL_SECONDS = 12 * 60 * 60;
 /** Chat platforms, where a loyalty account belongs to a viewer who can use it. */
 const CHAT_PLATFORMS = ['twitch', 'youtube', 'tiktok', 'kick'];
 const RECENT_MS = 15_000;
+/** Events that failed on the database, to try again. A stream redelivery cannot do that: the reader
+ * skips an event it has seen before, and the other handlers already ran. */
+export const RETRY_KEY = 'streamtool:game-effects:retry';
+const MAX_RETRIES = 1000;
+// Answers in a guest's chat. The bot is a visitor there.
+const GUEST_VIEWER_PAUSE_MS = 15_000;
+const GUEST_CHAT_WINDOW_SECONDS = 30;
+const GUEST_CHAT_MAX = 6;
 
 export interface EngineTimings {
   tickMs: number;
@@ -70,6 +81,8 @@ export interface EngineTimings {
   reportMs: number;
   undoRetryMs: number;
   refundRetryMs: number;
+  /** The Twitch service needs a moment to stop reading a guest who left. */
+  guestLeaveMs: number;
 }
 
 const DEFAULT_TIMINGS: EngineTimings = {
@@ -78,6 +91,7 @@ const DEFAULT_TIMINGS: EngineTimings = {
   reportMs: 30_000,
   undoRetryMs: 5000,
   refundRetryMs: 60_000,
+  guestLeaveMs: 12_000,
 };
 
 export interface Asker {
@@ -94,6 +108,8 @@ export interface Answer {
   ok: boolean;
   message: string;
   requestId?: number;
+  /** The same message came in again; it was answered the first time. */
+  repeated?: boolean;
 }
 
 export class GameEffects {
@@ -162,7 +178,7 @@ export class GameEffects {
     if (words.length === 0) return { ok: true, message: await this.menuLine(settings, open) };
     const match = matchEffect(words, open);
     if (!match) {
-      return { ok: false, message: `There is no effect "${cleanName(words.join(' '))}".` };
+      return { ok: false, message: 'There is no effect with that name.' };
     }
     const { effect } = match;
     if (effect.pricePoints === null) {
@@ -189,7 +205,9 @@ export class GameEffects {
       label,
     );
     if (result.kind === 'refused') return { ok: false, message: `Sorry, ${result.reason}.` };
-    if (result.kind !== 'queued') return { ok: false, message: 'That was already asked for.' };
+    if (result.kind !== 'queued') {
+      return { ok: false, message: 'That was already asked for.', repeated: true };
+    }
     void this.kick();
     const paid = effect.pricePoints > 0 ? ` (${effect.pricePoints} ${label})` : '';
     return {
@@ -253,7 +271,7 @@ export class GameEffects {
   }
 
   /** The Auto-Moderation word rules also count for names on screen and in the bot's messages. */
-  private async shownName(name: string): Promise<string> {
+  async shownName(name: string): Promise<string> {
     const clean = cleanName(name);
     const rules = (await getEnabledAutomodRules(this.db)).filter((r) => r.ruleType === 'word');
     const squeezed = normalizeEffectText(clean);
@@ -284,10 +302,44 @@ export class GameEffects {
 
   // --- Events ---
 
+  /** onEvent for the stream readers: when the database fails, the event is kept and tried again with
+   * the next ticks. Every payment has a unique reference, so trying twice cannot pay twice. */
+  async receive(event: StreamEvent): Promise<void> {
+    try {
+      await this.onEvent(event);
+    } catch (err) {
+      log.error('event failed, it will be tried again', { eventId: event.id, error: err });
+      const entry = JSON.stringify({ tries: 0, event: { ...event, raw: undefined } });
+      await this.redis.rpush(RETRY_KEY, entry);
+    }
+  }
+
+  private async retryEvents(): Promise<void> {
+    for (const entry of await this.redis.lrange(RETRY_KEY, 0, 19)) {
+      const { tries, event } = JSON.parse(entry) as { tries: number; event: StreamEvent };
+      try {
+        await this.onEvent(event);
+      } catch (err) {
+        log.error('event failed again', { eventId: event.id, error: err });
+        // To the back, so one bad event does not hold up the others.
+        if (tries < MAX_RETRIES) {
+          await this.redis.rpush(RETRY_KEY, JSON.stringify({ tries: tries + 1, event }));
+        }
+      }
+      await this.redis.lrem(RETRY_KEY, 1, entry);
+    }
+  }
+
   /** Every event of our own channels and, from their own stream, of guests' channels. */
   async onEvent(event: StreamEvent): Promise<void> {
     const guest = event.channel ? await guests.activeGuest(this.db, event.channel.guestId) : null;
     if (event.channel && !guest) return; // the session ended while this was under way
+    // Shared Chat: it counts in the channel it was written in, not in the ones it is copied to.
+    if (event.data.copiedFromRoom) return;
+    if (!guest && event.type === 'unban') {
+      await store.unblockViewer(this.db, event.platform, event.source.userId);
+      return;
+    }
     if (!guest && (event.type === 'ban' || event.type === 'timeout')) {
       await this.onBan(event);
       return;
@@ -313,16 +365,22 @@ export class GameEffects {
   /** Guests' chat does not go through the action engine, so `!effect` is read here. */
   private async onGuestCommand(event: StreamEvent, guest: Guest): Promise<void> {
     const command = String(event.data.command ?? '').toLowerCase();
-    if (command !== 'effect' && command !== 'effects') return;
+    if ((command !== 'effect' && command !== 'effects') || isOld(event)) return;
+    if (!(await store.getSettings(this.db)).enabled) return; // silent in somebody else's chat
     const words = Array.isArray(event.data.args) ? event.data.args.map(String) : [];
     const answer = await this.ask(
       { ...askerOf(event), guest },
       words.filter(Boolean),
-      `event:${event.id}`,
+      eventRef(event),
     );
+    if (answer.repeated) return;
+    const viewer = `streamtool:game-effects:answered:${guest.id}:${event.source.userId}`;
+    const first = await this.redis.set(viewer, '1', 'PX', GUEST_VIEWER_PAUSE_MS, 'NX');
+    if (first === null) return;
+    const name = await this.shownName(event.source.displayName || event.source.username);
     await this.say(
       { platform: 'twitch', guestId: guest.id, replyTo: {} },
-      `@${cleanName(event.source.displayName || event.source.username)} ${answer.message}`,
+      `@${name} ${answer.message}`,
     );
   }
 
@@ -372,7 +430,7 @@ export class GameEffects {
         params,
         groupKey: this.groupOf(effect, game),
         redemption,
-        problem: price,
+        problem: price ?? (isOld(event) ? 'it came in too late' : null),
       },
       '',
     );
@@ -400,12 +458,13 @@ export class GameEffects {
   }
 
   // Channel point and web requests do not say who is a sub or a mod, so the last chat message is
-  // remembered. Only levels above everyone are stored.
+  // remembered. Always the newest one: somebody can lose a role too.
   private async rememberLevel(event: StreamEvent): Promise<void> {
     const level = event.data.userLevel;
-    if (typeof level !== 'string' || level === 'everyone' || !event.source.userId) return;
+    if (typeof level !== 'string' || !event.source.userId) return;
     const key = `${LEVEL_KEY}${event.platform}:${event.source.userId}`;
-    await this.redis.set(key, level, 'EX', LEVEL_TTL_SECONDS);
+    if (level === 'everyone') await this.redis.del(key);
+    else await this.redis.set(key, level, 'EX', LEVEL_TTL_SECONDS);
   }
 
   async knownLevel(asker: Pick<Asker, 'platform' | 'userId' | 'level'>): Promise<UserLevel> {
@@ -455,6 +514,7 @@ export class GameEffects {
     const settings = await store.getSettings(this.db);
     const open = await store.listOpen(this.db);
     this.enabled = settings.enabled;
+    await this.retryEvents();
     // Switched off and nothing left to do: look again only now and then.
     if (!settings.enabled && open.length === 0 && this.idleTicks++ % 10 !== 0) return;
     const isLive = await this.keepGuests();
@@ -537,10 +597,11 @@ export class GameEffects {
         this.db,
         row.id,
         result.ok
-          ? { ...cleared, undoState: 'done', ...this.finished(row) }
+          ? { ...cleared, undoState: 'done' }
           : {
               ...cleared,
               undoState: 'due',
+              undo: withoutConfirmed(row.undo, result.confirmed),
               undoTries: row.undoTries + 1,
               undoAfter: new Date(Date.now() + retry),
               error: `still on in the game: ${result.error ?? 'no answer'}`.slice(0, 300),
@@ -578,27 +639,30 @@ export class GameEffects {
       { opId: row.opId },
     );
     if (!started) return;
-    // Paused or taken off the game while it was starting.
+    // Paused while it was starting.
     if (timed && settings.paused) await this.fail(started, 'it was cut short', { undo: true });
-    else await this.fulfilRedemption(started);
+    // A timed one is only fulfilled when it is over: Twitch can cancel UNFULFILLED redemptions only.
+    if (!timed) await this.fulfilRedemption(started);
   }
 
-  private finished(row: EffectRequest): Partial<EffectRequest> {
-    return row.status === 'running' ? { status: 'done', finishedAt: new Date() } : {};
-  }
-
-  /** Time is up, or an undo is waiting to be (re)tried. */
+  /** Time is up, or an undo is waiting to be (re)tried. An effect whose time is up is done for the
+   * viewer; undoing it can take longer, e.g. until the player is back. */
   private async endOrUndo(row: EffectRequest): Promise<void> {
     const now = new Date();
-    const over = row.status === 'running' && row.endsAt !== null && row.endsAt <= now;
-    if (row.opId || (!over && row.undoState !== 'due')) return;
-    if (row.undoState === 'due' && row.undoAfter && row.undoAfter > now) return;
-    if (!row.undo) {
-      await store.patchRequest(this.db, row.id, { undoState: 'done', ...this.finished(row) });
-      return;
+    if (row.status === 'running' && row.endsAt !== null && row.endsAt <= now) {
+      const ended = await store.patchRequest(
+        this.db,
+        row.id,
+        { status: 'done', finishedAt: now, undoState: row.undo ? 'due' : 'done' },
+        { status: 'running' },
+      );
+      if (!ended) return;
+      await this.fulfilRedemption(ended);
+      return this.endOrUndo(ended);
     }
-    const body = row.undo as unknown as Omit<GameOp, 'opId' | 'phase'>;
-    await this.send(row, 'undo', body, { undoState: 'due' });
+    if (row.opId || row.undoState !== 'due' || !row.undo) return;
+    if (row.undoAfter && row.undoAfter > now) return;
+    await this.send(row, 'undo', row.undo as unknown as Omit<GameOp, 'opId' | 'phase'>);
   }
 
   private async startWaiting(settings: Settings, isLive: boolean): Promise<void> {
@@ -608,8 +672,8 @@ export class GameEffects {
       (r) => r.status === 'running' || r.phase || r.undoState === 'due' || r.undoState === 'stored',
     );
     const groups = new Set(busy.map((r) => `${r.gameId}:${r.groupKey}`));
-    // An undo that keeps failing blocks its own group, not the whole queue.
-    let running = busy.filter((r) => r.status === 'running' || r.phase).length;
+    // An undo that is waiting or keeps failing blocks its own group, not the queue.
+    let running = busy.filter((r) => r.undoState !== 'due').length;
     for (const row of open) {
       if (row.status !== 'queued' || row.phase) continue;
       const waited = now.getTime() - (row.queuedAt ?? row.createdAt).getTime();
@@ -651,13 +715,18 @@ export class GameEffects {
     let params = row.params;
 
     if (definition?.random) {
-      const pool = (await store.listEffects(this.db, game.id)).filter(
-        (e) =>
+      const pool: Effect[] = [];
+      for (const e of await store.listEffects(this.db, game.id)) {
+        if (
           e.enabled &&
-          definition?.random?.includes(e.key) &&
+          definition.random.includes(e.key) &&
           !store.definitionOf(e, game)?.random &&
-          !busy.has(`${game.id}:${this.groupOf(e, game)}`),
-      );
+          !busy.has(`${game.id}:${this.groupOf(e, game)}`) &&
+          (row.method === 'test' || (await this.mayGet(row, e)))
+        ) {
+          pool.push(e);
+        }
+      }
       const pick = pool[Math.floor(Math.random() * pool.length)];
       if (!pick) throw new Error('there is no surprise left to pick');
       const groupKey = this.groupOf(pick, game);
@@ -684,6 +753,15 @@ export class GameEffects {
     const captures = captureCommands(input);
     if (captures.length > 0) await this.send(saved, 'capture', { ...input.target, captures });
     else await this.apply(saved, []);
+  }
+
+  /** A surprise is no way around the limits of what it picks. */
+  private async mayGet(row: EffectRequest, effect: Effect): Promise<boolean> {
+    if (row.guestId !== null && !effect.guestAllowed) return false;
+    const level = (row.plan as { level?: UserLevel } | null)?.level ?? 'everyone';
+    if (USER_LEVEL_RANK[level] < USER_LEVEL_RANK[effect.minLevel as UserLevel]) return false;
+    if (effect.viewerLimit === null) return true;
+    return (await store.viewerUses(this.db, effect.id, row)) < effect.viewerLimit;
   }
 
   /** Stores how to undo it, then starts it. */
@@ -806,6 +884,11 @@ export class GameEffects {
       const done = await store.giveBackPoints(this.db, row, 'channel_points', 0, row);
       if (done)
         await this.reply(row, settings, this.sorry(row, 'you got your channel points back'));
+    } else if (result.error === 'no permission') {
+      const why = `${row.error}; Croft has no Twitch permission to give channel points back`;
+      const error = why.slice(0, 300);
+      await store.patchRequest(this.db, row.id, { error });
+      await this.refundInstead({ ...row, error }, settings);
     } else if (result.error === 'refused') {
       await this.refundInstead(row, settings);
     } else {
@@ -833,7 +916,10 @@ export class GameEffects {
     const done = await store.giveBackPoints(this.db, row, 'points_instead', points, account);
     if (!done || points === 0) return;
     const label = await getCurrencyLabel(this.db);
-    const what = PAID_WITH[method] ?? 'that';
+    const what =
+      method === 'channel_points' && row.guestId
+        ? "the guest channel's points"
+        : (PAID_WITH[method] ?? 'that');
     const text = `we cannot give ${what} back, so you got ${points} ${label} instead`;
     await this.reply(row, settings, this.sorry(row, text));
   }
@@ -889,6 +975,7 @@ export class GameEffects {
   ): Promise<void> {
     try {
       if (to.guestId) {
+        if (!(await this.mayTalkToGuest(to.guestId))) return;
         await publishCommand(this.redis, {
           target: 'twitch',
           type: 'guest.chat.send',
@@ -908,12 +995,23 @@ export class GameEffects {
     }
   }
 
+  private async mayTalkToGuest(guestId: number): Promise<boolean> {
+    if (!(await store.getSettings(this.db)).enabled) return false;
+    const key = `streamtool:game-effects:answers:${guestId}`;
+    const [[, count]] = (await this.redis
+      .multi()
+      .incr(key)
+      .expire(key, GUEST_CHAT_WINDOW_SECONDS, 'NX')
+      .exec()) as Array<[Error | null, number]>;
+    return count <= GUEST_CHAT_MAX;
+  }
+
   // --- Guests ---
 
   /** Ends guest sessions with the stream and removes what is left of them. Returns "are we live". */
   private async keepGuests(): Promise<boolean> {
     const live = (await store.liveSince(this.db)) !== null;
-    await guests.keepSessions(this.db, live);
+    await guests.keepSessions(this.db, this.redis, live, this.t.guestLeaveMs);
     return live;
   }
 
@@ -1061,7 +1159,7 @@ const PAID_WITH: Partial<Record<PayMethod, string>> = {
   gift: 'a gift',
   sub: 'a sub',
   gift_sub: 'gift subs',
-  channel_points: "the guest channel's points",
+  channel_points: 'channel points',
 };
 
 /** Harmless commands to see if a server answers, per pack. Other games: connecting is the test. */
@@ -1069,6 +1167,16 @@ const CHECK_COMMANDS: Record<string, { run: string; ok: string }> = {
   minecraft: { run: 'list', ok: 'players online' },
   factorio: { run: '/version', ok: '\\d+\\.\\d+' },
 };
+
+/** An undo that partly worked only repeats the rest; what is gone cannot be confirmed twice. */
+function withoutConfirmed(
+  undo: EffectRequest['undo'],
+  confirmed: string[] | undefined,
+): EffectRequest['undo'] {
+  const commands = undo?.commands;
+  if (!confirmed?.length || !Array.isArray(commands)) return undo;
+  return { ...undo, commands: commands.filter((c) => !confirmed.includes(c.run)) };
+}
 
 function playerPattern(game: Game): string {
   return findGamePack(game.packId)?.playerPattern ?? '[A-Za-z0-9_]{1,32}';

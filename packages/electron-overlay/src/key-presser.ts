@@ -17,6 +17,8 @@ export interface KeyPresser {
   isInFront(titlePart: string): Promise<boolean>;
   down(key: string): Promise<void>;
   up(key: string): Promise<void>;
+  /** Lets go of every key that can ever be pressed. */
+  releaseAll(): Promise<void>;
 }
 
 const contains = (title: string, part: string) =>
@@ -73,12 +75,22 @@ public static class CroftKeys {
 '@
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 [Console]::Out.WriteLine('ready')
+$held = @{}
+try {
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $part = $line.Split(' ')
   if ($part[0] -eq 'title') { [Console]::Out.WriteLine('=' + [CroftKeys]::Title()) }
   elseif ($part[0] -eq 'down' -or $part[0] -eq 'up') {
-    if ([CroftKeys]::Key([int]$part[1], $part[0] -eq 'up')) { [Console]::Out.WriteLine('ok') } else { [Console]::Out.WriteLine('blocked') }
+    $code = [int]$part[1]
+    if ($part[0] -eq 'down') { $held[$code] = $true }
+    $done = [CroftKeys]::Key($code, $part[0] -eq 'up')
+    if ($done -and $part[0] -eq 'up') { $held.Remove($code) }
+    if ($done) { [Console]::Out.WriteLine('ok') } else { [Console]::Out.WriteLine('blocked') }
   }
+}
+} finally {
+  # The app is gone, or this script stops: nothing may stay pressed.
+  foreach ($code in @($held.Keys)) { [void][CroftKeys]::Key($code, $true) }
 }
 `;
 
@@ -100,13 +112,15 @@ class WindowsPresser implements KeyPresser {
         ]);
         this.child = child;
         this.lines = createInterface({ input: child.stdout });
-        child.on('exit', () => {
+        // Only when it is still the current one: a slow one may already have been replaced.
+        const gone = () => {
+          if (this.child !== child) return;
           this.child = null;
           this.lines = null;
-        });
-        child.on('error', () => {
-          this.child = null;
-        });
+        };
+        child.on('exit', gone);
+        child.on('error', gone);
+        child.stdin.on('error', gone);
         await this.nextLine(15_000); // "ready", after compiling the few lines of C#
       }
       const next = this.nextLine(TIMEOUT_MS);
@@ -122,7 +136,10 @@ class WindowsPresser implements KeyPresser {
       const lines = this.lines;
       if (!lines) return reject(new Error('PowerShell did not start'));
       const timer = setTimeout(() => {
-        this.child?.kill();
+        // Closing its input makes the script release its keys and end; the next key starts a new one.
+        this.child?.stdin.end();
+        this.child = null;
+        this.lines = null;
         reject(new Error('PowerShell did not answer'));
       }, timeoutMs);
       lines.once('line', (text) => {
@@ -144,6 +161,9 @@ class WindowsPresser implements KeyPresser {
 
   down = (key: string) => this.press('down', key);
   up = (key: string) => this.press('up', key);
+  async releaseAll(): Promise<void> {
+    for (const key of Object.keys(WINDOWS_CODES)) await this.up(key);
+  }
 }
 
 // --- macOS ---
@@ -204,11 +224,11 @@ const FRONT_TITLE = `tell application "System Events"
   return t
 end tell`;
 
-/** `post` false builds the event without sending it, for the test. */
-export function macKeyScript(code: number, isDown: boolean, post: boolean): string {
+/** `post` false builds the events without sending them, for the test. */
+export function macKeyScript(codes: number[], isDown: boolean, post: boolean): string {
   return `ObjC.import('ApplicationServices');
-const event = $.CGEventCreateKeyboardEvent($(), ${Number(code)}, ${isDown});
-${post ? '$.AXIsProcessTrusted() ? ($.CGEventPost($.kCGHIDEventTap, event), "ok") : "not trusted"' : '"ok"'}`;
+const events = ${JSON.stringify(codes)}.map((code) => $.CGEventCreateKeyboardEvent($(), code, ${isDown}));
+${post ? '$.AXIsProcessTrusted() ? (events.forEach((e) => $.CGEventPost($.kCGHIDEventTap, e)), "ok") : "not trusted"' : 'events.length + " ok"'}`;
 }
 
 class MacPresser implements KeyPresser {
@@ -221,10 +241,19 @@ class MacPresser implements KeyPresser {
     return contains(await this.script(FRONT_TITLE), titlePart);
   }
 
-  private async press(isDown: boolean, key: string): Promise<void> {
+  private async press(isDown: boolean, ...keys: string[]): Promise<void> {
     const { stdout } = await run(
       'osascript',
-      ['-l', 'JavaScript', '-e', macKeyScript(MAC_CODES[key], isDown, true)],
+      [
+        '-l',
+        'JavaScript',
+        '-e',
+        macKeyScript(
+          keys.map((k) => MAC_CODES[k]),
+          isDown,
+          true,
+        ),
+      ],
       { timeout: TIMEOUT_MS },
     );
     if (stdout.trim() !== 'ok') {
@@ -234,6 +263,7 @@ class MacPresser implements KeyPresser {
 
   down = (key: string) => this.press(true, key);
   up = (key: string) => this.press(false, key);
+  releaseAll = () => this.press(false, ...Object.keys(MAC_CODES));
 }
 
 // --- Linux ---
@@ -262,6 +292,10 @@ class LinuxPresser implements KeyPresser {
 
   down = (key: string) => this.press('keydown', key);
   up = (key: string) => this.press('keyup', key);
+  async releaseAll(): Promise<void> {
+    const names = Object.keys(MAC_CODES).map((key) => LINUX_NAMES[key] ?? key);
+    await run('xdotool', ['keyup', ...names], { timeout: TIMEOUT_MS });
+  }
 }
 
 /** For the tests: every allowed key has a code on every system. */

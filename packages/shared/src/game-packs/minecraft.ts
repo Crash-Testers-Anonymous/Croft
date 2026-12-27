@@ -104,11 +104,14 @@ export const MINECRAFT_PACK: GamePack = {
       pricePoints: 400,
       cooldownSeconds: 120,
       definition: {
-        run: ['~3 ~ ~', '~-3 ~ ~', '~ ~ ~3'].map((at) => ({
-          run: `${HERE} summon minecraft:zombie ${at} {Tags:["croft_{request}"]}`,
+        // "No entity was found" can also mean that the chunk is not loaded. So every zombie carries an
+        // invisible marker that stays behind when it dies: only killing the two (or the marker)
+        // proves that this zombie is gone. Until then the undo is tried again.
+        run: ['~3 ~ ~', '~-3 ~ ~', '~ ~ ~3'].map((at, i) => ({
+          run: `${HERE} summon minecraft:zombie ${at} {Tags:["croft_{request}_${i}"],Passengers:[{id:"minecraft:marker",Tags:["croft_{request}_${i}"]}]}`,
           ok: '^Summoned new',
         })),
-        undo: [{ run: 'kill @e[tag=croft_{request}]', ok: '^Killed|^No entity was found' }],
+        undo: [0, 1, 2].map((i) => ({ run: `kill @e[tag=croft_{request}_${i}]`, ok: '^Killed' })),
       },
     },
     {

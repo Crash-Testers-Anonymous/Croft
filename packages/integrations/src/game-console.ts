@@ -4,6 +4,7 @@
  * built and checked every command; this only sends them and compares the replies.
  */
 import {
+  ANY_REPLY,
   COMMANDS_CHANNEL,
   createLogger,
   GAME_OP_COMMAND,
@@ -17,6 +18,14 @@ import type { LoadedIntegration } from './registry.js';
 
 const log = createLogger('integrations');
 const MAX_REPLY = 2000;
+
+/** How servers say no. Only used for effects without an expected reply of their own. */
+const ERROR_REPLY =
+  /^\s*(unknown|incorrect|invalid|error|failed|no (player|entity|such|items)|can(no|')t|could ?n[o']t|expected|syntax|usage:|not found|permission denied|you (are|do) not)|unknown command|command not found|not recognized|cannot execute|<--\[HERE\]/i;
+
+function isConfirmed(reply: string, ok: string): boolean {
+  return new RegExp(ok).test(reply) && !(ok === ANY_REPLY && ERROR_REPLY.test(reply));
+}
 
 type Send = (command: string) => Promise<string>;
 
@@ -37,7 +46,7 @@ export async function runConsoleOp(op: GameOp, send: Send): Promise<Omit<GameOpR
     }
     return { ok: true, values };
   }
-  let touched = false;
+  const confirmed: string[] = [];
   let failed: string | null = null;
   for (const { run, ok } of op.commands ?? []) {
     let reply: string;
@@ -45,17 +54,18 @@ export async function runConsoleOp(op: GameOp, send: Send): Promise<Omit<GameOpR
       reply = (await send(run)).slice(0, MAX_REPLY);
     } catch (err) {
       // The connection broke: this command may have arrived.
-      return { ok: false, touched: true, error: (err as Error).message };
+      return { ok: false, touched: true, confirmed, error: (err as Error).message };
     }
-    if (new RegExp(ok).test(reply)) {
-      touched = true;
+    if (isConfirmed(reply, ok)) {
+      confirmed.push(run);
       continue;
     }
     failed ??= explain(reply);
     // Undoing is best effort for every command; starting stops at the first problem.
     if (op.phase !== 'undo') break;
   }
-  return failed === null ? { ok: true } : { ok: false, touched, error: failed };
+  const touched = confirmed.length > 0;
+  return failed === null ? { ok: true } : { ok: false, touched, confirmed, error: failed };
 }
 
 function explain(reply: string): string {

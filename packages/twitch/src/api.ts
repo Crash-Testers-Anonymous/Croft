@@ -278,7 +278,8 @@ export async function updateRedemptionStatus(
 /**
  * Sets a redemption to fulfilled or cancelled (Twitch then returns the points), safe to repeat: when
  * Twitch refuses, it looks whether it already has that status. `error: 'refused'` means it cannot be
- * done, e.g. for a reward that was not made by this app; a network problem throws instead.
+ * done: only UNFULFILLED redemptions of a reward made by this app can change (404 and 403).
+ * `'no permission'` is Twitch's 401 for a missing scope. A network problem throws instead.
  */
 export async function settleRedemption(
   api: ApiClient,
@@ -292,7 +293,8 @@ export async function settleRedemption(
     return { ok: true };
   } catch (err) {
     const code = (err as { statusCode?: number }).statusCode;
-    if (code === undefined || code >= 500 || code === 429 || code === 401) throw err;
+    if (code === undefined || code >= 500 || code === 429) throw err;
+    if (code === 401) return { ok: false, error: 'no permission' };
     const now = await api.channelPoints
       .getRedemptionById(broadcasterId, rewardId, redemptionId)
       .catch(() => null);

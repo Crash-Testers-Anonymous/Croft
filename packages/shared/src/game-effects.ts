@@ -6,6 +6,7 @@
  * Viewer input only reaches a command as a typed value that passes checkValue(), and it is checked
  * again when the command is built. Names and messages of viewers are not available to templates.
  */
+import { ALLOWED_GAME_KEYS, MAX_KEY_HOLD_MS } from './game-keys.js';
 import type { UserLevel } from './types.js';
 
 export type GameConnector = 'minecraft' | 'rcon' | 'mod' | 'keys';
@@ -28,6 +29,9 @@ export type EffectParam = { name: string; label: string; by: 'viewer' | 'streame
   | { type: 'int'; min: number; max: number; default: number }
   | { type: 'player'; default: string }
 );
+
+/** The expected reply for "anything but an error", for own effects without one (game-console.ts). */
+export const ANY_REPLY = '.';
 
 /** `ok` is a regular expression: the reply that proves the command worked. */
 export interface ConsoleCommand {
@@ -191,6 +195,22 @@ function compiles(pattern: string): boolean {
   }
 }
 
+/** The same limits the helper itself keeps (key-helper.ts), so nobody pays for what it refuses. */
+function keysProblem(keys: KeyPress[], durationSeconds: number): string | null {
+  if (keys.length === 0 || keys.length > 10) return '1 to 10 keys';
+  const longest = MAX_KEY_HOLD_MS / 1000;
+  for (const { key, holdMs, times = 1, gapMs = 100 } of keys) {
+    if (!ALLOWED_GAME_KEYS.includes(key)) return `the key "${key}" is not allowed`;
+    const hold = holdMs ?? durationSeconds * 1000;
+    if (!(hold >= 20)) return `say how long to hold "${key}", or give the effect a length`;
+    if (hold > MAX_KEY_HOLD_MS) return `a key can be held for ${longest} seconds at most`;
+    if (!Number.isInteger(times) || times < 1 || times > 20) return 'a key 1 to 20 times';
+    if (!(gapMs >= 20 && gapMs <= 5000))
+      return 'a pause of 20 to 5000 milliseconds between presses';
+  }
+  return null;
+}
+
 const KEY_RE = /^[a-z][a-z0-9_]{0,31}$/;
 
 /** Checks a definition written in the dashboard or sent by a mod. Returns what is wrong, or null. */
@@ -223,7 +243,7 @@ export function definitionProblem(
     }
   }
   if (definition.random) return definition.random.length > 0 ? null : 'nothing to pick from';
-  if (connector === 'keys') return definition.keys?.length ? null : 'no key given';
+  if (connector === 'keys') return keysProblem(definition.keys ?? [], durationSeconds);
   if (connector === 'mod') return definition.mod ? null : 'no mod effect given';
 
   if (!definition.run?.length) return 'no command given';

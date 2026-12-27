@@ -1,4 +1,4 @@
-import type { EffectDefinition } from '@streamtool/shared';
+import { ANY_REPLY, type EffectDefinition } from '@streamtool/shared/game-effects';
 
 /** What core's GET /game-effects answers (packages/core/src/routes/game-effects.ts). */
 export interface EffectRow {
@@ -87,6 +87,7 @@ export interface GameEffectsState {
     publicUrl: string | null;
   };
   live: boolean;
+  canReturnChannelPoints: boolean;
   packs: Array<{
     id: string;
     name: string;
@@ -171,7 +172,7 @@ export function commandLines(raw: unknown): Array<{ run: string; ok: string }> {
     .map((line) => {
       const at = line.lastIndexOf(' => ');
       return at === -1
-        ? { run: line, ok: '.' }
+        ? { run: line, ok: ANY_REPLY }
         : { run: line.slice(0, at).trim(), ok: line.slice(at + 4).trim() };
     });
 }

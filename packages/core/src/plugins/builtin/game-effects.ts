@@ -8,7 +8,7 @@
  */
 import { USER_LEVEL_RANK } from '../../conditions.js';
 import { askerOf } from '../../game-effects/engine.js';
-import { cleanName } from '../../game-effects/rules.js';
+import { eventRef, isOld } from '../../game-effects/rules.js';
 import { gameEffects } from '../../game-effects/service.js';
 import { getSettings } from '../../game-effects/store.js';
 import { registerActionStep } from '../registry.js';
@@ -22,14 +22,16 @@ export function registerGameEffectSteps({ db, publisher }: BuiltinStepDeps): voi
       const { event } = context;
       // Paid with the bits in the same message; the engine reads those from the event itself.
       if (Number(event.data?.bits) > 0) return { ok: true };
+      // Read again after a reconnect, or written in another channel of a Shared Chat.
+      if (isOld(event) || event.data?.copiedFromRoom) return { ok: true };
       const fixed = typeof params.effect === 'string' ? params.effect.trim() : '';
       const words = fixed ? fixed.split(/\s+/) : commandArgs(event).filter(Boolean);
-      const answer = await gameEffects(db, publisher).ask(
-        askerOf(event),
-        words,
-        `event:${event.id}`,
-      );
-      const name = cleanName(event.source.displayName || event.source.username);
+      const engine = gameEffects(db, publisher);
+      // Two steps with different effects on one event are two requests.
+      const ref = fixed ? `${eventRef(event)}:${fixed.slice(0, 40)}` : eventRef(event);
+      const answer = await engine.ask(askerOf(event), words, ref);
+      if (answer.repeated) return { ok: true };
+      const name = await engine.shownName(event.source.displayName || event.source.username);
       await sendChatMessage(publisher, undefined, event, `@${name} ${answer.message}`);
       return { ok: true, output: { queued: answer.requestId !== undefined } };
     },
@@ -40,6 +42,7 @@ export function registerGameEffectSteps({ db, publisher }: BuiltinStepDeps): voi
     schema: { type: 'object', properties: { paused: { type: 'boolean' } } },
     async execute(context, params) {
       const { event } = context;
+      if (isOld(event) || event.data?.copiedFromRoom) return { ok: true };
       const level = askerOf(event).level;
       const fromChat = event.type === 'chat.command' && event.platform !== 'internal';
       if (fromChat && USER_LEVEL_RANK[level] < USER_LEVEL_RANK.moderator) {
