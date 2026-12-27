@@ -180,4 +180,10 @@ export const STARTER_COMMANDS: Record<
     stepType: 'poll.vote',
     label: '!vote <number> — vote in the current poll',
   },
+  catch: {
+    command: 'catch',
+    stepType: 'catch.throw',
+    label: '!catch [great|ultra] — spend points on a ball and catch the wild Pokemon',
+  },
+  pokedex: { command: 'pokedex', stepType: 'catch.pokedex', label: '!pokedex — what you caught' },
 };

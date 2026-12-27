@@ -1,0 +1,53 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { requireExactRoles, requireRole } from '@/lib/authz';
+import { core } from '@/lib/core';
+
+const PAGES = ['/catch', '/drop', '/avatars'];
+const refresh = () => {
+  for (const page of PAGES) revalidatePath(page);
+};
+
+const flag = (form: FormData, name: string) => form.get(name) === 'on';
+const num = (form: FormData, name: string) => Number(form.get(name));
+
+export async function saveCatchSettings(form: FormData) {
+  await requireRole('editor');
+  const ball = (id: string) => ({
+    cost: num(form, `${id}Cost`),
+    rate: num(form, `${id}Chance`) / 100,
+  });
+  await core.put('/screen-games/catch/settings', {
+    enabled: flag(form, 'enabled'),
+    autoSpawn: flag(form, 'autoSpawn'),
+    onlyWhileLive: flag(form, 'onlyWhileLive'),
+    intervalMinutes: num(form, 'intervalMinutes'),
+    durationSeconds: num(form, 'durationSeconds'),
+    maxDexId: num(form, 'maxDexId'),
+    maxThrows: num(form, 'maxThrows'),
+    balls: { poke: ball('poke'), great: ball('great'), ultra: ball('ultra') },
+  });
+  refresh();
+}
+
+export async function spawnNow() {
+  await requireExactRoles(['owner', 'editor', 'mod']);
+  await core.post('/screen-games/catch/spawn');
+  refresh();
+}
+
+export async function blockViewerAction(form: FormData) {
+  await requireExactRoles(['owner', 'editor', 'mod']);
+  await core.post('/screen-games/blocks', {
+    platform: String(form.get('platform')),
+    viewer: String(form.get('viewer') ?? '').replace(/^@/, ''),
+  });
+  refresh();
+}
+
+export async function unblockViewerAction(id: number) {
+  await requireExactRoles(['owner', 'editor', 'mod']);
+  await core.del(`/screen-games/blocks/${id}`);
+  refresh();
+}

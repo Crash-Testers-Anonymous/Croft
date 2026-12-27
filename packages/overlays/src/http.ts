@@ -45,6 +45,7 @@ import {
   isSafeOverlayName,
 } from './registry.js';
 import { registerSettingsRoutes } from './settings-routes.js';
+import { getCatchSnapshot } from './screen-games.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
@@ -372,6 +373,15 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
       const sprite = await getSprite(Number(req.params.id));
       if (!sprite) return res.status(404).json({ error: 'not found' });
       res.set('cache-control', 'public, max-age=86400').type('png').send(sprite);
+    }),
+  );
+
+  // --- Screen games (see screen-games.ts) ---
+
+  app.get(
+    '/overlays/catch/state',
+    asyncHandler(async (_req, res) => {
+      res.json(await getCatchSnapshot(db));
     }),
   );
 
