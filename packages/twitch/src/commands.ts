@@ -9,6 +9,7 @@ import {
   createLogger,
   formatDuration,
   type OutboundCommand,
+  publishRunReport,
 } from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import type { Redis } from 'ioredis';
@@ -49,6 +50,8 @@ export interface CommandDeps {
   moderatorId: string;
   api: ApiClient;
   chat: TwitchChatClient | null;
+  /** For run-history failure reports and the clip announcement. */
+  publisher?: Pick<Redis, 'publish'>;
 }
 
 /** Shared by twitch.followage/twitch.accountage — payload always carries the caller's own
@@ -73,6 +76,42 @@ async function resolveTarget(
   return { id: user.id, label: user.displayName };
 }
 
+const CLIP_POLL_MS = 3000;
+const CLIP_POLL_ATTEMPTS = 6;
+
+/** Twitch makes a clip after the request returns, and sometimes not at all: post the link to
+ * Discord only once the clip exists. */
+export async function announceClip(
+  apiClient: ApiClient,
+  publisher: Pick<Redis, 'publish'>,
+  clipId: string,
+  announce: Record<string, unknown>,
+  payload: Record<string, unknown>,
+  wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<void> {
+  for (let attempt = 0; attempt < CLIP_POLL_ATTEMPTS; attempt++) {
+    await wait(CLIP_POLL_MS);
+    const clip = await apiClient.clips.getClipById(clipId);
+    if (!clip) continue;
+    const { message, ...where } = announce;
+    await publisher.publish(
+      COMMANDS_CHANNEL,
+      JSON.stringify({
+        target: 'integrations',
+        type: 'discord.send',
+        payload: {
+          ...where,
+          message: `${String(message ?? '')}\n${clip.url}`.trim(),
+          _runId: payload._runId,
+          _part: 'Discord post',
+        },
+      }),
+    );
+    return;
+  }
+  throw new Error('Twitch never finished the clip, so nothing was posted to Discord');
+}
+
 export function subscribeToCommands(subscriber: Redis, deps: CommandDeps): void {
   subscriber.subscribe(COMMANDS_CHANNEL, (err) => {
     if (err) log.error('failed to subscribe to commands channel', { error: err });
@@ -91,9 +130,14 @@ export function subscribeToCommands(subscriber: Redis, deps: CommandDeps): void 
       return;
     }
     if (command.target !== 'twitch') return;
-    void handleCommand(command, deps).catch((err) =>
-      log.error('command failed', { commandType: command.type, error: err }),
-    );
+    void handleCommand(command, deps).catch((err) => {
+      log.error('command failed', { commandType: command.type, error: err });
+      if (!deps.publisher) return;
+      const part = String(command.payload._part ?? command.type);
+      publishRunReport(deps.publisher, command.payload, part, String(err.message ?? err)).catch(
+        (reportError) => log.error('failed to report a command failure', { error: reportError }),
+      );
+    });
   });
 }
 
@@ -181,7 +225,24 @@ export async function handleCommand(command: OutboundCommand, deps: CommandDeps)
       return;
     }
     case 'twitch.create_clip': {
-      await api.createClip(apiClient, broadcasterId);
+      const clip = await api.createClip(apiClient, broadcasterId);
+      if (payload.announce && deps.publisher) {
+        await announceClip(
+          apiClient,
+          deps.publisher,
+          clip.id,
+          payload.announce as Record<string, unknown>,
+          payload,
+        );
+      }
+      return;
+    }
+    case 'twitch.marker': {
+      // Twitch only accepts a marker while the channel is live; its error goes to the history.
+      await apiClient.streams.createStreamMarker(
+        broadcasterId,
+        String(payload.description ?? '').slice(0, 140) || undefined,
+      );
       return;
     }
     case 'twitch.prediction.create': {

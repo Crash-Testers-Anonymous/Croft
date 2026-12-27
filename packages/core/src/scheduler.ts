@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { sql } from 'drizzle-orm';
+import { applyTimerGates } from './engine/timer-tick.js';
 import { type ExecutorDeps, runActionById } from './executor.js';
 import * as repo from './repo.js';
 
@@ -76,7 +77,7 @@ export function startScheduledTriggerLoop(deps: ExecutorDeps): NodeJS.Timeout {
         const db = tx as unknown as Database;
         if (!(await tryAdvisoryLock(db, SCHEDULED_TRIGGER_LOCK_KEY))) return;
 
-        const due = await repo.loadDueScheduledTriggers(db);
+        const due = await applyTimerGates(db, await repo.loadDueScheduledTriggers(db));
         for (const row of due) {
           const syntheticEvent: StreamEvent = {
             id: randomUUID(),
@@ -90,7 +91,9 @@ export function startScheduledTriggerLoop(deps: ExecutorDeps): NodeJS.Timeout {
             },
             data: {},
           };
-          await runActionById(row.actions.id, syntheticEvent, { ...deps, db });
+          await runActionById(row.actions.id, syntheticEvent, { ...deps, db }, 0, {
+            origin: 'timer',
+          });
           await repo.markScheduledTriggerRan(db, row.scheduled_triggers.id);
         }
       });

@@ -160,6 +160,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
       moderatorId,
       api: apiClient,
       chat: this.chat,
+      publisher: this.publisher,
     };
     subscribeToCommands(this.subscriber, commandDeps);
   }

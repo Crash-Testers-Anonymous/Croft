@@ -916,3 +916,61 @@ export const overlayAssets = pgTable('overlay_assets', {
   size: integer('size').notNull(),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+// --- Action engine: run history, per-action queues, timer gates (STREAM-35, STREAM-27) ---
+
+/** One row per action run. Doubles as the persisted queue: a run waiting its turn is a row with
+ * status 'queued', so queues survive a restart. */
+export const actionRuns = pgTable(
+  'action_runs',
+  {
+    id: serial('id').primaryKey(),
+    actionId: integer('action_id').references(() => actions.id, { onDelete: 'set null' }),
+    actionName: varchar('action_name', { length: 255 }).notNull(),
+    // 'queued' | 'running' | 'ok' | 'failed' | 'skipped' | 'interrupted'
+    status: varchar('status', { length: 16 }).notNull(),
+    queue: varchar('queue', { length: 64 }),
+    // 'event' | 'timer' | 'manual' | 'websocket' | 'redeem' | 'action' | 'rerun'
+    origin: varchar('origin', { length: 16 }).notNull(),
+    event: jsonb('event').$type<Record<string, unknown>>().notNull(),
+    /** Ancestor action ids + depth, carried across a queue so loop protection still applies. */
+    chain: jsonb('chain').$type<number[]>().default([]).notNull(),
+    depth: integer('depth').default(0).notNull(),
+    steps: jsonb('steps').$type<Record<string, unknown>[]>().default([]).notNull(),
+    /** Failures reported back later by the service that ran a dispatched step. */
+    reports: jsonb('reports').$type<{ part: string; error: string }[]>().default([]).notNull(),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('action_runs_created_idx').on(t.createdAt),
+    index('action_runs_queue_status_idx').on(t.queue, t.status, t.id),
+  ],
+);
+
+/** An action with a row here runs through the named queue, one run at a time. */
+export const actionQueues = pgTable('action_queues', {
+  actionId: integer('action_id')
+    .primaryKey()
+    .references(() => actions.id, { onDelete: 'cascade' }),
+  queue: varchar('queue', { length: 64 }).notNull(),
+});
+
+/** Singleton (id 1). keepDays 0 = keep no history. */
+export const actionHistorySettings = pgTable('action_history_settings', {
+  id: serial('id').primaryKey(),
+  keepDays: integer('keep_days').default(7).notNull(),
+});
+
+/** Extra gates and state for an action on a timer, or one with a rotating message step. */
+export const timerRules = pgTable('timer_rules', {
+  actionId: integer('action_id')
+    .primaryKey()
+    .references(() => actions.id, { onDelete: 'cascade' }),
+  onlyWhenLive: boolean('only_when_live').default(false).notNull(),
+  minChatLines: integer('min_chat_lines').default(0).notNull(),
+  /** Chat lines seen since the timer last ran. */
+  chatLines: integer('chat_lines').default(0).notNull(),
+  rotationIndex: integer('rotation_index').default(0).notNull(),
+});
