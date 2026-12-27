@@ -24,6 +24,10 @@ fetches from `https://mysite.example` work at all — without your exact
 origin in that comma-separated allowlist, the browser blocks the session
 cookie from being sent/read, fail-closed.
 
+The session cookie is `SameSite=Lax`: the login part below only works when the page and `public-api` are on
+the same site (`mysite.example` and `api.mysite.example`). For a page on another domain, see "A website for
+your viewers" in `docs/SETUP.md`.
+
 ## 2. The page
 
 `index.html` — no build step, no framework, just to keep the example
