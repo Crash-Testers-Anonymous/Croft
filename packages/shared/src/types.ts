@@ -32,6 +32,8 @@ export type EventType =
   // Chat
   | 'chat.message'
   | 'chat.command'
+  // A viewer's first message this stream session (published by core)
+  | 'chat.first_message'
   // Follow / Sub
   | 'follow'
   | 'subscribe'

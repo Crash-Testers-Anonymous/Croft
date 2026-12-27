@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
-import type { StreamEvent } from '@streamtool/shared';
+import { createLogger, type StreamEvent } from '@streamtool/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import { isAlertsEnabled } from './alerts-gate.js';
 import { OVERLAYS_TOKEN } from './config.js';
 import { getUserOverlay } from './discovery.js';
 import { BUILTIN_EVENT_TYPES, isBuiltinOverlayName, isSafeOverlayName } from './registry.js';
+import type { LiveSettings } from './settings.js';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
+const log = createLogger('overlays');
 
 interface ClientState {
   overlay: string;
@@ -60,7 +62,10 @@ function isAllowedOrigin(req: IncomingMessage): boolean {
   }
 }
 
-export function createOverlayWsServer(server: Server) {
+export function createOverlayWsServer(
+  server: Server,
+  loadSettings?: (overlay: string) => Promise<LiveSettings | null>,
+) {
   const wss = new WebSocketServer({ noServer: true });
 
   server.on('upgrade', (req: IncomingMessage, socket, head) => {
@@ -98,6 +103,14 @@ export function createOverlayWsServer(server: Server) {
         if (state) state.isAlive = true;
       });
       ws.on('close', () => removeClient(ws));
+      // Sent on every (re)connect, so an overlay that missed a change catches up.
+      loadSettings?.(overlay)
+        .then((live) => {
+          if (live && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ kind: 'settings', ...live }));
+          }
+        })
+        .catch((err) => log.error('failed to load overlay settings', { overlay, error: err }));
     });
   });
 
@@ -136,6 +149,10 @@ function sendToOverlay(overlay: string, payload: unknown): number {
 function stripRaw(event: StreamEvent): Omit<StreamEvent, 'raw'> {
   const { raw: _raw, ...rest } = event;
   return rest;
+}
+
+export function pushSettings(overlay: string, live: LiveSettings): number {
+  return sendToOverlay(overlay, { kind: 'settings', ...live });
 }
 
 /** Forwards a StreamEvent to every overlay whose registered event-type filter matches it. */

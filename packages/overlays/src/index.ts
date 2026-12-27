@@ -22,6 +22,7 @@ import {
   TTS_QUEUE_CHANNEL,
 } from './redis.js';
 import { BUILTIN_OVERLAY_NAMES } from './registry.js';
+import { liveSettings, settingsSchema } from './settings.js';
 import {
   addUnits,
   currentPeriodKey,
@@ -94,7 +95,9 @@ async function main() {
 
   const app = createHttpApp(db, healthRedis);
   const server = createServer(app);
-  createOverlayWsServer(server);
+  createOverlayWsServer(server, async (overlay) =>
+    settingsSchema(overlay) ? liveSettings(db, overlay) : null,
+  );
 
   // Every StreamEvent this service needs — broadcastStreamEvent (fan-out to connected overlay
   // WS clients) and the tip-cup total's financial-event bump — arrives here. Streams-backed (via

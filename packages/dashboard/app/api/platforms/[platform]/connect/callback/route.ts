@@ -56,6 +56,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
         refreshToken: identity.refreshToken ? encryptSecret(identity.refreshToken) : undefined,
         externalUserId: identity.externalUserId,
         username: identity.username,
+        grantedScopes: identity.grantedScopes,
         connectedAt: new Date(),
         updatedAt: new Date(),
       })

@@ -51,6 +51,10 @@
           needed for a passive overlay, but there if you're building
           something interactive.
 
+        streamtool.settings((s) => { ... })
+          The values set in the dashboard, now and after every change. The
+          overlay declares them in registry.ts (see docs/OVERLAYS.md).
+
         streamtool.config
           Set once .ready() fires — currently just { overlay: '<name>' }, so
           one shared overlay file could branch behavior by name if you ever
@@ -166,11 +170,29 @@
         raid: (e) => `${e.source.displayName} raided with ${e.data.viewers ?? '?'} viewers!`,
       };
 
+      // Replaced by the dashboard's values as soon as they arrive.
+      var options = { title: '', seconds: 4, ignore: [], sound: '' };
+      var sound = new Audio();
+
+      streamtool.settings((s) => {
+        options = s;
+        alertEl.style.color = s.colour;
+        alertEl.style.top = s.position === 'bottom' ? 'auto' : '40px';
+        alertEl.style.bottom = s.position === 'bottom' ? '40px' : 'auto';
+        logEl.style.display = s.debug ? '' : 'none';
+      });
+
       function handleBigEvent(event) {
         var render = BIG_EVENT_MESSAGES[event.type];
         if (!render) return;
+        var name = String(event.source.displayName).toLowerCase();
+        if (options.ignore.some((n) => n.toLowerCase() === name)) return;
 
-        alertEl.textContent = render(event);
+        alertEl.textContent = options.title ? `${options.title} ${render(event)}` : render(event);
+        if (options.sound) {
+          sound.src = options.sound;
+          sound.play().catch(() => {});
+        }
         alertEl.classList.add('show');
 
         // Each new alert resets the hide timer rather than stacking — a
@@ -179,7 +201,7 @@
         clearTimeout(alertHideTimer);
         alertHideTimer = setTimeout(() => {
           alertEl.classList.remove('show');
-        }, 4000);
+        }, options.seconds * 1000);
       }
 
       function logEvent(event) {

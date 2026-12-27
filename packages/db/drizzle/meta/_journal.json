@@ -288,6 +288,13 @@
       "when": 1798049242643,
       "tag": "0040_narrow_newton_destine",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798392076642,
+      "tag": "0041_safe_ezekiel_stane",
+      "breakpoints": true
     }
   ]
 }

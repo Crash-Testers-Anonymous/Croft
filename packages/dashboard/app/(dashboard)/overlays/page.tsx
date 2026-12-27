@@ -10,6 +10,11 @@ import {
   saveTipCupConfig,
   uploadOverlayFiles,
 } from '@/lib/overlays-actions';
+import {
+  type OverlayAsset,
+  type OverlaySettingsEntry,
+  OverlaySettingsSection,
+} from './OverlaySettings';
 import { TestFireOverlay } from './TestFireOverlay';
 
 interface OverlayEntry {
@@ -52,6 +57,8 @@ export default async function OverlaysPage() {
   let tipCupConfig: TipCupConfig | null = null;
   let tipCupTotal: TipCupTotal | null = null;
   let creditsConfig: CreditsConfig | null = null;
+  let settings: OverlaySettingsEntry[] = [];
+  let assets: OverlayAsset[] = [];
   let error: string | null = null;
 
   try {
@@ -64,6 +71,10 @@ export default async function OverlaysPage() {
       '/overlays/credits/snapshot',
     );
     creditsConfig = creditsSnapshot.config;
+    [settings, assets] = await Promise.all([
+      overlaysApi.get<OverlaySettingsEntry[]>('/overlays/settings'),
+      overlaysApi.get<OverlayAsset[]>('/overlays/assets'),
+    ]);
   } catch (err) {
     error = err instanceof Error ? err.message : 'Could not reach the overlays service.';
   }
@@ -264,6 +275,8 @@ export default async function OverlaysPage() {
             </p>
           </div>
         ) : null}
+
+        <OverlaySettingsSection overlays={settings} assets={assets} />
 
         <div className="section">
           <div className="section-head">
