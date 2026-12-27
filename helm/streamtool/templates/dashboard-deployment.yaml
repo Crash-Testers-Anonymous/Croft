@@ -29,6 +29,10 @@ spec:
               containerPort: {{ .Values.services.dashboard.port }}
           env:
             {{- include "streamtool.commonEnv" $ctx | nindent 12 }}
+            - name: AI_URL
+              value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "ai") (deepCopy .))) .Values.services.ai.port | quote }}
+            - name: INTEGRATIONS_URL
+              value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "integrations") (deepCopy .))) .Values.services.integrations.port | quote }}
             - name: CORE_URL
               value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "core") .)) .Values.services.core.port | quote }}
             - name: DASHBOARD_SESSION_SECRET

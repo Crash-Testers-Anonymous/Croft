@@ -62,6 +62,9 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'emote-wall': ['chat.message'],
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
   custom: '*',
+  // Captions arrive as overlay.trigger pushes; these remove a moderated viewer's translation.
+  captions: ['ban', 'timeout', 'message.delete'],
+  'now-playing': [], // pushed by now-playing.ts
 };
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
@@ -144,6 +147,14 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     // Shows off the example overlay's alert-banner handling out of the box, rather than the
     // generic test.event fallback (which that overlay's BIG_EVENT_MESSAGES map doesn't react to).
     custom: { type: 'follow', data: {} },
+    captions: {
+      type: 'captions.line',
+      data: { text: 'This is a test caption.', translation: 'Esto es un subtítulo de prueba.' },
+    },
+    'now-playing': {
+      type: 'now-playing.update',
+      data: { track: { title: 'Test Song', artist: 'Test Artist', album: '', coverUrl: '' } },
+    },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {
@@ -177,5 +188,42 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
     { key: 'debug', type: 'switch', label: 'Show the event log', default: true },
     { key: 'ignore', type: 'list', label: 'Names to ignore', default: [] },
     { key: 'sound', type: 'file', label: 'Banner sound', default: '', accept: 'sound' },
+  ],
+  captions: [
+    { key: 'fontSize', type: 'number', label: 'Text size (px)', default: 40, min: 16, max: 96 },
+    { key: 'colour', type: 'colour', label: 'Caption colour', default: '#ffffff' },
+    { key: 'translationColour', type: 'colour', label: 'Translation colour', default: '#fbbf24' },
+    {
+      key: 'position',
+      type: 'choice',
+      label: 'Position',
+      default: 'bottom',
+      options: ['bottom', 'top'],
+    },
+    { key: 'seconds', type: 'number', label: 'Seconds on screen', default: 8, min: 2, max: 60 },
+    { key: 'lines', type: 'number', label: 'Lines kept', default: 2, min: 1, max: 6 },
+    { key: 'background', type: 'switch', label: 'Dark box behind text', default: true },
+    { key: 'showOriginal', type: 'switch', label: 'Show the spoken language', default: true },
+    { key: 'showChat', type: 'switch', label: 'Show chat translations', default: true },
+  ],
+  'now-playing': [
+    { key: 'accent', type: 'colour', label: 'Accent colour', default: '#38bdf8' },
+    {
+      key: 'position',
+      type: 'choice',
+      label: 'Position',
+      default: 'bottom-left',
+      options: ['bottom-left', 'bottom-right', 'top-left', 'top-right'],
+    },
+    { key: 'showCover', type: 'switch', label: 'Show the cover', default: true },
+    { key: 'showAlbum', type: 'switch', label: 'Show the album', default: false },
+    {
+      key: 'tunaUrl',
+      type: 'text',
+      label: 'Tuna address (OBS on this PC)',
+      hint: 'Usually http://localhost:1608/ — leave empty if you do not use Tuna',
+      default: '',
+      maxLength: 200,
+    },
   ],
 };

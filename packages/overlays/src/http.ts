@@ -28,6 +28,8 @@ import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } f
 import { getCounterSnapshot } from './counters.js';
 import { getCreditsSnapshot, updateCreditsConfig } from './credits.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
+import { createNowPlaying, type NowPlaying } from './now-playing.js';
+import { registerNowPlayingRoutes } from './now-playing-routes.js';
 import {
   getActivePokemon,
   getSprite,
@@ -208,7 +210,11 @@ const uploadClip = multer({
   },
 });
 
-export function createHttpApp(db: Database, healthRedis: Redis): Express {
+export function createHttpApp(
+  db: Database,
+  healthRedis: Redis,
+  nowPlaying: NowPlaying = createNowPlaying(db, () => undefined),
+): Express {
   assertOverlaysTokenConfigured();
 
   const app = express();
@@ -676,6 +682,7 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
   });
 
   registerSettingsRoutes(app, db, requireToken);
+  registerNowPlayingRoutes(app, db, nowPlaying);
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled
   // rejection from any route above would terminate the process (see packages/twitch/src/http.ts).

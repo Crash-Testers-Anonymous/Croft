@@ -30,6 +30,9 @@ overview; this doc is the "how do I actually get this running" companion.
 - [19. Random steps, queues and run history](#19-random-steps-queues-and-run-history)
 - [20. OBS actions](#20-obs-actions)
 - [21. Mark the moment](#21-mark-the-moment)
+- [22. Live captions and chat translation](#22-live-captions-and-chat-translation)
+- [23. Room lights (Home Assistant)](#23-room-lights-home-assistant)
+- [24. Now playing](#24-now-playing)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -576,6 +579,9 @@ the Commands page's **Starter commands** section.
 | `!permit <user>` | **mod-only** | Grants that viewer a one-time exemption from the link filter below |
 | `!automod add\|remove\|list\|enable\|disable` | **mod-only** | Manages auto-moderation rules from chat — see §13 |
 | `!join` / `!position` / `!queue` | everyone (`!queue` sub-commands `next`/`remove`/`clear`/`max` are mod-only) | Viewer game queue — see §15 |
+| `!translate [to:es] [text]` | everyone | Translates the text, or the last chat message — see §22 |
+| `!light <colour>` | everyone | Sets the room lights for a moment. Silent until Room Lights is set up — see §23 |
+| `!song` | everyone | Says what is playing. Silent until Now Playing is set up — see §24 |
 
 **Link filter** (not a `!command` — it fires on every chat message, seeded as
 its own action named "Link filter (!permit enforcement)"): any message
@@ -858,6 +864,49 @@ moderators and you can use it (30 second cooldown).
   `discordWebhook` on the step to the name of a configured webhook.
 - Markers and clips are Twitch only, and Twitch accepts them only while you are
   live. A part that cannot run is named in Run History; the others still run.
+
+## 22. Live captions and chat translation
+
+Speech stays on your own hardware: the dashboard's **Captions** page records
+your microphone and the `ai` service sends it to a speech-to-text server you
+run (anything with the OpenAI `/v1/audio/transcriptions` API, e.g. LocalAI
+with a Whisper model). The browser's cloud speech feature is never used.
+
+- `STT_URL` — the speech-to-text server. Unset, `AI_BASE_URL` is used when
+  `AI_PROVIDER=openai`. `STT_MODEL` defaults to `localai/whisper-1`, and
+  `STT_API_KEY` is sent only to `STT_URL`.
+- `TRANSLATE_MODEL` — the model for translations (Captions page can override).
+- The dashboard needs `AI_URL` (compose and the Helm chart set it).
+
+Add `/overlays/captions` to OBS, open **Captions**, press start, and keep that
+tab open while you stream. Browsers only give the microphone to `https://` or
+`localhost` pages. Automatic chat translation is off until you switch it on.
+TikTok cannot receive chat messages from Croft, so its translations appear on
+the overlay.
+
+## 23. Room lights (Home Assistant)
+
+On **Room Lights**, enter the Home Assistant address and a long-lived access
+token (Home Assistant profile page → Security), save, wait about 15 seconds,
+then tick the lights Croft may use and the events that should light them. Each
+effect remembers how the lights looked and puts them back, also after a restart.
+The `integrations` service must be able to reach Home Assistant, and the
+dashboard needs `INTEGRATIONS_URL`.
+
+## 24. Now playing
+
+Add `/overlays/now-playing` to OBS. It is hidden while nothing plays. Sources:
+
+- **Tuna** (OBS plugin): turn on its web server, then enter
+  `http://localhost:1608/` as the Tuna address in the overlay's settings.
+- **Anything that can POST**: create a player token on the **Now Playing**
+  page; the page shows the address and body.
+- **ListenBrainz-compatible players** (Navidrome, multi-scrobbler): use the
+  ListenBrainz address and the player token shown on the same page.
+- **Navidrome / Subsonic** or a **ListenBrainz server**: Croft asks it every
+  few seconds.
+- **Spotify**: create your own app at developer.spotify.com, add the redirect
+  URI shown on the page, save the client ID and secret, then **Connect Spotify**.
 
 ## Troubleshooting
 

@@ -20,14 +20,17 @@ import { registerCommandManageStep } from './builtin/command-manage.js';
 import { registerCounterSteps } from './builtin/counters.js';
 import { registerFlowSteps } from './builtin/flow.js';
 import { registerGameSteps } from './builtin/games.js';
+import { registerLightSteps } from './builtin/lights.js';
 import { registerLoyaltySteps } from './builtin/loyalty.js';
 import { registerMediaSteps } from './builtin/media.js';
 import { registerMiscSteps } from './builtin/misc.js';
+import { registerNowPlayingSteps } from './builtin/now-playing.js';
 import { registerQueueSteps } from './builtin/queue.js';
 import { registerQuoteSteps } from './builtin/quotes.js';
 import { registerRafflePollSteps } from './builtin/raffles.js';
 import type { BuiltinStepDeps } from './builtin/shared.js';
 import { registerStreamInfoSteps } from './builtin/stream-info.js';
+import { registerTranslateSteps } from './builtin/translate.js';
 import { registerVariableSteps } from './builtin/variables.js';
 
 export type { BuiltinStepDeps };
@@ -51,4 +54,7 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerQueueSteps(deps);
   registerMiscSteps(deps);
   registerFlowSteps(deps);
+  registerTranslateSteps(deps);
+  registerLightSteps(deps);
+  registerNowPlayingSteps(deps);
 }
