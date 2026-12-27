@@ -123,19 +123,58 @@ describe('applyTitle', () => {
     expect(report.data.otherScheduled).toBe(3);
   });
 
-  it('moves only the broadcast Croft made, or only the picked one', async () => {
-    const startAt = inHours(48);
-    for (const extra of [
-      { croft: [{ id: 'friday', vertical: false }] },
-      { broadcastId: 'friday' },
-    ]) {
-      const { api, youtube } = fake([], several());
-      await applyTitle(youtube, { title: 'Later', startAt, ...extra });
-      expect(updated(api).map((b) => [b.id, b.snippet.scheduledStartTime])).toEqual([
-        ['friday', startAt],
-      ]);
-      expect(api.liveBroadcasts.insert).not.toHaveBeenCalled();
+  /** One channel across several pushes: what Croft creates is there the next time. */
+  function channel() {
+    const upcoming: ReturnType<typeof broadcast>[] = [];
+    const { api, youtube } = fake([], upcoming);
+    const croft: { id: string; vertical: boolean }[] = [];
+    const push = async (startAt: string, extra: Partial<Parameters<typeof applyTitle>[1]> = {}) => {
+      const report = await applyTitle(youtube, { title: 'Stream', startAt, croft, ...extra });
+      for (const made of report.created ?? []) {
+        croft.push(made);
+        const sent = api.liveBroadcasts.insert.mock.calls[croft.length - 1][0].requestBody.snippet;
+        upcoming.push(broadcast(made.id, sent.scheduledStartTime, sent.title));
+      }
+      return report;
+    };
+    const times = () => upcoming.map((b) => b.snippet.scheduledStartTime);
+    return { api, push, times };
+  }
+
+  it('keeps Monday where it is when Wednesday is scheduled, with and without a vertical one', async () => {
+    const [monday, wednesday] = [inHours(24), inHours(72)];
+    for (const createVertical of [false, true]) {
+      const { api, push, times } = channel();
+      await push(monday, { createVertical });
+      await push(wednesday, { createVertical });
+      expect(api.liveBroadcasts.update).not.toHaveBeenCalled();
+      expect(times()).toEqual(
+        createVertical ? [monday, monday, wednesday, wednesday] : [monday, wednesday],
+      );
     }
+  });
+
+  it('makes no duplicate for the same time again, and does not move it for a near one', async () => {
+    const startAt = inHours(24);
+    const { api, push, times } = channel();
+    await push(startAt, { createVertical: true });
+    await push(startAt, { createVertical: true, title: 'Better' });
+    await push(inHours(24.5), { createVertical: true });
+    expect(api.liveBroadcasts.insert).toHaveBeenCalledTimes(2);
+    expect(times()).toEqual([startAt, startAt]);
+    expect(updated(api).every((b) => b.snippet.scheduledStartTime === startAt)).toBe(true);
+  });
+
+  it('moves a picked broadcast together with its vertical partner', async () => {
+    const [monday, tuesday] = [inHours(24), inHours(48)];
+    const { api, push } = channel();
+    await push(monday, { createVertical: true });
+    await push(tuesday, { broadcastId: 'new1' });
+    expect(updated(api).map((b) => [b.id, b.snippet.scheduledStartTime])).toEqual([
+      ['new1', tuesday],
+      ['new2', tuesday],
+    ]);
+    expect(api.liveBroadcasts.insert).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the live title and schedules new ones when live and a later time is chosen', async () => {
