@@ -916,3 +916,101 @@ export const overlayAssets = pgTable('overlay_assets', {
   size: integer('size').notNull(),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+// --- Screen games: catching, drop/plinko, stream avatars (STREAM-42/43/44) ---
+
+/** One row per game ('catch' | 'drop' | 'avatars'); read through @streamtool/shared's
+ * normalize*Settings, so a missing row means "off with defaults". */
+export const screenGameSettings = pgTable('screen_game_settings', {
+  game: varchar('game', { length: 16 }).primaryKey(),
+  settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),
+});
+
+/** What has been fetched from PokeAPI and its sprite repository, so a restart or an outage there
+ * does not empty the game. `value` is JSON for the species list and base64 for sprites. */
+export const pokeapiCache = pgTable('pokeapi_cache', {
+  key: varchar('key', { length: 64 }).primaryKey(),
+  value: text('value').notNull(),
+});
+
+/** Every wild Pokemon that has appeared. At most one is 'open' at a time (partial unique index). */
+export const catchSpawns = pgTable(
+  'catch_spawns',
+  {
+    id: serial('id').primaryKey(),
+    pokemonId: integer('pokemon_id').notNull(),
+    name: varchar('name', { length: 64 }).notNull(),
+    status: varchar('status', { length: 8 }).notNull().default('open'), // 'open' | 'caught' | 'fled'
+    /** Balls thrown so far, per `platform:userId`. */
+    throws: jsonb('throws').$type<Record<string, number>>().notNull().default({}),
+    caughtBy: varchar('caught_by', { length: 255 }),
+    spawnedAt: timestamp('spawned_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [uniqueIndex('catch_spawns_one_open_idx').on(t.status).where(sql`${t.status} = 'open'`)],
+);
+
+export const pokedexEntries = pgTable(
+  'pokedex_entries',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    pokemonId: integer('pokemon_id').notNull(),
+    name: varchar('name', { length: 64 }).notNull(),
+    count: integer('count').notNull().default(1),
+    firstCaughtAt: timestamp('first_caught_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('pokedex_entries_viewer_species_idx').on(t.platform, t.userId, t.pokemonId)],
+);
+
+export const dropThrows = pgTable(
+  'drop_throws',
+  {
+    id: serial('id').primaryKey(),
+    kind: varchar('kind', { length: 12 }).notNull(), // 'parachute' | 'plinko'
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    seed: bigint('seed', { mode: 'number' }).notNull(),
+    score: integer('score').notNull(),
+    /** Calendar day in the configured zone, for "today's best". */
+    day: varchar('day', { length: 10 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('drop_throws_day_idx').on(t.day, t.kind, t.score)],
+);
+
+export const avatarProfiles = pgTable(
+  'avatar_profiles',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+    outfit: varchar('outfit', { length: 32 }).notNull().default('default'),
+    ownedOutfits: jsonb('owned_outfits').$type<string[]>().notNull().default([]),
+    hugsOptOut: boolean('hugs_opt_out').notNull().default(false),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('avatar_profiles_viewer_idx').on(t.platform, t.userId),
+    index('avatar_profiles_seen_idx').on(t.lastSeenAt),
+  ],
+);
+
+/** Viewers kept off the screen: set on the dashboard, or by a platform ban/timeout event.
+ * `viewer` is a userId or a lower-cased username; `until` null means until removed. */
+export const screenBlocks = pgTable(
+  'screen_blocks',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    viewer: varchar('viewer', { length: 255 }).notNull(),
+    until: timestamp('until', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('screen_blocks_viewer_idx').on(t.platform, t.viewer)],
+);

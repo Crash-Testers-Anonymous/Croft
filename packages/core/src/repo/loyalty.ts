@@ -299,3 +299,35 @@ export async function addSongRequest(
     return { ok: true, position: queue.length };
   });
 }
+
+/**
+ * Takes `cost` points if, and only if, the viewer has them: one conditional UPDATE plus the ledger
+ * row, like redeemStoreItem. Returns false without touching anything otherwise. Pass a transaction
+ * as `db` to make the spend part of a larger change.
+ */
+export async function spendLoyaltyPoints(
+  db: Database,
+  platform: string,
+  userId: string,
+  cost: number,
+  reason: string,
+): Promise<boolean> {
+  if (cost <= 0) return true;
+  return db.transaction(async (tx) => {
+    const updated = await tx
+      .update(loyaltyPoints)
+      .set({ balance: sql`${loyaltyPoints.balance} - ${cost}`, updatedAt: new Date() })
+      .where(
+        and(
+          eq(loyaltyPoints.platform, platform),
+          eq(loyaltyPoints.userId, userId),
+          sql`${loyaltyPoints.balance} >= ${cost}`,
+        ),
+      )
+      .returning({ balance: loyaltyPoints.balance });
+    if (updated.length === 0) return false;
+    await tx.insert(loyaltyLedger).values({ platform, userId, delta: -cost, reason });
+    recordLoyaltyPointsDelta(platform, reason, -cost);
+    return true;
+  });
+}

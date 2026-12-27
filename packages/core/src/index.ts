@@ -20,6 +20,7 @@ import { initErrorReporting } from '@streamtool/shared/errreport';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { publishFirstMessage } from './first-message.js';
+import { startCatchLoop } from './games/catch-game.js';
 import { createHttpApp } from './http.js';
 import { logInboundEvent } from './logging.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
@@ -224,6 +225,7 @@ async function main() {
   const watchTimeLoop = startWatchTimeLoop(deps);
   const retentionPruneLoop = startRetentionPruneLoop(deps);
   const writeBatcherLoop = startWriteBatcher(db);
+  const catchLoop = startCatchLoop(deps);
   // DLQ depth + per-group consumer lag, surfaced as OTel gauges (streamtool_events_dlq_depth,
   // streamtool_events_consumer_lag/_pending — see @streamtool/shared's event-stream-metrics.ts)
   // — a no-op when OTEL_ENABLED is unset, same as every other metric in this codebase. Reuses
@@ -249,6 +251,7 @@ async function main() {
       () => clearInterval(watchTimeLoop),
       () => clearInterval(retentionPruneLoop),
       () => clearInterval(writeBatcherLoop),
+      () => clearInterval(catchLoop),
       () => eventStreamMetricsPoller.stop(),
       // Stop taking new inbound events before waiting for whatever's already running/queued to
       // finish — otherwise the subscriber could keep handing eventLimiter more work for the
