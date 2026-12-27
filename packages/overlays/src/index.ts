@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { closeDb, createDb } from '@streamtool/db';
+import { closeDb, createDb, type Database } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
@@ -32,6 +32,7 @@ import {
   markSessionStart,
 } from './tip-cup.js';
 import { TTS_PLAYER_OVERLAY, toPlayerItem } from './tts-player.js';
+import { recordBlock, startViewerFilter } from './viewer-filter.js';
 import { broadcastStreamEvent, createOverlayWsServer, pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
@@ -49,10 +50,16 @@ const EVENTS_CONSUMER_GROUP = process.env.OVERLAYS_EVENTS_CONSUMER_GROUP ?? 'ove
 // C3 background on why this replaced a hostname+pid pattern.
 const EVENTS_CONSUMER_NAME = resolveEventsConsumerName('OVERLAYS_CONSUMER_NAME');
 
-function handleOverlayTriggerCommand(command: OutboundCommand): void {
+function handleOverlayTriggerCommand(database: Database, command: OutboundCommand): void {
   const overlay = typeof command.payload.overlay === 'string' ? command.payload.overlay : undefined;
   const type = typeof command.payload.type === 'string' ? command.payload.type : 'overlay.trigger';
   const data = (command.payload.data as Record<string, unknown>) ?? {};
+  if (
+    (type === 'alert.block_user' || type === 'alert.unblock_user') &&
+    typeof data.userId === 'string'
+  ) {
+    void recordBlock(database, data.userId, type === 'alert.block_user');
+  }
   if (overlay) {
     pushToOverlay(overlay, type, data);
     return;
@@ -69,13 +76,13 @@ const DIRECT_COMMAND_TARGET_OVERLAY: Record<string, string> = {
   'media.skip': 'media-request',
 };
 
-function handleCommand(command: OutboundCommand): void {
+function handleCommand(database: Database, command: OutboundCommand): void {
   // subscribeToCommands is now the generic @streamtool/shared version (no target filtering,
   // per docs/redis-streams-migration.md's Phase 0 consolidation) — filter to our own target here,
   // same as twitch/tts/integrations' commands.ts already did before this consolidation.
   if (command.target !== 'overlays') return;
   if (command.type === 'overlay.trigger') {
-    handleOverlayTriggerCommand(command);
+    handleOverlayTriggerCommand(database, command);
     return;
   }
   const overlay = DIRECT_COMMAND_TARGET_OVERLAY[command.type];
@@ -92,6 +99,7 @@ async function main() {
   await startUserOverlayDiscovery(db);
   await ensureClipsDir();
   const alertsGateTimer = startAlertsGatePolling(db);
+  const viewerFilterTimer = await startViewerFilter(db);
 
   const app = createHttpApp(db, healthRedis);
   const server = createServer(app);
@@ -157,7 +165,7 @@ async function main() {
 
   subscribeToCommands(commandsSubscriber, (command) => {
     try {
-      handleCommand(command);
+      handleCommand(db, command);
     } catch (err) {
       log.error('command handling failed', { error: err });
     }
@@ -187,6 +195,7 @@ async function main() {
     onStop: [
       () => commandsSubscriber.unsubscribe(),
       () => clearInterval(alertsGateTimer),
+      () => clearInterval(viewerFilterTimer),
       async () => {
         eventsGroup.stop();
         await eventsGroup.done.catch(() => {}); // already logged by the .catch() above if it rejected

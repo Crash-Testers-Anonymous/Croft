@@ -14,38 +14,13 @@
  *     drop (past-queued and future) alerts from that user
  *   alert.remove                 — data: { id } — drop one queued alert by StreamEvent id
  *
- * Customizable without editing this file — append to the Browser Source URL:
- *   ?duration=8       how long an alert stays up, in seconds (default 5)
- *   ?bg=1a1a2e        card background color, hex without '#' (default a dark translucent card)
- *   ?text=ffcc00      text color, hex without '#' (default white)
- * Combine with '&', e.g. /overlays/alert-box?duration=8&bg=1a1a2e&text=ffcc00
+ * Sounds, pictures, texts and amount tiers are set on the dashboard's Alerts page. The URL may
+ * override the overlay's own settings: ?duration=8 (seconds), ?volume=50, ?bg=1a1a2e, ?text=ffcc00
  */
 (() => {
   var params = new URLSearchParams(location.search);
-
-  var VISIBLE_MS =
-    Number(params.get('duration')) > 0 ? Number(params.get('duration')) * 1000 : 5000;
-  var MAX_QUEUE = 20; // a 1000-sub gift bomb shouldn't queue up 80+ minutes of alerts
-  var GIFT_COALESCE_MS = 3000; // bursty gift-sub trains from one gifter collapse into one alert
-
-  // Applies ?bg=/?text= as CSS custom properties — see style.css's --alert-bg/--alert-text,
-  // which everything else in this stylesheet reads from rather than a hardcoded color. A bad/
-  // missing hex just leaves the stylesheet's own default in place (setProperty is skipped).
+  var logic = window.alertLogic;
   var HEX_COLOR_RE = /^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/;
-  ['bg', 'text'].forEach((key) => {
-    var value = params.get(key);
-    if (value && HEX_COLOR_RE.test(value)) {
-      document.documentElement.style.setProperty(`--alert-${key}`, `#${value}`);
-    }
-  });
-
-  var queue = [];
-  var showing = false;
-  var paused = false;
-  var blockedUserIds = new Set();
-  var pendingGiftsByGifter = new Map(); // userId -> { event, timer }
-  var dismissTimer = null;
-  var hideTimer = null;
 
   var ICONS = {
     follow: '💜',
@@ -60,156 +35,136 @@
     host: '📺',
   };
 
-  function titleFor(event) {
-    var name = event.source?.displayName ? event.source.displayName : 'Someone';
-    switch (event.type) {
-      case 'follow':
-        return `${name} followed!`;
-      case 'subscribe':
-        return `${name} subscribed!`;
-      case 'subscribe.gift':
-        return `${name} gifted ${event.data.total || 1} sub(s)!`;
-      case 'subscribe.milestone':
-        return `${name} subscribed for ${event.data.cumulativeMonths || '?'} months!`;
-      case 'cheer':
-        return `${name} cheered ${event.data.bits || 0} bits!`;
-      case 'superchat':
-        return `${name} sent a Super Chat!`;
-      case 'gift':
-        return `${name} sent a gift!`;
-      case 'donation':
-        return `${name} donated!`;
-      case 'raid':
-        return `${name} raided with ${event.data.viewers || 0} viewers!`;
-      case 'host':
-        return `${name} is hosting!`;
-      default:
-        return name;
-    }
+  var settings = {
+    duration: Number(params.get('duration')) > 0 ? Number(params.get('duration')) : 5,
+    volume: 80,
+    variants: [],
+  };
+  var dismissTimer = null;
+  var hideTimer = null;
+  var stopSound = () => {};
+
+  function setColour(key, value) {
+    document.documentElement.style.setProperty(`--alert-${key}`, value);
   }
 
-  function messageFor(event) {
-    return event.data.message || event.data.comment || event.data.text || '';
+  function urlColour(key) {
+    var value = params.get(key);
+    return value && HEX_COLOR_RE.test(value) ? `#${value}` : null;
   }
 
-  function sourceUserId(event) {
-    return (event.source && (event.source.userId || event.source.username)) || null;
-  }
+  ['bg', 'text'].forEach((key) => {
+    if (urlColour(key)) setColour(key, urlColour(key));
+  });
 
-  function enqueue(event) {
-    var userId = sourceUserId(event);
-    if (userId && blockedUserIds.has(userId)) return; // blocked — drop silently
-    if (queue.length >= MAX_QUEUE) {
-      console.warn('[alert-box] queue full, dropping alert:', event.type);
-      return;
-    }
-    queue.push(event);
-    showNext();
-  }
+  streamtool.settings((s) => {
+    settings = s;
+    setColour('text', urlColour('text') || s.text);
+    var alpha = Math.round((s.bgOpacity / 100) * 255)
+      .toString(16)
+      .padStart(2, '0');
+    setColour('bg', urlColour('bg') || `${s.bg}${alpha}`);
+  });
 
-  function flushGiftCoalesce(gifterId) {
-    var pending = pendingGiftsByGifter.get(gifterId);
-    if (!pending) return;
-    pendingGiftsByGifter.delete(gifterId);
-    enqueue(pending.event);
-  }
-
-  /** Merges rapid-fire subscribe.gift events from the same gifter into one alert instead of
-   * queueing a separate alert per sub in a gift-sub train. */
-  function handleGiftEvent(event) {
-    var gifterId = sourceUserId(event);
-    if (!gifterId) {
-      enqueue(event);
-      return;
-    }
-    var pending = pendingGiftsByGifter.get(gifterId);
-    if (pending) {
-      clearTimeout(pending.timer);
-      pending.event.data = {
-        ...pending.event.data,
-        total: Number(pending.event.data.total || 1) + Number(event.data.total || 1),
+  function playSound(variant) {
+    var volume = (Number(variant.volume) / 100) * (Number(settings.volume) / 100);
+    if (volume <= 0) return () => {};
+    if (variant.soundFile) {
+      const audio = new Audio(variant.soundFile);
+      audio.volume = volume;
+      audio.play().catch((err) => console.warn('[alert-box] could not play sound', err));
+      return () => {
+        audio.pause();
+        audio.removeAttribute('src');
       };
-    } else {
-      pending = { event: { ...event, data: { ...event.data } }, timer: null };
-      pendingGiftsByGifter.set(gifterId, pending);
     }
-    pending.timer = setTimeout(() => flushGiftCoalesce(gifterId), GIFT_COALESCE_MS);
+    return window.alertSounds.play(variant.sound, volume);
   }
+
+  function setMedia(event, variant) {
+    var icon = document.getElementById('alert-icon');
+    var media = document.getElementById('alert-media');
+    media.replaceChildren();
+    var el = null;
+    if (variant?.video) {
+      el = document.createElement('video');
+      el.src = variant.video;
+      el.autoplay = true;
+      el.loop = true;
+      el.volume = Math.min(1, (variant.volume / 100) * (settings.volume / 100));
+    } else if (variant?.image) {
+      el = document.createElement('img');
+      el.src = variant.image;
+      el.alt = '';
+    }
+    if (el) {
+      media.appendChild(el);
+      el.play?.().catch((err) => console.warn('[alert-box] could not play video', err));
+    }
+    icon.textContent = el ? '' : ICONS[event.type] || '🎉';
+  }
+
+  function show(event) {
+    var variant = logic.pickVariant(settings.variants, event);
+    var values = logic.valuesFor(event);
+    var box = document.getElementById('alert-box');
+    box.dataset.style = variant?.style || 'classic';
+    box.dataset.layout = variant?.layout || 'side';
+    box.dataset.animation = variant?.animation || 'pop';
+    box.style.setProperty('--alert-accent', variant?.colour || '#ff2bd6');
+    setMedia(event, variant);
+    document.getElementById('alert-title').textContent = variant?.title
+      ? logic.render(variant.title, values)
+      : logic.defaultTitle(event);
+    document.getElementById('alert-message').textContent = variant
+      ? logic.render(variant.message, values)
+      : values.message;
+
+    box.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      box.classList.add('visible');
+    });
+    stopSound = variant ? playSound(variant) : () => {};
+
+    var seconds = params.get('duration')
+      ? settings.duration
+      : variant?.seconds || settings.duration;
+    dismissTimer = setTimeout(hideBox, seconds * 1000);
+  }
+
+  var queue = logic.createQueue({ show });
 
   function hideBox() {
     var box = document.getElementById('alert-box');
     box.classList.remove('visible');
     hideTimer = setTimeout(() => {
       box.classList.add('hidden');
-      showing = false;
-      showNext();
+      stopSound();
+      document.getElementById('alert-media').replaceChildren();
+      queue.done();
     }, 300);
   }
 
-  function showNext() {
-    if (showing || paused || queue.length === 0) return;
-    showing = true;
-    var event = queue.shift();
-
-    var box = document.getElementById('alert-box');
-    document.getElementById('alert-icon').textContent = ICONS[event.type] || '🎉';
-    document.getElementById('alert-title').textContent = titleFor(event);
-    document.getElementById('alert-message').textContent = messageFor(event);
-
-    box.classList.remove('hidden');
-    requestAnimationFrame(() => {
-      box.classList.add('visible');
-    });
-
-    dismissTimer = setTimeout(hideBox, VISIBLE_MS);
-  }
-
   streamtool.on('*', (event) => {
-    if (event.type === 'subscribe.gift') {
-      handleGiftEvent(event);
-    } else if (!event.type.startsWith('alert.')) {
-      enqueue(event);
-    }
+    if (!event.type.startsWith('alert.')) queue.add(event);
   });
-
-  streamtool.on('alert.pause', () => {
-    paused = true;
-  });
-
-  streamtool.on('alert.resume', () => {
-    paused = false;
-    showNext();
-  });
-
+  streamtool.on('alert.pause', () => queue.pause());
+  streamtool.on('alert.resume', () => queue.resume());
   streamtool.on('alert.stop', () => {
-    if (!showing) return;
+    if (!queue.isShowing()) return;
     clearTimeout(dismissTimer);
     clearTimeout(hideTimer);
+    stopSound();
     hideBox();
   });
-
-  streamtool.on('alert.clear', () => {
-    queue = [];
-    pendingGiftsByGifter.forEach((pending) => {
-      clearTimeout(pending.timer);
-    });
-    pendingGiftsByGifter.clear();
-  });
-
+  streamtool.on('alert.clear', () => queue.clear());
   streamtool.on('alert.block_user', (event) => {
-    var userId = event.data?.userId;
-    if (!userId) return;
-    blockedUserIds.add(userId);
-    queue = queue.filter((queued) => sourceUserId(queued) !== userId);
+    if (event.data?.userId) queue.block(event.data.userId);
   });
-
   streamtool.on('alert.unblock_user', (event) => {
-    var userId = event.data?.userId;
-    if (userId) blockedUserIds.delete(userId);
+    if (event.data?.userId) queue.unblock(event.data.userId);
   });
-
   streamtool.on('alert.remove', (event) => {
-    var id = event.data?.id;
-    if (id) queue = queue.filter((queued) => queued.id !== id);
+    if (event.data?.id) queue.remove(event.data.id);
   });
 })();

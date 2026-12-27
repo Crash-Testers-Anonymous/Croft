@@ -13,6 +13,7 @@ import {
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
 import multer, { MulterError } from 'multer';
+import { registerAlertRoutes } from './alert-routes.js';
 import { getBingoBoardSnapshot } from './bingo.js';
 import {
   ALLOWED_CLIP_EXTENSIONS,
@@ -675,6 +676,8 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
     });
   });
 
+  // Before the settings routes: their error handler covers both.
+  registerAlertRoutes(app, db, requireToken);
   registerSettingsRoutes(app, db, requireToken);
 
   // Catches errors forwarded via asyncHandler's `.catch(next)` — without this, an unhandled

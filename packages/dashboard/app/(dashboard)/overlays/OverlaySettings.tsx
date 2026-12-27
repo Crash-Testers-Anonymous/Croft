@@ -6,7 +6,7 @@ import {
 } from '@/lib/overlay-settings-actions';
 import type { FormField } from '@/lib/overlay-settings-form';
 
-type Field = FormField & {
+export type Field = FormField & {
   label: string;
   hint?: string;
   maxLength?: number;
@@ -30,7 +30,7 @@ export interface OverlayAsset {
   size: number;
 }
 
-function Control({
+export function Control({
   id,
   field,
   value,

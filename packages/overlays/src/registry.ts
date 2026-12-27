@@ -162,6 +162,14 @@ export function isSafeOverlayName(name: string): boolean {
  * docs/OVERLAYS.md.
  */
 export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
+  // Alert box defaults. Variants (sounds, pictures, texts, tiers) are on the Alerts page.
+  'alert-box': [
+    { key: 'duration', type: 'number', label: 'Seconds on screen', default: 5, min: 1, max: 60 },
+    { key: 'volume', type: 'number', label: 'Volume %', default: 80, min: 0, max: 100 },
+    { key: 'bg', type: 'colour', label: 'Card colour', default: '#14141e' },
+    { key: 'bgOpacity', type: 'number', label: 'Card opacity %', default: 85, min: 0, max: 100 },
+    { key: 'text', type: 'colour', label: 'Text colour', default: '#ffffff' },
+  ],
   // The example overlay. Every default matches how it looked before it had settings.
   custom: [
     { key: 'title', type: 'text', label: 'Banner title', default: '', maxLength: 80 },

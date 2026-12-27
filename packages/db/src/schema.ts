@@ -979,3 +979,33 @@ export const timerRules = pgTable('timer_rules', {
   /** Posts made so far by each chat.rotate step, keyed by the step's place in the action. */
   rotations: jsonb('rotations').$type<Record<string, number>>().default({}).notNull(),
 });
+
+/** Alert box variants: what one alert type looks and sounds like from `minAmount` up. */
+export const alertVariants = pgTable('alert_variants', {
+  id: serial('id').primaryKey(),
+  eventType: varchar('event_type', { length: 32 }).notNull(),
+  name: varchar('name', { length: 80 }).notNull(),
+  minAmount: real('min_amount').default(0).notNull(),
+  enabled: boolean('enabled').default(true).notNull(),
+  config: jsonb('config').$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Shoutout cards waiting for the overlay, one playing at a time. */
+export const shoutoutQueue = pgTable(
+  'shoutout_queue',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    login: varchar('login', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+    avatarUrl: text('avatar_url'),
+    reason: varchar('reason', { length: 16 }).notNull(), // 'raid' | 'friend' | 'manual'
+    status: varchar('status', { length: 16 }).default('queued').notNull(), // 'queued' | 'playing' | 'done'
+    /** What the overlay shows, filled in when the card starts. */
+    card: jsonb('card').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+  },
+  (t) => [index('shoutout_queue_status_idx').on(t.status, t.id)],
+);
