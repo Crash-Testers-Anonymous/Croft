@@ -1,3 +1,14 @@
+### Version 0.11.0
+
+- Merge pull request #72 from Crash-Testers-Anonymous/feat/vertical-title
+- Merge pull request #71 from Crash-Testers-Anonymous/fix/startup-after-migration
+- Merge pull request #70 from Crash-Testers-Anonymous/feat/public-api-for-website
+- feat: separate YouTube title for the vertical stream (STREAM-70)
+- fix(test): give the tests their own temp folder (STREAM-65)
+- fix(db): wait for the migrations before querying (STREAM-68)
+- feat(public-api): show viewers only commands they can use (STREAM-69)
+- feat(public-api): command list at /chat-commands (STREAM-69)
+
 ### Version 0.10.0
 
 - Merge pull request #67 from Crash-Testers-Anonymous/worktree-STREAM-55
