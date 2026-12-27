@@ -26,6 +26,7 @@ vi.mock('discord.js', () => {
     Client: FakeClient,
     Events: { MessageCreate: 'MessageCreate', ClientReady: 'ClientReady' },
     GatewayIntentBits: { Guilds: 1, GuildMessages: 2, MessageContent: 4 },
+    MessageFlags: { SuppressEmbeds: 4 },
   };
 });
 
@@ -223,5 +224,48 @@ describe('discord.send (handleCommand resolution precedence + send paths)', () =
       allowMentions: true,
     });
     expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({ allowedMentions: undefined }));
+  });
+});
+
+describe('discord mirror requests (webhook execute and edit, per Discord docs)', () => {
+  const originalFetch = global.fetch;
+  const url = ['https://discord.com/api/webhooks', '123', 'tok'].join('/');
+  const make = () => discordModule.create(deps({ webhooks: [{ name: 'mods', url }] }));
+  const run = (payload: Record<string, unknown>) =>
+    make().handleCommand?.('discord.send', { webhook: 'mods', mirror: true, ...payload });
+
+  beforeEach(() => {
+    global.fetch = vi.fn();
+  });
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+  const call = () => vi.mocked(global.fetch).mock.calls[0] as [string, RequestInit];
+
+  it('asks for the message id with wait=true', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(new Response('{"id":"999"}', { status: 200 }));
+    // MessageFlags comes from discord.js, mocked above with the real value.
+    expect(await run({ message: 'hi' })).toEqual({ ok: true, output: { id: '999' } });
+    expect(call()[0]).toBe(`${url}?wait=true`);
+    expect(JSON.parse(String(call()[1].body))).toEqual({
+      content: 'hi',
+      allowed_mentions: { parse: [], roles: [], users: [] },
+      flags: 4,
+    });
+  });
+
+  it('edits with PATCH and sends allowed_mentions again', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(new Response('{"id":"999"}', { status: 200 }));
+    await run({ message: 'gone', editMessageId: '999' });
+    expect(call()[0]).toBe(`${url}/messages/999`);
+    expect(call()[1].method).toBe('PATCH');
+    expect(JSON.parse(String(call()[1].body)).allowed_mentions.parse).toEqual([]);
+  });
+
+  it('marks a 400 as refused for good', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(
+      new Response('{"code":200000,"message":"blocked"}', { status: 400 }),
+    );
+    expect(await run({ message: 'x' })).toMatchObject({ ok: false, output: { refused: true } });
   });
 });

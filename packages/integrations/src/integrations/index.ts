@@ -21,6 +21,7 @@ import { oscModule } from './osc.js';
 import { patreonModule } from './patreon.js';
 import { paypalModule } from './paypal.js';
 import { pulsoidModule } from './pulsoid.js';
+import { blueskyModule, mastodonModule } from './social.js';
 import { streamElementsModule } from './streamelements.js';
 import { throneModule } from './throne.js';
 import { titsModule } from './tits.js';
@@ -51,4 +52,6 @@ export const MODULES: IntegrationModule[] = [
   liveProfessorModule,
   x32Module,
   homeAssistantModule,
+  blueskyModule,
+  mastodonModule,
 ];

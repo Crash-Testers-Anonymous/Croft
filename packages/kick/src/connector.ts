@@ -13,11 +13,11 @@
  * outbound side it owns the Redis command-dispatch subscription (commands.ts), same as every
  * other platform connector.
  */
-import type { Database } from '@streamtool/db';
+import { type Database, touchStreamSession } from '@streamtool/db';
 import type { PlatformConnector } from '@streamtool/shared';
 import { createLogger, setConnectorState } from '@streamtool/shared';
 import { Redis } from 'ioredis';
-import { subscribeToWebhookEvents } from './api.js';
+import { isChannelLive, subscribeToWebhookEvents } from './api.js';
 import { type KickAccount, loadKickAccounts } from './auth.js';
 import { type CommandDeps, subscribeToCommands } from './commands.js';
 
@@ -33,7 +33,12 @@ const WEBHOOK_EVENT_NAMES = [
   'channel.subscription.new',
   'channel.subscription.renewal',
   'channel.subscription.gifts',
+  'moderation.banned',
+  'livestream.status.updated',
 ];
+
+// Well inside SESSION_STALE_MS (30 minutes).
+const HEARTBEAT_MS = 3 * 60_000;
 
 export interface KickConnectorConfig {
   db: Database;
@@ -45,12 +50,25 @@ export interface KickConnectorConfig {
   onAuthChange?: (account: KickAccount | null) => void;
 }
 
+/** Keeps the Kick stream session fresh while Kick says the channel is live. */
+export async function heartbeat(db: Database, streamer: KickAccount): Promise<void> {
+  if (await isChannelLive(db, streamer)) await touchStreamSession(db, 'kick');
+}
+
+/** Changes whenever either account is (re)connected, so the new token is picked up. */
+export function kickSessionKey(streamer: KickAccount, bot: KickAccount | null): string {
+  return [streamer.id, streamer.connectedAt?.getTime(), bot?.id, bot?.connectedAt?.getTime()].join(
+    ':',
+  );
+}
+
 export class KickConnector implements PlatformConnector<KickConnectorConfig> {
   private db: Database | null = null;
   private redisUrl: string | null = null;
   private onAuthChange: ((account: KickAccount | null) => void) | null = null;
   private subscriber: Redis | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
+  private heartbeatTimer: NodeJS.Timeout | null = null;
   private connected = false;
   private currentAccountKey: string | null = null;
 
@@ -88,7 +106,7 @@ export class KickConnector implements PlatformConnector<KickConnectorConfig> {
       return;
     }
 
-    const key = `${streamer.id}:${bot?.id ?? ''}`;
+    const key = kickSessionKey(streamer, bot);
     if (this.connected && key === this.currentAccountKey) return; // unchanged — most polls land here
 
     setConnectorState('kick', 'connecting');
@@ -124,11 +142,21 @@ export class KickConnector implements PlatformConnector<KickConnectorConfig> {
       db,
       broadcasterUserId: streamer.externalUserId,
       account: bot ?? streamer,
+      streamer,
     };
     subscribeToCommands(this.subscriber, commandDeps);
+
+    const beat = () =>
+      heartbeat(db, streamer).catch((err) =>
+        log.warn('could not check whether the channel is live', { error: err }),
+      );
+    this.heartbeatTimer = setInterval(beat, HEARTBEAT_MS);
+    this.heartbeatTimer.unref();
   }
 
   private async teardown(): Promise<void> {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
     await this.subscriber?.quit();
     this.subscriber = null;
     this.connected = false;

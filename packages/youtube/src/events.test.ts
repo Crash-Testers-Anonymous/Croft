@@ -47,3 +47,27 @@ describe('mapLiveChatMessageToEvent — chat text', () => {
     expect(event?.data).toMatchObject({ text: 'hello chat' });
   });
 });
+
+it('names the moderator on a userBannedEvent and a messageDeletedEvent', () => {
+  const authorDetails = { channelId: 'UCmod', displayName: 'Mod Person' };
+  const ban = mapLiveChatMessageToEvent({
+    id: 'x',
+    snippet: {
+      type: 'userBannedEvent',
+      userBannedDetails: {
+        banType: 'temporary',
+        banDurationSeconds: '300',
+        bannedUserDetails: { channelId: 'UCbad', displayName: 'Spammer' },
+      },
+    },
+    authorDetails,
+  });
+  const removed = mapLiveChatMessageToEvent({
+    id: 'y',
+    snippet: { type: 'messageDeletedEvent', messageDeletedDetails: { deletedMessageId: 'm1' } },
+    authorDetails,
+  });
+  expect(ban?.data.moderatorUsername).toBe('Mod Person');
+  expect(ban?.source.displayName).toBe('Spammer');
+  expect(removed?.data).toMatchObject({ deletedMessageId: 'm1', moderatorUsername: 'Mod Person' });
+});
