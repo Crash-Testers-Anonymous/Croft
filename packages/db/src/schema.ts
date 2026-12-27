@@ -986,6 +986,13 @@ export const gamePlayers = pgTable(
   (t) => [uniqueIndex('game_players_round_user_idx').on(t.roundId, t.platform, t.userId)],
 );
 
+/** Events that have already played a game, so a redelivered one does not play twice. Pruned
+ * after a day. */
+export const gameEvents = pgTable('game_events', {
+  key: varchar('key', { length: 320 }).primaryKey(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 /** One row per counted play, for the per-viewer cooldown and hourly limit. Pruned after a day. */
 export const gamePlays = pgTable(
   'game_plays',

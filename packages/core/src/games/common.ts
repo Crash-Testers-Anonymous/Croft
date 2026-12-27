@@ -6,6 +6,7 @@ import { randomInt } from 'node:crypto';
 import {
   type Database,
   events,
+  gameEvents,
   gamePlays,
   gameRounds,
   gameSettings,
@@ -176,7 +177,14 @@ export async function creditPoints(
   if (amount <= 0) return;
   await tx
     .insert(loyaltyPoints)
-    .values({ ...who, balance: amount, updatedAt: new Date() })
+    // Named one by one: callers pass whole rows, and a game_players id must not become ours.
+    .values({
+      platform: who.platform,
+      userId: who.userId,
+      username: who.username,
+      balance: amount,
+      updatedAt: new Date(),
+    })
     .onConflictDoUpdate({
       target: [loyaltyPoints.platform, loyaltyPoints.userId],
       set: { balance: sql`${loyaltyPoints.balance} + ${amount}`, updatedAt: new Date() },
@@ -227,6 +235,27 @@ export async function recordPlay(tx: Tx, game: GameId, viewer: Viewer, now: Date
     .values({ game, platform: viewer.platform, userId: viewer.userId, createdAt: now });
 }
 
+// --- Replays ---
+
+/**
+ * False when this event has already played this game. Claimed in the same transaction as the
+ * play, so a play that rolls back can be tried again. `part` tells apart two plays that one
+ * event is meant to make.
+ */
+export async function claimEvent(
+  tx: Tx,
+  game: GameId,
+  event: StreamEvent,
+  part = '',
+): Promise<boolean> {
+  const rows = await tx
+    .insert(gameEvents)
+    .values({ key: `${game}:${event.id}${part}` })
+    .onConflictDoNothing()
+    .returning();
+  return rows.length > 0;
+}
+
 // --- Overlay and chat ---
 
 export async function pushOverlay(
@@ -267,6 +296,24 @@ export async function say(publisher: Redis, event: StreamEvent, message: string)
       },
     });
   }
+}
+
+export const REFUSAL_COOLDOWN_MS = 30_000;
+const refusals = new WeakMap<Redis, Map<string, number>>();
+
+/** A "no" in chat, at most one per viewer per cooldown, so a spammed command is not echoed. */
+export async function refuse(deps: GameDeps, event: StreamEvent, message: string): Promise<void> {
+  const viewer = viewerFrom(event);
+  if (viewer) {
+    const told = refusals.get(deps.publisher) ?? new Map<string, number>();
+    refusals.set(deps.publisher, told);
+    const key = `${viewer.platform}:${viewer.userId}`;
+    const now = clock(deps).getTime();
+    if (now - (told.get(key) ?? 0) < REFUSAL_COOLDOWN_MS) return;
+    if (told.size > 5000) told.clear();
+    told.set(key, now);
+  }
+  await say(deps.publisher, event, message);
 }
 
 /** The part of the starting event worth keeping, to answer the right chat later. */

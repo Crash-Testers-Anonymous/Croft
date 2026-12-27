@@ -8,6 +8,8 @@
  *
  * ANSWERS: a hand-picked list of common words for this project, all of them in ENABLE.
  */
+import { BLOCKED_WORDS } from './blocked.js';
+
 const GUESSES = `
 aahed aalii aargh abaca abaci aback abaft abaka abamp abase abash abate abbas abbes abbey abbot abeam abele abets
 abhor abide abler ables abmho abode abohm aboil aboma aboon abort about above abris abuse abuts abuzz abyes abysm
@@ -549,5 +551,11 @@ worth would wound woven wrack wrath wreak wreck wrest wring wrist write wrong wr
 yield young youth zebra zesty zonal
 `;
 
-export const ANSWER_WORDS: readonly string[] = ANSWERS.trim().split(/\s+/);
-export const GUESS_WORDS: ReadonlySet<string> = new Set(GUESSES.trim().split(/\s+/));
+const clean = (list: string) =>
+  list
+    .trim()
+    .split(/\s+/)
+    .filter((word) => !BLOCKED_WORDS.has(word));
+
+export const ANSWER_WORDS: readonly string[] = clean(ANSWERS);
+export const GUESS_WORDS: ReadonlySet<string> = new Set(clean(GUESSES));

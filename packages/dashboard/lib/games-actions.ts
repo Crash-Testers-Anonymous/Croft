@@ -1,6 +1,13 @@
 'use server';
 
-import { GAME_IDS, GAMES, type GameId, isGameId, type WheelEntry } from '@streamtool/shared/games';
+import {
+  exactPattern,
+  GAME_IDS,
+  GAMES,
+  type GameId,
+  isGameId,
+  type WheelEntry,
+} from '@streamtool/shared/games';
 import { revalidatePath } from 'next/cache';
 import { requireRole } from '@/lib/authz';
 import { core } from '@/lib/core';
@@ -120,7 +127,16 @@ export async function createWheelReward(wheelName: string, formData: FormData) {
       kind: 'and',
       children: [
         { kind: 'clause', clause: { kind: 'eventType', values: ['redeem'] } },
-        { kind: 'clause', clause: { kind: 'keyword', field: 'rewardTitle', pattern: reward } },
+        {
+          kind: 'clause',
+          // The whole title: "Spin" must not also answer to "Spin the other wheel".
+          clause: {
+            kind: 'regex',
+            field: 'rewardTitle',
+            pattern: exactPattern(reward),
+            flags: 'i',
+          },
+        },
       ],
     },
     cooldownMs: 0,

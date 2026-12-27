@@ -1,5 +1,5 @@
 {
-  "id": "7f34fbaf-dc66-413f-8039-9e177eb2b346",
+  "id": "1e95d854-490a-431e-b12b-cda7bce8c7a7",
   "prevId": "a98ae8de-63bf-4b5d-aad7-7b70fe5486dc",
   "version": "7",
   "dialect": "postgresql",
@@ -830,6 +830,32 @@
           "with": {}
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.game_events": {
+      "name": "game_events",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "varchar(320)",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

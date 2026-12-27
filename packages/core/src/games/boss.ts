@@ -3,9 +3,10 @@
  * split by damage done; if it escapes (or the fight is called off) attack costs are refunded.
  */
 import { gamePlayers } from '@streamtool/db';
-import type { StreamEvent } from '@streamtool/shared';
+import { MAX_RETURN, type StreamEvent } from '@streamtool/shared';
 import { asc, desc, eq, sql } from 'drizzle-orm';
 import {
+  claimEvent,
   clock,
   creditPoints,
   endRound,
@@ -19,6 +20,7 @@ import {
   pushRound,
   type Round,
   recordPlay,
+  refuse,
   roll,
   rollBetween,
   say,
@@ -53,6 +55,7 @@ export async function startBoss(
     if (last && now.getTime() - last.getTime() < restSeconds * 1000) {
       return { error: 'The last boss only just left. Try again shortly.' };
     }
+    if (!(await claimEvent(tx, 'boss', event, ':start'))) return { error: undefined };
     const round = await insertOpenRound(tx, {
       game: 'boss',
       lane: 'boss',
@@ -88,8 +91,10 @@ export async function finishBoss(
   const total = players.reduce((sum, p) => sum + p.score, 0);
   const results: { name: string; points: number }[] = [];
   for (const p of players) {
-    const points =
-      outcome === 'won' ? (total ? Math.floor((rewardPool * p.score) / total) : 0) : p.stake;
+    const share = total ? Math.floor((rewardPool * p.score) / total) : 0;
+    // Attacks that cost points must not be a way to make points.
+    const won = p.stake ? Math.min(share, Math.floor(p.stake * MAX_RETURN)) : share;
+    const points = outcome === 'won' ? won : p.stake;
     await creditPoints(tx, p, points, outcome === 'won' ? 'boss-reward' : 'boss-refund');
     results.push({ name: p.screenName, points });
   }
@@ -114,6 +119,7 @@ export async function attackBoss(deps: GameDeps, event: StreamEvent): Promise<vo
   const result = await deps.db.transaction(async (tx) => {
     const round = await lockOpenRound(tx, 'boss');
     if (!round?.endsAt || round.endsAt <= now) return null;
+    if (!(await claimEvent(tx, 'boss', event))) return null;
     if (!(await withinLimits(tx, 'boss', viewer, settings, now))) return null;
     if (!(await spendPoints(tx, viewer, attackCost, 'boss-attack'))) return { broke: true };
 
@@ -151,7 +157,7 @@ export async function attackBoss(deps: GameDeps, event: StreamEvent): Promise<vo
 
   if (!result) return;
   if (result.broke) {
-    await say(deps.publisher, event, `${viewer.username}, an attack costs ${attackCost} points.`);
+    await refuse(deps, event, `${viewer.username}, an attack costs ${attackCost} points.`);
     return;
   }
   if (!result.round) return;

@@ -75,7 +75,13 @@ export const GAMES: Record<GameId, GameDef> = {
       field('bossHp', 'Boss health', 1000, 10, 10_000_000),
       field('minDamage', 'Lowest damage per attack', 10, 1, 100_000),
       field('maxDamage', 'Highest damage per attack', 40, 1, 100_000),
-      field('attackCost', 'Points per attack (refunded if the boss escapes)', 0, 0, 1_000_000),
+      field(
+        'attackCost',
+        'Points per attack (refunded if the boss escapes; a win returns at most 95% of it)',
+        0,
+        0,
+        1_000_000,
+      ),
       field('rewardPool', 'Points shared by the attackers on a win', 1000, 0, 10_000_000),
       field('fightSeconds', 'Time limit (seconds)', 180, 20, 1800),
       field('restSeconds', 'Rest between fights (seconds)', 60, 0, 86_400),
@@ -93,7 +99,13 @@ export const GAMES: Record<GameId, GameDef> = {
       field('maxBet', 'Largest stake', 500, 1, 1_000_000),
       field('joinSeconds', 'Time to join (seconds)', 60, 10, 600),
       field('minCrew', 'Smallest crew (else refunded)', 2, 1, 50),
-      field('successPercent', 'Base chance to escape (%)', 45, 1, 95),
+      field(
+        'successPercent',
+        'Base chance to escape (%, capped so stakes return at most 95%)',
+        45,
+        1,
+        95,
+      ),
       field('payoutPercent', 'Payout for escaping (% of stake)', 180, 100, 1000),
       field('restSeconds', 'Rest between heists (seconds)', 300, 0, 86_400),
       ...limits(0, 0),
@@ -117,7 +129,7 @@ export const GAMES: Record<GameId, GameDef> = {
     lane: null,
     overlay: 'fishing',
     commands: ['fish'],
-    fields: [field('cost', 'Points per cast', 10, 0, 1_000_000), ...limits(30, 60)],
+    fields: [field('cost', 'Points per cast', 10, 1, 1_000_000), ...limits(30, 60)],
   },
   word: {
     title: 'Word game',
@@ -257,3 +269,10 @@ export function publicRound(round: {
     endsAt: round.status === 'open' ? (round.endsAt?.toISOString() ?? null) : null,
   };
 }
+
+/** No paid play of a points game returns more than this share of the stake on average. */
+export const MAX_RETURN = 0.95;
+
+/** A regex pattern that matches this text and nothing longer. */
+export const exactPattern = (text: string): string =>
+  `^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;

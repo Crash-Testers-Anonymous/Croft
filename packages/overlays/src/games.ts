@@ -8,7 +8,7 @@ import { type Database, gameRounds } from '@streamtool/db';
 import { asyncHandler, GAME_IDS, GAMES, guardedFetch, publicRound } from '@streamtool/shared';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { Express } from 'express';
-import { PNG } from 'pngjs';
+import sharp from 'sharp';
 import { getSprite } from './pokeball.js';
 import { getSettings } from './settings.js';
 
@@ -35,14 +35,32 @@ export async function getGameOverlayState(db: Database, overlay: string, now = n
 }
 
 /** The same shape, flattened to one dark colour. */
-export function silhouette(png: Buffer): Buffer {
-  const image = PNG.sync.read(png);
-  for (let i = 0; i < image.data.length; i += 4) {
-    image.data[i] = 18;
-    image.data[i + 1] = 8;
-    image.data[i + 2] = 30;
+export async function silhouette(png: Buffer): Promise<Buffer> {
+  const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 18;
+    data[i + 1] = 8;
+    data[i + 2] = 30;
   }
-  return PNG.sync.write(image);
+  return sharp(data, { raw: info }).png().toBuffer();
+}
+
+/** How many pixels across the emote is at each stage of coming into focus. */
+export const REVEAL_WIDTHS = [5, 7, 10, 14, 20];
+
+/** The stage an open round has reached, from how much of its time is gone. */
+export function revealStage(endsAt: Date, roundSeconds: number, now: Date): number {
+  // Multiplied before dividing, so that a stage starts exactly on its second.
+  const total = roundSeconds * 1000;
+  const gone = total - (endsAt.getTime() - now.getTime());
+  const stage = Math.floor((gone * REVEAL_WIDTHS.length) / total);
+  return Math.max(0, Math.min(REVEAL_WIDTHS.length - 1, stage));
+}
+
+/** A blocky copy: the detail is thrown away here, so it never reaches the browser. */
+export async function pixelate(image: Buffer, width: number): Promise<Buffer> {
+  const small = await sharp(image).resize(width, width, { fit: 'inside' }).png().toBuffer();
+  return sharp(small).resize(300, 300, { fit: 'inside', kernel: 'nearest' }).png().toBuffer();
 }
 
 async function fetchImage(url: string, trusted: boolean) {
@@ -58,18 +76,33 @@ async function fetchImage(url: string, trusted: boolean) {
   return body.length > MAX_IMAGE_BYTES ? null : { type, body };
 }
 
-export async function getGameImage(db: Database, roundId: number) {
+/** The emote of the last round asked for, so that each stage does not download it again. */
+let held: { key: string; image: { type: string; body: Buffer } } | null = null;
+
+export async function getGameImage(db: Database, roundId: number, now = new Date()) {
   if (!Number.isInteger(roundId) || roundId <= 0 || roundId > 2_147_483_647) return null;
   const [round] = await db.select().from(gameRounds).where(eq(gameRounds.id, roundId));
   if (!round || (round.status !== 'open' && round.status !== 'done')) return null;
-  const secret = round.secret as { speciesId?: number; imageUrl?: string; trusted?: boolean };
+  const secret = round.secret as {
+    speciesId?: number;
+    imageUrl?: string;
+    trusted?: boolean;
+    roundSeconds?: number;
+  };
   if (round.game === 'pokemon' && secret.speciesId) {
     const sprite = await getSprite(secret.speciesId);
     if (!sprite) return null;
-    return { type: 'image/png', body: round.status === 'open' ? silhouette(sprite) : sprite };
+    return { type: 'image/png', body: round.status === 'open' ? await silhouette(sprite) : sprite };
   }
   if (round.game === 'emote' && secret.imageUrl) {
-    return fetchImage(secret.imageUrl, secret.trusted === true);
+    const key = `${round.id} ${secret.imageUrl}`;
+    const image =
+      held?.key === key ? held.image : await fetchImage(secret.imageUrl, secret.trusted === true);
+    if (!image) return null;
+    held = { key, image };
+    if (round.status !== 'open' || !round.endsAt) return image;
+    const stage = revealStage(round.endsAt, secret.roundSeconds ?? 60, now);
+    return { type: 'image/png', body: await pixelate(image.body, REVEAL_WIDTHS[stage]) };
   }
   return null;
 }

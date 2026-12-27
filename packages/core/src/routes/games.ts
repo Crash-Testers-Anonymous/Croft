@@ -13,7 +13,7 @@ import {
   type StreamEvent,
   WHEEL_SOURCES,
 } from '@streamtool/shared';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import type { ExecutorDeps } from '../executor.js';
@@ -136,6 +136,33 @@ export function registerGameRoutes(app: Express, deps: ExecutorDeps): void {
       res.status(409).json({ error: 'A wheel with that name already exists.' });
     }
   };
+
+  // Who the raffle wheels have picked, newest first.
+  app.get(
+    '/wheels/winners',
+    asyncHandler(async (_req, res) => {
+      const rows = await deps.db
+        .select()
+        .from(gameRounds)
+        .where(
+          and(
+            eq(gameRounds.game, 'wheel'),
+            eq(gameRounds.status, 'done'),
+            sql`${gameRounds.secret}->>'entrant' IS NOT NULL`,
+          ),
+        )
+        .orderBy(desc(gameRounds.id))
+        .limit(10);
+      res.json(
+        rows.map((r) => ({
+          ...(r.secret.entrant as object),
+          roundId: r.id,
+          wheel: String(r.state.wheel),
+          wonAt: r.endedAt,
+        })),
+      );
+    }),
+  );
 
   app.post(
     '/wheels',

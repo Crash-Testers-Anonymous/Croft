@@ -1,19 +1,20 @@
 /** Three-reel slots. Reels and payout are decided here, in one transaction with the bet. */
-import { GAME_PLAY_EVENT, type StreamEvent } from '@streamtool/shared';
+import type { StreamEvent } from '@streamtool/shared';
 import {
+  claimEvent,
   clock,
   creditPoints,
   type GameDeps,
   getSettings,
   pickWeighted,
-  pushOverlay,
   recordPlay,
-  say,
+  refuse,
   screenName,
   spendPoints,
   viewerFrom,
   withinLimits,
 } from './common.js';
+import { pushPlay } from './plays.js';
 
 /** Pays back about 90% over time; the test works the figure out from this table. */
 export const REEL = [
@@ -44,7 +45,7 @@ export async function playSlots(
   if (!settings.enabled) return;
   const { minBet, maxBet } = settings.values;
   const bet = Number(rawBet);
-  const reply = (message: string) => say(deps.publisher, event, `${viewer.username}, ${message}`);
+  const reply = (message: string) => refuse(deps, event, `${viewer.username}, ${message}`);
   if (!Number.isInteger(bet) || bet < minBet || bet > maxBet) {
     await reply(`use !slots <${minBet}-${maxBet}>.`);
     return;
@@ -53,6 +54,7 @@ export async function playSlots(
   const now = clock(deps);
 
   const result = await deps.db.transaction(async (tx) => {
+    if (!(await claimEvent(tx, 'slots', event))) return null;
     if (!(await withinLimits(tx, 'slots', viewer, settings, now))) return null;
     if (!(await spendPoints(tx, viewer, bet, 'slots-bet'))) return { broke: true };
     await recordPlay(tx, 'slots', viewer, now);
@@ -63,14 +65,15 @@ export async function playSlots(
   });
 
   if (!result) return;
-  if (result.broke) {
+  if (!result.reels) {
     await reply(`you don't have ${bet} points.`);
     return;
   }
-  await pushOverlay(deps.publisher, 'slots', GAME_PLAY_EVENT, {
-    name,
-    bet,
-    reels: result.reels,
-    win: result.win,
-  });
+  await pushPlay(
+    deps,
+    'slots',
+    { name, bet, reels: result.reels, win: result.win },
+    event,
+    `${name}: ${result.reels.join(' ')}, ${result.win ? `wins ${result.win}` : `loses ${bet}`}`,
+  );
 }
