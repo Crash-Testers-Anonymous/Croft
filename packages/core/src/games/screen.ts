@@ -93,10 +93,5 @@ export async function pushOverlay(
 
 /** Answers where the viewer typed. TikTok has no way to send chat, so nothing arrives there. */
 export async function reply(publisher: Redis, event: StreamEvent, message: string): Promise<void> {
-  // Kick is not in CONNECTOR_BY_PLATFORM, so sendChatMessage would drop it.
-  if (event.platform === 'kick') {
-    await publishCommand(publisher, { target: 'kick', type: 'chat.send', payload: { message } });
-    return;
-  }
   await sendChatMessage(publisher, undefined, event, message);
 }

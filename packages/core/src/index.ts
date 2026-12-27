@@ -239,7 +239,7 @@ async function main() {
   const catchLoop = startCatchLoop(deps);
   const screenCleanup = startScreenCleanup(db);
   const stopGameLoop = startGameLoop({ db, publisher }, (actionId, event) =>
-    runActionById(actionId, event, deps),
+    runActionById(actionId, event, deps, 0, { origin: 'action' }),
   );
   // DLQ depth + per-group consumer lag, surfaced as OTel gauges (streamtool_events_dlq_depth,
   // streamtool_events_consumer_lag/_pending — see @streamtool/shared's event-stream-metrics.ts)

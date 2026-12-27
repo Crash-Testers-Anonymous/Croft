@@ -1,4 +1,5 @@
 import type { StreamEvent } from '@streamtool/shared';
+import { exactPattern } from '@streamtool/shared';
 import { describe, expect, it } from 'vitest';
 import {
   evaluateConditionTree,
@@ -106,6 +107,35 @@ describe('evaluateConditionTree', () => {
         getVariable: noopGetVariable,
       }),
     ).toBe(true);
+  });
+
+  it('matches commands whole and reward titles by their own pattern, side by side', async () => {
+    const command = (pattern: string) => ({
+      kind: 'clause' as const,
+      clause: { kind: 'keyword' as const, field: 'command', pattern },
+    });
+    const reward = {
+      kind: 'clause' as const,
+      clause: {
+        kind: 'regex' as const,
+        field: 'rewardTitle',
+        pattern: exactPattern('Spin the wheel (big)'),
+        flags: 'i',
+      },
+    };
+    const matches = (tree: Parameters<typeof evaluateConditionTree>[0], data: object) =>
+      evaluateConditionTree(tree, {
+        event: makeEvent({ data: data as never }),
+        getVariable: noopGetVariable,
+      });
+    expect(await matches(command('hug'), { command: 'HUG' })).toBe(true);
+    expect(await matches(command('hug'), { command: 'hugs' })).toBe(false);
+    expect(await matches(command('spin'), { command: 'spinner' })).toBe(false);
+    expect(await matches(reward, { rewardTitle: 'spin the WHEEL (big)' })).toBe(true);
+    expect(await matches(reward, { rewardTitle: 'Spin the wheel (big) twice' })).toBe(false);
+    // A redemption is no command, and a command no redemption.
+    expect(await matches(command('spin'), { rewardTitle: 'spin' })).toBe(false);
+    expect(await matches(reward, { command: 'Spin the wheel (big)' })).toBe(false);
   });
 
   it('regex clause fails closed on a malformed pattern instead of throwing', async () => {

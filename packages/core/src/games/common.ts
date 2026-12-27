@@ -27,6 +27,8 @@ import {
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { findTrippedRule } from '../plugins/builtin/automod.js';
+import { blockUntil } from '../plugins/builtin/screen-block.js';
+import { sendChatMessage } from '../plugins/builtin/shared.js';
 import { publishCommand } from '../redis.js';
 import { getEnabledAutomodRules } from '../repo/automod.js';
 
@@ -115,11 +117,11 @@ export async function isBlocked(
   now: Date,
 ): Promise<boolean> {
   const [row] = await db
-    .select({ type: events.type, data: events.data })
+    .select({ type: events.type, data: events.data, createdAt: events.createdAt })
     .from(events)
     .where(
       and(
-        inArray(events.type, ['ban', 'timeout']),
+        inArray(events.type, ['ban', 'timeout', 'unban']),
         eq(events.platform, viewer.platform),
         eq(events.sourceUserId, viewer.userId),
         gt(events.createdAt, new Date(now.getTime() - BLOCK_LOOKBACK_MS)),
@@ -127,9 +129,13 @@ export async function isBlocked(
     )
     .orderBy(desc(events.createdAt))
     .limit(1);
-  if (!row) return false;
-  const endsAt = (row.data as { endsAt?: unknown } | null)?.endsAt;
-  return row.type === 'ban' || typeof endsAt !== 'string' || new Date(endsAt) > now;
+  if (!row || row.type === 'unban') return false;
+  // The same reading of a ban or timeout as the screen games use.
+  const until = blockUntil(
+    { type: row.type as StreamEvent['type'], data: (row.data ?? {}) as StreamEvent['data'] },
+    row.createdAt.getTime(),
+  );
+  return until === null || until > now;
 }
 
 // --- Points ---
@@ -275,26 +281,14 @@ export async function pushRound(deps: GameDeps, round: Round): Promise<void> {
   await pushOverlay(deps.publisher, round.game as GameId, GAME_STATE_EVENT, publicRound(round));
 }
 
-/** Connectors that can post chat. TikTok has no send API; its viewers see the overlay. */
-const CHAT_TARGETS: Record<string, string> = { twitch: 'twitch', youtube: 'youtube', kick: 'kick' };
+/** Platforms that can post chat. TikTok has no send API; its viewers see the overlay. */
+const CHAT_PLATFORMS = ['twitch', 'youtube', 'kick'] as const;
 
 /** Replies on the platform the event came from; a dashboard-started game tells all of them. */
 export async function say(publisher: Redis, event: StreamEvent, message: string): Promise<void> {
-  const targets =
-    event.platform === 'internal' ? Object.values(CHAT_TARGETS) : [CHAT_TARGETS[event.platform]];
-  const data = (event.data ?? {}) as { liveChatId?: string; broadcastId?: string };
-  for (const target of targets) {
-    if (!target) continue;
-    await publishCommand(publisher, {
-      target,
-      type: 'chat.send',
-      payload: {
-        message: message.slice(0, 450),
-        ...(target === 'youtube'
-          ? { liveChatId: data.liveChatId, broadcastId: data.broadcastId }
-          : {}),
-      },
-    });
+  for (const platform of CHAT_PLATFORMS) {
+    if (event.platform !== 'internal' && event.platform !== platform) continue;
+    await sendChatMessage(publisher, platform, event, message.slice(0, 450));
   }
 }
 

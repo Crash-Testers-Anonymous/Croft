@@ -17,6 +17,7 @@ import {
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
 import * as normalize from './normalize.js';
+import { isOwnPost } from './own-posts.js';
 import { publishEvent } from './redis.js';
 import { isDuplicateDelivery, payloadDedupeKey } from './webhook-dedupe.js';
 import { extractWebhookHeaders, verifyWebhookSignature } from './webhook-signature.js';
@@ -100,6 +101,11 @@ export function createHttpApp(deps: HttpDeps): Express {
 
       if (!draft) {
         res.status(202).json({ ignored: true });
+        return;
+      }
+
+      if (isOwnPost(draft.source.userId, draft.data.text ?? draft.data.rawText)) {
+        res.status(200).json({ ok: true, own: true });
         return;
       }
 

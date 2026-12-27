@@ -7,7 +7,7 @@ import { type CommandInfo, listCommands } from '../../commands.js';
 import { actionsOfGamesThatAreOff } from '../../games/screen.js';
 import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo.js';
-import { CONNECTOR_BY_PLATFORM } from '../platform-targets.js';
+import { moderationConnector } from '../platform-targets.js';
 import { registerActionStep } from '../registry.js';
 import {
   type BuiltinStepDeps,
@@ -168,7 +168,7 @@ export function registerChatSteps(deps: BuiltinStepDeps): void {
       }
 
       const messageId = (event.data as { messageId?: unknown } | undefined)?.messageId;
-      const target = CONNECTOR_BY_PLATFORM[event.platform];
+      const target = moderationConnector(event.platform);
       if (target && messageId) {
         await publishCommand(publisher, {
           target,

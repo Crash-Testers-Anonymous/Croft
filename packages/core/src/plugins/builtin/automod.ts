@@ -24,7 +24,7 @@ import { USER_LEVEL_RANK } from '../../conditions.js';
 import { publishCommand } from '../../redis.js';
 import type { AutomodAction, AutomodRule, AutomodRuleType } from '../../repo/automod.js';
 import * as repo from '../../repo.js';
-import { CONNECTOR_BY_PLATFORM } from '../platform-targets.js';
+import { moderationConnector } from '../platform-targets.js';
 import { registerActionStep } from '../registry.js';
 import {
   type BuiltinStepDeps,
@@ -199,7 +199,7 @@ export function registerAutomodSteps(deps: BuiltinStepDeps): void {
       if (!tripped) return { ok: true };
 
       const messageId = (event.data as { messageId?: unknown } | undefined)?.messageId;
-      const target = CONNECTOR_BY_PLATFORM[event.platform];
+      const target = moderationConnector(event.platform);
       const username = event.source.username;
 
       // A 'warn' rule's only action IS the warning — no threshold/counter logic needed, it
