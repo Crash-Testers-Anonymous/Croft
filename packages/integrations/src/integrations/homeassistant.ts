@@ -7,6 +7,7 @@ import { type Database, lightSnapshots } from '@streamtool/db';
 import {
   consumeEventsGroup,
   createLogger,
+  type EventParts,
   lightRuleFor,
   normaliseLightsSettings,
   parseColour,
@@ -87,13 +88,16 @@ function create(deps: IntegrationDeps): RunningIntegration {
     }
   };
 
-  async function onEvent(event: StreamEvent): Promise<void> {
+  async function onEvent(event: StreamEvent, parts: EventParts): Promise<void> {
     if (!running || Date.now() - Date.parse(event.timestamp) > STALE_EVENT_MS) return;
     const rule = lightRuleFor(settings(), event.type);
     if (!rule) return;
-    // Not awaited: a slow Home Assistant must not back the event stream up.
-    void apply(rule).then((result) => {
-      if (!result.ok) log.warn('light effect failed', { event: event.type, error: result.error });
+    await parts.once('light', async (begin) => {
+      begin();
+      // Not awaited: a slow Home Assistant must not back the event stream up.
+      void apply(rule).then((result) => {
+        if (!result.ok) log.warn('light effect failed', { event: event.type, error: result.error });
+      });
     });
   }
 

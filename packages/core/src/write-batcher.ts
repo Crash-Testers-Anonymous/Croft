@@ -54,6 +54,40 @@ const FLUSH_INTERVAL_MS = Number(process.env.CORE_WRITE_BATCH_INTERVAL_MS ?? 500
  * fill the buffer. */
 const MAX_BUFFER_SIZE = Number(process.env.CORE_WRITE_BATCH_MAX_SIZE ?? 200);
 
+/** Rows the database could not take are kept for the next flush, up to this many; then the oldest go. */
+const MAX_KEPT_ROWS = 10_000;
+/** Rows per statement, well under Postgres's limit of 65,535 parameters. */
+const ROWS_PER_INSERT = 1000;
+
+/** The database refuses this row itself (SQLSTATE class 22 or 23), so trying again is no use. */
+function isRefused(err: unknown): boolean {
+  const { code, cause } = err as { code?: unknown; cause?: { code?: unknown } };
+  return /^2[23]/.test(String(code ?? cause?.code ?? ''));
+}
+
+/** Writes the rows and returns the ones to try again. */
+async function flushRows<T>(
+  rows: T[],
+  what: string,
+  insert: (rows: T[]) => Promise<unknown>,
+): Promise<T[]> {
+  for (let from = 0; from < rows.length; from += ROWS_PER_INSERT) {
+    const batch = rows.slice(from, from + ROWS_PER_INSERT);
+    try {
+      await insert(batch);
+    } catch (err) {
+      const refused = isRefused(err);
+      log.error(`failed to flush buffered ${what}`, {
+        count: batch.length,
+        keptForNextFlush: !refused,
+        error: err,
+      });
+      if (!refused) return rows.slice(from);
+    }
+  }
+  return [];
+}
+
 interface ChatMessageRow {
   platform: string;
   sessionId: number | null;
@@ -87,12 +121,13 @@ let activeDb: Database | undefined;
 
 export function bufferChatMessage(row: Omit<ChatMessageRow, 'timestamp'>): void {
   chatMessageBuffer.push({ ...row, timestamp: new Date() });
-  if (chatMessageBuffer.length >= MAX_BUFFER_SIZE) void flushChatMessages();
+  // Exactly: while the database is down the buffer stays above this, and the timer tries again.
+  if (chatMessageBuffer.length === MAX_BUFFER_SIZE) void flushChatMessages();
 }
 
 export function bufferEventLog(row: Omit<EventLogRow, 'createdAt'>): void {
   eventLogBuffer.push({ ...row, createdAt: new Date() });
-  if (eventLogBuffer.length >= MAX_BUFFER_SIZE) void flushEventLogs();
+  if (eventLogBuffer.length === MAX_BUFFER_SIZE) void flushEventLogs();
 }
 
 export function bufferViewerTouch(platform: string, userId: string): void {
@@ -108,24 +143,20 @@ export function bufferViewerTouch(platform: string, userId: string): void {
  * `activeDb` — e.g. a stray enqueue during startup before the batcher is wired up. */
 async function flushChatMessages(): Promise<void> {
   if (chatMessageBuffer.length === 0 || !activeDb) return;
+  const db = activeDb;
   const rows = chatMessageBuffer;
   chatMessageBuffer = [];
-  try {
-    await repo.insertChatMessages(activeDb, rows);
-  } catch (err) {
-    log.error('failed to flush buffered chat messages', { count: rows.length, error: err });
-  }
+  const kept = await flushRows(rows, 'chat messages', (r) => repo.insertChatMessages(db, r));
+  if (kept.length) chatMessageBuffer = [...kept, ...chatMessageBuffer].slice(-MAX_KEPT_ROWS);
 }
 
 async function flushEventLogs(): Promise<void> {
   if (eventLogBuffer.length === 0 || !activeDb) return;
+  const db = activeDb;
   const rows = eventLogBuffer;
   eventLogBuffer = [];
-  try {
-    await repo.insertEventLogs(activeDb, rows);
-  } catch (err) {
-    log.error('failed to flush buffered event log rows', { count: rows.length, error: err });
-  }
+  const kept = await flushRows(rows, 'event log rows', (r) => repo.insertEventLogs(db, r));
+  if (kept.length) eventLogBuffer = [...kept, ...eventLogBuffer].slice(-MAX_KEPT_ROWS);
 }
 
 async function flushViewerTouches(): Promise<void> {

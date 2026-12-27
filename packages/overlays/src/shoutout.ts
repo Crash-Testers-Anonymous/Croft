@@ -129,16 +129,12 @@ export async function currentShoutout(db: Database) {
   return row?.card ?? null;
 }
 
-/** Raiders and first-time friends, when switched on. Never throws into the event loop. */
+/** Raiders and first-time friends, when switched on. */
 export async function shoutoutFromEvent(db: Database, event: StreamEvent): Promise<void> {
   if (event.type !== 'raid' && event.type !== 'chat.first_message') return;
-  try {
-    const friend =
-      event.type === 'chat.first_message' &&
-      (await isFriend(db, event.platform, event.source.userId));
-    const request = requestFor(event, await getSettings(db, 'shoutout'), friend);
-    if (request && (await enqueueShoutout(db, request))) await tickShoutouts(db);
-  } catch (err) {
-    log.error('automatic shoutout failed', { error: err });
-  }
+  const friend =
+    event.type === 'chat.first_message' &&
+    (await isFriend(db, event.platform, event.source.userId));
+  const request = requestFor(event, await getSettings(db, 'shoutout'), friend);
+  if (request && (await enqueueShoutout(db, request))) await tickShoutouts(db);
 }

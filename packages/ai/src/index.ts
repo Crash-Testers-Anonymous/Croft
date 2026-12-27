@@ -110,17 +110,12 @@ async function main() {
     claimIntervalMs: intEnv('AI_EVENTS_CLAIM_INTERVAL_MS', 30_000),
     claimBatchSize: intEnv('AI_EVENTS_CLAIM_BATCH', 50),
     maxDeliveries: intEnv('AI_EVENTS_MAX_DELIVERIES', 5),
-    async onEvent(event) {
+    async onEvent(event, parts) {
       if (!engine) return;
-      // Caught (not rethrown) so this resolves either way — a failed persona response is a
-      // "handled failure" per the same convention core's own onInboundEvent uses (see
-      // consumeEventsGroup's doc comment in @streamtool/shared): still acked, not redelivered,
-      // since retrying a chat-commentary response after the fact wouldn't be meaningful anyway.
-      try {
-        await handleStreamEvent(deps, event, SESSION_ID, flags);
-      } catch (err) {
-        log.error('error handling inbound event', { error: err });
-      }
+      // docs/redis-streams-migration.md section 4: an answer is never given twice.
+      await parts.once('personas', (begin) =>
+        handleStreamEvent(deps, event, SESSION_ID, flags, begin),
+      );
     },
   });
   log.info('consuming streamtool:events:stream via consumer group', {

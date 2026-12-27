@@ -124,6 +124,7 @@ describe('history privacy', () => {
     expect(storedEvent(chat, false)).toEqual({
       type: 'chat.command',
       platform: 'twitch',
+      id: 'e',
       private: true,
     });
     const trace = [

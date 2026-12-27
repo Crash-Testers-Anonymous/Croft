@@ -119,6 +119,12 @@ export async function handleStreamEvent(
   now = new Date(),
 ): Promise<void> {
   if (!['stream.online', 'stream.offline', 'stream.category_change'].includes(event.type)) return;
+  // All or nothing: a platform saved as live without its planned posts would look announced to the
+  // next try.
+  await db.transaction((tx) => saveStreamEvent(tx as unknown as Database, event, now));
+}
+
+async function saveStreamEvent(db: Database, event: StreamEvent, now: Date): Promise<void> {
   const platform = event.platform;
   const reported = {
     title: text(event.data.title),

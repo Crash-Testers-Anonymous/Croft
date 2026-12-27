@@ -212,8 +212,9 @@ export class PanicService {
     };
   }
 
-  /** Every event goes through here. */
-  async observe(event: StreamEvent): Promise<void> {
+  /** Every event goes through here. `begin` is called right before panic mode starts: looking at an
+   * event twice is harmless, starting twice is not. */
+  async observe(event: StreamEvent, begin = () => {}): Promise<void> {
     const data = event.data as {
       text?: unknown;
       message?: unknown;
@@ -297,6 +298,7 @@ export class PanicService {
     if (this.activeId != null) {
       if (arrived.length) await this.deps.store.addAccounts(this.activeId, arrived);
     } else if (trip) {
+      begin();
       await this.activate(`Automatic: ${trip}`);
     }
   }
@@ -612,8 +614,8 @@ export class PanicService {
   private async remember({ platform, source }: StreamEvent, at: number, privileged: boolean) {
     const key = `${platform}:${source.userId || source.username}:${privileged}`;
     if (this.recorded.has(key)) return;
-    this.recorded.add(key);
     await this.deps.known.seen({ platform, ...source }, new Date(at), privileged);
+    this.recorded.add(key);
   }
 
   private async setAlertsAndTts(alerts: unknown, tts: unknown): Promise<void> {

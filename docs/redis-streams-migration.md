@@ -374,7 +374,8 @@ and `XCLAIM` with a minimum idle time gives it to one consumer only. So *acked* 
 off, its setting could be read), so a database outage delays an action instead of breaking it half
 way. The cooldown remembers which event took it, so the retry is not stopped by its own cooldown.
 An action that throws after its first step shows as `failed` in the run history; one cut off by a
-crash as `interrupted`. The history write is repeated when the database is back.
+crash as `interrupted`. The history write is repeated when the database is back. To find an event's own
+run, a private row now keeps the event's id (random, not the viewer's).
 
 **At most once on purpose.** Actions after their first step, alerts, AI replies, chat TTS, room lights,
 the start of panic mode, chat and event log rows. Also: guards that run on every chat line (automod,
@@ -383,6 +384,8 @@ dead-letter stream. A step that *reports* a failure (`ok: false`) is an answer, 
 in the run history as before, and not dead-lettered.
 
 **Limits.** A retry comes 30 to 65 seconds after the failure (`claimIdleMs` + `claimIntervalMs`), so
-five deliveries ride out about four minutes. After a hard crash a part that had just finished can be
-in the dead-letter stream too: the ack waits for the blocking read, up to `blockMs`. During a rollout
-with the version before this one, that version can still skip a failed event.
+five deliveries ride out about four minutes. When many events wait, passes follow each
+other at once. After a hard crash a part that had just finished can be
+in the dead-letter stream too: the ack waits for the blocking read, up to `blockMs`. An event that is
+retried is handled after newer ones, so a mirrored Discord line can come late. During a rollout with
+the version before this one, that version can still skip a failed event.

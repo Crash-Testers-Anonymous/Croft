@@ -12,25 +12,20 @@ import {
   initOtel,
   initPyroscope,
   intEnv,
-  recordEventProcessing,
   registerGracefulShutdown,
-  type StreamEvent,
-  setEventBacklogSize,
   startEventStreamMetricsPoller,
 } from '@streamtool/shared';
 import { initErrorReporting } from '@streamtool/shared/errreport';
-import { handleChatFeatureEvent, startChatFeatureCleanup } from './chat-features.js';
+import { startChatFeatureCleanup } from './chat-features.js';
 import { ConcurrencyLimiter } from './concurrency.js';
-import { countChatLine } from './engine/chat-lines.js';
 import { startRunEngine } from './engine/start.js';
-import { type ExecutorDeps, handleInboundEvent, runActionById } from './executor.js';
-import { publishFirstMessage } from './first-message.js';
+import { type ExecutorDeps, runActionById } from './executor.js';
 import { gameEffects } from './game-effects/service.js';
 import { startCatchLoop } from './games/catch-game.js';
 import { startScreenCleanup } from './games/screen-cleanup.js';
 import { startGameLoop } from './games/tick.js';
 import { createHttpApp } from './http.js';
-import { logInboundEvent } from './logging.js';
+import { createInboundHandler } from './inbound.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
 import { loadPlugins } from './plugins/discovery.js';
 import { registerDispatchSteps } from './plugins/dispatch.js';
@@ -47,18 +42,16 @@ import {
   startScheduledTriggerLoop,
   startWatchTimeLoop,
 } from './scheduler.js';
-import { startChatSessionIfNew } from './stream-session.js';
 import { createTwitchTools } from './twitch-tools/index.js';
 import { registerTwitchToolSteps } from './twitch-tools/steps.js';
 import { startWriteBatcher, stopWriteBatcher } from './write-batcher.js';
-import { broadcastEvent, broadcastRaw, createWsServer } from './ws.js';
+import { broadcastRaw, createWsServer } from './ws.js';
 
 const log = createLogger('core');
 
 const PORT = Number(process.env.PORT ?? 4000);
 const WS_AUTH_TOKEN = process.env.CORE_WS_TOKEN; // unset = no auth required outside production, see ws.ts
 const MAX_CONCURRENT_EVENTS = Number(process.env.CORE_MAX_CONCURRENT_EVENTS ?? 32);
-const EVENT_BACKLOG_WARN_THRESHOLD = 200;
 // Matches the `plugins/` volume mount in docker-compose.yml / helm/streamtool's plugins-pvc.yaml,
 // both of which mount onto /repo/plugins — the core container's WORKDIR (see its Dockerfile).
 const PLUGINS_DIR = process.env.PLUGINS_DIR ?? path.join(process.cwd(), 'plugins');
@@ -152,6 +145,7 @@ async function main() {
     stream: GUEST_EVENTS_STREAM,
     groupName: 'core-guest-consumers',
     consumerName: EVENTS_CONSUMER_NAME,
+    // Safe to repeat: every payment has a unique reference.
     onEvent: (event) => effectsEngine.receive(event),
     logger: log,
   });
@@ -167,80 +161,7 @@ async function main() {
   });
   effectsEngine.start();
 
-  async function onInboundEvent(event: StreamEvent): Promise<void> {
-    if (event.type === 'chat.command') {
-      log.info('received chat.command event', {
-        eventId: event.id,
-        platform: event.platform,
-        command: (event.data as { command?: unknown } | undefined)?.command,
-        username: event.source.username,
-      });
-    }
-    if (event.type === 'stream.online') {
-      // Clears the "who has chatted this stream" set when a new broadcast starts. Awaited so it
-      // reads the sessions before logInboundEvent below opens this platform's own row.
-      await startChatSessionIfNew(db, publisher).catch((err) =>
-        log.error('failed to reset first-time-chatter tracking', { error: err }),
-      );
-    }
-    if (event.type === 'stream.category_change') {
-      // Backs game-aware counters (counter.increment/decrement's resetOnGameChange scoping,
-      // see repo.ts's adjustCounter) — best-effort, same fire-and-forget treatment as the dashboard
-      // log write below, since a missed write just means a counter's scope lags one game behind.
-      const categoryName = (event.data as { categoryName?: unknown } | undefined)?.categoryName;
-      void repo
-        .setVariable(
-          db,
-          'global',
-          'current_game',
-          typeof categoryName === 'string' ? categoryName : null,
-        )
-        .catch((err) => log.error('failed to update current_game variable', { error: err }));
-    }
-    broadcastEvent(event);
-    // Never rejects; not awaited, so chat is not held up by it.
-    void handleChatFeatureEvent(db, publisher, event);
-    void publishFirstMessage(publisher, event).catch((err) =>
-      log.error('failed to publish chat.first_message', { error: err }),
-    );
-    countChatLine(event);
-    const effects = effectsEngine
-      .receive(event)
-      .catch((err) => log.error('game effects failed on an event', { error: err }));
-    void twitchTools
-      .onEvent(event)
-      .catch((err) => log.error('twitch tools failed on an event', { error: err }));
-    void logInboundEvent(event, db); // best-effort dashboard log write, not part of the delivery
-    // guarantee below — same fire-and-forget treatment it got under the old PUBLISH/SUBSCRIBE path.
-    const handled = eventLimiter.run(async () => {
-      try {
-        await recordEventProcessing(event.platform, event.type, async () => {
-          const loadedActions = await repo.loadEnabledEventActions(db);
-          await handleInboundEvent(event, loadedActions, deps);
-        });
-      } catch (err) {
-        // Caught and logged here, same as the old subscribeToEvents handler — a "handled
-        // failure" per docs/redis-streams-migration.md Phase 2 ("XACK after handleInboundEvent
-        // resolves (success or handled failure)"), so this still resolves (and gets XACK'd by
-        // consumeEventsGroup) rather than triggering a redelivery. Redelivery/dead-lettering is
-        // reserved for exceptions that escape this whole function — see the outer `await handled`
-        // below and consumeEventsGroup's own doc comment.
-        log.error('error handling inbound event', { eventId: event.id, error: err });
-      } finally {
-        setEventBacklogSize(eventLimiter.pending);
-      }
-    });
-    setEventBacklogSize(eventLimiter.pending);
-    if (eventLimiter.pending > 0 && eventLimiter.pending % EVENT_BACKLOG_WARN_THRESHOLD === 0) {
-      log.warn('event handling backlog', { pending: eventLimiter.pending });
-    }
-    // Awaited — unlike the old pub/sub handler's fire-and-forget `void eventLimiter.run(...)` —
-    // so consumeEventsGroup only XACKs this stream entry once the event has actually finished
-    // processing (or its error was caught and logged above), instead of acking the instant it was
-    // handed off to the limiter's queue.
-    await handled;
-    await effects;
-  }
+  const onInboundEvent = createInboundHandler({ deps, twitchTools, effectsEngine, eventLimiter });
 
   const eventsGroup = consumeEventsGroup({
     redis: eventsConsumerRedis,

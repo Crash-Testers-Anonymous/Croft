@@ -74,6 +74,20 @@ describe('VipService', () => {
     };
   });
 
+  it('begins only once the VIP is stored, and before Twitch is asked', async () => {
+    const began = vi.fn(() => expect(twitch.addVip).not.toHaveBeenCalled());
+    const insert = store.insert;
+    store.insert = async () => {
+      throw new Error('database away');
+    };
+    await expect(make().grant(viewer('a'), { begin: began })).rejects.toThrow('database away');
+    expect(began).not.toHaveBeenCalled();
+
+    store.insert = insert;
+    expect(await make().grant(viewer('a'), { begin: began })).toBe(true);
+    expect(began).toHaveBeenCalledTimes(1);
+  });
+
   it('gives VIP and takes it away on time, also after a restart', async () => {
     await make().grant(viewer('a'));
     expect(vips.has('a')).toBe(true);

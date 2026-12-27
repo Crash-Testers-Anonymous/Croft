@@ -8,6 +8,7 @@
  * genuinely needs a real Postgres is already covered by
  * packages/db/test/run-migrations.integration.test.ts.
  */
+import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { PoolMock, drizzleMock } = vi.hoisted(() => {
@@ -127,6 +128,14 @@ describe('createDb', () => {
       pool.emit('error', new Error('terminating connection due to administrator command')),
     ).not.toThrow();
   });
+});
+
+it('listens for errors on every client, so one lost inside a transaction does not end the process', async () => {
+  const { createDb } = await import('./client.js');
+  createDb('postgres://localhost/a');
+  const client = new EventEmitter();
+  PoolMock.instances[0].emit('connect', client);
+  expect(() => client.emit('error', new Error('Connection terminated'))).not.toThrow();
 });
 
 describe('pingDb', () => {
