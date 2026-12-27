@@ -18,6 +18,7 @@ export interface TikTokUser {
 export interface TikTokChatEvent {
   user: TikTokUser;
   content: string;
+  msgId?: string;
 }
 
 export interface TikTokGiftEvent {

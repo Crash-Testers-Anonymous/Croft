@@ -174,7 +174,7 @@ export function previousMonth(month: string): string {
 
 /** Ledger reasons that are not "earning": spending, refunds, transfers and gambling. A negative
  * row never counts against anyone, whatever step charged it. */
-const NOT_EARNED = sql`('redeem', 'songrequest', 'gift-sent', 'gift-received', 'raffle-entry', 'raffle-refund', 'roulette')`;
+const NOT_EARNED = sql`('redeem', 'songrequest', 'gift-sent', 'gift-received', 'raffle-entry', 'raffle-refund', 'roulette', 'effect', 'effect-refund', 'effect-instead')`;
 
 export interface ViewerStanding {
   /** Points earned: the balance with spending and gifts undone, so spending never demotes. */

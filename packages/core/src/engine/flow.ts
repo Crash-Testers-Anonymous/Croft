@@ -85,6 +85,7 @@ export const POINT_MOVING_STEPS: ReadonlySet<string> = new Set([
   'slots.play',
   'fishing.cast',
   'guess.submit',
+  'game.effect',
 ]);
 
 /** Guards that fire on every chat line; their successful runs would drown the history. */

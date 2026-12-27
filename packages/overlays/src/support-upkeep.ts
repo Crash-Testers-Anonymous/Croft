@@ -12,8 +12,11 @@ export function hideUntil(event: StreamEvent): Date | null {
   return seconds > 0 ? new Date(Date.parse(event.timestamp) + seconds * 1000) : null;
 }
 
+const FOR_GOOD = new Date('9999-12-31T00:00:00Z');
+
 /** Handles bans, timeouts and deleted messages; true when the event was one. A banned viewer
- * leaves the on-screen lists, a timed-out one until it ends. Their support still counts.
+ * leaves the on-screen lists, a timed-out one until it ends, and both come back with an unban. Their
+ * support still counts.
  * `changed` runs again when a timeout ends. */
 export async function moderate(
   db: Database,
@@ -30,12 +33,14 @@ export async function moderate(
     }
     return true;
   }
-  if (event.type !== 'ban' && event.type !== 'timeout') return false;
+  const lifted = event.type === 'unban';
+  if (!lifted && event.type !== 'ban' && event.type !== 'timeout') return false;
   if (!event.source.userId) return true;
-  const until = hideUntil(event);
+  const until = lifted ? null : hideUntil(event);
   await db
     .update(supportEvents)
-    .set(until ? { hiddenUntil: until } : { hidden: true })
+    // Not `hidden`: that is for deleted messages, which an unban does not bring back.
+    .set({ hiddenUntil: lifted ? null : (until ?? FOR_GOOD) })
     .where(
       and(
         eq(supportEvents.platform, event.platform),

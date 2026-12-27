@@ -7,11 +7,13 @@ import {
   intEnv,
   type OutboundCommand,
   registerGracefulShutdown,
+  supportKey,
 } from '@streamtool/shared';
 import { setAlertsEnabled, startAlertsGatePolling } from './alerts-gate.js';
 import { ensureClipsDir } from './clips.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
+import { GameLinks } from './game-link.js';
 import { createHttpApp } from './http.js';
 import { createNowPlaying } from './now-playing.js';
 import { usePokeCache } from './pokeball.js';
@@ -27,7 +29,6 @@ import { BUILTIN_OVERLAY_NAMES } from './registry.js';
 import { startScreenFilterPolling } from './screen-filter.js';
 import { liveSettings, settingsSchema } from './settings.js';
 import { enqueueShoutout, shoutoutFromEvent, tickShoutouts } from './shoutout.js';
-import { supportKey } from './support.js';
 import { startSupportTracker } from './support-tracker.js';
 import {
   addUnitsOnce,
@@ -146,6 +147,8 @@ async function main() {
   createOverlayWsServer(server, async (overlay) =>
     settingsSchema(overlay) ? liveSettings(db, overlay) : null,
   );
+  const gameLinks = new GameLinks(db, healthRedis);
+  gameLinks.attach(server);
 
   // Every StreamEvent this service needs — broadcastStreamEvent (fan-out to connected overlay
   // WS clients) and the tip-cup total's financial-event bump — arrives here. Streams-backed (via
@@ -211,6 +214,7 @@ async function main() {
   subscribeToCommands(commandsSubscriber, (command) => {
     try {
       handleCommand(db, command);
+      gameLinks.onCommand(command);
     } catch (err) {
       log.error('command handling failed', { error: err });
     }
@@ -240,6 +244,7 @@ async function main() {
     onStop: [
       () => commandsSubscriber.unsubscribe(),
       () => clearInterval(alertsGateTimer),
+      () => gameLinks.stop(),
       () => clearInterval(viewerFilterTimer),
       () => clearInterval(shoutoutTimer),
       () => clearInterval(screenFilterTimer),

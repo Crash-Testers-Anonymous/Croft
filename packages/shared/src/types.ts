@@ -118,6 +118,15 @@ export interface StreamEventSource {
   avatarUrl?: string;
 }
 
+/** Set only on events of a guest streamer's channel (game effects, docs/GAME-EFFECTS.md). Those go to
+ * GUEST_EVENTS_STREAM, never to STREAM_EVENTS_STREAM: nothing but game effects may react to them. */
+export interface StreamEventChannel {
+  kind: 'guest';
+  /** guest_channels.id */
+  guestId: number;
+  login: string;
+}
+
 export interface StreamEvent<TData = Record<string, unknown>> {
   id: string;
   timestamp: string;
@@ -125,6 +134,7 @@ export interface StreamEvent<TData = Record<string, unknown>> {
   type: EventType;
   source: StreamEventSource;
   data: TData;
+  channel?: StreamEventChannel;
   /** Original upstream payload, kept for debugging. Never rely on this in trigger logic. */
   raw?: unknown;
 }
@@ -143,6 +153,9 @@ export type UserLevel =
  * during the Streams migration (docs/redis-streams-migration.md Phases 1–2); that channel and
  * its readers are gone as of Phase 3 — this stream is the only event transport now. */
 export const STREAM_EVENTS_STREAM = 'streamtool:events:stream';
+
+/** Events of guest streamers' channels, read by core's game effects only. */
+export const GUEST_EVENTS_STREAM = 'streamtool:guest-events:stream';
 
 /** Redis pub/sub channel core dispatches outbound commands on. Connector/integration/tts/ai services subscribe and filter by `target`. */
 export const COMMANDS_CHANNEL = 'streamtool:commands';

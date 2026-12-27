@@ -1,5 +1,6 @@
 import { EventSubWsListener } from '@twurple/eventsub-ws';
 import { describe, expect, it, vi } from 'vitest';
+import { trackMessageId } from './eventsub-id.js';
 
 const published: { data: Record<string, unknown> }[] = [];
 vi.mock('./redis.js', () => ({
@@ -17,8 +18,8 @@ describe('EventSub message id', () => {
         subscription();
       },
     };
-    const client = Object.assign(Object.create(EventSubClient.prototype), { listener });
-    client.keepMessageId();
+    const messageId = trackMessageId(listener as never);
+    const client = Object.assign(Object.create(EventSubClient.prototype), { messageId });
     const follow = () => client.publish({ data: { followedAt: 'x' } });
     (listener._handleSingleEventPayload as (...args: unknown[]) => void)(follow, {}, 'msg-1');
     expect(published).toEqual([{ data: { followedAt: 'x', eventId: 'msg-1' } }]);

@@ -48,6 +48,27 @@
       <p id="empty-state" class="status">No overlay windows yet — add one above.</p>
     </section>
 
+    <section class="card">
+      <h2>Key press helper</h2>
+      <p class="status">
+        For game effects in games without a console or a mod. It presses only the keys you tick, and
+        only while the window you name is in front. It is off every time this app starts. Not for
+        online games with anti-cheat.
+      </p>
+      <label for="key-token">Token (dashboard, Game Effects, your game, New token)</label>
+      <input id="key-token" type="password" />
+      <label for="key-window" class="spaced">Part of the game window's title</label>
+      <input id="key-window" type="text" placeholder="Celeste" />
+      <fieldset id="key-list" class="keys">
+        <legend>Keys it may press</legend>
+      </fieldset>
+      <div class="row">
+        <button id="key-on" type="button">Turn on</button>
+        <button id="key-off" type="button">Turn off</button>
+      </div>
+      <p id="key-status" class="status" role="status"></p>
+    </section>
+
     <script src="vendor/stream-background.iife.js"></script>
     <script src="settings.js"></script>
   </body>

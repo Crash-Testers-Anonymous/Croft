@@ -38,6 +38,7 @@ import {
 import { getCounterSnapshot } from './counters.js';
 import { getCreditsSnapshot, updateCreditsConfig } from './credits.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
+import { getGameEffectsSnapshot } from './game-effects.js';
 import { registerGameOverlayRoutes } from './games.js';
 import { createNowPlaying, type NowPlaying } from './now-playing.js';
 import { registerNowPlayingRoutes } from './now-playing-routes.js';
@@ -370,6 +371,13 @@ export function createHttpApp(
   app.get('/overlays/queue/state', async (_req, res) => {
     res.json(await getQueueSnapshot(db));
   });
+
+  app.get(
+    '/overlays/game-effects/state',
+    asyncHandler(async (_req, res) => {
+      res.json(await getGameEffectsSnapshot(healthRedis));
+    }),
+  );
 
   // --- Points games (see games.ts) ---
 

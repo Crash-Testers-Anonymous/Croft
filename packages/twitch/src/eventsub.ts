@@ -9,6 +9,7 @@ import { createLogger, type StreamEvent } from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import { EventSubWsListener } from '@twurple/eventsub-ws';
 import type { Redis } from 'ioredis';
+import { trackMessageId } from './eventsub-id.js';
 import * as normalize from './normalize.js';
 import { publishEvent } from './redis.js';
 
@@ -18,7 +19,7 @@ type Draft = Omit<StreamEvent, 'id' | 'timestamp'>;
 
 export class EventSubClient {
   private readonly listener: EventSubWsListener;
-  private messageId: string | undefined;
+  private readonly messageId: () => string | undefined;
   private readonly api: ApiClient;
 
   constructor(
@@ -33,30 +34,8 @@ export class EventSubClient {
     this.listener.onSubscriptionCreateFailure((subscription, error) =>
       log.error('EventSub subscription failed', { subscription: subscription.id, error }),
     );
-    this.keepMessageId();
+    this.messageId = trackMessageId(this.listener);
     this.registerSubscriptions(broadcasterId, moderatorId);
-  }
-
-  /** Twurple's handlers are not given EventSub's message id, which is what stays the same when
-   * Twitch sends a notification again. Its (private) dispatch calls the handler synchronously,
-   * so the id is noted around that call. */
-  private keepMessageId(): void {
-    const listener = this.listener as unknown as {
-      _handleSingleEventPayload?: (subscription: unknown, payload: unknown, id: string) => void;
-    };
-    const dispatch = listener._handleSingleEventPayload?.bind(listener);
-    if (!dispatch) {
-      log.warn('EventSub message ids unavailable: the Twurple internals changed');
-      return;
-    }
-    listener._handleSingleEventPayload = (subscription, payload, id) => {
-      this.messageId = id;
-      try {
-        dispatch(subscription, payload, id);
-      } finally {
-        this.messageId = undefined;
-      }
-    };
   }
 
   connect(): void {
@@ -68,7 +47,8 @@ export class EventSubClient {
   }
 
   private publish(draft: Draft): void {
-    if (this.messageId) draft.data.eventId = this.messageId;
+    const eventId = this.messageId();
+    if (eventId) draft.data.eventId = eventId;
     void publishEvent(this.publisher, draft).catch((err) =>
       log.error('failed to publish EventSub event', { error: err }),
     );
@@ -124,8 +104,11 @@ export class EventSubClient {
     l.onStreamOnline(broadcasterId, (e) => void this.publishOnline(normalize.streamOnline(e)));
     l.onStreamOffline(broadcasterId, (e) => this.publish(normalize.streamOffline(e)));
     l.onChannelUpdate(broadcasterId, (e) => this.publish(normalize.channelUpdate(e)));
-    // Bans and timeouts come from chat (chat.ts); chat never tells about an unban.
-    l.onChannelUnban(broadcasterId, (e) => this.publish(normalize.unban(e)));
+    // Bans and timeouts come from chat (chat.ts); chat never tells about an unban. EventSub's ban
+    // event is left out on purpose: every ban would be published twice.
+    this.registerScoped('channel:moderate', (scoped) =>
+      scoped.onChannelUnban(broadcasterId, (e) => this.publish(normalize.unban(e))),
+    );
 
     l.onChannelPredictionBegin(broadcasterId, (e) =>
       this.publish(normalize.prediction('prediction.begin', e)),

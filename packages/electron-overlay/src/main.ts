@@ -1,5 +1,7 @@
 import { app, type IpcMainInvokeEvent, ipcMain } from 'electron';
 import { ConfigStore } from './config-store.js';
+import { ALLOWED_KEYS, KeyHelper, type KeySettings } from './key-helper.js';
+import { createKeyPresser } from './key-presser.js';
 import { OverlayWindowManager } from './overlay-window.js';
 import { getSettingsWindow, openSettingsWindow } from './settings-window.js';
 import { AppTray } from './tray.js';
@@ -16,6 +18,17 @@ if (!gotLock) {
   let store: ConfigStore;
   let manager: OverlayWindowManager;
   let tray: AppTray;
+  const keyHelper = new KeyHelper(createKeyPresser(process.platform), () => broadcastState());
+  // Never leave a key pressed down behind.
+  let released = false;
+  app.on('before-quit', (event) => {
+    if (released) return;
+    event.preventDefault();
+    void keyHelper.stop().finally(() => {
+      released = true;
+      app.quit();
+    });
+  });
 
   app.on('second-instance', () => {
     openSettingsWindow();
@@ -52,6 +65,12 @@ if (!gotLock) {
       baseUrl: store.getBaseUrl(),
       token: store.getToken() ?? '',
       overlays: store.getOverlays(),
+      keyHelper: {
+        ...store.getKeySettings(),
+        on: keyHelper.on,
+        status: keyHelper.status,
+        allowed: ALLOWED_KEYS,
+      },
     };
   }
 
@@ -86,6 +105,17 @@ if (!gotLock) {
 
   function registerIpcHandlers(): void {
     ipcMain.handle('state:get', () => getRendererState());
+
+    ipcMain.handle(
+      'keys:set',
+      async (_event: IpcMainInvokeEvent, settings: Partial<KeySettings>, on: boolean) => {
+        await keyHelper.stop();
+        await store.setKeySettings(settings);
+        if (on) await keyHelper.start(store.getBaseUrl(), store.getKeySettings());
+        broadcastState();
+        return getRendererState();
+      },
+    );
 
     ipcMain.handle(
       'connection:set',

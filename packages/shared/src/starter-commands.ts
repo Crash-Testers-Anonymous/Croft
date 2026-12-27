@@ -193,6 +193,18 @@ export const STARTER_COMMANDS: Record<
     label: '!subathon start|pause|resume|add <time>|stop — mod-only, runs the subathon clock',
     minLevel: 'moderator',
   },
+  effect: {
+    command: 'effect',
+    stepType: 'game.effect',
+    label:
+      '!effect <name> — spend points on a game effect, or list them with no name (does nothing until Game Effects is switched on)',
+  },
+  pausefx: {
+    command: 'pausefx',
+    stepType: 'game.effect.pause',
+    label: '!pausefx [on|off] — mod-only, pauses all game effects and undoes what is running',
+    minLevel: 'moderator',
+  },
   countdown: {
     command: 'countdown',
     stepType: 'countdown.control',

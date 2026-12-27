@@ -1,6 +1,7 @@
 /** The screen games and the points games on one install, starting from the real migrations. */
-import { actionRuns, events, triggers } from '@streamtool/db';
+import { actionRuns, actions, events, triggers } from '@streamtool/db';
 import { STARTER_COMMANDS, type StreamEvent } from '@streamtool/shared';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
 import { deriveCommandInfo } from '../src/commands.js';
@@ -34,6 +35,21 @@ describe('both sets of games together (real Postgres)', () => {
     expect(words.filter((w, i) => words.indexOf(w) !== i)).toEqual([]);
     expect([...SCREEN, ...POINTS].filter((w) => !words.includes(w))).toEqual([]);
     expect([...SCREEN, ...POINTS].filter((w) => !(w in STARTER_COMMANDS))).toEqual([]);
+  });
+
+  it('seeds the game effects commands, switched off', async () => {
+    const found = await t.db
+      .select({ name: actions.name, enabled: actions.enabled, tree: triggers.conditionTree })
+      .from(actions)
+      .innerJoin(triggers, eq(triggers.actionId, actions.id))
+      .where(inArray(actions.name, ['!effect', '!pausefx']))
+      .orderBy(actions.name);
+    expect(found.map((f) => [f.name, f.enabled])).toEqual([
+      ['!effect', false],
+      ['!pausefx', false],
+    ]);
+    expect(JSON.stringify(found[0].tree)).not.toContain('userLevel');
+    expect(JSON.stringify(found[1].tree)).toContain('"min":"moderator"');
   });
 
   const listed = async () => {

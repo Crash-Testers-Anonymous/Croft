@@ -33,6 +33,8 @@ action step each of these is built on.
 | `!followage [@user]` | everyone | How long you (or `@user`) have followed — **Twitch only**, no equivalent public API exists on YouTube or TikTok |
 | `!accountage [@user]` | everyone | How old your (or `@user`'s) account is — Twitch and YouTube; the `@user` target only works on Twitch (see below) |
 | `!redeem [item name]` | everyone | No argument lists redeemable Rewards Store items; `!redeem <item>` redeems it — see [Rewards and Loyalty](Rewards-and-Loyalty) |
+| `!effect [name] [value]` | everyone | Pays points for a game effect, or lists them with no name. Not added by default; add it under Starter commands |
+| `!pausefx [on\|off]` | mods | Pauses or resumes all game effects and undoes what is running. Not added by default |
 | `!songrequest <YouTube URL>` | everyone | Queues a song — plays through the TTS queue (so it never overlaps a TTS line or SFX) and shows in the media-request overlay. This chat command doesn't charge points regardless of `SONG_REQUEST_COST` — that env var only gates the separate viewer-facing `public-api` song-request endpoint, see [Rewards and Loyalty](Rewards-and-Loyalty) |
 | `!skipsong` | **mod-only**, not auto-seeded | Skips whatever's currently playing (song, TTS line, or SFX) — add it yourself via the Actions/Commands page with a moderator-or-higher trigger, since every one-click starter command defaults to everyone-permission |
 | `!alerts on` / `!alerts off` | **mod-only** | Mutes/unmutes the alert-box overlay's popups & FX on the fly, without disconnecting the overlay |

@@ -1,11 +1,11 @@
 /** PR 61 review findings, with event shapes as the connectors publish them. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { applySubathon, applySupport, IDLE_CLOCK, SUBATHON_DEFAULTS } from '@streamtool/db';
-import { publicName, type StreamEvent } from '@streamtool/shared';
+import { publicName, type StreamEvent, supportKey } from '@streamtool/shared';
 import { describe, expect, it } from 'vitest';
 import { toScreenEvent } from './screen-filter.js';
 import { subathonPush } from './stream-info-routes.js';
-import { subathonSeconds, supportKey, toSupport } from './support.js';
+import { subathonSeconds, toSupport } from './support.js';
 import { hideUntil } from './support-upkeep.js';
 import { parseKinds } from './supporters.js';
 import { DEFAULT_RATES, extractUnits, unratedCurrency } from './tip-cup.js';

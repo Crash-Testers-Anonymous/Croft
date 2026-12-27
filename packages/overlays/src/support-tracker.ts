@@ -19,6 +19,7 @@ import {
   createRedisClient,
   resolveEventsConsumerName,
   type StreamEvent,
+  supportKey,
 } from '@streamtool/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -31,7 +32,7 @@ import {
 } from './goals.js';
 import { blockedWords, isBlockedName } from './name-filter.js';
 import { getSettings } from './settings.js';
-import { type Support, subathonSeconds, supportKey, toSupport } from './support.js';
+import { type Support, subathonSeconds, toSupport } from './support.js';
 import { moderate, pruneSupport } from './support-upkeep.js';
 import { getTipCupConfig } from './tip-cup.js';
 import { pushToOverlay } from './ws-server.js';

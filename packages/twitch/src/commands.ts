@@ -11,11 +11,13 @@ import {
   formatDuration,
   type OutboundCommand,
   publishRunReport,
+  runGameOp,
 } from '@streamtool/shared';
 import type { ApiClient } from '@twurple/api';
 import type { Redis } from 'ioredis';
 import * as api from './api.js';
 import type { TwitchChatClient } from './chat.js';
+import type { GuestChannels } from './guests.js';
 
 const log = createLogger('twitch');
 
@@ -54,6 +56,11 @@ export interface CommandDeps {
   chat: TwitchChatClient | null;
   /** For run-history failure reports and the clip announcement. */
   publisher?: Pick<Redis, 'publish'>;
+  /** Guest streamers of game effects; absent in tests that do not need them. */
+  guests?: GuestChannels;
+  redis?: Redis;
+  /** What the streamer's token was really granted. */
+  hasScope?: (scope: string) => boolean;
 }
 
 /** Shared by twitch.followage/twitch.accountage — payload always carries the caller's own
@@ -332,6 +339,28 @@ export async function handleCommand(command: OutboundCommand, deps: CommandDeps)
           ? `${target.label}'s account is ${formatDuration(Date.now() - created.getTime())} old.`
           : `Could not look up ${target.label}'s account.`,
       );
+      return;
+    }
+    // Game effects: fulfil or give back a channel point redemption. Reports back, see game-ops.ts.
+    case 'twitch.redemption.update': {
+      if (!deps.redis) return;
+      const allowed = deps.hasScope?.('channel:manage:redemptions') ?? true;
+      await runGameOp(deps.redis, String(payload.opId), 'twitch', async () =>
+        allowed
+          ? api.settleRedemption(
+              apiClient,
+              broadcasterId,
+              String(payload.rewardId),
+              String(payload.redemptionId),
+              payload.status === 'FULFILLED' ? 'FULFILLED' : 'CANCELED',
+            )
+          : { ok: false, error: 'no permission' },
+      );
+      return;
+    }
+    // Only ever into the chat of a guest of the running session.
+    case 'guest.chat.send': {
+      await deps.guests?.say(Number(payload.guestId), String(payload.message ?? '').slice(0, 450));
       return;
     }
     default:

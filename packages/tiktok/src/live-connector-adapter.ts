@@ -71,7 +71,11 @@ export class LiveConnectorAdapter implements TikTokAdapter {
 
     connectionEvents.on('chat', (data: unknown) => {
       const d = data as Record<string, unknown>;
-      this.emitter.emit('chat', { user: toUser(d.user), content: String(d.content ?? '') });
+      this.emitter.emit('chat', {
+        user: toUser(d.user),
+        content: String(d.content ?? ''),
+        msgId: messageId(d),
+      });
     });
 
     connectionEvents.on('gift', (data: unknown) => {

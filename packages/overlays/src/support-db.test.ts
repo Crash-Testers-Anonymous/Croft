@@ -86,6 +86,17 @@ describe.skipIf(!admin)('support ledger in Postgres', () => {
     expect(await recent()).toEqual(['follow']);
   });
 
+  it('an unban brings a viewer back, but not a deleted message', async () => {
+    await run('DELETE FROM support_events');
+    await recordSupport(db, event('follow', 'twitch', { eventId: 'b1' }, 'tw2'));
+    await recordSupport(db, event('cheer', 'twitch', { bits: 5, messageId: 'b2' }, 'tw2'));
+    await moderate(db, event('message.delete', 'twitch', { messageId: 'b2' }), () => {});
+    await moderate(db, event('ban', 'twitch', {}, 'tw2'), () => {});
+    expect(await recent()).toEqual([]);
+    await moderate(db, event('unban', 'twitch', {}, 'tw2'), () => {});
+    expect(await recent()).toEqual(['follow']);
+  });
+
   it('keeps tips in the list however many follows come after', async () => {
     await run('DELETE FROM support_events');
     await recordSupport(db, superchat('m3'));
