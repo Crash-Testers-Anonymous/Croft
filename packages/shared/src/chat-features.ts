@@ -85,6 +85,11 @@ export function parsePixelArgs(args: string[], size: CanvasSize): Pixel | null {
 
 // --- Screen toys ---
 
+/** Redis key holding a toy's OBS command until an overlay starts the toy. */
+export const toyObsKey = (id: string) => `streamtool:toy-obs:${id}`;
+/** Longer than a full queue of the longest toys. */
+export const TOY_OBS_TTL_SECONDS = 600;
+
 export const TOYS = [
   'tomatoes',
   'roses',

@@ -9,6 +9,9 @@ const NONE_MS = HOUR;
 const ERROR_MS = 5 * 60_000;
 const LIST_MS = 24 * HOUR;
 const TIMEOUT_MS = 4000;
+// A raid brings hundreds of new names at once: the service is asked a few at a time.
+const AT_ONCE = 3;
+const LINE_MAX = 500;
 const LOGIN_RE = /^[a-z0-9_]{1,25}$/;
 
 export interface PronounOptions {
@@ -24,6 +27,9 @@ export function createPronounLookup(options: PronounOptions) {
   const cache = new Map<string, { value: string | null; expires: number }>();
   const inflight = new Map<string, Promise<string | null>>();
   let list: { names: Map<string, string>; expires: number } | null = null;
+  let listPending: Promise<Map<string, string>> | null = null;
+  const line: (() => void)[] = [];
+  let asking = 0;
 
   async function getJson(path: string): Promise<unknown> {
     const res = await doFetch(`${baseUrl}${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -31,15 +37,32 @@ export function createPronounLookup(options: PronounOptions) {
     return res.json();
   }
 
+  async function loadList(): Promise<Map<string, string>> {
+    const entries = (await getJson('/pronouns')) as { name?: string; display?: string }[];
+    const names = new Map(entries.map((e) => [String(e.name), String(e.display).slice(0, 20)]));
+    list = { names, expires: now() + LIST_MS };
+    return names;
+  }
+
   async function displayName(id: string): Promise<string | null> {
-    if (!list || list.expires <= now()) {
-      const entries = (await getJson('/pronouns')) as { name?: string; display?: string }[];
-      list = {
-        names: new Map(entries.map((e) => [String(e.name), String(e.display).slice(0, 20)])),
-        expires: now() + LIST_MS,
-      };
+    if (list && list.expires > now()) return list.names.get(id) ?? null;
+    listPending ??= loadList().finally(() => {
+      listPending = null;
+    });
+    return (await listPending).get(id) ?? null;
+  }
+
+  /** Waits for one of the few places, then does the work and passes the place on. */
+  async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    if (asking < AT_ONCE) asking++;
+    else await new Promise<void>((resolve) => line.push(resolve));
+    try {
+      return await work();
+    } finally {
+      const next = line.shift();
+      if (next) next();
+      else asking--;
     }
-    return list.names.get(id) ?? null;
   }
 
   async function ask(login: string): Promise<string | null> {
@@ -69,7 +92,9 @@ export function createPronounLookup(options: PronounOptions) {
     if (hit && hit.expires > now()) return hit.value;
     let pending = inflight.get(login);
     if (!pending) {
-      pending = ask(login).finally(() => inflight.delete(login));
+      // A full line: say nothing now, and ask when the viewer writes again.
+      if (line.length >= LINE_MAX) return null;
+      pending = inTurn(() => ask(login)).finally(() => inflight.delete(login));
       inflight.set(login, pending);
     }
     return pending;

@@ -8,7 +8,9 @@ import {
   overlaySettings,
   pixelCanvas,
 } from '@streamtool/db';
+import { toyObsKey } from '@streamtool/shared';
 import express, { type RequestHandler } from 'express';
+import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
 import { registerChatRoutes } from '../src/chat-routes.js';
@@ -18,6 +20,16 @@ describe('chat overlay routes', () => {
   let server: Server;
   let base: string;
   const lookup = vi.fn(async (_login: string) => 'They/Them' as string | null);
+  const pending = new Map<string, string>();
+  const published: string[] = [];
+  const redis = {
+    getdel: async (key: string) => {
+      const value = pending.get(key) ?? null;
+      pending.delete(key);
+      return value;
+    },
+    publish: async (_channel: string, message: string) => published.push(message),
+  } as unknown as Redis;
   const requireToken: RequestHandler = (req, res, next) => {
     if (req.query.token === 't') next();
     else res.status(401).json({ error: 'unauthorized' });
@@ -26,7 +38,8 @@ describe('chat overlay routes', () => {
   beforeAll(async () => {
     testDb = await startTestDatabase();
     const app = express();
-    registerChatRoutes(app, testDb.db, requireToken, lookup);
+    app.use(express.json());
+    registerChatRoutes(app, testDb.db, requireToken, lookup, redis);
     server = app.listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -115,5 +128,26 @@ describe('chat overlay routes', () => {
       .insert(overlaySettings)
       .values({ overlay: 'chat-box-horizontal', settings: { pronouns: true } });
     expect((await get('/overlays/pronouns/viewer?token=t')).body.pronouns).toBe('They/Them');
+  });
+
+  it("starts a toy's OBS part once, when an overlay says the toy is on screen", async () => {
+    const id = '123e4567-e89b-12d3-a456-426614174000';
+    const payload = { action: 'ToyBarrelRoll', sceneName: 'Live', sourceName: 'Cam' };
+    pending.set(toyObsKey(id), JSON.stringify(payload));
+    const started = (token: string, body: unknown) =>
+      fetch(`${base}/overlays/screen-toys/started?token=${token}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    expect((await started('wrong', { id })).status).toBe(401);
+    expect(published).toEqual([]);
+    // Two sources showing the overlay: OBS is asked once.
+    await started('t', { id });
+    await started('t', { id });
+    await started('t', { id: '../x' });
+    expect(published.map((m) => JSON.parse(m))).toMatchObject([
+      { target: 'integrations', type: 'obs.command', payload },
+    ]);
   });
 });

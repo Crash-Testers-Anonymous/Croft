@@ -13,7 +13,8 @@ import type {
   RunningIntegration,
 } from '../types.js';
 import { buildObsRequest } from './obs-requests.js';
-import { barrelRoll, cameraFrames } from './obs-toys.js';
+import { restoreStore } from './obs-toy-store.js';
+import { barrelRoll, cameraFrames, restoreSources } from './obs-toys.js';
 
 const log = createLogger('integrations');
 
@@ -92,6 +93,10 @@ function create(deps: IntegrationDeps): RunningIntegration {
       () => {
         connected = true;
         lastError = null;
+        // A toy cut off by a disconnect or a restart left its source turned.
+        restoring = restoreSources(obs, store).catch((err) =>
+          log.error('could not put obs sources back', { error: err }),
+        );
       },
       (err: Error) => {
         // err.message is observed to sometimes be an empty string (e.g. a bare connection-refused
@@ -117,6 +122,8 @@ function create(deps: IntegrationDeps): RunningIntegration {
   // Screen toys that act on a source (obs-toys.ts). One of each at a time: a second roll would
   // read the half-turned position as the one to go back to.
   const toysRunning = new Set<string>();
+  const store = restoreStore(deps.db);
+  let restoring: Promise<void> = Promise.resolve();
   function startToy(action: string, payload: Record<string, unknown>): ActionStepResult {
     if (!connected) return { ok: false, error: 'OBS not connected' };
     if (toysRunning.has(action)) return { ok: true };
@@ -125,7 +132,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
     const sourceName = String(payload.sourceName ?? '');
     const run =
       action === 'ToyBarrelRoll'
-        ? barrelRoll(obs, { sceneName, sourceName })
+        ? restoring.then(() => barrelRoll(obs, { sceneName, sourceName }, store))
         : cameraFrames(obs, { sourceName, seconds: Number(payload.seconds) }, (image) =>
             publishCommand(deps.redis, {
               target: 'overlays',

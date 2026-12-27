@@ -263,7 +263,9 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
   }
 
   // Before the built-in overlays' /overlays/:name/:asset route below.
-  registerChatRoutes(app, db, requireToken, createPronounLookup({ baseUrl: PRONOUNS_API_URL }));
+  const lookupPronouns = createPronounLookup({ baseUrl: PRONOUNS_API_URL });
+  // healthRedis is the service's one plain connection (the others block or subscribe).
+  registerChatRoutes(app, db, requireToken, lookupPronouns, healthRedis);
 
   // --- Dashboard integration ---
 

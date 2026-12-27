@@ -1,6 +1,6 @@
 /** The chat feature steps and the moderation hook against a real Postgres. */
 import { automodRules, overlaySettings } from '@streamtool/db';
-import type { OutboundCommand, StreamEvent } from '@streamtool/shared';
+import { type OutboundCommand, type StreamEvent, toyObsKey } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
@@ -13,7 +13,9 @@ import * as repo from '../src/repo/chat-features.js';
 describe('chat feature steps', () => {
   let testDb: TestDatabase;
   let commands: OutboundCommand[] = [];
+  const kept = new Map<string, string>();
   const publisher = {
+    set: async (key: string, value: string) => kept.set(key, value),
     publish: async (_channel: string, message: string) => {
       commands.push(JSON.parse(message));
       return 1;
@@ -180,7 +182,10 @@ describe('chat feature steps', () => {
       sceneName: 'Live',
       sourceName: 'Cam',
     });
-    expect(commands.find((c) => c.target === 'integrations')?.payload).toMatchObject({
+    // Not sent yet: the toy may wait behind others. The overlay says when it starts.
+    expect(commands.map((c) => c.target)).toEqual(['overlays']);
+    const { id } = commands[0].payload.data as { id: string };
+    expect(JSON.parse(kept.get(toyObsKey(id)) as string)).toMatchObject({
       action: 'ToyBarrelRoll',
       sceneName: 'Live',
       sourceName: 'Cam',

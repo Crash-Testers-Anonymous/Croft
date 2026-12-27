@@ -10,9 +10,10 @@ import {
   highlightState,
   pixelCanvas,
 } from '@streamtool/db';
-import { asyncHandler } from '@streamtool/shared';
+import { asyncHandler, publishCommand, toyObsKey } from '@streamtool/shared';
 import { and, eq, lt } from 'drizzle-orm';
 import type { Express, RequestHandler } from 'express';
+import type { Redis } from 'ioredis';
 import { getSettings } from './settings.js';
 
 export function registerChatRoutes(
@@ -20,7 +21,27 @@ export function registerChatRoutes(
   db: Database,
   requireToken: RequestHandler,
   lookupPronouns: (login: string) => Promise<string | null>,
+  redis: Redis,
 ): void {
+  // The overlay only names a toy; what OBS is asked to do was stored by core.
+  app.post(
+    '/overlays/screen-toys/started',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = String(req.body?.id ?? '');
+      // GETDEL: with the overlay open twice, OBS is still asked once.
+      const stored = /^[0-9a-f-]{36}$/.test(id) ? await redis.getdel(toyObsKey(id)) : null;
+      if (stored) {
+        await publishCommand(redis, {
+          target: 'integrations',
+          type: 'obs.command',
+          payload: JSON.parse(stored),
+        });
+      }
+      res.json({ ok: true });
+    }),
+  );
+
   app.get(
     '/overlays/highlight/snapshot',
     requireToken,

@@ -4,6 +4,7 @@
  * `highlight.show` backs `!highlight` (mod-only trigger), `qna.ask` backs `!ask`, `pixel.paint`
  * backs `!pixel` and also works from a channel point redemption's text input.
  */
+import { randomUUID } from 'node:crypto';
 import {
   cleanChatText,
   HIGHLIGHT_TEXT_MAX,
@@ -11,6 +12,8 @@ import {
   parseToyParams,
   QUESTION_TEXT_MAX,
   type StreamEvent,
+  TOY_OBS_TTL_SECONDS,
+  toyObsKey,
 } from '@streamtool/shared';
 import {
   blockedByAutomod,
@@ -22,7 +25,6 @@ import {
   showNextQuestion,
   showOnScreen,
 } from '../../chat-features.js';
-import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo/chat-features.js';
 import { registerActionStep } from '../registry.js';
 import { type BuiltinStepDeps, commandArgs, manifest, sendChatMessage } from './shared.js';
@@ -190,13 +192,6 @@ export function registerChatFeatureSteps(deps: BuiltinStepDeps): void {
     async execute({ event }, params) {
       const toy = parseToyParams(params);
       if (!toy) return { ok: false, error: `unknown toy "${String(params.toy)}"` };
-      await pushOverlay(publisher, 'screen-toys', 'toy.play', {
-        toy: toy.toy,
-        count: toy.count,
-        seconds: toy.seconds,
-        title: toy.title,
-        name: event.source.displayName || event.source.username,
-      });
       // An overlay cannot touch OBS sources; these two ask the OBS integration to.
       const obs =
         toy.toy === 'barrel-roll' && toy.sceneName && toy.sourceName
@@ -204,13 +199,20 @@ export function registerChatFeatureSteps(deps: BuiltinStepDeps): void {
           : toy.toy === 'game-boy' && toy.sourceName
             ? { action: 'ToyCamera', sourceName: toy.sourceName }
             : null;
-      if (obs) {
-        await publishCommand(publisher, {
-          target: 'integrations',
-          type: 'obs.command',
-          payload: { ...obs, seconds: toy.seconds },
-        });
+      // Toys wait their turn on screen, so the OBS part is kept until the overlay starts this one.
+      const id = obs ? randomUUID() : null;
+      if (id) {
+        const payload = JSON.stringify({ ...obs, seconds: toy.seconds });
+        await publisher.set(toyObsKey(id), payload, 'EX', TOY_OBS_TTL_SECONDS);
       }
+      await pushOverlay(publisher, 'screen-toys', 'toy.play', {
+        toy: toy.toy,
+        count: toy.count,
+        seconds: toy.seconds,
+        title: toy.title,
+        name: event.source.displayName || event.source.username,
+        ...(id ? { id } : {}),
+      });
       return { ok: true };
     },
   });

@@ -15,6 +15,12 @@ const field = (f: object) => ({ key: 'k', label: 'K', ...f }) as SettingField;
 const FILE = '123e4567-e89b-12d3-a456-426614174000.mp3';
 
 describe('checkValue', () => {
+  it.each(['width', 'height'])('takes only whole numbers for the canvas %s', (key) => {
+    const found = OVERLAY_SETTINGS['pixel-canvas'].find((f) => f.key === key) as SettingField;
+    expect(checkValue(found, 20)).toBe(20);
+    expect(() => checkValue(found, 20.5)).toThrow(InvalidSettingError);
+  });
+
   it.each([
     [{ type: 'text', maxLength: 3 }, 'abc', 'abcd'],
     [{ type: 'number', min: 1, max: 5 }, 5, 6],
