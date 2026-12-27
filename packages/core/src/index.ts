@@ -17,6 +17,7 @@ import {
   startEventStreamMetricsPoller,
 } from '@streamtool/shared';
 import { initErrorReporting } from '@streamtool/shared/errreport';
+import { handleChatFeatureEvent } from './chat-features.js';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { countChatLine } from './engine/chat-lines.js';
 import { startRunEngine } from './engine/start.js';
@@ -161,6 +162,8 @@ async function main() {
         .catch((err) => log.error('failed to update current_game variable', { error: err }));
     }
     broadcastEvent(event);
+    // Never rejects; not awaited, so chat is not held up by it.
+    void handleChatFeatureEvent(db, publisher, event);
     void publishFirstMessage(publisher, event).catch((err) =>
       log.error('failed to publish chat.first_message', { error: err }),
     );

@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  chatRemoval,
-  cleanChatText,
-  parsePixelArgs,
-  parseToyParams,
-} from './chat-features.js';
+import { chatRemoval, cleanChatText, parsePixelArgs, parseToyParams } from './chat-features.js';
 import type { StreamEvent } from './types.js';
 
 const event = (type: string, data: Record<string, unknown>, userId = 'u1'): StreamEvent => ({
