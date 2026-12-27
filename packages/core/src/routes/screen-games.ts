@@ -4,6 +4,7 @@ import type { Express } from 'express';
 import { z } from 'zod';
 import type { ExecutorDeps } from '../executor.js';
 import { spawnRandom } from '../games/catch-game.js';
+import { dayIn } from '../games/drop-physics.js';
 import * as repo from '../repo.js';
 import { validate } from '../validation.js';
 
@@ -43,6 +44,18 @@ export function registerScreenGameRoutes(app: Express, deps: ExecutorDeps): void
       const spawn = await spawnRandom(deps);
       if (!spawn) return res.status(409).json({ error: 'one is already out' });
       res.json(spawn);
+    }),
+  );
+
+  app.get(
+    '/screen-games/drop',
+    asyncHandler(async (_req, res) => {
+      const settings = await repo.getScreenSettings(deps.db, 'drop');
+      const [best, blocks] = await Promise.all([
+        repo.bestToday(deps.db, dayIn(settings.timezone)),
+        repo.listBlocks(deps.db),
+      ]);
+      res.json({ settings, best, blocks });
     }),
   );
 

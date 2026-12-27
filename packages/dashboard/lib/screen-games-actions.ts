@@ -31,6 +31,25 @@ export async function saveCatchSettings(form: FormData) {
   refresh();
 }
 
+export async function saveDropSettings(form: FormData) {
+  await requireRole('editor');
+  await core.put('/screen-games/drop/settings', {
+    enabled: flag(form, 'enabled'),
+    parachute: flag(form, 'parachute'),
+    plinko: flag(form, 'plinko'),
+    entryCost: num(form, 'entryCost'),
+    cooldownSeconds: num(form, 'cooldownSeconds'),
+    maxPoints: num(form, 'maxPoints'),
+    target: num(form, 'target') / 100,
+    plinkoPoints: num(form, 'plinkoPoints'),
+    multipliers: String(form.get('multipliers') ?? '')
+      .split(',')
+      .map((v) => Number(v.trim())),
+    timezone: String(form.get('timezone') ?? ''),
+  });
+  refresh();
+}
+
 export async function spawnNow() {
   await requireExactRoles(['owner', 'editor', 'mod']);
   await core.post('/screen-games/catch/spawn');

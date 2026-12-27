@@ -43,6 +43,13 @@ export async function mayShow(db: Database, event: StreamEvent, text = ''): Prom
   return !text || !findTrippedRule(text, rules, level, emotes);
 }
 
+/** Only https pictures from a platform reach a browser source. */
+export function safePictureUrl(url: unknown): string | undefined {
+  return typeof url === 'string' && url.length <= 500 && url.startsWith('https://')
+    ? url
+    : undefined;
+}
+
 export async function pushOverlay(
   publisher: Redis,
   overlay: 'catch' | 'drop' | 'avatars',

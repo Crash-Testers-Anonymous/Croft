@@ -186,4 +186,14 @@ export const STARTER_COMMANDS: Record<
     label: '!catch [great|ultra] — spend points on a ball and catch the wild Pokemon',
   },
   pokedex: { command: 'pokedex', stepType: 'catch.pokedex', label: '!pokedex — what you caught' },
+  drop: {
+    command: 'drop',
+    stepType: 'drop.parachute',
+    label: '!drop [emote] — parachute down to the target for points',
+  },
+  plinko: {
+    command: 'plinko',
+    stepType: 'drop.plinko',
+    label: '!plinko [emote] — drop through the pegs for points',
+  },
 };
