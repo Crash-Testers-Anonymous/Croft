@@ -27,6 +27,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [16. Game queue](#16-game-queue)
 - [17. Chat overlay: platform badges, third-party emotes, horizontal layout](#17-chat-overlay-platform-badges-third-party-emotes-horizontal-layout)
 - [18. Watch-time loyalty accrual](#18-watch-time-loyalty-accrual)
+- [19. Screen games: catching, drop/plinko, stream avatars](#19-screen-games-catching-dropplinko-stream-avatars)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -781,6 +782,36 @@ connector begins reporting real viewer join/leave activity for it, and is
 best-effort even then. Setting YouTube's own rate has no effect until that
 changes — it's not a bug, it's the actual state of YouTube's public API
 surface.
+
+## 19. Screen games: catching, drop/plinko, stream avatars
+
+All three are **off** until you switch them on, each on its own dashboard page
+(Catching Game, Drop Game, Stream Avatars). Each also has its own browser
+source; add the ones you use in OBS with the URL shown on that page.
+
+| Game | Commands | Overlay | URL options |
+|---|---|---|---|
+| Catching game | `!catch`, `!catch great`, `!catch ultra`, `!pokedex` | `/overlays/catch` | `x`, `scale`, `sound=0` |
+| Drop game | `!drop [emote]`, `!plinko [emote]` | `/overlays/drop` | `sound=0`, `best=0`, `scale`, `channel`, `twitchUserId` |
+| Stream avatars | `!jump`, `!dance`, `!hug <name>`, `!hugs on\|off`, `!outfit [name]` | `/overlays/avatars` | `max`, `scale`, `names=0` |
+
+- **Points.** Balls, drop entries and outfits are paid with loyalty points,
+  which are kept per platform. Prices and prizes are set on each page.
+- **Landing spots** are decided by the server, so every copy of the overlay
+  shows the same result and score.
+- **Emotes in the drop game.** Twitch emotes work as typed. Add
+  `channel=<login>&twitchUserId=<id>` to the overlay URL for your channel's
+  7TV/BTTV/FFZ emotes.
+- **Hugs** need both viewers on screen, and `!hugs off` opts a viewer out.
+- **Hidden viewers.** Each page has a list that keeps a viewer off all three
+  games. YouTube reports bans, so they are added automatically. Twitch does not
+  report bans or timeouts to Croft, so add those by hand. Auto-moderation word
+  rules also apply to names.
+- **TikTok** cannot send chat messages, so TikTok viewers only see results on
+  screen.
+- **PokeAPI.** The catching game and the Pokeball overlay fetch names and
+  sprites from PokeAPI and cache them in the database, so core needs outbound
+  HTTPS.
 
 ## Troubleshooting
 

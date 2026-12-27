@@ -39,26 +39,28 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
             Hide
           </button>
         </ActionForm>
-        <div className="table-wrap">
-          <table>
-            <tbody>
-              {blocks.map((b) => (
-                <tr key={b.id}>
-                  <td className="mono">{b.platform}</td>
-                  <td>{b.viewer}</td>
-                  <td className="mono">{b.until ? `until ${b.until}` : 'until removed'}</td>
-                  <td>
-                    <ActionForm action={unblockViewerAction.bind(null, b.id)}>
-                      <button type="submit" className="btn secondary">
-                        Remove
-                      </button>
-                    </ActionForm>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {blocks.length > 0 && (
+          <div className="table-wrap">
+            <table>
+              <tbody>
+                {blocks.map((b) => (
+                  <tr key={b.id}>
+                    <td className="mono">{b.platform}</td>
+                    <td>{b.viewer}</td>
+                    <td className="mono">{b.until ? `until ${b.until}` : 'until removed'}</td>
+                    <td>
+                      <ActionForm action={unblockViewerAction.bind(null, b.id)}>
+                        <button type="submit" className="btn secondary">
+                          Remove
+                        </button>
+                      </ActionForm>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
