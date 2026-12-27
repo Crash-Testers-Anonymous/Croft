@@ -63,6 +63,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
   custom: '*',
   catch: [], // catching game, pushed by core via overlay.trigger (screen-games.ts)
+  drop: [], // parachute and plinko drops, same
 };
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
@@ -148,6 +149,20 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
     catch: {
       type: 'catch.spawn',
       data: { spawnId: 0, pokemon: { id: 25, name: 'Pikachu' }, seconds: 20 },
+    },
+    drop: {
+      type: 'drop.start',
+      data: {
+        kind: 'parachute',
+        user: 'TestUser',
+        picture: {},
+        seed: 1,
+        start: 0.2,
+        landing: 0.55,
+        target: 0.5,
+        score: 88,
+        best: true,
+      },
     },
   };
 

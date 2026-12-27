@@ -13,6 +13,7 @@ import {
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
 import multer, { MulterError } from 'multer';
+import { twitchAvatarUrl } from './avatar-lookup.js';
 import { getBingoBoardSnapshot } from './bingo.js';
 import {
   ALLOWED_CLIP_EXTENSIONS,
@@ -46,6 +47,7 @@ import {
 } from './registry.js';
 import { registerSettingsRoutes } from './settings-routes.js';
 import { getCatchSnapshot } from './screen-games.js';
+import { getCatchSnapshot, getDropSnapshot } from './screen-games.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
@@ -382,6 +384,22 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
     '/overlays/catch/state',
     asyncHandler(async (_req, res) => {
       res.json(await getCatchSnapshot(db));
+    }),
+  );
+
+  app.get(
+    '/overlays/drop/state',
+    asyncHandler(async (_req, res) => {
+      res.json(await getDropSnapshot(db));
+    }),
+  );
+
+  app.get(
+    '/overlays/avatar/twitch/:id',
+    asyncHandler(async (req, res) => {
+      const url = await twitchAvatarUrl(req.params.id);
+      if (!url) return res.status(404).end();
+      res.redirect(302, url);
     }),
   );
 

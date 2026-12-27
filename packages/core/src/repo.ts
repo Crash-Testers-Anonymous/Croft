@@ -16,6 +16,7 @@ export * from './repo/automod.js';
 export * from './repo/bingo.js';
 export * from './repo/catch.js';
 export * from './repo/counters.js';
+export * from './repo/drop.js';
 export * from './repo/logs.js';
 export * from './repo/loyalty.js';
 export * from './repo/queue.js';

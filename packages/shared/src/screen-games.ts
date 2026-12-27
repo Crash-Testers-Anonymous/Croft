@@ -32,6 +32,8 @@ export interface DropSettings {
   parachute: boolean;
   plinko: boolean;
   entryCost: number;
+  /** Per viewer, kept in the database so no trigger setting or restart can skip it. */
+  cooldownSeconds: number;
   /** Points for a parachute landing dead on the target. */
   maxPoints: number;
   /** Target position across the screen, 0..1. */
@@ -129,6 +131,7 @@ export function normalizeDropSettings(raw: unknown): DropSettings {
     parachute: bool(r.parachute, true),
     plinko: bool(r.plinko, true),
     entryCost: int(r.entryCost, 0, 0, MAX_PRICE),
+    cooldownSeconds: int(r.cooldownSeconds, 60, 0, 3600),
     maxPoints: int(r.maxPoints, 100, 0, MAX_PRICE),
     target: num(r.target, 0.5, 0.1, 0.9),
     plinkoPoints: int(r.plinkoPoints, 5, 0, MAX_PRICE),
