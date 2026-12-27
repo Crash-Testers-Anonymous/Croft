@@ -63,10 +63,14 @@ export async function startStreamSession(db: Database, platform: string): Promis
   return row.id;
 }
 
-export async function endStreamSession(db: Database, platform: string): Promise<void> {
+export async function endStreamSession(
+  db: Database,
+  platform: string,
+  at = new Date(),
+): Promise<void> {
   await db
     .update(streamSessions)
-    .set({ endedAt: new Date() })
+    .set({ endedAt: sql`GREATEST(${streamSessions.startedAt}, ${at.toISOString()}::timestamptz)` })
     .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)));
 }
 

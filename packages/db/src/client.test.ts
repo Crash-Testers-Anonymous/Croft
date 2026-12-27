@@ -84,7 +84,9 @@ describe('createDb', () => {
     expect(PoolMock.instances[0].options).toMatchObject({
       connectionString: 'postgres://localhost/test',
       max: 5,
+      connectionTimeoutMillis: 10_000,
       statement_timeout: 30_000,
+      query_timeout: 35_000, // the server ends a slow query first
       idle_in_transaction_session_timeout: 30_000,
     });
   });

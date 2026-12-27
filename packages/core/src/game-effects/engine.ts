@@ -72,6 +72,7 @@ const MAX_RETRIES = 1000;
 const GUEST_VIEWER_PAUSE_MS = 15_000;
 const GUEST_CHAT_WINDOW_SECONDS = 30;
 const GUEST_CHAT_MAX = 6;
+const ANSWERED_KEEP_SECONDS = 24 * 60 * 60;
 
 export interface EngineTimings {
   tickMs: number;
@@ -374,6 +375,9 @@ export class GameEffects {
       eventRef(event),
     );
     if (answer.repeated) return;
+    // The event may be delivered again after a crash; the payment above is safe then, an answer is not.
+    const once = `streamtool:game-effects:answered-event:${event.id}`;
+    if ((await this.redis.set(once, '1', 'EX', ANSWERED_KEEP_SECONDS, 'NX')) === null) return;
     const viewer = `streamtool:game-effects:answered:${guest.id}:${event.source.userId}`;
     const first = await this.redis.set(viewer, '1', 'PX', GUEST_VIEWER_PAUSE_MS, 'NX');
     if (first === null) return;

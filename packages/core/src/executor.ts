@@ -8,6 +8,7 @@ import {
   type ActionStepContext,
   createLogger,
   directParts,
+  type PartOptions,
   recordActionStepFailure,
   type StreamEvent,
 } from '@streamtool/shared';
@@ -387,6 +388,7 @@ export async function handleInboundEvent(
   loadedActions: LoadedAction[],
   deps: ExecutorDeps,
   parts = directParts(),
+  options: PartOptions = {},
 ): Promise<void> {
   const variableCache = new VariableReadCache((scope, key, userId) =>
     repo.getVariable(deps.db, scope, key, userId),
@@ -408,7 +410,7 @@ export async function handleInboundEvent(
     }
     if (!matched) continue;
 
-    const result = await parts.once(`action:${action.id}`, async (begin) => {
+    const start = async (begin: () => void) => {
       const cooldownScope = trigger.cooldownScope === 'per-user' ? 'per-user' : 'global';
       // Atomic check-and-set — see redis.ts's tryAcquireCooldown for why this replaced the old
       // Postgres read-then-write, which raced under concurrent events.
@@ -423,15 +425,20 @@ export async function handleInboundEvent(
       );
       if (!acquired) return;
       await startAction(action, event, deps, 0, { begin, redelivered: parts.redelivered });
+    };
+    await parts.once(`action:${action.id}`, start, {
+      ...options,
+      onNotStarted: async (why, cutOff) => {
+        if (isQuietAction(action.steps)) return;
+        const run = {
+          actionId: action.id,
+          actionName: action.name,
+          origin: 'event',
+          event,
+        } as const;
+        await deps.runs?.recordNotRun(run, cutOff ? 'interrupted' : 'skipped', why);
+      },
     });
-    if (result === 'interrupted' && !isQuietAction(action.steps)) {
-      await deps.runs?.recordInterrupted({
-        actionId: action.id,
-        actionName: action.name,
-        origin: 'event',
-        event,
-      });
-    }
   }
   if (matchError) throw matchError;
 }

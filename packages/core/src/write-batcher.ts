@@ -54,7 +54,7 @@ const FLUSH_INTERVAL_MS = Number(process.env.CORE_WRITE_BATCH_INTERVAL_MS ?? 500
  * fill the buffer. */
 const MAX_BUFFER_SIZE = Number(process.env.CORE_WRITE_BATCH_MAX_SIZE ?? 200);
 
-/** Rows the database could not take are kept for the next flush, up to this many; then the oldest go. */
+/** While the database is away, up to this many rows wait; then the oldest go. */
 const MAX_KEPT_ROWS = 10_000;
 /** Rows per statement, well under Postgres's limit of 65,535 parameters. */
 const ROWS_PER_INSERT = 1000;
@@ -65,27 +65,77 @@ function isRefused(err: unknown): boolean {
   return /^2[23]/.test(String(code ?? cause?.code ?? ''));
 }
 
-/** Writes the rows and returns the ones to try again. */
-async function flushRows<T>(
-  rows: T[],
-  what: string,
-  insert: (rows: T[]) => Promise<unknown>,
-): Promise<T[]> {
-  for (let from = 0; from < rows.length; from += ROWS_PER_INSERT) {
-    const batch = rows.slice(from, from + ROWS_PER_INSERT);
+/** Rows waiting for one table. A failed batch is written later, but only once. */
+class RowBuffer<T> {
+  rows: T[] = [];
+  /** A batch whose answer was lost: it may be in the database already. */
+  private unsure: T[] = [];
+  private flushing: Promise<void> | null = null;
+
+  constructor(
+    private readonly what: string,
+    private readonly insert: (db: Database, rows: T[]) => Promise<unknown>,
+    /** Whether this row is there. A batch is one statement, so one row tells for all of it. */
+    private readonly exists: (db: Database, row: T) => Promise<boolean>,
+  ) {}
+
+  push(row: T): void {
+    this.rows.push(row);
+    if (this.rows.length > MAX_KEPT_ROWS) this.rows.shift();
+    // Exactly: while the database is away there are more, and the timer tries again.
+    if (this.rows.length === MAX_BUFFER_SIZE) void this.flush();
+  }
+
+  /** Never rejects. One at a time, so an unsure batch is looked up before anything follows it. */
+  async flush(): Promise<void> {
+    this.flushing ??= this.run().finally(() => {
+      this.flushing = null;
+    });
+    await this.flushing;
+  }
+
+  private async run(): Promise<void> {
+    const db = activeDb;
+    if (!db) return;
     try {
-      await insert(batch);
+      const [first] = this.unsure;
+      if (first && !(await this.exists(db, first))) this.rows.unshift(...this.unsure);
+      this.unsure = [];
+      while (this.rows.length > 0) await this.write(db, this.rows.splice(0, ROWS_PER_INSERT));
     } catch (err) {
-      const refused = isRefused(err);
-      log.error(`failed to flush buffered ${what}`, {
-        count: batch.length,
-        keptForNextFlush: !refused,
+      log.error(`failed to flush buffered ${this.what}, trying again with the next flush`, {
+        count: this.unsure.length + this.rows.length,
         error: err,
       });
-      if (!refused) return rows.slice(from);
     }
   }
-  return [];
+
+  private async write(db: Database, batch: T[]): Promise<void> {
+    try {
+      await this.insert(db, batch);
+    } catch (err) {
+      if (!isRefused(err)) {
+        this.unsure = batch;
+        throw err;
+      }
+      // One bad row must not take the others with it: halve until it is alone.
+      if (batch.length === 1) {
+        log.error(`the database refuses one of the buffered ${this.what}, dropped it`, {
+          error: err,
+        });
+        return;
+      }
+      const half = Math.ceil(batch.length / 2);
+      const rest = batch.slice(half);
+      try {
+        await this.write(db, batch.slice(0, half));
+      } catch (lost) {
+        this.rows.unshift(...rest);
+        throw lost;
+      }
+      await this.write(db, rest);
+    }
+  }
 }
 
 interface ChatMessageRow {
@@ -107,8 +157,20 @@ interface EventLogRow {
   createdAt: Date;
 }
 
-let chatMessageBuffer: ChatMessageRow[] = [];
-let eventLogBuffer: EventLogRow[] = [];
+const chatMessages = () =>
+  new RowBuffer<ChatMessageRow>(
+    'chat messages',
+    (db, rows) => repo.insertChatMessages(db, rows),
+    (db, row) => repo.chatMessageExists(db, row),
+  );
+const eventLogs = () =>
+  new RowBuffer<EventLogRow>(
+    'event log rows',
+    (db, rows) => repo.insertEventLogs(db, rows),
+    (db, row) => repo.eventLogExists(db, row),
+  );
+let chatMessageBuffer = chatMessages();
+let eventLogBuffer = eventLogs();
 // Keyed by `${platform}:${userId}` — repeated touches for the same viewer within one flush
 // window collapse to a single bulk-update entry instead of N redundant ones (see
 // touchActiveViewers' own doc comment in repo/viewers.ts for why a VALUES-list join, not a loop).
@@ -121,42 +183,15 @@ let activeDb: Database | undefined;
 
 export function bufferChatMessage(row: Omit<ChatMessageRow, 'timestamp'>): void {
   chatMessageBuffer.push({ ...row, timestamp: new Date() });
-  // Exactly: while the database is down the buffer stays above this, and the timer tries again.
-  if (chatMessageBuffer.length === MAX_BUFFER_SIZE) void flushChatMessages();
 }
 
 export function bufferEventLog(row: Omit<EventLogRow, 'createdAt'>): void {
   eventLogBuffer.push({ ...row, createdAt: new Date() });
-  if (eventLogBuffer.length === MAX_BUFFER_SIZE) void flushEventLogs();
 }
 
 export function bufferViewerTouch(platform: string, userId: string): void {
   viewerTouchBuffer.set(`${platform}:${userId}`, { platform, userId });
   if (viewerTouchBuffer.size >= MAX_BUFFER_SIZE) void flushViewerTouches();
-}
-
-/** Each flush snapshots-and-clears its own buffer synchronously before awaiting anything, so
- * enqueues that arrive while a flush's INSERT/UPDATE is in flight land in a fresh buffer rather
- * than racing the in-flight statement — safe to call concurrently (a size-triggered flush firing
- * while the interval-triggered one is still running) with no separate lock needed. No-ops
- * (including staying silent, not erroring) if called before startWriteBatcher() has set
- * `activeDb` — e.g. a stray enqueue during startup before the batcher is wired up. */
-async function flushChatMessages(): Promise<void> {
-  if (chatMessageBuffer.length === 0 || !activeDb) return;
-  const db = activeDb;
-  const rows = chatMessageBuffer;
-  chatMessageBuffer = [];
-  const kept = await flushRows(rows, 'chat messages', (r) => repo.insertChatMessages(db, r));
-  if (kept.length) chatMessageBuffer = [...kept, ...chatMessageBuffer].slice(-MAX_KEPT_ROWS);
-}
-
-async function flushEventLogs(): Promise<void> {
-  if (eventLogBuffer.length === 0 || !activeDb) return;
-  const db = activeDb;
-  const rows = eventLogBuffer;
-  eventLogBuffer = [];
-  const kept = await flushRows(rows, 'event log rows', (r) => repo.insertEventLogs(db, r));
-  if (kept.length) eventLogBuffer = [...kept, ...eventLogBuffer].slice(-MAX_KEPT_ROWS);
 }
 
 async function flushViewerTouches(): Promise<void> {
@@ -176,7 +211,7 @@ async function flushViewerTouches(): Promise<void> {
 /** Flushes every buffer, one statement each (skipped if empty) — used by both the periodic
  * timer and graceful shutdown's final drain. */
 export async function flushAll(): Promise<void> {
-  await Promise.all([flushChatMessages(), flushEventLogs(), flushViewerTouches()]);
+  await Promise.all([chatMessageBuffer.flush(), eventLogBuffer.flush(), flushViewerTouches()]);
 }
 
 /** Starts the periodic flush loop — call once at startup (see index.ts), matching the
@@ -198,8 +233,8 @@ export async function stopWriteBatcher(): Promise<void> {
 /** Test-only escape hatch — module-level buffers would otherwise leak rows from one test into
  * the next. */
 export function _resetWriteBatcherForTests(): void {
-  chatMessageBuffer = [];
-  eventLogBuffer = [];
+  chatMessageBuffer = chatMessages();
+  eventLogBuffer = eventLogs();
   viewerTouchBuffer = new Map();
   activeDb = undefined;
 }

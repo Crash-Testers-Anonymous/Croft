@@ -10,6 +10,10 @@ import {
   actionRuns,
   actionSteps,
   actions,
+  activeViewers,
+  adBreaks,
+  chatRecent,
+  chatRemoved,
   events,
   gameEffectRequests,
   gameEffects as gameEffectsTable,
@@ -32,7 +36,7 @@ import {
   STREAM_EVENTS_STREAM,
   type StreamEvent,
 } from '@streamtool/shared';
-import { eq } from 'drizzle-orm';
+import { eq, isNull } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { Client } from 'pg';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
@@ -49,6 +53,7 @@ import { registerBuiltinSteps } from '../src/plugins/builtin.js';
 import { registerDispatchSteps } from '../src/plugins/dispatch.js';
 import { registerActionStep } from '../src/plugins/registry.js';
 import { invalidateActionCache } from '../src/repo/actions.js';
+import { StorageQueue } from '../src/storage-queue.js';
 import { createTwitchTools } from '../src/twitch-tools/index.js';
 import { flushAll, startWriteBatcher } from '../src/write-batcher.js';
 
@@ -65,6 +70,8 @@ const from = (path: string) => import(new URL(`../../${path}`, import.meta.url).
 
 const CORE = 'core-consumers';
 const quick = { blockMs: 20, claimIdleMs: 400, claimIntervalMs: 100, maxDeliveries: 30 };
+/** What the services really use: 5 s block, 30 s idle, 10 s between passes, 5 deliveries. */
+const defaults = {};
 const logger = { info() {}, warn() {}, error() {} } as never;
 const db = () => t.db;
 
@@ -161,7 +168,7 @@ const databaseAway = async () => {
 const databaseBack = () => postgres.query('ALTER DATABASE test ALLOW_CONNECTIONS true');
 
 /** One core process: its run history, queue worker, game effects and reader. */
-async function startCore() {
+async function startCore(timing: object = quick) {
   const deps: ExecutorDeps = { db: db(), publisher: redis, runs: new RunStore(db()) };
   await deps.runs?.recover();
   deps.runs?.startQueueWorker((row) => runQueued(row, deps));
@@ -172,8 +179,9 @@ async function startCore() {
     twitchTools: createTwitchTools({ db: db(), publisher: redis }),
     effectsEngine,
     eventLimiter: new ConcurrencyLimiter(32),
+    storage: new StorageQueue(),
   });
-  const reader = await startReader(CORE, handle);
+  const reader = await startReader(CORE, handle, timing);
   stops.push(
     () => deps.runs?.stop(),
     () => effectsEngine.stop(),
@@ -184,6 +192,7 @@ async function startCore() {
 async function startReader(
   groupName: string,
   onEvent: (event: StreamEvent, parts: EventParts) => Promise<void>,
+  timing: object = quick,
 ) {
   const client = redis.duplicate();
   const group = consumeEventsGroup({
@@ -192,7 +201,7 @@ async function startReader(
     consumerName: randomUUID(),
     onEvent,
     logger,
-    ...quick,
+    ...timing,
   });
   await groupExists(groupName);
   let dead = false;
@@ -218,10 +227,15 @@ const groupNames = async () => {
 const groupExists = (name: string) =>
   vi.waitFor(async () => expect(await groupNames()).toContain(name));
 
-async function send(type: string, data: Record<string, unknown> = {}, platform = 'twitch') {
+async function send(
+  type: string,
+  data: Record<string, unknown> = {},
+  platform = 'twitch',
+  ageSeconds = 0,
+) {
   const event = {
     id: randomUUID(),
-    timestamp: new Date().toISOString(),
+    timestamp: new Date(Date.now() - ageSeconds * 1000).toISOString(),
     platform,
     type,
     source: { userId: 'v1', username: 'vee', displayName: 'Vee' },
@@ -231,8 +245,36 @@ async function send(type: string, data: Record<string, unknown> = {}, platform =
   return event;
 }
 
+/** An event that another process was given and never finished. `marker` is how that one left it. */
+async function sendLate(
+  ageSeconds: number,
+  type: string,
+  data: Record<string, unknown> = {},
+  marker: object | null = { running: false },
+) {
+  await redis.xgroup('CREATE', STREAM_EVENTS_STREAM, CORE, '$', 'MKSTREAM').catch(() => {});
+  const event = await send(type, data, 'twitch', ageSeconds);
+  const read = (await redis.xreadgroup(
+    'GROUP',
+    CORE,
+    'gone',
+    'STREAMS',
+    STREAM_EVENTS_STREAM,
+    '>',
+  )) as [string, [string, string[]][]][];
+  const entry = read[0][1][0][0];
+  if (marker) {
+    await redis.set(
+      `streamtool:events:seen:${CORE}:${event.id}`,
+      JSON.stringify({ entry, done: [], dead: {}, ...marker }),
+    );
+  }
+  await redis.xclaim(STREAM_EVENTS_STREAM, CORE, 'gone', 0, entry, 'IDLE', 60_000);
+  return event;
+}
+
 /** Every reader has finished with every event. */
-const settled = () =>
+const settled = (timeout = 20_000) =>
   vi.waitFor(
     async () => {
       for (const group of await groupNames()) {
@@ -240,7 +282,7 @@ const settled = () =>
         expect([group, pending]).toEqual([group, 0]);
       }
     },
-    { timeout: 20_000, interval: 100 },
+    { timeout, interval: 100 },
   );
 
 const deadLetters = async () =>
@@ -430,20 +472,163 @@ it('an action cut off by a crash is not run again by the next process', async ()
   expect((await runs()).map((r) => [r.actionName, r.status])).toEqual([['cut', 'interrupted']]);
 }, 60_000);
 
-it('a retried old event does not undo a newer one', async () => {
+it('with the real timings: a short outage delays a command, once', async () => {
+  await addAction('reward', command('reward'), [
+    ['chat.send', { message: 'well done' }],
+    ['points.add', { amount: 50 }],
+  ]);
+  await startCore(defaults);
+  await typed('nothing');
+  await settled();
+  await databaseAway();
+  const at = Date.now();
+  await typed('reward');
+  await new Promise((resolve) => setTimeout(resolve, 5_000));
+  await databaseBack();
+  await settled(60_000);
+  expect(Date.now() - at).toBeLessThan(60_000); // in time for the age limit
+  expect(said('well done')).toHaveLength(1);
+  expect(await ledger()).toEqual([50]);
+  expect(await deadLetters()).toEqual([]);
+}, 90_000);
+
+it('with the real timings: a crash, then a delivery that fails early, then a good one', async () => {
+  const id = await addAction('cut', command('cut'), [
+    ['chat.send', { message: 'before the crash' }],
+    ['points.add', { amount: 50 }],
+    ['test.during'],
+  ]);
+  duringStep = () => new Promise(() => {});
+  const first = await startCore(defaults);
+  const { id: eventId } = await typed('cut');
+  await vi.waitFor(async () => expect(await ledger()).toEqual([50]), { timeout: 5_000 });
+  first.die();
+
+  duringStep = async () => {};
+  await startCore(defaults);
+  invalidateActionCache(); // a new process knows no actions yet, and cannot load them
+  await databaseAway();
+  const marker = async () =>
+    JSON.parse((await redis.get(`streamtool:events:seen:${CORE}:${eventId}`)) ?? '{}');
+  await vi.waitFor(async () => expect((await marker()).running).toBe(false), {
+    timeout: 60_000,
+    interval: 200,
+  });
+  await databaseBack();
+  await settled(60_000);
+  expect(said('before the crash')).toHaveLength(1);
+  expect(await ledger()).toEqual([50]);
+  expect(await deadLetters()).toEqual([expect.stringContaining(`action:${id}: `)]);
+  expect((await runs()).map((r) => [r.actionName, r.status])).toEqual([['cut', 'interrupted']]);
+}, 150_000);
+
+it('chat lines that cannot be stored do not hold up a command', async () => {
+  await db()
+    .insert(integrations)
+    .values({ name: 'dashboard-settings', enabled: true, config: { chatLoggingEnabled: true } });
+  await addAction('ping', command('ping'), [['chat.send', { message: 'pong' }]]);
   await startCore();
-  const early = await send('stream.category_change', { categoryName: 'Old' });
+  const lock = new Client({ connectionString: db().$client.options.connectionString });
+  await lock.connect();
+  await lock.query('BEGIN; LOCK TABLE chat_recent, chat_messages IN EXCLUSIVE MODE'); // no writes
+  try {
+    for (let i = 0; i < 300; i++) {
+      await send('chat.message', { text: `line number ${i}`, messageId: `m${i}` });
+    }
+    await typed('ping');
+    await vi.waitFor(() => expect(said('pong')).toHaveLength(1), { timeout: 5_000 });
+    await settled();
+  } finally {
+    await lock.query('ROLLBACK');
+    await lock.end();
+  }
+  // The newest ones are stored after all.
+  await vi.waitFor(async () => expect(await db().select().from(chatRecent)).toHaveLength(200), {
+    timeout: 5_000,
+  });
+}, 60_000);
+
+it('an event that was handed out but never started is handled normally', async () => {
+  await addAction('hello', command('hello'), [['chat.send', { message: 'hi there' }]]);
+  await sendLate(40, 'chat.command', { command: 'hello', args: [], messageId: 'x' }, null);
+  await startCore();
+  await vi.waitFor(() => expect(said('hi there')).toHaveLength(1), { timeout: 5_000 });
   await settled();
-  await send('stream.category_change', { categoryName: 'New' });
+  expect(await deadLetters()).toEqual([]);
+}, 60_000);
+
+it('does not start an action any more when the moment has passed, and says why', async () => {
+  const at = (seconds: number) => new Date(Date.now() - seconds * 1000);
+  await addAction('late', command('late'), [['chat.send', { message: 'too late' }]]);
+  await addAction('live', { kind: 'eventType', values: ['stream.online'] }, [
+    ['chat.send', { message: 'we are live' }],
+  ]);
+  await addAction('ad', { kind: 'eventType', values: ['ad.begin'] }, [
+    ['chat.send', { message: 'ad scene' }],
+  ]);
+  await addAction('removed', command('removed'), [['chat.send', { message: 'said it' }]]);
+  await db()
+    .insert(streamSessions)
+    .values({ platform: 'twitch', startedAt: at(50), lastSeenAt: at(20), endedAt: at(20) });
+  await db()
+    .insert(chatRemoved)
+    .values({ platform: 'twitch', kind: 'message', ref: 'bad', removedAt: at(10) });
+  await sendLate(90, 'chat.command', { command: 'late', args: [], messageId: 'l' });
+  await sendLate(45, 'stream.online', {});
+  await sendLate(45, 'ad.begin', { durationSeconds: 30 });
+  await sendLate(20, 'chat.command', { command: 'removed', args: [], messageId: 'bad' });
+  await startCore();
   await settled();
-  // The old one again, as a delivery that had failed.
-  const [[entry]] = await redis.xrange(STREAM_EVENTS_STREAM, '-', '+', 'COUNT', 1);
-  await redis.set(
-    `streamtool:events:seen:${CORE}:${early.id}`,
-    JSON.stringify({ entry, running: false, done: [], dead: {} }),
-  );
-  await redis.xclaim(STREAM_EVENTS_STREAM, CORE, 'gone', 0, entry, 'IDLE', 60_000, 'FORCE');
+  expect(commands.filter((c) => c.type === 'chat.send')).toEqual([]);
+  expect((await runs()).map((r) => [r.actionName, r.status, r.note]).sort()).toEqual([
+    ['ad', 'skipped', 'not started: the ad break is over'],
+    ['late', 'skipped', expect.stringMatching(/^not started: 9\d s after the event is too late$/)],
+    ['live', 'skipped', 'not started: the stream has ended'],
+    ['removed', 'skipped', 'not started: the message was removed from chat'],
+  ]);
+  expect(await deadLetters()).toHaveLength(4);
+  const open = await db().select().from(streamSessions).where(isNull(streamSessions.endedAt));
+  expect(open).toEqual([]);
+  expect(await db().select().from(adBreaks)).toEqual([]);
+}, 60_000);
+
+it('runs an action whose history cannot be written', async () => {
+  await addAction('plain', command('plain'), [['chat.send', { message: 'still here' }]]);
+  await startCore();
+  await db().execute('ALTER TABLE action_runs RENAME TO away');
+  try {
+    await typed('plain');
+    await vi.waitFor(() => expect(said('still here')).toHaveLength(1), { timeout: 5_000 });
+    await settled();
+  } finally {
+    await db().execute('ALTER TABLE away RENAME TO action_runs');
+  }
+  expect(await deadLetters()).toEqual([]);
+}, 60_000);
+
+it('a late event does not undo a newer one, also after a restart', async () => {
+  const at = (seconds: number) => new Date(Date.now() - seconds * 1000);
+  // All that is left of the newer events is in the database.
+  await db()
+    .insert(variables)
+    .values({ scope: 'global', key: 'current_game', value: 'New', updatedAt: at(10) });
+  await db()
+    .insert(streamSessions)
+    .values({ platform: 'twitch', startedAt: at(10) });
+  await db()
+    .insert(activeViewers)
+    .values({ platform: 'twitch', userId: 'v1', username: 'vee', lastSeenAt: at(10) });
+  await sendLate(40, 'stream.category_change', { categoryName: 'Old' });
+  await sendLate(40, 'stream.offline', {});
+  await sendLate(40, 'viewer.leave', {});
+  await startCore();
   await settled();
-  const [row] = await db().select().from(variables).where(eq(variables.key, 'current_game'));
-  expect(row.value).toBe('New');
+  const [game] = await db().select().from(variables).where(eq(variables.key, 'current_game'));
+  expect(game.value).toBe('New');
+  expect((await db().select().from(streamSessions))[0].endedAt).toBeNull();
+  expect(await db().select().from(activeViewers)).toHaveLength(1);
+
+  await send('viewer.leave');
+  await settled();
+  expect(await db().select().from(activeViewers)).toHaveLength(0);
 }, 60_000);

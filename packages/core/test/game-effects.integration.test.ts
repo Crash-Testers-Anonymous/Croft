@@ -810,6 +810,19 @@ describe('guests', () => {
     expect(await rows()).toEqual([]);
   });
 
+  it('answers one event once, also when it is delivered again later', async () => {
+    const guest = await guests.startSession(db(), { login: 'friend' });
+    const e = running();
+    const menu = guestAsks(guest.id); // no name: the reply is the menu, and nothing is stored
+    await e.onEvent(menu);
+    await vi.waitFor(() => expect(guestChat).toHaveLength(1));
+    // Past the pause between two answers to one viewer.
+    await redis.del(...(await redis.keys('streamtool:game-effects:answered:*')));
+    await e.onEvent(menu);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(guestChat).toHaveLength(1);
+  });
+
   it('gets few answers, and none while effects are off', async () => {
     const guest = await guests.startSession(db(), { login: 'friend' });
     const e = running();

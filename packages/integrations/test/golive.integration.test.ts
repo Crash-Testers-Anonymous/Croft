@@ -247,4 +247,15 @@ describe('go-live posts (real Postgres)', () => {
     await handleStreamEvent(testDb.db, online, at(80)); // and a third time changes nothing
     expect(await posts()).toHaveLength(1);
   });
+
+  it('a late offline does not end the stream that began after it', async () => {
+    await enable({ delaySeconds: 0 });
+    await handleStreamEvent(testDb.db, event('twitch', 'stream.online', at(60)), at(60));
+    await handleStreamEvent(testDb.db, event('twitch', 'stream.offline', at(30)), at(90), true);
+    const [twitch] = await testDb.db.select().from(schema.goLivePlatforms);
+    expect(twitch?.live).toBe(true);
+    await handleStreamEvent(testDb.db, event('twitch', 'stream.offline', at(100)), at(140), true);
+    const [ended] = await testDb.db.select().from(schema.goLivePlatforms);
+    expect(ended?.live).toBe(false);
+  });
 });

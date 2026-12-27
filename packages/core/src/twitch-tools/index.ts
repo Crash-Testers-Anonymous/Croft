@@ -46,7 +46,7 @@ export interface TwitchToolsService {
   vip: VipService;
   /** Call after saving panic settings. */
   forgetSettings(): void;
-  onEvent(event: StreamEvent, parts?: EventParts): Promise<void>;
+  onEvent(event: StreamEvent, parts?: EventParts, outdated?: string | null): Promise<void>;
   start(): Promise<void>;
   stop(): void;
 }
@@ -163,12 +163,16 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
     forgetSettings() {
       cached = undefined;
     },
-    async onEvent(event: StreamEvent, parts = directParts()): Promise<void> {
+    async onEvent(
+      event: StreamEvent,
+      parts = directParts(),
+      outdated: string | null = null,
+    ): Promise<void> {
       if (event.type === 'stream.offline' && event.platform === 'twitch') {
-        await parts.safe('raid-offline', () => raid.onOffline());
+        await parts.safe('raid-offline', () => raid.onOffline(), { outdated });
       }
       if (event.type === 'ad.begin') {
-        await parts.once('ad-break', (begin) => ads.onBegin(event, begin));
+        await parts.once('ad-break', (begin) => ads.onBegin(event, begin), { outdated });
       }
       if (event.type === 'vip.remove') {
         await parts.safe('vip-removed', () => vip.onRemoved(event.source.userId));

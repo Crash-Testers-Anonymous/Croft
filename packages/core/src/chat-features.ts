@@ -15,6 +15,7 @@ import {
   type UserLevel,
 } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
+import { eventTime } from './event-order.js';
 import { publishCommand } from './redis.js';
 import { getEnabledAutomodRules } from './repo/automod.js';
 import * as repo from './repo/chat-features.js';
@@ -122,19 +123,8 @@ export async function canvasSettings(db: Database): Promise<CanvasSize & { open:
   };
 }
 
-async function onEvent(
-  db: Database,
-  publisher: Redis,
-  event: StreamEvent,
-  redelivered: boolean,
-): Promise<void> {
-  const removal = chatRemoval(event);
-  if (removal) {
-    const { highlightHidden } = await repo.applyRemoval(db, removal);
-    if (highlightHidden) await pushOverlay(publisher, 'highlight', 'highlight.hide');
-    return;
-  }
-  if (event.type !== 'chat.message' || !event.source.userId) return;
+function chatLine(event: StreamEvent): repo.NewChatLine | null {
+  if (event.type !== 'chat.message' || !event.source.userId) return null;
   const data = event.data as {
     text?: unknown;
     message?: unknown;
@@ -142,24 +132,17 @@ async function onEvent(
     userLevel?: unknown;
   };
   const content = cleanChatText(data.text ?? data.message, HIGHLIGHT_TEXT_MAX);
-  if (!content) return;
-  const { platform } = event;
-  const { userId } = event.source;
-  const messageId = typeof data.messageId === 'string' ? data.messageId : null;
-  if (redelivered && messageId) {
-    // Stored by the earlier delivery, or removed since.
-    if (await repo.findRecentByMessageId(db, platform, messageId)) return;
-    if (await repo.wasRemoved(db, { platform, messageId, userId }, false)) return;
-  }
-  await repo.recordChatMessage(db, {
-    platform,
-    messageId,
-    userId,
+  if (!content) return null;
+  return {
+    platform: event.platform,
+    messageId: typeof data.messageId === 'string' ? data.messageId : null,
+    userId: event.source.userId,
     username: event.source.username,
     displayName: event.source.displayName || event.source.username,
     content,
     userLevel: typeof data.userLevel === 'string' ? data.userLevel : 'everyone',
-  });
+    createdAt: eventTime(event),
+  };
 }
 
 export function startChatFeatureCleanup(db: Database, everyMs = 5 * 60_000): NodeJS.Timeout {
@@ -180,11 +163,38 @@ export function inChatOrder<T>(work: () => Promise<T>): Promise<T> {
   return result;
 }
 
-export function handleChatFeatureEvent(
+let lines: repo.NewChatLine[] = [];
+let storing: Promise<void> | null = null;
+
+/** Lines that come in while the database is busy go in together. The list never keeps more than
+ * RECENT_MAX, so neither does this. */
+function storeLine(db: Database, line: repo.NewChatLine): Promise<void> {
+  lines.push(line);
+  if (lines.length > repo.RECENT_MAX) lines.shift();
+  storing ??= inChatOrder(async () => {
+    const batch = lines;
+    lines = [];
+    storing = null;
+    await repo.recordChatMessage(db, ...batch);
+  }).catch((error) => log.error('chat lines not stored', { error }));
+  return storing;
+}
+
+/** Stores a chat line, or takes a removal off the screen. Only the second can fail. */
+export async function handleChatFeatureEvent(
   db: Database,
   publisher: Redis,
   event: StreamEvent,
-  redelivered = false,
+  late = false,
 ): Promise<void> {
-  return inChatOrder(() => onEvent(db, publisher, event, redelivered));
+  const removal = chatRemoval(event);
+  if (removal) {
+    await inChatOrder(async () => {
+      const { highlightHidden } = await repo.applyRemoval(db, removal, eventTime(event), late);
+      if (highlightHidden) await pushOverlay(publisher, 'highlight', 'highlight.hide');
+    });
+    return;
+  }
+  const line = chatLine(event);
+  if (line) await storeLine(db, line);
 }

@@ -42,6 +42,7 @@ import {
   startScheduledTriggerLoop,
   startWatchTimeLoop,
 } from './scheduler.js';
+import { StorageQueue } from './storage-queue.js';
 import { createTwitchTools } from './twitch-tools/index.js';
 import { registerTwitchToolSteps } from './twitch-tools/steps.js';
 import { startWriteBatcher, stopWriteBatcher } from './write-batcher.js';
@@ -135,6 +136,7 @@ async function main() {
   // size — is what bounds concurrent DB-touching work. See consumeEventsGroup's doc comment in
   // @streamtool/shared's redis-bus.ts for the full reasoning.
   const eventLimiter = new ConcurrencyLimiter(MAX_CONCURRENT_EVENTS);
+  const storage = new StorageQueue();
 
   // Game effects (docs/GAME-EFFECTS.md): reads the normal events next to the action engine, and is the
   // only reader of guest streamers' events. start() also carries on what a restart interrupted.
@@ -161,7 +163,13 @@ async function main() {
   });
   effectsEngine.start();
 
-  const onInboundEvent = createInboundHandler({ deps, twitchTools, effectsEngine, eventLimiter });
+  const onInboundEvent = createInboundHandler({
+    deps,
+    twitchTools,
+    effectsEngine,
+    eventLimiter,
+    storage,
+  });
 
   const eventsGroup = consumeEventsGroup({
     redis: eventsConsumerRedis,
@@ -172,7 +180,7 @@ async function main() {
     blockMs: intEnv('CORE_EVENTS_BLOCK_MS', 5000),
     count: intEnv('CORE_EVENTS_READ_COUNT', 32),
     claimIdleMs: intEnv('CORE_EVENTS_CLAIM_IDLE_MS', 30_000),
-    claimIntervalMs: intEnv('CORE_EVENTS_CLAIM_INTERVAL_MS', 30_000),
+    claimIntervalMs: intEnv('CORE_EVENTS_CLAIM_INTERVAL_MS', 10_000),
     claimBatchSize: intEnv('CORE_EVENTS_CLAIM_BATCH', 50),
     maxDeliveries: intEnv('CORE_EVENTS_MAX_DELIVERIES', 5),
     // Bounds how many stream entries this loop will let pile up dispatched-but-unresolved
@@ -267,6 +275,7 @@ async function main() {
         // onInboundEvent (from eventLimiter.waitIdle() above) buffering one more row after the
         // "final" flush already ran. Awaiting it right here, after eventLimiter.waitIdle()
         // resolves, is the only way to guarantee nothing buffers after this flush.
+        await storage.idle();
         await stopWriteBatcher();
       },
     ],

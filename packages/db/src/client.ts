@@ -20,6 +20,11 @@ const DEFAULT_POOL_MAX = 5;
 // back) would otherwise hold a pool connection forever, slowly starving the pool down to zero.
 const DEFAULT_STATEMENT_TIMEOUT_MS = 30_000;
 const DEFAULT_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS = 30_000;
+// How long a query may wait for a connection, and for an answer. The second is for a server that is
+// gone without a word: a slow query is ended by the server first (statement_timeout). Migrations
+// have none of these, see run-migrations.ts.
+const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
+const ANSWER_SLACK_MS = 5_000;
 
 /** One pooled connection per process. Every service calls this once at startup. */
 export function createDb(connectionString = process.env.DATABASE_URL) {
@@ -36,10 +41,13 @@ export function createDb(connectionString = process.env.DATABASE_URL) {
     );
   }
   if (!pool) {
+    const statementTimeout = intEnv('DB_STATEMENT_TIMEOUT_MS', DEFAULT_STATEMENT_TIMEOUT_MS);
     pool = new Pool({
       connectionString,
       max: intEnv('DB_POOL_MAX', DEFAULT_POOL_MAX),
-      statement_timeout: intEnv('DB_STATEMENT_TIMEOUT_MS', DEFAULT_STATEMENT_TIMEOUT_MS),
+      connectionTimeoutMillis: intEnv('DB_CONNECT_TIMEOUT_MS', DEFAULT_CONNECT_TIMEOUT_MS),
+      statement_timeout: statementTimeout,
+      query_timeout: statementTimeout && statementTimeout + ANSWER_SLACK_MS,
       idle_in_transaction_session_timeout: intEnv(
         'DB_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS',
         DEFAULT_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS,

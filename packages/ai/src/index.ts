@@ -107,14 +107,16 @@ async function main() {
     blockMs: intEnv('AI_EVENTS_BLOCK_MS', 5000),
     count: intEnv('AI_EVENTS_READ_COUNT', 32),
     claimIdleMs: intEnv('AI_EVENTS_CLAIM_IDLE_MS', 30_000),
-    claimIntervalMs: intEnv('AI_EVENTS_CLAIM_INTERVAL_MS', 30_000),
+    claimIntervalMs: intEnv('AI_EVENTS_CLAIM_INTERVAL_MS', 10_000),
     claimBatchSize: intEnv('AI_EVENTS_CLAIM_BATCH', 50),
     maxDeliveries: intEnv('AI_EVENTS_MAX_DELIVERIES', 5),
     async onEvent(event, parts) {
       if (!engine) return;
       // docs/redis-streams-migration.md section 4: an answer is never given twice.
-      await parts.once('personas', (begin) =>
-        handleStreamEvent(deps, event, SESSION_ID, flags, begin),
+      await parts.once(
+        'personas',
+        (begin) => handleStreamEvent(deps, event, SESSION_ID, flags, begin),
+        { maxAgeMs: intEnv('AI_REPLY_MAX_AGE_MS', 60_000) },
       );
     },
   });

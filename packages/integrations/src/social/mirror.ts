@@ -5,7 +5,7 @@
  */
 import { type Database, schema } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
 import type { LoadedIntegration } from '../registry.js';
 import { formatLine, moderatorName, platformTag } from './mirror-format.js';
 
@@ -88,7 +88,7 @@ export async function enqueue(db: Database, event: StreamEvent, now = new Date()
   if (!formatted) return;
   const { line, dedupeKey, chat } = formatted;
   if (dedupeKey) {
-    // Whatever this person had waiting is not sent.
+    // Whatever this person had written until then and is waiting is not sent.
     const { userId, username } = event.source;
     const theirs = [
       ...(userId ? [eq(table.userId, userId)] : []),
@@ -97,7 +97,14 @@ export async function enqueue(db: Database, event: StreamEvent, now = new Date()
     if (theirs.length) {
       await db
         .delete(table)
-        .where(and(eq(table.platform, event.platform), isNull(table.sentAt), or(...theirs)));
+        .where(
+          and(
+            eq(table.platform, event.platform),
+            isNull(table.sentAt),
+            lte(table.createdAt, at),
+            or(...theirs),
+          ),
+        );
     }
     const [same] = await db
       .select()

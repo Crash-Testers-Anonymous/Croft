@@ -26,22 +26,20 @@
 groups:
   - name: streamtool.events
     rules:
-      - alert: StreamtoolEventsDlqNonEmpty
-        # streamtool_events_dlq_depth: packages/shared/src/event-stream-metrics.ts.
-        # Nonzero means some event type has exhausted every consumer retry (maxDeliveries, default
-        # 5) and landed in the dead-letter stream — it needs a human, not just a retry, since the
-        # bus's own redelivery has already given up on it.
-        expr: streamtool_events_dlq_depth > 0
-        for: 10m
+      - alert: StreamtoolEventsDeadLettered
+        # streamtool_events_dlq_recent: packages/shared/src/event-stream-metrics.ts. New entries
+        # only: the stream keeps old ones (up to 10,000), and those are no news.
+        # An entry is an event, or a part of one, that failed every retry or must not run again.
+        expr: streamtool_events_dlq_recent > 0
         labels:
           severity: warning
         annotations:
-          summary: "streamtool events DLQ is non-empty"
+          summary: "streamtool dead-lettered events in the last 10 minutes"
           description: >-
-            {{ $value }} entries in the dead-letter stream. Inspect with
-            `redis-cli XRANGE streamtool:events:dlq - +` — each entry carries the original event,
-            its delivery count, and the last handler error. A steadily growing count (not just a
-            one-time blip) usually means one event TYPE is failing every attempt, not random noise.
+            {{ $value }} new entries in the dead-letter stream in the last 10 minutes. See the newest
+            with `redis-cli XREVRANGE streamtool:events:dlq + - COUNT 20` — each entry carries the
+            original event, its delivery count, the consumer group and why it was given up. A growing
+            number points at a persistent bug or a downstream outage, not bad luck.
 
       - alert: StreamtoolConsumerGroupLagGrowing
         # streamtool_events_consumer_lag, labeled `group` (e.g. core-consumers, ai-consumers,

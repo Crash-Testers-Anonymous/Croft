@@ -87,7 +87,8 @@ describe('startEventStreamMetricsPoller', () => {
   it('polls XLEN(dlqStream) and XINFO GROUPS(eventsStream) immediately on start, before the first interval tick', async () => {
     const xlen = vi.fn().mockResolvedValue(3);
     const xinfo = vi.fn().mockResolvedValue([]);
-    const redis = { xlen, xinfo } as never;
+    const xrange = vi.fn().mockResolvedValue([['1-0', []]]);
+    const redis = { xlen, xinfo, xrange } as never;
 
     const handle = startEventStreamMetricsPoller({
       redis,
@@ -99,6 +100,11 @@ describe('startEventStreamMetricsPoller', () => {
         expect(xlen).toHaveBeenCalledTimes(1);
         expect(xinfo).toHaveBeenCalledTimes(1);
       });
+      // Only what was dead-lettered in the last ten minutes is news.
+      const [stream, since] = xrange.mock.calls[0];
+      expect(stream).toBe('streamtool:events:dlq');
+      expect(Date.now() - Number(since)).toBeGreaterThanOrEqual(600_000);
+      expect(Date.now() - Number(since)).toBeLessThan(605_000);
       expect(xlen.mock.calls[0][0]).toBe('streamtool:events:dlq');
       expect(xinfo.mock.calls[0]).toEqual(['GROUPS', 'streamtool:events:stream']);
     } finally {

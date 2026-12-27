@@ -50,6 +50,30 @@ describe('chat feature storage', () => {
     expect(await repo.latestByUser(db, 'twitch', 'alice')).toBeNull();
   });
 
+  it('a late ban or /clear removes only what is older than itself', async () => {
+    const { db } = testDb;
+    const at = (seconds: number) => new Date(Date.now() - 60_000 + seconds * 1000);
+    await repo.recordChatMessage(db, { ...message(1), createdAt: at(0) });
+    await repo.recordChatMessage(db, { ...message(2), createdAt: at(20) });
+    await repo.setHighlight(db, { ...message(2), kind: 'message', questionId: null });
+    await repo.addQuestion(db, { ...message(3), content: 'still there?' });
+    const ban = { platform: 'twitch', userId: message(1).userId };
+    expect(await repo.applyRemoval(db, ban, at(10), true)).toEqual({
+      highlightHidden: false,
+      questionsRemoved: 0,
+    });
+    await repo.applyRemoval(db, { platform: 'twitch', all: true }, at(10), true);
+    expect((await repo.listRecent(db)).map((r) => r.messageId)).toEqual(['m2']);
+    // What was written before the ban counts as removed, what came later does not.
+    const line = (seconds: number) =>
+      repo.removedSince(
+        db,
+        { platform: 'twitch', source: message(9), data: {} } as never,
+        at(seconds),
+      );
+    expect([await line(5), await line(15)]).toEqual([true, false]);
+  });
+
   it('finds the latest message of a viewer by username or display name', async () => {
     const { db } = testDb;
     await repo.recordChatMessage(db, message(1));

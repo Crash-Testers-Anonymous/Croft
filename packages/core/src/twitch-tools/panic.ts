@@ -87,7 +87,7 @@ export interface KnownStore {
 /** A time window of strings; re-adding a member only moves its time. */
 export interface WindowStore {
   add(key: string, member: string, at: number, keepMs: number): Promise<void>;
-  since(key: string, at: number): Promise<string[]>;
+  since(key: string, at: number, until?: number): Promise<string[]>;
   clear(keys: string[]): Promise<void>;
 }
 
@@ -126,6 +126,8 @@ const SUPPORT_EVENTS = new Set<StreamEvent['type']>([
 const CAN_BAN = new Set(['twitch', 'youtube']);
 /** Longest lookback the settings allow, so changing the setting never finds the window cut off. */
 const KEEP_MS = 30 * 60_000;
+/** Events of the same moment may be handled slightly out of order. */
+const ORDER_SLACK_MS = 1000;
 /** Twitch's longest timeout, and YouTube's longest temporary ban. */
 const TWITCH_TIMEOUT_SECONDS = 14 * 86_400;
 const YOUTUBE_TIMEOUT_SECONDS = 86_400;
@@ -223,7 +225,9 @@ export class PanicService {
       bits?: unknown;
       emoteOffsets?: unknown;
     };
-    const now = this.now();
+    // Counted by when it happened: an event that comes late belongs to its own moment, not to this one.
+    const now = Date.parse(event.timestamp) || this.now();
+    const until = now + ORDER_SLACK_MS;
     if (event.type === 'raid') {
       await this.deps.window.add(RAIDS, event.id, now, KEEP_MS);
       return;
@@ -256,13 +260,15 @@ export class PanicService {
     let trip: string | null = null;
     // Right after an incoming raid many strangers arrive at once, and that is good news.
     const raided =
-      (await this.deps.window.since(RAIDS, now - settings.raidGraceSeconds * 1000)).length > 0;
+      (await this.deps.window.since(RAIDS, now - settings.raidGraceSeconds * 1000, until)).length >
+      0;
 
     if (isFollow) {
       await this.deps.window.add(FOLLOWS, JSON.stringify(account('burst')), now, KEEP_MS);
       const recent = await this.deps.window.since(
         FOLLOWS,
         now - settings.followWindowSeconds * 1000,
+        until,
       );
       if (!raided && recent.length >= settings.followThreshold) {
         arrived.push(...recent.map((r) => JSON.parse(r) as WaveAccount));
@@ -282,7 +288,7 @@ export class PanicService {
         const windowMs = settings.messageWindowSeconds * 1000;
         await this.deps.window.add(key, JSON.stringify(account('flood')), now, windowMs);
         await this.deps.window.add(MESSAGE_KEYS, key, now, KEEP_MS);
-        const senders = await this.deps.window.since(key, now - windowMs);
+        const senders = await this.deps.window.since(key, now - windowMs, until);
         if (senders.length >= settings.messageThreshold) {
           if (settings.autoMessages && !raided) {
             trip = `the same message from ${senders.length} accounts`;
@@ -661,12 +667,12 @@ export function redisWindowStore(redis: Redis): WindowStore {
     async add(key, member, at, keepMs) {
       await redis
         .multi()
-        .zadd(full(key), at, member)
+        .zadd(full(key), 'GT', at, member)
         .zremrangebyscore(full(key), 0, at - keepMs)
         .pexpire(full(key), keepMs)
         .exec();
     },
-    since: (key, at) => redis.zrangebyscore(full(key), at, '+inf'),
+    since: (key, at, until) => redis.zrangebyscore(full(key), at, until ?? '+inf'),
     async clear(keys) {
       await redis.del(...keys.map(full));
     },
