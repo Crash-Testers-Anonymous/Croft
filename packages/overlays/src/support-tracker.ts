@@ -39,7 +39,7 @@ const log = createLogger('overlays').child({ module: 'support' });
 
 /** Serializes support processing, so goals always see every earlier event. */
 const SUPPORT_LOCK_KEY = 727_100_10;
-const SUPPORTER_OVERLAYS = ['event-list', 'labels'];
+const SUPPORTER_OVERLAYS = ['event-list', 'labels', 'screens'];
 
 export interface Tracked {
   support: Support;

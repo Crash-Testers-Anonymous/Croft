@@ -16,6 +16,20 @@ export async function subathonControl(command: string, formData: FormData) {
   revalidatePath('/subathon');
 }
 
+export async function setCountdownAction(formData: FormData) {
+  await requireExactRoles([...MODS]);
+  await overlaysApi.post('/overlays/countdown', {
+    duration: String(formData.get('duration') ?? '').trim(),
+  });
+  revalidatePath('/screens');
+}
+
+export async function clearCountdownAction() {
+  await requireExactRoles([...MODS]);
+  await overlaysApi.post('/overlays/countdown', { duration: '' });
+  revalidatePath('/screens');
+}
+
 export async function resetGoalAction(kind: string) {
   await requireExactRoles([...MODS]);
   await overlaysApi.post('/overlays/goals/reset', { kind });

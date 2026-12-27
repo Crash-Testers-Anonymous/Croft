@@ -22,6 +22,7 @@ import {
   TTS_QUEUE_CHANNEL,
 } from './redis.js';
 import { BUILTIN_OVERLAY_NAMES } from './registry.js';
+import { startScreenFilterPolling } from './screen-filter.js';
 import { liveSettings, settingsSchema } from './settings.js';
 import { startSupportTracker } from './support-tracker.js';
 import {
@@ -93,6 +94,7 @@ async function main() {
   await startUserOverlayDiscovery(db);
   await ensureClipsDir();
   const alertsGateTimer = startAlertsGatePolling(db);
+  const screenFilterTimer = startScreenFilterPolling(db);
 
   const app = createHttpApp(db, healthRedis);
   const server = createServer(app);
@@ -191,6 +193,7 @@ async function main() {
     onStop: [
       () => commandsSubscriber.unsubscribe(),
       () => clearInterval(alertsGateTimer),
+      () => clearInterval(screenFilterTimer),
       () => supportTracker.stop(),
       async () => {
         eventsGroup.stop();

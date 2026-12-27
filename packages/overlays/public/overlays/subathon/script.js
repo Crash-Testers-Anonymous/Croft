@@ -33,7 +33,7 @@
     var total = Math.ceil(Math.abs(ms) / 1000);
     var h = Math.floor(total / 3600);
     var m = Math.floor((total % 3600) / 60);
-    return (h ? `${h}:${pad(m)}` : `${m}`) + `:${pad(total % 60)}`;
+    return `${h ? `${h}:${pad(m)}` : `${m}`}:${pad(total % 60)}`;
   }
 
   function render() {

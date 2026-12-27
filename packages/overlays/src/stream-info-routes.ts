@@ -2,9 +2,11 @@
 import {
   controlSubathon,
   type Database,
+  getCountdown,
   getSubathon,
   parseDuration,
   type SubathonCommand,
+  setCountdown,
   subathonSnapshot,
 } from '@streamtool/db';
 import { asyncHandler } from '@streamtool/shared';
@@ -14,6 +16,8 @@ import { getSettings } from './settings.js';
 import { refreshGoals } from './support-tracker.js';
 import { getSupporters } from './supporters.js';
 import { pushToOverlay } from './ws-server.js';
+
+const MAX_COUNTDOWN_MS = 86_400_000;
 
 /** The command in a request body, or an error message. */
 export function toSubathonCommand(body: {
@@ -52,6 +56,28 @@ export function registerStreamInfoRoutes(
       if (result.error) return res.status(409).json({ error: result.error });
       const snapshot = subathonSnapshot(result.clock);
       pushToOverlay('subathon', 'subathon.update', { ...snapshot });
+      res.json(snapshot);
+    }),
+  );
+
+  app.get(
+    '/overlays/countdown',
+    asyncHandler(async (_req, res) => {
+      res.json(await getCountdown(db));
+    }),
+  );
+
+  app.post(
+    '/overlays/countdown',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const text = typeof req.body?.duration === 'string' ? req.body.duration.trim() : '';
+      const ms = text ? parseDuration(text) : null;
+      if (text && (ms === null || ms <= 0 || ms > MAX_COUNTDOWN_MS)) {
+        return res.status(400).json({ error: 'Use a time up to 24h, like 90s, 10m or 1h.' });
+      }
+      const snapshot = await setCountdown(db, ms);
+      pushToOverlay('screens', 'countdown.update', { ...snapshot });
       res.json(snapshot);
     }),
   );
