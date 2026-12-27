@@ -84,17 +84,33 @@ export async function hideHighlight(db: Database, publisher: Redis): Promise<voi
   await pushOverlay(publisher, 'highlight', 'highlight.hide');
 }
 
-/** Puts a question on screen; null (none left) clears the screen. */
-export async function showQuestion(
+/**
+ * Puts a question on screen; null when it is gone. A refused one is marked so, and whatever was
+ * on screen stays there.
+ */
+export async function putQuestionOnScreen(
   db: Database,
   publisher: Redis,
-  question: repo.Question | null,
-): Promise<ShowResult> {
-  if (!question) {
-    await hideHighlight(db, publisher);
-    return { ok: false, error: 'No question to show.' };
+  id: number,
+): Promise<ShowResult | null> {
+  const question = await repo.getOpenQuestion(db, id);
+  if (!question) return null;
+  const rule = await blockedByAutomod(db, question.content, question.userLevel);
+  if (rule) {
+    await repo.blockQuestion(db, id);
+    return { ok: false, error: `Blocked by the automod rule "${rule}".` };
   }
-  return showOnScreen(db, publisher, question, question.id);
+  if (!(await repo.showQuestion(db, id))) return null;
+  return showOnScreen(db, publisher, question, id);
+}
+
+/** The oldest waiting question; with none left the screen is cleared and null returned. */
+export async function showNextQuestion(db: Database, publisher: Redis): Promise<ShowResult | null> {
+  const id = await repo.oldestWaitingQuestion(db);
+  if (id !== null) return putQuestionOnScreen(db, publisher, id);
+  await repo.finishShownQuestion(db);
+  await hideHighlight(db, publisher);
+  return null;
 }
 
 export async function canvasSettings(db: Database): Promise<CanvasSize & { open: boolean }> {
@@ -133,16 +149,30 @@ async function onEvent(db: Database, publisher: Redis, event: StreamEvent): Prom
   });
 }
 
+export function startChatFeatureCleanup(db: Database, everyMs = 5 * 60_000): NodeJS.Timeout {
+  return setInterval(() => {
+    repo
+      .pruneChatFeatures(db)
+      .catch((error) => log.error('chat feature clean-up failed', { error }));
+  }, everyMs);
+}
+
 // One at a time and in arrival order, so a deletion can never overtake the message it deletes.
-let queue: Promise<void> = Promise.resolve();
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Runs `work` after every event already handed in, and before any later one. */
+export function inChatOrder<T>(work: () => Promise<T>): Promise<T> {
+  const result = queue.then(work);
+  queue = result.catch(() => {});
+  return result;
+}
 
 export function handleChatFeatureEvent(
   db: Database,
   publisher: Redis,
   event: StreamEvent,
 ): Promise<void> {
-  queue = queue
-    .then(() => onEvent(db, publisher, event))
-    .catch((error) => log.error('chat feature event failed', { eventId: event.id, error }));
-  return queue;
+  return inChatOrder(() => onEvent(db, publisher, event)).catch((error) =>
+    log.error('chat feature event failed', { eventId: event.id, error }),
+  );
 }

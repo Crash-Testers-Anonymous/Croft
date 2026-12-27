@@ -6,6 +6,7 @@ import {
   highlightMessageAction,
   nextQuestionAction,
   removeQuestionAction,
+  setHighlightCommandAction,
   setQuestionsOpenAction,
   showQuestionAction,
 } from '@/lib/chat-feature-actions';
@@ -34,15 +35,18 @@ export default async function HighlightPage() {
   let questions: Question[] = [];
   let shown: Shown | null = null;
   let open = false;
+  let command = 'absent';
   let error: string | null = null;
 
   try {
-    const [recent, highlight, list, settings] = await Promise.all([
+    const [recent, highlight, list, settings, chat] = await Promise.all([
       core.get<{ messages: Message[] }>('/chat/recent'),
       core.get<{ highlight: Shown | null }>('/highlight'),
       core.get<{ questions: Question[] }>('/questions'),
       overlaysApi.get<{ overlay: string; values: Record<string, unknown> }[]>('/overlays/settings'),
+      core.get<{ commands: { highlight: string } }>('/chat-features/commands'),
     ]);
+    command = chat.commands.highlight;
     messages = recent.messages;
     shown = highlight.highlight;
     questions = list.questions;
@@ -85,6 +89,27 @@ export default async function HighlightPage() {
 
         <div className="section">
           <div className="section-head">
+            <h2>Chat command</h2>
+            <span className="pill">{command === 'on' ? 'on' : 'off'}</span>
+          </div>
+          <div className="form-card">
+            {command === 'absent' ? (
+              <p className="hint">
+                You have your own <code>!highlight</code> command, or removed Croft&apos;s. To use
+                one for this, give it the step <code>highlight.show</code>.
+              </p>
+            ) : (
+              <ActionForm action={setHighlightCommandAction.bind(null, command !== 'on')}>
+                <button type="submit" className="btn primary">
+                  {command === 'on' ? 'Turn off !highlight' : 'Turn on !highlight'}
+                </button>
+              </ActionForm>
+            )}
+          </div>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
             <h2>On screen</h2>
           </div>
           <div className="form-card">
@@ -110,7 +135,8 @@ export default async function HighlightPage() {
           </div>
           <div className="form-card" style={{ maxWidth: 'none' }}>
             <p className="hint">
-              While open, viewers add questions with <code>!ask your question</code>.
+              While open, viewers add questions with <code>!ask your question</code>. Opening
+              Q&amp;A switches that command on.
             </p>
             <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
               <ActionForm action={setQuestionsOpenAction.bind(null, !open)}>
@@ -124,7 +150,7 @@ export default async function HighlightPage() {
                 </button>
               </ActionForm>
               <ActionForm action={clearQuestionsAction}>
-                <button type="submit" className="btn secondary" disabled={questions.length === 0}>
+                <button type="submit" className="btn secondary">
                   Clear list
                 </button>
               </ActionForm>
@@ -136,6 +162,7 @@ export default async function HighlightPage() {
                     <tr key={q.id}>
                       <td>
                         <b>{q.displayName}</b> {q.status === 'showing' ? '(on screen)' : ''}
+                        {q.status === 'blocked' ? '(blocked by automod, not shown)' : ''}
                       </td>
                       <td style={{ overflowWrap: 'anywhere' }}>{q.content}</td>
                       <td>

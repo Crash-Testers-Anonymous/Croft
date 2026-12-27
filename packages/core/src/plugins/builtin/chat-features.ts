@@ -17,9 +17,10 @@ import {
   CHAT_OVERLAYS,
   canvasSettings,
   hideHighlight,
+  inChatOrder,
   pushOverlay,
+  showNextQuestion,
   showOnScreen,
-  showQuestion,
 } from '../../chat-features.js';
 import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo/chat-features.js';
@@ -33,11 +34,13 @@ async function wantedMessage(deps: BuiltinStepDeps, event: StreamEvent) {
   const data = event.data as Record<string, unknown>;
   const parentId = data.parentMessageId;
   if (typeof parentId === 'string') {
+    const userId = String(data.parentUserId ?? '');
+    const parent = { platform: event.platform, messageId: parentId, userId };
     const stored = await repo.findRecentByMessageId(deps.db, event.platform, parentId);
+    if (await repo.wasRemoved(deps.db, parent, !!stored)) return null;
     if (stored) return stored;
     // Older than the buffer: the reply itself carries the message.
     const content = cleanChatText(data.parentMessageText, HIGHLIGHT_TEXT_MAX);
-    const userId = String(data.parentUserId ?? '');
     if (!content || !userId) return null;
     const username = String(data.parentUserName ?? '');
     return {
@@ -50,7 +53,7 @@ async function wantedMessage(deps: BuiltinStepDeps, event: StreamEvent) {
       userLevel: 'everyone',
     };
   }
-  const [name] = words(event);
+  const name = words(event).join(' ');
   return name ? repo.latestByUser(deps.db, event.platform, name) : null;
 }
 
@@ -67,15 +70,18 @@ export function registerChatFeatureSteps(deps: BuiltinStepDeps): void {
         await hideHighlight(db, publisher);
         return { ok: true };
       }
-      const message = await wantedMessage(deps, event);
-      if (!message) {
+      // In order with moderation, so a deletion cannot slip between looking and showing.
+      const result = await inChatOrder(async () => {
+        const message = await wantedMessage(deps, event);
+        return message ? showOnScreen(db, publisher, message) : null;
+      });
+      if (!result) {
         await reply(
           event,
           'Reply to a message with !highlight (Twitch), or use !highlight <viewer> / !highlight off.',
         );
         return { ok: true };
       }
-      const result = await showOnScreen(db, publisher, message);
       if (!result.ok) log(`highlight.show: ${result.error}`);
       return { ok: true };
     },
@@ -109,6 +115,7 @@ export function registerChatFeatureSteps(deps: BuiltinStepDeps): void {
         return { ok: true };
       }
       const result = await repo.addQuestion(db, {
+        userLevel: String(data.userLevel ?? 'everyone'),
         platform: event.platform,
         messageId: typeof data.messageId === 'string' ? data.messageId : null,
         userId: event.source.userId,
@@ -132,7 +139,7 @@ export function registerChatFeatureSteps(deps: BuiltinStepDeps): void {
     type: 'qna.next',
     schema: { type: 'object', properties: {} },
     async execute() {
-      await showQuestion(db, publisher, await repo.nextQuestion(db));
+      await showNextQuestion(db, publisher);
       return { ok: true };
     },
   });
