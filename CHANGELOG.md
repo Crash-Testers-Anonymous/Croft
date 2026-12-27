@@ -1,3 +1,7 @@
+### Version 0.8.0
+
+- feat: action flow, run history, timers, OBS, mark the moment (STREAM-35, STREAM-27, STREAM-28, STREAM-36) (#57)
+
 ### Version 0.7.0
 
 - feat: Twitch permissions and overlay settings groundwork (STREAM-23) (#56)
