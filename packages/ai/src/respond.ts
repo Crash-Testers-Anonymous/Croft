@@ -102,5 +102,6 @@ export const CONNECTOR_BY_PLATFORM: Partial<Record<Platform, string>> = {
   twitch: 'twitch',
   youtube: 'youtube',
   tiktok: 'tiktok',
+  kick: 'kick',
   discord: 'integrations',
 };

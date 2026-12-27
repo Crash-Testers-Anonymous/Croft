@@ -30,6 +30,8 @@ overview; this doc is the "how do I actually get this running" companion.
 - [19. Random steps, queues and run history](#19-random-steps-queues-and-run-history)
 - [20. OBS actions](#20-obs-actions)
 - [21. Mark the moment](#21-mark-the-moment)
+- [22. Screen games: catching, drop/plinko, stream avatars](#22-screen-games-catching-dropplinko-stream-avatars)
+- [23. Points games and the prize wheel](#23-points-games-and-the-prize-wheel)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -858,6 +860,100 @@ moderators and you can use it (30 second cooldown).
   `discordWebhook` on the step to the name of a configured webhook.
 - Markers and clips are Twitch only, and Twitch accepts them only while you are
   live. A part that cannot run is named in Run History; the others still run.
+
+## 22. Screen games: catching, drop/plinko, stream avatars
+
+All three are **off** until you switch them on, each on its own dashboard page
+(Catching Game, Drop Game, Stream Avatars). Each also has its own browser
+source; add the ones you use in OBS with the URL shown on that page.
+
+| Game | Commands | Overlay | Look (Overlays page; URL parameter overrides) |
+|---|---|---|---|
+| Catching game | `!catch`, `!catch great`, `!catch ultra`, `!pokedex` | `/overlays/catch` | `x`, `scale`, `sound=0` |
+| Drop game | `!drop [emote]`, `!plinko [emote]` | `/overlays/drop` | `sound=0`, `best=0`, `scale`; URL only: `channel`, `twitchUserId` |
+| Stream avatars | `!jump`, `!dance`, `!hug <name>`, `!hugs on\|off`, `!outfit [name]` | `/overlays/avatars` | `scale`, `names=0`; URL only: `max` |
+
+- **Points.** Balls, drop entries and outfits are paid with loyalty points,
+  which are kept per platform. Prices and prizes are set on each page.
+- **Landing spots** are decided by the server, so every copy of the overlay
+  shows the same result and score.
+- **Emotes in the drop game.** Twitch emotes work as typed. Add
+  `channel=<login>&twitchUserId=<id>` to the overlay URL for your channel's
+  7TV/BTTV/FFZ emotes.
+- **Hugs** need both viewers on screen, and `!hugs off` opts a viewer out.
+- **Hidden viewers.** Each page has a list that keeps a viewer off all three
+  games, the best of the day and the leader lists. Hide someone by the name you
+  see; a YouTube viewer can only be hidden once they have chatted while a game
+  or the chat log was on. While at least one game is on, bans and timeouts from
+  Twitch and YouTube are added automatically, a timeout for as long as it lasts
+  (10 minutes if the platform gives no time). A Twitch unban lifts them;
+  YouTube reports no unban, so remove those on the page. Croft gets no bans
+  from TikTok or Kick. Auto-moderation word rules also apply to names.
+- **TikTok** cannot send chat messages, so TikTok viewers only see results on
+  screen.
+- **Old rows.** Drop throws and Pokemon appearances are deleted after a week;
+  the Pokedex is kept.
+- **PokeAPI.** The catching game and the Pokeball overlay fetch names and
+  sprites from PokeAPI and cache them in the database, so core needs outbound
+  HTTPS.
+
+## 23. Points games and the prize wheel
+
+Chat games that use the loyalty points you already have. Points are play money
+with no cash value. **Every game is off** until you switch it on under
+**Points Games** in the dashboard; switching it on also enables its chat
+commands. Who may use each command is changed on the Commands/Actions pages
+like any other. The server decides every result and the overlay only shows it.
+
+| Game | Overlay (`/overlays/...`) | Chat commands |
+|---|---|---|
+| Prize wheel | `wheel` | `!spin [wheel name]` (mods) |
+| Boss fight | `boss` | `!boss [name]` (mods), `!attack` |
+| Heist | `heist` | `!heist <points>` |
+| Slots | `slots` | `!slots <points>` |
+| Fishing | `fishing` | `!fish` |
+| Five-letter word | `word-game` | `!wordgame` (mods), `!guess <word>` |
+| Trivia | `trivia` | `!trivia` (mods), `!guess <letter>` |
+| Guess the emote | `guess-emote` | `!emotegame` (mods), `!guess <name>` |
+| Who's that Pokémon | `whos-that-pokemon` | `!whosthat` (mods), `!guess <name>` |
+
+- **Limits**: each game has its own bet limits, per-viewer cooldown and plays
+  per hour. A boss that escapes, a heist without enough crew, or a game you
+  stop refunds what was paid in. A heist that was called off is followed by at
+  most 30 seconds of rest. A refusal is said to the same viewer once in 30
+  seconds.
+- **Odds**: a heist, slots or fishing stake returns less than it cost on
+  average, whatever the settings (the heist escape chance is capped to keep it
+  so). When boss attacks cost points, a win pays an attacker at most 95% of
+  what they spent.
+- **A busy screen**: when many slots or fishing results are waiting, the rest
+  are told in chat, several to a message.
+- **Only one guessing game** runs at a time (they share `!guess`).
+- **Prize wheel**: make wheels under **Prize Wheel**, with weights, colours and
+  an action per entry (or for any result), or spin the entrants of the open
+  raffle (`!enter`). Spin it with `!spin`, the dashboard, a Rewards Store item
+  linked to an action with the `wheel.spin` step, or a Twitch channel-point
+  reward (the wheel page creates the trigger; the title must match in full,
+  in any case). Spins wait their turn. A raffle spin's winner is listed on the
+  wheel page, and the linked action runs as that winner, with their name as its
+  target.
+- **Overlays**: add each as a 1920×1080 browser source. Sounds, volume and how
+  long a result stays up are set on the Overlays page. Browsers may block
+  sound until the source is interacted with; OBS plays it.
+- **Platforms**: chat replies go to Twitch, YouTube and Kick. TikTok cannot be
+  sent chat, so its viewers only see results on screen. Channel-point rewards
+  are Twitch only.
+- **Names on screen**: a name or guess caught by your auto-moderation word
+  rules is not shown (the name becomes "A viewer"), and recently banned or
+  timed-out viewers are left out of a raffle wheel. The word game never takes
+  or draws slurs, hate words or sexual words.
+- **Guess the emote** starts as a few large blocks and sharpens as time runs.
+- **Where the material comes from**: trivia questions from the
+  [Open Trivia Database](https://opentdb.com) (CC BY-SA 4.0); the word list is
+  [ENABLE](https://sources.debian.org/src/scowl/6-2/r/enable/README) (public
+  domain), filtered with [LDNOOBW](https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words)
+  (CC BY 4.0) and [cuss](https://github.com/words/cuss) (MIT); Pokémon from [PokeAPI](https://pokeapi.co); emotes from your own
+  list, or 7TV and BetterTTV. No artwork from any of these is stored in Croft.
 
 ## Troubleshooting
 

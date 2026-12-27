@@ -979,3 +979,202 @@ export const timerRules = pgTable('timer_rules', {
   /** Posts made so far by each chat.rotate step, keyed by the step's place in the action. */
   rotations: jsonb('rotations').$type<Record<string, number>>().default({}).notNull(),
 });
+
+// --- Screen games: catching, drop/plinko, stream avatars (STREAM-42/43/44) ---
+
+/** One row per game ('catch' | 'drop' | 'avatars'); read through @streamtool/shared's
+ * normalize*Settings, so a missing row means "off with defaults". */
+export const screenGameSettings = pgTable('screen_game_settings', {
+  game: varchar('game', { length: 16 }).primaryKey(),
+  settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),
+});
+
+/** What has been fetched from PokeAPI and its sprite repository, so a restart or an outage there
+ * does not empty the game. `value` is JSON for the species list and base64 for sprites. */
+export const pokeapiCache = pgTable('pokeapi_cache', {
+  key: varchar('key', { length: 64 }).primaryKey(),
+  value: text('value').notNull(),
+});
+
+/** Every wild Pokemon that has appeared. At most one is 'open' at a time (partial unique index). */
+export const catchSpawns = pgTable(
+  'catch_spawns',
+  {
+    id: serial('id').primaryKey(),
+    pokemonId: integer('pokemon_id').notNull(),
+    name: varchar('name', { length: 64 }).notNull(),
+    status: varchar('status', { length: 8 }).notNull().default('open'), // 'open' | 'caught' | 'fled'
+    /** Balls thrown so far, per `platform:userId`. */
+    throws: jsonb('throws').$type<Record<string, number>>().notNull().default({}),
+    caughtBy: varchar('caught_by', { length: 255 }),
+    spawnedAt: timestamp('spawned_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex('catch_spawns_one_open_idx').on(t.status).where(sql`${t.status} = 'open'`),
+    index('catch_spawns_spawned_idx').on(t.spawnedAt), // the loop's last-spawn lookup
+  ],
+);
+
+export const pokedexEntries = pgTable(
+  'pokedex_entries',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    /** What is shown. A YouTube username is a channel id. */
+    displayName: varchar('display_name', { length: 255 }).notNull().default(''),
+    pokemonId: integer('pokemon_id').notNull(),
+    name: varchar('name', { length: 64 }).notNull(),
+    count: integer('count').notNull().default(1),
+    firstCaughtAt: timestamp('first_caught_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('pokedex_entries_viewer_species_idx').on(t.platform, t.userId, t.pokemonId)],
+);
+
+export const dropThrows = pgTable(
+  'drop_throws',
+  {
+    id: serial('id').primaryKey(),
+    kind: varchar('kind', { length: 12 }).notNull(), // 'parachute' | 'plinko'
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull().default(''),
+    seed: bigint('seed', { mode: 'number' }).notNull(),
+    score: integer('score').notNull(),
+    /** Calendar day in the configured zone, for "today's best". */
+    day: varchar('day', { length: 10 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('drop_throws_day_idx').on(t.day, t.kind, t.score),
+    index('drop_throws_viewer_idx').on(t.platform, t.userId, t.createdAt), // cooldown lookup
+  ],
+);
+
+export const avatarProfiles = pgTable(
+  'avatar_profiles',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    displayName: varchar('display_name', { length: 255 }).notNull(),
+    outfit: varchar('outfit', { length: 32 }).notNull().default('default'),
+    ownedOutfits: jsonb('owned_outfits').$type<string[]>().notNull().default([]),
+    hugsOptOut: boolean('hugs_opt_out').notNull().default(false),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('avatar_profiles_viewer_idx').on(t.platform, t.userId),
+    index('avatar_profiles_seen_idx').on(t.lastSeenAt),
+  ],
+);
+
+/** Viewers kept off the screen: hidden on the dashboard ('manual'), or by a platform ban/timeout
+ * ('platform', lifted by an unban). One row per viewer: `viewer` is the userId, or a lower-cased
+ * username for someone not seen yet; `until` null means until removed. */
+export const screenBlocks = pgTable(
+  'screen_blocks',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    viewer: varchar('viewer', { length: 255 }).notNull(),
+    name: varchar('name', { length: 255 }).notNull().default(''),
+    source: varchar('source', { length: 8 }).notNull().default('manual'),
+    until: timestamp('until', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('screen_blocks_viewer_idx').on(t.platform, t.viewer)],
+);
+
+// --- Points games (STREAM-41, STREAM-51, STREAM-52) ---
+
+/** One row per game that has been configured. No row means the game is off, with defaults. */
+export const gameSettings = pgTable('game_settings', {
+  game: varchar('game', { length: 32 }).primaryKey(),
+  enabled: boolean('enabled').default(false).notNull(),
+  config: jsonb('config').$type<Record<string, unknown>>().default({}).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const prizeWheels = pgTable('prize_wheels', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 100 }).notNull().unique(),
+  /** 'entries' (the list below) | 'raffle' (everyone who entered the open raffle) */
+  source: varchar('source', { length: 16 }).default('entries').notNull(),
+  entries: jsonb('entries')
+    .$type<Array<{ label: string; weight: number; color: string; actionId: number | null }>>()
+    .default([])
+    .notNull(),
+  actionId: integer('action_id').references(() => actions.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * A wheel spin, boss fight, heist or guessing round. `state` is everything the overlay may see;
+ * `secret` (answers, outcomes still to come, who to reply to) never leaves the server.
+ */
+export const gameRounds = pgTable(
+  'game_rounds',
+  {
+    id: serial('id').primaryKey(),
+    game: varchar('game', { length: 32 }).notNull(),
+    /** 'wheel' | 'boss' | 'heist' | 'guess' — one open round per lane */
+    lane: varchar('lane', { length: 16 }).notNull(),
+    /** 'queued' | 'open' | 'done' | 'cancelled' */
+    status: varchar('status', { length: 16 }).notNull(),
+    state: jsonb('state').$type<Record<string, unknown>>().notNull(),
+    secret: jsonb('secret').$type<Record<string, unknown>>().notNull(),
+    /** When the game loop next acts on an open round. */
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('game_rounds_one_open_idx').on(t.lane).where(sql`status = 'open'`),
+    index('game_rounds_game_created_idx').on(t.game, t.createdAt),
+  ],
+);
+
+export const gamePlayers = pgTable(
+  'game_players',
+  {
+    id: serial('id').primaryKey(),
+    roundId: integer('round_id')
+      .notNull()
+      .references(() => gameRounds.id, { onDelete: 'cascade' }),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    username: varchar('username', { length: 255 }).notNull(),
+    /** Display name already checked against auto-moderation; safe to show. */
+    screenName: varchar('screen_name', { length: 64 }).notNull(),
+    /** Points taken from this viewer for this round, for payouts and refunds. */
+    stake: integer('stake').default(0).notNull(),
+    /** Boss damage. */
+    score: integer('score').default(0).notNull(),
+  },
+  (t) => [uniqueIndex('game_players_round_user_idx').on(t.roundId, t.platform, t.userId)],
+);
+
+/** Events that have already played a game, so a redelivered one does not play twice. Pruned
+ * after a day. */
+export const gameEvents = pgTable('game_events', {
+  key: varchar('key', { length: 320 }).primaryKey(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** One row per counted play, for the per-viewer cooldown and hourly limit. Pruned after a day. */
+export const gamePlays = pgTable(
+  'game_plays',
+  {
+    id: serial('id').primaryKey(),
+    game: varchar('game', { length: 32 }).notNull(),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    userId: varchar('user_id', { length: 255 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('game_plays_viewer_idx').on(t.game, t.platform, t.userId, t.createdAt)],
+);

@@ -193,6 +193,7 @@ describe('dispatchReply', () => {
     expect(CONNECTOR_BY_PLATFORM.twitch).toBe('twitch');
     expect(CONNECTOR_BY_PLATFORM.youtube).toBe('youtube');
     expect(CONNECTOR_BY_PLATFORM.tiktok).toBe('tiktok');
+    expect(CONNECTOR_BY_PLATFORM.kick).toBe('kick');
     expect(CONNECTOR_BY_PLATFORM.discord).toBe('integrations');
   });
 });

@@ -186,4 +186,95 @@ export const STARTER_COMMANDS: Record<
     label: '!moment — mark this moment: Twitch marker, OBS chapter, replay and clip',
     minLevel: 'moderator',
   },
+  catch: {
+    command: 'catch',
+    stepType: 'catch.throw',
+    label: '!catch [great|ultra] — spend points on a ball and catch the wild Pokemon',
+  },
+  pokedex: { command: 'pokedex', stepType: 'catch.pokedex', label: '!pokedex — what you caught' },
+  drop: {
+    command: 'drop',
+    stepType: 'drop.parachute',
+    label: '!drop [emote] — parachute down to the target for points',
+  },
+  jump: { command: 'jump', stepType: 'avatar.jump', label: '!jump — your stream avatar jumps' },
+  dance: {
+    command: 'dance',
+    stepType: 'avatar.dance',
+    label: '!dance — your stream avatar dances',
+  },
+  hug: { command: 'hug', stepType: 'avatar.hug', label: '!hug <name> — hug another avatar' },
+  hugs: { command: 'hugs', stepType: 'avatar.hugs', label: '!hugs on|off — allow hugs or not' },
+  outfit: {
+    command: 'outfit',
+    stepType: 'avatar.outfit',
+    label: '!outfit [name] — list, buy and wear avatar outfits',
+  },
+  plinko: {
+    command: 'plinko',
+    stepType: 'drop.plinko',
+    label: '!plinko [emote] — drop through the pegs for points',
+  },
+  // Points games. Seeded disabled; switching a game on enables its commands.
+  spin: {
+    command: 'spin',
+    stepType: 'wheel.spin',
+    label: '!spin [wheel] — mod-only, spins the prize wheel',
+    minLevel: 'moderator',
+  },
+  boss: {
+    command: 'boss',
+    stepType: 'boss.start',
+    label: '!boss [name] — mod-only, starts a boss fight',
+    minLevel: 'moderator',
+  },
+  attack: {
+    command: 'attack',
+    stepType: 'boss.attack',
+    label: '!attack — hit the boss',
+  },
+  heist: {
+    command: 'heist',
+    stepType: 'heist.join',
+    label: '!heist <points> — start or join a heist',
+  },
+  slots: {
+    command: 'slots',
+    stepType: 'slots.play',
+    label: '!slots <points> — pull the slot machine',
+  },
+  fish: {
+    command: 'fish',
+    stepType: 'fishing.cast',
+    label: '!fish — cast a line',
+  },
+  wordgame: {
+    command: 'wordgame',
+    stepType: 'word.start',
+    label: '!wordgame — mod-only, starts the five-letter word game',
+    minLevel: 'moderator',
+  },
+  trivia: {
+    command: 'trivia',
+    stepType: 'trivia.start',
+    label: '!trivia — mod-only, asks a trivia question',
+    minLevel: 'moderator',
+  },
+  emotegame: {
+    command: 'emotegame',
+    stepType: 'emote.start',
+    label: '!emotegame — mod-only, starts guess the emote',
+    minLevel: 'moderator',
+  },
+  whosthat: {
+    command: 'whosthat',
+    stepType: 'pokemon.start',
+    label: "!whosthat — mod-only, starts who's that Pokémon",
+    minLevel: 'moderator',
+  },
+  guess: {
+    command: 'guess',
+    stepType: 'guess.submit',
+    label: '!guess <answer> — answer the running word, trivia, emote or Pokémon game',
+  },
 };
