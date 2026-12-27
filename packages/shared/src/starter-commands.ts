@@ -20,6 +20,8 @@ export const STARTER_COMMANDS: Record<
     label: string;
     /** Defaults to 'everyone' when omitted — set this for a mod-only starter command like !alerts/!permit. */
     minLevel?: 'everyone' | 'moderator';
+    /** Defaults to none. */
+    cooldownMs?: number;
   }
 > = {
   commands: {
@@ -293,5 +295,11 @@ export const STARTER_COMMANDS: Record<
     command: 'checkvip',
     stepType: 'vip.check',
     label: '!checkvip [@user] — time left on a temporary VIP',
+  },
+  kappagen: {
+    command: 'kappagen',
+    stepType: 'fx.kappagen',
+    label: '!kappagen [emotes] — explodes emotes over the screen (emote-fx overlay, 30s cooldown)',
+    cooldownMs: 30_000,
   },
 };

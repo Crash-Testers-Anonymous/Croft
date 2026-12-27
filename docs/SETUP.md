@@ -33,6 +33,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - [22. Screen games: catching, drop/plinko, stream avatars](#22-screen-games-catching-dropplinko-stream-avatars)
 - [23. Points games and the prize wheel](#23-points-games-and-the-prize-wheel)
 - [24. Raid out, ad breaks, panic button, temporary VIP](#24-raid-out-ad-breaks-panic-button-temporary-vip)
+- [25. Alerts, emote effects and shoutout card](#25-alerts-emote-effects-and-shoutout-card)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -992,6 +993,39 @@ created, so for a reward you made by hand chat is told a mod should refund.
 `!checkvip [@user]` shows the time left. Croft removes only VIPs it gave. One
 limit: if you remove such a VIP by hand and add it again while Croft is not
 running, Croft cannot tell and will remove it when the time is up.
+
+## 25. Alerts, emote effects and shoutout card
+
+**Sound in OBS.** Add each overlay as a Browser Source and tick **Control audio
+via OBS** to mix its sound; without it the sound plays on the desktop audio
+device. `?volume=50` on the URL overrides the volume.
+
+**Alerts** (Dashboard → Alerts, overlay `/overlays/alert-box`). A type with no
+variant looks as before. A variant has its own text, sound, picture or video,
+style and minimum amount (for example 100, 1000 and 5000 bits). The highest
+minimum reached wins; variants sharing it are picked at random. Upload files on
+the Overlays page. Each type and variant has a Test button. For `gift` alerts
+pick what the amount counts (TikTok coins, YouTube memberships or money). A gift
+bomb is one alert, not one per recipient.
+
+Blocked users are never shown. Types with a variant pass names and messages
+through your auto-mod rules; built-in alerts do so once you switch on **Run
+names and messages of the built-in alerts through auto-mod** in the alert-box
+settings. Patreon alerts show the first name only.
+
+**Emote effects** (`/overlays/emote-fx`): an emote combo counter and
+`!kappagen` (30s cooldown, editable on the Commands page). Any action can start
+an effect with the step `fx.start`, params `{ "effect": "confetti" }`
+(`confetti`, `fireworks`, `hearts` or `kappagen`). Twitch and Kick send their
+emotes; YouTube and TikTok do not send their own emote images, so only emoji and
+7TV/BTTV/FFZ words count there.
+
+**Shoutout card** (`/overlays/shoutout`): picture, last game and a clip, one
+card at a time. Automatic shoutouts for raiders (off by default) are under
+*shoutout settings* on the Overlays page. Add streamer friends on the Alerts page
+by searching their display name; they have to have chatted once. Use the step `shoutout.card` for a chat command. Clips and
+last game are Twitch only. Twitch clip embeds need the overlay served from a
+hostname with HTTPS (or `localhost`).
 
 ## Troubleshooting
 

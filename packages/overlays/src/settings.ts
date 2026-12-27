@@ -1,6 +1,7 @@
 /** Validation and storage of per-overlay settings (table overlay_settings). */
 import { type Database, overlayAssets, overlaySettings } from '@streamtool/db';
 import { eq } from 'drizzle-orm';
+import { LIVE_EXTRAS } from './live-extras.js';
 import { OVERLAY_SETTINGS } from './registry.js';
 import type { SettingField } from './settings-schema.js';
 
@@ -131,5 +132,6 @@ export async function liveSettings(db: Database, overlay: string): Promise<LiveS
       settings[f.key] = known.has(name) ? assetUrl(name) : '';
     }
   }
+  Object.assign(settings, await LIVE_EXTRAS[overlay]?.(db));
   return { settings, types: Object.fromEntries(schema.map((f) => [f.key, f.type])) };
 }
