@@ -193,7 +193,7 @@ Object.assign(STARTER_COMMANDS, {
   highlight: {
     command: 'highlight',
     stepType: 'highlight.show',
-    label: "!highlight — mod-only: reply to a message (Twitch) or name a viewer to show it large",
+    label: '!highlight — mod-only: reply to a message (Twitch) or name a viewer to show it large',
     minLevel: 'moderator',
   },
   ask: {

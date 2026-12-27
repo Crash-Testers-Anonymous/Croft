@@ -1,4 +1,5 @@
 export * from './async-handler.js';
+export * from './chat-features.js';
 export * from './crypto.js';
 export * from './env.js';
 export * from './event-stream-metrics.js';
@@ -23,4 +24,3 @@ export * from './starter-commands.js';
 export * from './twitch-scopes.js';
 export * from './types.js';
 export * from './youtube-url.js';
-export * from './chat-features.js';

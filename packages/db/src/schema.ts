@@ -1049,9 +1049,7 @@ export const chatBadgeGrants = pgTable(
     /** Lower-cased username (YouTube: channel id). */
     username: varchar('username', { length: 255 }).notNull(),
   },
-  (t) => [
-    uniqueIndex('chat_badge_grants_unique_idx').on(t.badgeId, t.platform, t.username),
-  ],
+  (t) => [uniqueIndex('chat_badge_grants_unique_idx').on(t.badgeId, t.platform, t.username)],
 );
 
 export const pixelCanvas = pgTable(

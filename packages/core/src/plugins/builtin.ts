@@ -16,6 +16,7 @@
 
 import { registerAutomodSteps } from './builtin/automod.js';
 import { formatCommandsMessage, registerChatSteps } from './builtin/chat.js';
+import { registerChatFeatureSteps } from './builtin/chat-features.js';
 import { registerCommandManageStep } from './builtin/command-manage.js';
 import { registerCounterSteps } from './builtin/counters.js';
 import { registerFlowSteps } from './builtin/flow.js';
@@ -51,4 +52,5 @@ export function registerBuiltinSteps(deps: BuiltinStepDeps): void {
   registerQueueSteps(deps);
   registerMiscSteps(deps);
   registerFlowSteps(deps);
+  registerChatFeatureSteps(deps);
 }
