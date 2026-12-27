@@ -41,4 +41,26 @@ export function registerTwitchToolSteps(tools: TwitchToolsService): void {
     schema: { type: 'object', properties: {} },
     execute: () => answering(() => tools.raid.cancel()),
   });
+
+  registerActionStep(manifest('panic.command'), {
+    type: 'panic.command',
+    schema: { type: 'object', properties: { mode: { type: 'string', enum: ['on', 'off'] } } },
+    async execute(context, params) {
+      const word = String(params.mode || commandArgs(context.event)[0] || '').toLowerCase();
+      if (word !== 'off' && word !== 'undo') {
+        const who = context.event.source.username || 'an action';
+        return { ok: true, output: await tools.panic.activate(`Started by ${who}`) };
+      }
+      return answering(async () => {
+        const result = await tools.panic.undo();
+        await tools.say(
+          result.ok
+            ? 'Panic mode is off.'
+            : 'Panic mode could not be fully undone. Check the Panic page in the dashboard.',
+          ['twitch'],
+        );
+        return result;
+      });
+    },
+  });
 }

@@ -5,6 +5,7 @@
 import { COMMANDS_CHANNEL, createLogger, type OutboundCommand } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { isValidYoutubeUrl } from './media.js';
+import { isTtsPaused, setTtsPaused } from './pause-gate.js';
 import type { PlaybackQueue, QueuePriority } from './queue.js';
 
 const log = createLogger('tts');
@@ -36,7 +37,16 @@ export function handleCommand(command: OutboundCommand, queue: PlaybackQueue): v
   const { type, payload } = command;
   const priority = isQueuePriority(payload.priority) ? payload.priority : defaultPriorityFor(type);
 
+  if (isTtsPaused() && (type === 'tts.speak' || type === 'sfx.play' || type === 'media.play')) {
+    log.info('dropped while paused', { commandType: type });
+    return;
+  }
+
   switch (type) {
+    case 'tts.pause': {
+      setTtsPaused(payload.paused === true, queue);
+      return;
+    }
     case 'tts.speak': {
       const text = String(payload.text ?? '').trim();
       if (!text) {

@@ -8,7 +8,7 @@ import {
   type OutboundCommand,
   registerGracefulShutdown,
 } from '@streamtool/shared';
-import { startAlertsGatePolling } from './alerts-gate.js';
+import { setAlertsEnabled, startAlertsGatePolling } from './alerts-gate.js';
 import { ensureClipsDir } from './clips.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
@@ -76,6 +76,10 @@ function handleCommand(command: OutboundCommand): void {
   if (command.target !== 'overlays') return;
   if (command.type === 'overlay.trigger') {
     handleOverlayTriggerCommand(command);
+    return;
+  }
+  if (command.type === 'alerts.gate') {
+    setAlertsEnabled(command.payload.enabled !== false);
     return;
   }
   const overlay = DIRECT_COMMAND_TARGET_OVERLAY[command.type];
