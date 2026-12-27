@@ -1629,3 +1629,34 @@ export const obsToyRestores = pgTable(
   },
   (t) => [uniqueIndex('obs_toy_restores_source_idx').on(t.sceneName, t.sourceName)],
 );
+
+// --- Captions, translation, now playing and room lights ---
+// Singletons (id = 1), like the other config tables.
+
+export const speechConfig = pgTable('speech_config', {
+  id: integer('id').primaryKey(),
+  settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Secrets inside `settings` and `spotifyRefreshToken` are encrypted (shared/crypto). */
+export const nowPlayingConfig = pgTable('now_playing_config', {
+  id: integer('id').primaryKey(),
+  settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),
+  spotifyRefreshToken: text('spotify_refresh_token'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const nowPlayingState = pgTable('now_playing_state', {
+  id: integer('id').primaryKey(),
+  track: jsonb('track').$type<Record<string, unknown>>().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+});
+
+/** What the lights looked like before an effect; present only while one has to be undone. */
+export const lightSnapshots = pgTable('light_snapshots', {
+  id: integer('id').primaryKey(),
+  lights: jsonb('lights').$type<unknown[]>().notNull(),
+  takenAt: timestamp('taken_at', { withTimezone: true }).notNull(),
+  restoreAt: timestamp('restore_at', { withTimezone: true }).notNull(),
+});
