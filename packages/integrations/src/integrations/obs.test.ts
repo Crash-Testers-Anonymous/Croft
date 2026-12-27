@@ -201,3 +201,12 @@ describe('obs integration', () => {
     });
   });
 });
+
+describe('obs screen toys', () => {
+  it('refuses when OBS is not connected, and never passes the toy to OBS as a request', async () => {
+    const instance = obsModule.create(deps({ url: 'ws://localhost:4455' }));
+    const result = await instance.handleCommand?.('obs.command', { action: 'ToyBarrelRoll' });
+    expect(result).toEqual({ ok: false, error: 'OBS not connected' });
+    expect(latestSocket().callMock).not.toHaveBeenCalled();
+  });
+});
