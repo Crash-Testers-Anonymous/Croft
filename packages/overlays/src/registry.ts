@@ -64,6 +64,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   custom: '*',
   catch: [], // catching game, pushed by core via overlay.trigger (screen-games.ts)
   drop: [], // parachute and plinko drops, same
+  avatars: [], // chatters' characters, same
 };
 
 export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
@@ -164,6 +165,7 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         best: true,
       },
     },
+    avatars: { type: 'avatar.seen', data: { id: 'test:1', name: 'TestUser', outfit: 'crown' } },
   };
 
 export function isBuiltinOverlayName(name: string): boolean {

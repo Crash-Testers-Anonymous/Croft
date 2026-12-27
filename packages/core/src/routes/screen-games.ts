@@ -59,6 +59,18 @@ export function registerScreenGameRoutes(app: Express, deps: ExecutorDeps): void
     }),
   );
 
+  app.get(
+    '/screen-games/avatars',
+    asyncHandler(async (_req, res) => {
+      const settings = await repo.getScreenSettings(deps.db, 'avatars');
+      const [avatars, blocks] = await Promise.all([
+        repo.avatarsOnScreen(deps.db, settings.idleMinutes, settings.maxOnScreen),
+        repo.listBlocks(deps.db),
+      ]);
+      res.json({ settings, avatars, blocks });
+    }),
+  );
+
   app.put(
     '/screen-games/:game/settings',
     asyncHandler(async (req, res) => {

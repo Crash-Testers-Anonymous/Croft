@@ -48,6 +48,7 @@ import {
 import { registerSettingsRoutes } from './settings-routes.js';
 import { getCatchSnapshot } from './screen-games.js';
 import { getCatchSnapshot, getDropSnapshot } from './screen-games.js';
+import { getAvatarSnapshot, getCatchSnapshot, getDropSnapshot } from './screen-games.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
@@ -391,6 +392,13 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
     '/overlays/drop/state',
     asyncHandler(async (_req, res) => {
       res.json(await getDropSnapshot(db));
+    }),
+  );
+
+  app.get(
+    '/overlays/avatars/state',
+    asyncHandler(async (_req, res) => {
+      res.json(await getAvatarSnapshot(db));
     }),
   );
 

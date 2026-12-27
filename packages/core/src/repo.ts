@@ -13,6 +13,7 @@
  */
 export * from './repo/actions.js';
 export * from './repo/automod.js';
+export * from './repo/avatars.js';
 export * from './repo/bingo.js';
 export * from './repo/catch.js';
 export * from './repo/counters.js';
