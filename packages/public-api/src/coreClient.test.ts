@@ -18,6 +18,9 @@ function jsonResponse(status: number, body: unknown): Response {
   } as unknown as Response;
 }
 
+const publicStoreItem = { id: 3, name: 'Hydrate', cost: 100 };
+const storeItem = { ...publicStoreItem, linkedActionId: 42 }; // as core sends it
+
 describe('coreClient', () => {
   const originalCacheTtl = config.cacheTtlMs;
 
@@ -119,11 +122,11 @@ describe('coreClient', () => {
 
   it('caches a GET (e.g. getStore) within the TTL — a second call does not hit fetch again', async () => {
     config.cacheTtlMs = 60_000;
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { items: [] }));
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, [storeItem]));
     vi.stubGlobal('fetch', fetchMock);
 
-    await coreApi.getStore();
-    await coreApi.getStore();
+    expect(await coreApi.getStore()).toEqual([publicStoreItem]);
+    expect(await coreApi.getStore()).toEqual([publicStoreItem]);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -135,5 +138,19 @@ describe('coreClient', () => {
     await coreApi.redeem(1, 'twitch', 'u1', 'someviewer');
 
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads core's public command list, never the dashboard's", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, []));
+    vi.stubGlobal('fetch', fetchMock);
+    await coreApi.getCommands();
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/commands\/public$/);
+  });
+
+  it('answers a redeem without the action number of the item', async () => {
+    const body = { ok: true, item: storeItem };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(200, body)));
+    const result = await coreApi.redeem(3, 'twitch', 'u1', 'v');
+    expect(result).toEqual({ ok: true, item: publicStoreItem });
   });
 });

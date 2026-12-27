@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveCommandInfo } from './commands.js';
+import { deriveCommandInfo, derivePublicCommand } from './commands.js';
 
 function action(
   overrides: Partial<{
@@ -219,5 +219,78 @@ describe('deriveCommandInfo', () => {
     expect(info?.description).toBe('Marks you as lurking.');
     expect(info?.cooldownMs).toBe(5000);
     expect(info?.cooldownScope).toBe('per-user');
+  });
+});
+
+describe('derivePublicCommand', () => {
+  const clause = (c: object) => ({ kind: 'clause', clause: c });
+  const chat = clause({ kind: 'eventType', values: ['chat.command'] });
+  const word = (pattern: string) => clause({ kind: 'keyword', field: 'command', pattern });
+  const level = (min: string) => clause({ kind: 'userLevel', min });
+  const and = (...children: unknown[]) => ({ kind: 'and', children });
+  const or = (...children: unknown[]) => ({ kind: 'or', children });
+  const derive = (tree: unknown, enabled = true) =>
+    derivePublicCommand(action({ enabled }), trigger(tree, { cooldownMs: 5000 }));
+
+  it('shows a plain command, with nothing internal', () => {
+    expect(derive(and(chat, word('discord')))).toEqual({
+      command: 'discord',
+      actionName: 'Discord shoutout',
+      description: null,
+      cooldownMs: 5000,
+      cooldownScope: 'global',
+      userLevel: null,
+      platforms: null,
+    });
+  });
+
+  it.each(['everyone', 'follower', 'subscriber', 'vip'])('shows a command for %s', (min) => {
+    expect(derive(and(chat, word('x'), level(min)))?.userLevel).toBe(min);
+  });
+
+  it('understands nested ANDs, and names the highest level of several', () => {
+    const tree = and(
+      and(chat, word('x')),
+      level('follower'),
+      and(level('vip'), clause({ kind: 'platform', values: ['twitch'] })),
+    );
+    expect(derive(tree)).toMatchObject({ userLevel: 'vip', platforms: ['twitch'] });
+  });
+
+  it.each([
+    ['a moderator command', and(chat, word('x'), level('moderator'))],
+    ['a broadcaster command', and(chat, word('x'), level('broadcaster'))],
+    ['a level this version does not know', and(chat, word('x'), level('editor'))],
+    [
+      'a moderator level behind a lower one',
+      and(chat, word('x'), level('vip'), level('moderator')),
+    ],
+    ['a moderator level in a nested AND', and(chat, and(word('x'), and(level('moderator'))))],
+    ['a level inside an OR', and(chat, word('x'), or(level('moderator'), level('vip')))],
+    ['an OR around it', or(and(chat, word('x')), and(chat, word('x'), level('moderator')))],
+    [
+      'a variable',
+      and(
+        chat,
+        word('x'),
+        clause({ kind: 'variable', key: 'k', scope: 'user', op: '=', value: 1 }),
+      ),
+    ],
+    [
+      'a condition on another field',
+      and(chat, word('x'), clause({ kind: 'keyword', field: 'userLevel', pattern: 'moderator' })),
+    ],
+    ['a regex', and(chat, clause({ kind: 'regex', field: 'command', pattern: '^x$' }))],
+    ['two names', and(chat, word('x'), word('y'))],
+    ['no name', and(chat)],
+    ['no chat command', and(word('x'))],
+    ['an unknown node', and(chat, word('x'), { kind: 'not', children: [level('vip')] })],
+    ['no tree', null],
+  ])('leaves out %s', (_name, tree) => {
+    expect(derive(tree)).toBeNull();
+  });
+
+  it('leaves out a disabled command', () => {
+    expect(derive(and(chat, word('discord')), false)).toBeNull();
   });
 });

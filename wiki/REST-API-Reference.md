@@ -183,10 +183,10 @@ doesn't require it from its own callers.
 | GET | `/me/points` | viewer's own loyalty balance |
 | GET | `/me/history` | viewer's own ledger history |
 | GET | `/leaderboard?limit=` | proxies `core`'s `/loyalty/leaderboard` |
-| GET | `/store` | proxies `core`'s `/store` |
+| GET | `/store` | proxies `core`'s `/store`, without `linkedActionId` |
 | POST | `/store/:itemId/redeem` | on behalf of the logged-in viewer |
 | GET/POST | `/songqueue` | viewer-facing song request front door |
-| GET | `/commands` | every chat-command-triggered action, derived live from `core`'s trigger definitions — `{actionId, actionName, description, enabled, command, isRegex, isComplex, rawPatterns, cooldownMs, cooldownScope, userLevel, platforms}[]`. This is *not* the redemption store (`/store`) — commands and store items are separate concepts, don't conflate them in a client |
+| GET | `/commands`, `/chat-commands` | the commands viewers can use, from `core`'s `/commands/public` — `{command, actionName, description, cooldownMs, cooldownScope, userLevel, platforms}[]`. Left out: disabled commands, commands for moderators or the broadcaster, commands of games that are off, and any whose level is not certain (an OR, a variable, a regex). This is *not* the redemption store (`/store`) — commands and store items are separate concepts, don't conflate them in a client |
 
 Note: `GET /me` returns **401 JSON** (`{error: "Not signed in."}`), not a
 200 with a null body, when there's no viewer session — check the status

@@ -9,11 +9,12 @@
  * This is the single source of truth consumed by:
  *  - core's own `GET /commands` (http.ts) — the Dashboard's Commands page
  *  - the built-in `chat.help` action step (plugins/builtin.ts) — in-chat listing
- *  - public-api's `GET /commands` (via core's internal API) — a streamer's own website
+ * public-api's list for a streamer's own website is the stricter publicCommands() below.
  */
 import type { Database } from '@streamtool/db';
 import type { Platform, UserLevel } from '@streamtool/shared';
-import type { ConditionClause, ConditionNode } from './conditions.js';
+import { type ConditionClause, type ConditionNode, USER_LEVEL_RANK } from './conditions.js';
+import { actionsOfGamesThatAreOff } from './games/screen.js';
 import * as repo from './repo.js';
 
 export interface CommandInfo {
@@ -167,8 +168,7 @@ export function deriveCommandInfo(
 }
 
 /** All chat commands derivable from every event-triggered action (enabled or disabled) — the
- * single source of truth for the Dashboard's Commands page, the built-in chat.help step, and
- * public-api's public /commands endpoint. */
+ * single source of truth for the Dashboard's Commands page and the built-in chat.help step. */
 export async function listCommands(db: Database): Promise<CommandInfo[]> {
   const rows = await repo.loadAllEventActionsWithTriggers(db);
   const commands: CommandInfo[] = [];
@@ -180,4 +180,78 @@ export async function listCommands(db: Database): Promise<CommandInfo[]> {
     if (info) commands.push(info);
   }
   return commands;
+}
+
+/** What a stranger may know about a command (public-api). */
+export interface PublicCommand {
+  command: string;
+  actionName: string;
+  description: string | null;
+  cooldownMs: number;
+  cooldownScope: string;
+  userLevel: UserLevel | null;
+  platforms: Platform[] | null;
+}
+
+/** The clauses that must all hold, or null when the tree is anything but plain ANDs. */
+function requiredClauses(node: unknown): ConditionClause[] | null {
+  const n = node as { kind?: string; children?: unknown[]; clause?: ConditionClause } | null;
+  if (n?.kind === 'clause' && n.clause) return [n.clause];
+  if (n?.kind !== 'and' || !Array.isArray(n.children)) return null;
+  const parts = n.children.map(requiredClauses);
+  return parts.includes(null) ? null : (parts as ConditionClause[][]).flat();
+}
+
+/** A command every viewer below moderator can use, or null. Only a tree this fully understands
+ * passes: one command name, and nothing else than platform and level clauses, all required. An OR,
+ * a variable, a regex or a condition on another field can hide who the command is for, so those are
+ * left out rather than guessed. */
+export function derivePublicCommand(
+  action: { name: string; enabled: boolean; description: string | null },
+  trigger: { conditionTree: unknown; cooldownMs: number; cooldownScope: string },
+): PublicCommand | null {
+  const clauses = action.enabled ? requiredClauses(trigger.conditionTree) : null;
+  if (!clauses) return null;
+
+  const commands: string[] = [];
+  let isChatCommand = false;
+  let userLevel: UserLevel | null = null;
+  let platforms: Platform[] | null = null;
+  for (const clause of clauses) {
+    if (clause.kind === 'eventType' && clause.values?.includes('chat.command')) {
+      isChatCommand = true;
+    } else if (clause.kind === 'keyword' && clause.field === 'command') {
+      commands.push(clause.pattern);
+    } else if (clause.kind === 'platform' && !platforms) {
+      platforms = clause.values;
+    } else if (
+      clause.kind === 'userLevel' &&
+      USER_LEVEL_RANK[clause.min] < USER_LEVEL_RANK.moderator
+    ) {
+      if (!userLevel || USER_LEVEL_RANK[clause.min] > USER_LEVEL_RANK[userLevel]) {
+        userLevel = clause.min;
+      }
+    } else {
+      return null;
+    }
+  }
+  if (!isChatCommand || commands.length !== 1 || !commands[0]) return null;
+  return {
+    command: commands[0],
+    actionName: action.name,
+    description: action.description,
+    cooldownMs: trigger.cooldownMs,
+    cooldownScope: trigger.cooldownScope,
+    userLevel,
+    platforms,
+  };
+}
+
+/** The commands viewers can use right now, for public-api. Like `!commands`, without the commands
+ * of games that are switched off. */
+export async function publicCommands(db: Database): Promise<PublicCommand[]> {
+  const off = await actionsOfGamesThatAreOff(db);
+  return (await repo.loadAllEventActionsWithTriggers(db))
+    .filter((row) => !off.has(row.id))
+    .flatMap((row) => derivePublicCommand(row, row.trigger) ?? []);
 }
