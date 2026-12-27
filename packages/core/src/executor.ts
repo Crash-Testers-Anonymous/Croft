@@ -13,7 +13,6 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { type ConditionNode, evaluateConditionTree } from './conditions.js';
-import { triggerAcceptsEvent } from './first-message.js';
 import {
   isQuietAction,
   MAX_ACTION_CHAIN_DEPTH,
@@ -24,6 +23,7 @@ import {
 } from './engine/flow.js';
 import { redact } from './engine/redact.js';
 import type { RunOrigin, RunRow, RunStore, TraceEntry } from './engine/runs.js';
+import { triggerAcceptsEvent } from './first-message.js';
 import { actionStepRegistry } from './plugins/registry.js';
 import { publishEvent, tryAcquireCooldown } from './redis.js';
 import type { LoadedAction } from './repo.js';

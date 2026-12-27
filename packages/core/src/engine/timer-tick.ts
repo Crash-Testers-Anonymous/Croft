@@ -2,8 +2,8 @@
 import type { Database } from '@streamtool/db';
 import type { loadDueScheduledTriggers } from '../repo/actions.js';
 import * as gatesRepo from '../repo/timer-rules.js';
+import { getLiveSession } from '../stream-session.js';
 import { takeChatLines } from './chat-lines.js';
-import { liveSince } from './live.js';
 import { isGated, selectTimers } from './timers.js';
 
 type Due = Awaited<ReturnType<typeof loadDueScheduledTriggers>>;
@@ -24,7 +24,7 @@ export async function applyTimerGates(db: Database, due: Due, now = Date.now()):
       lastRunAt: row.scheduled_triggers.lastRunAt,
     })),
     gates,
-    await liveSince(db),
+    (await getLiveSession(db))?.startedAt ?? null,
     await gatesRepo.lastGatedTimerRun(db),
     now,
   );
