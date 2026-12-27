@@ -19,6 +19,9 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'poll.open',
   'queue.update',
   'pokeball.active',
+  'highlight.show',
+  'toy.play',
+  'pixel.set',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {

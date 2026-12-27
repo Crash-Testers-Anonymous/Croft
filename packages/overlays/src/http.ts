@@ -14,6 +14,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import type { Redis } from 'ioredis';
 import multer, { MulterError } from 'multer';
 import { getBingoBoardSnapshot } from './bingo.js';
+import { registerChatRoutes } from './chat-routes.js';
 import {
   ALLOWED_CLIP_EXTENSIONS,
   CLIPS_DIR,
@@ -24,7 +25,13 @@ import {
   listClipUploads,
 } from './clips.js';
 import { getClipPool } from './clips-snapshot.js';
-import { BUILTIN_OVERLAYS_DIR, OVERLAYS_TOKEN, PUBLIC_DIR, USER_OVERLAYS_DIR } from './config.js';
+import {
+  BUILTIN_OVERLAYS_DIR,
+  OVERLAYS_TOKEN,
+  PRONOUNS_API_URL,
+  PUBLIC_DIR,
+  USER_OVERLAYS_DIR,
+} from './config.js';
 import { getCounterSnapshot } from './counters.js';
 import { getCreditsSnapshot, updateCreditsConfig } from './credits.js';
 import { getUserOverlay, listUserOverlays } from './discovery.js';
@@ -35,6 +42,7 @@ import {
   setActivePokemon,
   UnknownPokemonError,
 } from './pokeball.js';
+import { createPronounLookup } from './pronouns.js';
 import { getQueueSnapshot } from './queue.js';
 import { getPollSnapshot, getRaffleSnapshot } from './raffles.js';
 import {
@@ -246,6 +254,16 @@ export function createHttpApp(db: Database, healthRedis: Redis): Express {
   app.get('/emotes.js', (_req, res) => {
     res.sendFile(join(PUBLIC_DIR, 'emotes.js'));
   });
+
+  // Shared by both chat boxes: themes, own badges, pronouns and removal of moderated messages.
+  for (const file of ['chat-extras.js', 'chat-extras.css']) {
+    app.get(`/${file}`, (_req, res) => {
+      res.sendFile(join(PUBLIC_DIR, file));
+    });
+  }
+
+  // Before the built-in overlays' /overlays/:name/:asset route below.
+  registerChatRoutes(app, db, requireToken, createPronounLookup({ baseUrl: PRONOUNS_API_URL }));
 
   // --- Dashboard integration ---
 
