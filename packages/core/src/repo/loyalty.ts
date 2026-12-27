@@ -46,6 +46,17 @@ export async function adjustLoyaltyBalance(
   // Balance update and ledger insert must land together — a ledger write failure after a
   // committed balance change would leave the running total without a matching audit entry.
   return db.transaction(async (tx) => {
+    // A subtraction stops at zero, and the ledger records what was really taken: viewer ranks add
+    // charges back on, so a logged but never-taken amount would raise them.
+    let applied = delta;
+    if (delta < 0) {
+      const [current] = await tx
+        .select({ balance: loyaltyPoints.balance })
+        .from(loyaltyPoints)
+        .where(and(eq(loyaltyPoints.platform, platform), eq(loyaltyPoints.userId, userId)))
+        .for('update');
+      applied = -Math.min(-delta, current?.balance ?? 0);
+    }
     const [row] = await tx
       .insert(loyaltyPoints)
       .values({ platform, userId, username, balance: Math.max(0, delta), updatedAt: new Date() })
@@ -58,9 +69,9 @@ export async function adjustLoyaltyBalance(
         },
       })
       .returning({ balance: loyaltyPoints.balance });
-    if (delta !== 0) {
-      await tx.insert(loyaltyLedger).values({ platform, userId, delta, reason });
-      recordLoyaltyPointsDelta(platform, reason, delta);
+    if (applied !== 0) {
+      await tx.insert(loyaltyLedger).values({ platform, userId, delta: applied, reason });
+      recordLoyaltyPointsDelta(platform, reason, applied);
     }
     return row.balance;
   });

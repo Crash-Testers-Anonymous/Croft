@@ -82,6 +82,8 @@ export const QUIET_STEPS: ReadonlySet<string> = new Set([
   'automod.check',
   'chat.link_guard',
   'game.bingo_mark',
+  'lurk.return',
+  'walkon.play',
 ]);
 
 export function isQuietAction(steps: StepLike[]): boolean {

@@ -11,6 +11,7 @@ import {
   parseMilestones,
   parseRanks,
   rankFor,
+  viewerBotFilter,
 } from '@streamtool/db';
 import { formatDuration, type StreamEvent } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
@@ -18,12 +19,9 @@ import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo.js';
 import { checkIn } from '../../viewer/checkin.js';
 import { endLurk, listLurkers, startLurk } from '../../viewer/lurk.js';
-import { claimWalkon } from '../../viewer/walkon.js';
+import { claimWalkon, findWalkon } from '../../viewer/walkon.js';
 import { registerActionStep } from '../registry.js';
 import { type BuiltinStepDeps, chatMessageText, manifest, sendChatMessage } from './shared.js';
-
-/** Platforms with per-viewer presence, so watched hours can be counted. */
-const PLATFORMS_WITH_WATCH_TIME = new Set(['twitch', 'tiktok']);
 
 /** TikTok gives no way to send chat messages; Kick has no entry in CONNECTOR_BY_PLATFORM. */
 async function reply(publisher: Redis, event: StreamEvent, message: string): Promise<void> {
@@ -61,6 +59,13 @@ async function mayShow(db: Database, event: StreamEvent): Promise<boolean> {
   );
 }
 
+/** Posts by the bot (or another of the streamer's accounts) are not a viewer coming back. */
+async function isOwnPost(db: Database, event: StreamEvent): Promise<boolean> {
+  if ((event.data as { fromSelf?: unknown }).fromSelf) return true;
+  const isBot = await viewerBotFilter(db, event.platform);
+  return isBot(event.source.userId, event.source.username);
+}
+
 export function registerViewerSteps(deps: BuiltinStepDeps): void {
   const { db, publisher } = deps;
 
@@ -83,6 +88,8 @@ export function registerViewerSteps(deps: BuiltinStepDeps): void {
         userId,
         username,
         parseMilestones(settings.milestones),
+        undefined,
+        nameOf(event),
       );
       const name = nameOf(event);
       if (result.status === 'offline') {
@@ -143,7 +150,7 @@ export function registerViewerSteps(deps: BuiltinStepDeps): void {
     schema: { type: 'object', properties: {} },
     async execute(context) {
       const event = context.event;
-      if (!event.source.userId) return { ok: true };
+      if (!event.source.userId || (await isOwnPost(db, event))) return { ok: true };
       // "!lurk" again is not coming back.
       const command = String((event.data as { command?: unknown }).command ?? '').toLowerCase();
       if (event.type === 'chat.command' && command.includes('lurk')) return { ok: true };
@@ -176,14 +183,6 @@ export function registerViewerSteps(deps: BuiltinStepDeps): void {
         return { ok: true };
       }
       const hours = settings.rankBasis === 'hours';
-      if (hours && !PLATFORMS_WITH_WATCH_TIME.has(event.platform)) {
-        await reply(
-          publisher,
-          event,
-          `${name}, ranks here go by watch time, which ${event.platform} does not report.`,
-        );
-        return { ok: true };
-      }
       const standing = await getViewerStanding(db, event.platform, event.source.userId);
       const value = hours ? Math.floor(standing.minutes / 60) : standing.points;
       const unit = hours ? 'hours watched' : await repo.getCurrencyLabel(db);
@@ -200,9 +199,11 @@ export function registerViewerSteps(deps: BuiltinStepDeps): void {
     schema: { type: 'object', properties: {} },
     async execute(context) {
       const event = context.event;
-      // Checked before claiming, so a blocked first message does not use up the walk-on.
+      const found = await findWalkon(db, event.platform, event.source.userId);
+      if (!found || (await isOwnPost(db, event))) return { ok: true };
+      // Checked before claiming, so a blocked message leaves the walk-on for the next one.
       if (!(await mayShow(db, event))) return { ok: true };
-      const walkon = await claimWalkon(db, event.platform, event.source.username);
+      const walkon = await claimWalkon(db, found.id);
       if (!walkon) return { ok: true };
       const url = (file: string) => (file ? `/overlays/assets/files/${file}` : '');
       await show(publisher, 'walk-on', 'walkon.show', {

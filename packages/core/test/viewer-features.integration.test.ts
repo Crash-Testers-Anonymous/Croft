@@ -14,7 +14,7 @@ import { adjustLoyaltyBalance, getLoyaltyBalance } from '../src/repo/loyalty.js'
 import { accrueWatchTimePoints, upsertActiveViewer } from '../src/repo/viewers.js';
 import { checkIn } from '../src/viewer/checkin.js';
 import { endLurk, listLurkers, startLurk } from '../src/viewer/lurk.js';
-import { claimWalkon } from '../src/viewer/walkon.js';
+import { claimWalkon, findWalkon } from '../src/viewer/walkon.js';
 
 const MILESTONES = [{ streak: 3, bonus: 100 }];
 const HOUR = 3_600_000;
@@ -37,7 +37,10 @@ describe('viewer features (real Postgres via Testcontainers)', () => {
   });
 
   const stream = (platform: string, startedAt: Date, endedAt: Date | null = null) =>
-    testDb.db.insert(streamSessions).values({ platform, startedAt, endedAt });
+    testDb.db
+      .insert(streamSessions)
+      // Test dates are in the future, so "last seen" has to be too.
+      .values({ platform, startedAt, endedAt, lastSeenAt: new Date('2027-04-01T00:00:00Z') });
   const day = (d: number, h = 0) => new Date(Date.UTC(2027, 2, d, 18 + h));
   const claim = (now: Date, user = 'u1') =>
     checkIn(testDb.db, 'twitch', user, 'alice', MILESTONES, now);
@@ -62,7 +65,7 @@ describe('viewer features (real Postgres via Testcontainers)', () => {
 
   it('builds a streak across streams and resets after a missed one', async () => {
     const run = async (d: number, attend: boolean) => {
-      await testDb.db.insert(streamSessions).values({ platform: 'twitch', startedAt: day(d) });
+      await stream('twitch', day(d));
       const result = attend ? await claim(day(d, 1)) : null;
       await testDb.db
         .update(streamSessions)
@@ -123,17 +126,20 @@ describe('viewer features (real Postgres via Testcontainers)', () => {
     ).toBeNull();
   });
 
-  it('plays a walk-on once per stream across platforms, and again next stream', async () => {
-    await testDb.db.insert(viewerWalkons).values({ platform: 'any', username: 'alice' });
-    expect(await claimWalkon(testDb.db, 'twitch', 'Alice', day(1))).toBeNull(); // offline
+  it('plays a walk-on once per stream, and again next stream', async () => {
+    const [row] = await testDb.db
+      .insert(viewerWalkons)
+      .values({ platform: 'twitch', userId: 'u1', displayName: 'Alice' })
+      .returning();
+    expect((await findWalkon(testDb.db, 'twitch', 'u1'))?.id).toBe(row.id);
+    expect(await findWalkon(testDb.db, 'youtube', 'u1')).toBeNull();
+    expect(await claimWalkon(testDb.db, row.id, day(1))).toBeNull(); // offline
     await stream('twitch', day(1));
-    await stream('youtube', day(1));
-    expect(await claimWalkon(testDb.db, 'twitch', 'Alice', day(1, 1))).not.toBeNull();
-    expect(await claimWalkon(testDb.db, 'youtube', 'alice', day(1, 1))).toBeNull();
+    expect(await claimWalkon(testDb.db, row.id, day(1, 1))).not.toBeNull();
+    expect(await claimWalkon(testDb.db, row.id, day(1, 1))).toBeNull();
     await testDb.db.update(streamSessions).set({ endedAt: day(1, 2) });
     await stream('twitch', day(2));
-    expect(await claimWalkon(testDb.db, 'twitch', 'alice', day(2, 1))).not.toBeNull();
-    expect(await claimWalkon(testDb.db, 'twitch', 'nobody', day(2, 1))).toBeNull();
+    expect(await claimWalkon(testDb.db, row.id, day(2, 1))).not.toBeNull();
   });
 
   it('counts watched minutes and keeps spending from demoting', async () => {

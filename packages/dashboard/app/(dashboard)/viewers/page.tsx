@@ -1,11 +1,14 @@
 import {
   getMonthLeaders,
   getViewerSettings,
+  hasTwitchScope,
+  listSeenViewers,
   schema,
+  seenViewerLabel,
   type ViewerSettings,
   viewerMonth,
 } from '@streamtool/db';
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import Link from 'next/link';
 import { ActionForm } from '@/components/ActionForm';
 import { db } from '@/lib/db';
@@ -24,28 +27,49 @@ export const dynamic = 'force-dynamic';
 
 async function load() {
   const stepTypes = VIEWER_FEATURES.flatMap((f) => [...f.steps]);
-  const [settings, rows, walkons, assets, streaks, leaders] = await Promise.all([
-    getViewerSettings(db()),
-    db()
-      .select({
-        id: schema.actions.id,
-        name: schema.actions.name,
-        enabled: schema.actions.enabled,
-        stepType: schema.actionSteps.stepType,
-      })
-      .from(schema.actions)
-      .innerJoin(schema.actionSteps, eq(schema.actionSteps.actionId, schema.actions.id))
-      .where(inArray(schema.actionSteps.stepType, stepTypes)),
-    db().select().from(schema.viewerWalkons).orderBy(schema.viewerWalkons.username),
-    db().select().from(schema.overlayAssets).orderBy(schema.overlayAssets.name),
-    db()
-      .select()
-      .from(schema.viewerCheckins)
-      .orderBy(desc(schema.viewerCheckins.streak), desc(schema.viewerCheckins.total))
-      .limit(10),
-    getMonthLeaders(db(), viewerMonth(), 'points', 10),
-  ]);
-  return { settings, features: featureStates(rows), walkons, assets, streaks, leaders };
+  const [settings, rows, walkons, assets, streaks, leaders, seen, twitch, chatters] =
+    await Promise.all([
+      getViewerSettings(db()),
+      db()
+        .select({
+          id: schema.actions.id,
+          name: schema.actions.name,
+          enabled: schema.actions.enabled,
+          stepType: schema.actionSteps.stepType,
+        })
+        .from(schema.actions)
+        .innerJoin(schema.actionSteps, eq(schema.actionSteps.actionId, schema.actions.id))
+        .where(inArray(schema.actionSteps.stepType, stepTypes)),
+      db().select().from(schema.viewerWalkons).orderBy(schema.viewerWalkons.displayName),
+      db().select().from(schema.overlayAssets).orderBy(schema.overlayAssets.name),
+      db()
+        .select()
+        .from(schema.viewerCheckins)
+        .orderBy(desc(schema.viewerCheckins.streak), desc(schema.viewerCheckins.total))
+        .limit(10),
+      getMonthLeaders(db(), viewerMonth(), 'points', 10),
+      listSeenViewers(db()),
+      db()
+        .select({ id: schema.platformAccounts.id })
+        .from(schema.platformAccounts)
+        .where(
+          and(
+            eq(schema.platformAccounts.platform, 'twitch'),
+            eq(schema.platformAccounts.enabled, true),
+          ),
+        ),
+      hasTwitchScope(db(), 'moderator:read:chatters'),
+    ]);
+  return {
+    settings,
+    features: featureStates(rows),
+    walkons,
+    assets,
+    streaks,
+    leaders,
+    seen,
+    noChatters: twitch.length > 0 && !chatters,
+  };
 }
 
 function Switch({ feature }: { feature: FeatureState }) {
@@ -74,7 +98,18 @@ function Switch({ feature }: { feature: FeatureState }) {
   );
 }
 
-export default async function ViewersPage() {
+export default async function ViewersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ walkon?: string; viewer?: string }>;
+}) {
+  const { walkon, viewer } = await searchParams;
+  const walkonError =
+    walkon === 'none'
+      ? `Nobody Croft has seen is called “${viewer ?? ''}”. They need to chat once first.`
+      : walkon === 'many'
+        ? `More than one viewer is called “${viewer ?? ''}”. Pick one from the list.`
+        : '';
   let data: Awaited<ReturnType<typeof load>> | null = null;
   let error = '';
   try {
@@ -102,12 +137,24 @@ export default async function ViewersPage() {
           <div>
             <b>What each platform can do.</b> Check-in by channel points is Twitch only. TikTok does
             not let Croft send chat replies (the overlays still work). Kick does not say when a
-            stream starts, so Kick viewers can only check in or walk on while you are also live on
-            Twitch, YouTube or TikTok. Watched hours are counted on Twitch and TikTok only.
+            stream starts, so Kick viewers can only check in, walk on or earn watch time while you
+            are also live on Twitch, YouTube or TikTok. Watched hours come from Twitch&rsquo;s list
+            of who is in chat and TikTok&rsquo;s joins; YouTube and Kick have no such list, so a
+            viewer there counts for 10 minutes after each chat message. Bots and your own accounts
+            are left out.
           </div>
         </div>
+        {data?.noChatters ? (
+          <div className="callout danger">
+            <div>
+              <b>No Twitch watch time yet.</b> Reconnect Twitch on the{' '}
+              <Link href="/platforms">Platforms</Link> page to grant reading who is in chat
+              (moderator:read:chatters). A bot account also has to be a moderator.
+            </div>
+          </div>
+        ) : null}
         {data ? (
-          <Sections {...data} />
+          <Sections {...data} walkonError={walkonError} />
         ) : (
           <div className="callout danger">
             <div>
@@ -147,7 +194,9 @@ function Sections({
   assets,
   streaks,
   leaders,
-}: Awaited<ReturnType<typeof load>>) {
+  seen,
+  walkonError,
+}: Awaited<ReturnType<typeof load>> & { walkonError: string }) {
   const [checkin, lurk, rank, walkon] = features;
   const assetName = (file: string) => assets.find((a) => a.fileName === file)?.name ?? '—';
   return (
@@ -238,7 +287,7 @@ function Sections({
             <label htmlFor="rankBasis">Ranks are earned by</label>
             <select id="rankBasis" name="rankBasis" defaultValue={settings.rankBasis}>
               <option value="points">points earned (spending does not demote)</option>
-              <option value="hours">hours watched (Twitch and TikTok)</option>
+              <option value="hours">hours watched</option>
             </select>
           </div>
           <Lines
@@ -282,33 +331,31 @@ function Sections({
         </div>
       </div>
 
-      <div className="section">
+      <div className="section" id="walkons">
         <div className="section-head">
           <h2>{walkon.label}</h2>
         </div>
         <p className="hint">
-          A sound, picture or greeting the first time a chosen viewer chats in a stream. Upload
-          files on the <Link href="/overlays">Overlays</Link> page; a sound stops when the card
-          leaves.
+          A sound, picture or greeting the first time a chosen viewer chats in a stream. Pick
+          someone Croft has seen chat. Upload files on the <Link href="/overlays">Overlays</Link>{' '}
+          page; a sound stops when the card leaves.
         </p>
         <Switch feature={walkon} />
         <ActionForm action={saveWalkonAction} className="form-card">
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="walkon-user">User name</label>
-              <input id="walkon-user" name="username" maxLength={100} required />
-            </div>
-            <div className="field">
-              <label htmlFor="walkon-platform">Platform</label>
-              <select id="walkon-platform" name="platform" defaultValue="any">
-                {['any', 'twitch', 'youtube', 'tiktok', 'kick'].map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="field">
+            <label htmlFor="walkon-user">Viewer (display name)</label>
+            <input id="walkon-user" name="viewer" list="seen-viewers" maxLength={300} required />
+            <datalist id="seen-viewers">
+              {seen.map((v) => (
+                <option key={v.id} value={seenViewerLabel(v)} />
+              ))}
+            </datalist>
           </div>
+          {walkonError ? (
+            <div className="callout danger" role="alert">
+              <div>{walkonError}</div>
+            </div>
+          ) : null}
           <div className="field">
             <label htmlFor="walkon-greeting">Greeting</label>
             <input id="walkon-greeting" name="greeting" maxLength={200} />
@@ -353,7 +400,7 @@ function Sections({
             <tbody>
               {walkons.map((w) => (
                 <tr key={w.id}>
-                  <td>{w.username}</td>
+                  <td>{w.displayName}</td>
                   <td className="mono">{w.platform}</td>
                   <td>{w.greeting || '—'}</td>
                   <td>{assetName(w.soundFile)}</td>

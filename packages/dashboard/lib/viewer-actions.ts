@@ -1,8 +1,9 @@
 'use server';
 
-import { saveViewerSettings, schema } from '@streamtool/db';
+import { findSeenViewers, saveViewerSettings, schema } from '@streamtool/db';
 import { eq, inArray } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { requireExactRoles } from '@/lib/authz';
 import { core } from '@/lib/core';
 import { db } from '@/lib/db';
@@ -10,7 +11,6 @@ import { overlaysApi } from '@/lib/overlays';
 import { VIEWER_FEATURES, type ViewerFeatureKey } from '@/lib/viewer-features';
 
 const PATH = '/viewers';
-const PLATFORMS = ['any', 'twitch', 'youtube', 'tiktok', 'kick'];
 
 const lines = (formData: FormData, key: string) => String(formData.get(key) ?? '').split(/[\n,]/);
 
@@ -67,13 +67,14 @@ async function assetFile(value: FormDataEntryValue | null, kind: 'sound' | 'imag
 
 export async function saveWalkonAction(formData: FormData) {
   await requireExactRoles(['owner', 'editor', 'mod']);
-  const platform = String(formData.get('platform') ?? 'any');
-  const username = String(formData.get('username') ?? '')
-    .trim()
-    .replace(/^@/, '')
-    .toLowerCase();
-  if (!PLATFORMS.includes(platform)) throw new Error('Unknown platform.');
-  if (!username || username.length > 100) throw new Error('Enter the viewer’s user name.');
+  const typed = String(formData.get('viewer') ?? '').slice(0, 300);
+  const matches = await findSeenViewers(db(), typed);
+  // Redirect, not throw: production builds strip the message off a thrown action error.
+  if (matches.length !== 1) {
+    const problem = matches.length === 0 ? 'none' : 'many';
+    redirect(`${PATH}?walkon=${problem}&viewer=${encodeURIComponent(typed)}#walkons`);
+  }
+  const [{ platform, userId, displayName }] = matches;
   const values = {
     greeting: String(formData.get('greeting') ?? '')
       .trim()
@@ -84,12 +85,13 @@ export async function saveWalkonAction(formData: FormData) {
   };
   await db()
     .insert(schema.viewerWalkons)
-    .values({ platform, username, ...values })
+    .values({ platform, userId, displayName, ...values })
     .onConflictDoUpdate({
-      target: [schema.viewerWalkons.platform, schema.viewerWalkons.username],
-      set: values,
+      target: [schema.viewerWalkons.platform, schema.viewerWalkons.userId],
+      set: { displayName, ...values },
     });
   revalidatePath(PATH);
+  redirect(`${PATH}#walkons`);
 }
 
 export async function deleteWalkonAction(id: number) {
@@ -110,7 +112,7 @@ export async function testWalkonAction(id: number) {
   await overlaysApi.post('/overlays/walk-on/test', {
     type: 'walkon.show',
     data: {
-      name: row.username,
+      name: row.displayName,
       greeting: row.greeting,
       soundUrl: url(row.soundFile),
       imageUrl: url(row.imageFile),
