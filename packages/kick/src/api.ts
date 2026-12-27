@@ -128,3 +128,28 @@ export async function getCurrentUser(
   if (!user) return null;
   return { id: String(user.user_id), username: user.name };
 }
+
+/** Sets the channel's stream title (docs.kick.com/apis/channels: PATCH /channels, scope
+ * channel:write, 204 on success). Not yet tried against a live Kick account. */
+export async function updateStreamTitle(
+  db: Database,
+  account: KickAccount,
+  title: string,
+): Promise<void> {
+  const res = await request(db, account, '/channels', {
+    method: 'PATCH',
+    body: JSON.stringify({ stream_title: title }),
+  });
+  if (!res.ok) {
+    throw new KickApiError(res.status, `kick title update failed: ${await res.text()}`);
+  }
+}
+
+/** GET /channels with no query returns the token owner's channel. The body also carries the
+ * stream key, so only `stream.is_live` is read and nothing of it is ever logged. */
+export async function isChannelLive(db: Database, account: KickAccount): Promise<boolean> {
+  const res = await request(db, account, '/channels');
+  if (!res.ok) throw new KickApiError(res.status, 'kick channel lookup failed');
+  const body = (await res.json()) as { data?: Array<{ stream?: { is_live?: boolean } }> };
+  return body.data?.[0]?.stream?.is_live === true;
+}

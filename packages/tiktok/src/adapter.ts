@@ -30,10 +30,12 @@ export interface TikTokGiftEvent {
   repeatEnd: boolean;
   /** Groups the ticks of one combo streak together; used as the dedup key upstream. */
   groupId: string;
+  msgId?: string;
 }
 
 export interface TikTokFollowEvent {
   user: TikTokUser;
+  msgId?: string;
 }
 
 export interface TikTokShareEvent {

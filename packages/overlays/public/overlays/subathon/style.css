@@ -1,0 +1,93 @@
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: Montserrat, "Segoe UI", Arial, sans-serif;
+  color: #fff;
+}
+
+.subathon {
+  position: fixed;
+  top: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 420px;
+  padding: 16px 44px 18px;
+  border: 3px solid #38bdf8;
+  border-radius: 22px;
+  background: rgba(15, 23, 42, 0.88);
+  box-shadow:
+    0 0 24px rgba(56, 189, 248, 0.6),
+    inset 0 0 24px rgba(99, 102, 241, 0.5);
+  text-align: center;
+}
+
+.subathon[hidden] {
+  display: none;
+}
+
+.title {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fbbf24;
+}
+
+.clock {
+  font-size: 104px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 18px rgba(56, 189, 248, 0.9);
+}
+
+.status {
+  font-size: 24px;
+  font-weight: 600;
+  color: #6366f1;
+}
+
+.status:empty {
+  display: none;
+}
+
+.added {
+  position: absolute;
+  top: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 36px;
+  font-weight: 800;
+  color: #fbbf24;
+  text-shadow:
+    0 0 10px rgba(251, 191, 36, 0.7),
+    0 2px 4px #000;
+  opacity: 0;
+}
+
+.added.pop {
+  animation: pop 3.5s ease forwards;
+}
+
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.15);
+  }
+  20%,
+  85% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+}

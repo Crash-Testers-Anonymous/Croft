@@ -80,6 +80,13 @@ export class BanManager {
     await this.lift(auth, row.id, banId);
   }
 
+  /** Lifts every timed ban of one viewer. Permanent bans are not recorded and stay. */
+  async liftForUser(auth: GoogleAccountAuth, userId: string): Promise<void> {
+    for (const row of await repo.loadPendingTimedBans(this.db)) {
+      if (row.bannedUserId === userId) await this.liftEarly(auth, row.banId);
+    }
+  }
+
   private schedule(auth: GoogleAccountAuth, rowId: number, banId: string, delayMs: number): void {
     if (delayMs > MAX_TIMER_DELAY_MS) {
       // Can't set a single timer this far out (32-bit setTimeout overflow).

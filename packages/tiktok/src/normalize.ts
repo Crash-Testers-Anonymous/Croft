@@ -56,11 +56,12 @@ export function normalizeGift(event: TikTokGiftEvent): UnsentStreamEvent {
     giftName: event.giftName,
     diamondCount: event.diamondCount,
     repeatCount: event.repeatCount,
+    ...(event.msgId ? { messageId: event.msgId } : {}),
   });
 }
 
 export function normalizeFollow(event: TikTokFollowEvent): UnsentStreamEvent {
-  return build('follow', source(event.user), {});
+  return build('follow', source(event.user), event.msgId ? { messageId: event.msgId } : {});
 }
 
 export function normalizeShare(event: TikTokShareEvent): UnsentStreamEvent {

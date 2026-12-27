@@ -190,7 +190,10 @@ export default async function OverviewPage({
           <div className="section-head">
             <h2>Quick settings</h2>
             <span className="meta">
-              updates every connected Twitch/YouTube stream's title at once
+              updates every connected Twitch, YouTube and Kick title at once ·{' '}
+              <a href="/stream" className="link-btn">
+                results and scheduling →
+              </a>
             </span>
           </div>
           <ActionForm action={updateStreamTitle} className="form-card" style={{ maxWidth: 480 }}>

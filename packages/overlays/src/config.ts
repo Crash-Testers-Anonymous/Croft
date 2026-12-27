@@ -19,3 +19,6 @@ export const USER_OVERLAYS_DIR =
 // CORE_WS_TOKEN — but overlays ship chat/donor PII over an unauthenticated
 // WS with no CORS protection, so this should always be set outside dev.
 export const OVERLAYS_TOKEN = process.env.OVERLAYS_TOKEN;
+
+/** Public pronoun service the chat overlays' pronouns come from, when switched on. */
+export const PRONOUNS_API_URL = process.env.PRONOUNS_API_URL ?? 'https://pronouns.alejo.io/api';

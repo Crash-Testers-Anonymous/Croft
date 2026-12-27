@@ -111,3 +111,36 @@ describe('youtube handleCommand — mod.timeout', () => {
     expect(timeoutUser).toHaveBeenCalledWith(deps.streamerAuth, 'chat1', 'u1', 'SomeViewer', 120);
   });
 });
+
+describe('youtube handleCommand — mod.unban by viewer', () => {
+  it('lifts the timed bans of that viewer (panic "undo removals")', async () => {
+    const { deps } = fakeDeps({});
+    const liftForUser = vi.fn();
+    deps.banManager = { liftForUser } as never;
+    await createCommandHandler(deps)({
+      target: 'youtube',
+      type: 'mod.unban',
+      payload: { userId: 'channel1' },
+    });
+    expect(liftForUser).toHaveBeenCalledWith(deps.streamerAuth, 'channel1');
+  });
+});
+
+describe('youtube handleCommand — title pushes', () => {
+  it('still runs the next push after a database write failed', async () => {
+    const { deps } = fakeDeps({});
+    const down = () => Promise.reject(new Error('database down'));
+    const select = vi.fn(() => ({ from: () => ({ where: down }) }));
+    deps.db = { select, update: () => ({ set: () => ({ where: down }) }), insert: down } as never;
+    const handler = createCommandHandler(deps);
+    const push: OutboundCommand = {
+      target: 'youtube',
+      type: 'stream.update_info',
+      payload: { batchId: 'b', title: 't' },
+    };
+    await expect(handler(push)).rejects.toThrow();
+    const first = select.mock.calls.length;
+    await expect(handler(push)).rejects.toThrow();
+    expect(select.mock.calls.length).toBeGreaterThan(first);
+  });
+});

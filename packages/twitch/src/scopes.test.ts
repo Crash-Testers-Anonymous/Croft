@@ -67,6 +67,12 @@ describe('missing features', () => {
     expect(features).toContain('raids');
   });
 
+  it('has a feature name for every scope that is asked for', () => {
+    const names = missingTwitchFeatures([], 'streamer', false);
+    expect(names).toHaveLength(TWITCH_SCOPES.length);
+    expect(names.filter((name) => name.includes(':'))).toEqual([]);
+  });
+
   it('splits bot and streamer when there is a bot', () => {
     expect(missingTwitchFeatures([], 'bot', true)).toContain('shield mode');
     expect(missingTwitchFeatures([], 'streamer', true)).not.toContain('shield mode');

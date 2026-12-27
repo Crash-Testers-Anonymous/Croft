@@ -155,8 +155,8 @@ export default async function TimersPage() {
             </label>
             <div className="hint" style={{ marginBottom: 12 }}>
               Posts to Twitch, YouTube and Kick; TikTok cannot be posted to. &quot;Live&quot; is
-              known from Twitch, YouTube and TikTok; Kick does not report it. Waiting timers post
-              one at a time, at least a minute apart.
+              known from Twitch, YouTube, TikTok and, with its webhooks set up, Kick. Waiting timers
+              post one at a time, at least a minute apart.
             </div>
             <button type="submit" className="btn primary">
               Create timer

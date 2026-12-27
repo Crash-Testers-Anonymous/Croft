@@ -1,0 +1,110 @@
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: Montserrat, "Segoe UI", Arial, sans-serif;
+  color: #fff;
+}
+
+#confetti {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.goals {
+  position: fixed;
+  left: 32px;
+  bottom: 32px;
+  width: 620px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.goal {
+  padding: 12px 18px 16px;
+  border: 3px solid #6366f1;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.88);
+  box-shadow: 0 0 18px rgba(99, 102, 241, 0.6);
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 28px;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+
+.label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.value {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: #fbbf24;
+}
+
+.track {
+  height: 26px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  width: 0;
+  border-radius: 13px;
+  background: linear-gradient(90deg, #6366f1, #38bdf8, #fbbf24);
+  transition: width 0.8s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.note {
+  margin-top: 6px;
+  font-size: 22px;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.note:empty {
+  display: none;
+}
+
+.goal.done {
+  border-color: #fbbf24;
+  box-shadow: 0 0 24px rgba(251, 191, 36, 0.8);
+}
+
+.goal.finish {
+  animation: finish 0.7s ease 4;
+}
+
+.goal.moved {
+  animation: nope 0.6s ease 2;
+}
+
+@keyframes finish {
+  50% {
+    transform: scale(1.07) rotate(1deg);
+    box-shadow: 0 0 48px #38bdf8;
+  }
+}
+
+@keyframes nope {
+  25% {
+    transform: translateX(-16px);
+  }
+  75% {
+    transform: translateX(16px);
+  }
+}

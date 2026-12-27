@@ -20,6 +20,8 @@ export const STARTER_COMMANDS: Record<
     label: string;
     /** Defaults to 'everyone' when omitted — set this for a mod-only starter command like !alerts/!permit. */
     minLevel?: 'everyone' | 'moderator';
+    /** Defaults to none. */
+    cooldownMs?: number;
   }
 > = {
   commands: {
@@ -184,6 +186,17 @@ export const STARTER_COMMANDS: Record<
     command: 'moment',
     stepType: 'moment.mark',
     label: '!moment — mark this moment: Twitch marker, OBS chapter, replay and clip',
+  },
+  subathon: {
+    command: 'subathon',
+    stepType: 'subathon.control',
+    label: '!subathon start|pause|resume|add <time>|stop — mod-only, runs the subathon clock',
+    minLevel: 'moderator',
+  },
+  countdown: {
+    command: 'countdown',
+    stepType: 'countdown.control',
+    label: '!countdown <time>|off — mod-only, sets the countdown on the stream screens',
     minLevel: 'moderator',
   },
   catch: {
@@ -277,4 +290,74 @@ export const STARTER_COMMANDS: Record<
     stepType: 'guess.submit',
     label: '!guess <answer> — answer the running word, trivia, emote or Pokémon game',
   },
+  // --- Twitch tools ---
+  pick: {
+    command: 'pick',
+    stepType: 'raidout.vote',
+    label: '!pick <number> — vote on where to raid at the end of the stream',
+  },
+  panic: {
+    command: 'panic',
+    stepType: 'panic.command',
+    label: '!panic — mod-only, hate raid button (!panic off undoes it)',
+    minLevel: 'moderator',
+  },
+  checkvip: {
+    command: 'checkvip',
+    stepType: 'vip.check',
+    label: '!checkvip [@user] — time left on a temporary VIP',
+  },
+  kappagen: {
+    command: 'kappagen',
+    stepType: 'fx.kappagen',
+    label: '!kappagen [emotes] — explodes emotes over the screen (emote-fx overlay, 30s cooldown)',
+    cooldownMs: 30_000,
+  },
+  // Viewer features (Viewers page).
+  checkin: {
+    command: 'checkin',
+    stepType: 'checkin.claim',
+    label: '!checkin — check in once per stream and build a streak',
+  },
+  lurk: {
+    command: 'lurk',
+    stepType: 'lurk.start',
+    label: '!lurk — thanks the viewer and lists them as lurking',
+  },
+  rank: { command: 'rank', stepType: 'rank.show', label: '!rank — your viewer rank' },
+  translate: {
+    command: 'translate',
+    stepType: 'translate.command',
+    label: '!translate [to:es] <text> — translate a message (or the last one)',
+  },
+  light: {
+    command: 'light',
+    stepType: 'lights.colour',
+    label: '!light <colour> — set the room lights for a moment',
+  },
+  song: {
+    command: 'song',
+    stepType: 'song.current',
+    label: '!song — say what is playing',
+  },
 };
+
+// Chat features (STREAM-48, STREAM-53), seeded by the same migration as their tables.
+Object.assign(STARTER_COMMANDS, {
+  highlight: {
+    command: 'highlight',
+    stepType: 'highlight.show',
+    label: '!highlight — mod-only: reply to a message (Twitch) or name a viewer to show it large',
+    minLevel: 'moderator',
+  },
+  ask: {
+    command: 'ask',
+    stepType: 'qna.ask',
+    label: '!ask <question> — adds a question to the Q&A list (while Q&A is open)',
+  },
+  pixel: {
+    command: 'pixel',
+    stepType: 'pixel.paint',
+    label: '!pixel <x> <y> <colour> — paint the shared canvas (mods: !pixel clear)',
+  },
+} satisfies typeof STARTER_COMMANDS);

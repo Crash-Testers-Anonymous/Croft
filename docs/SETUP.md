@@ -32,6 +32,13 @@ overview; this doc is the "how do I actually get this running" companion.
 - [21. Mark the moment](#21-mark-the-moment)
 - [22. Screen games: catching, drop/plinko, stream avatars](#22-screen-games-catching-dropplinko-stream-avatars)
 - [23. Points games and the prize wheel](#23-points-games-and-the-prize-wheel)
+- [24. Raid out, ad breaks, panic button, temporary VIP](#24-raid-out-ad-breaks-panic-button-temporary-vip)
+- [25. Alerts, emote effects and shoutout card](#25-alerts-emote-effects-and-shoutout-card)
+- [26. Subathon, goals, event list, labels and stream screens](#26-subathon-goals-event-list-labels-and-stream-screens)
+- [27. Highlight, Q&A, chat badges and screen toys](#27-highlight-qa-chat-badges-and-screen-toys)
+- [28. Live captions and chat translation](#28-live-captions-and-chat-translation)
+- [29. Room lights (Home Assistant)](#29-room-lights-home-assistant)
+- [30. Now playing](#30-now-playing)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -176,7 +183,7 @@ them in the Twitch console): `chat:read`, `chat:edit`,
 `channel:manage:vips`, `moderator:manage:shield_mode`,
 `moderator:manage:chat_settings`, `moderator:manage:announcements`,
 `user:read:follows`, `bits:read`, `channel:read:subscriptions`,
-`channel:read:goals`, `channel:read:hype_train`. That's what enables EventSub,
+`channel:read:goals`, `channel:read:hype_train`, `moderator:read:chatters`. That's what enables EventSub,
 chat, moderation actions, predictions/polls, and channel point redemptions.
 
 ## 5. Connect YouTube
@@ -262,7 +269,7 @@ config fields right there. Each toggles independently.
 
 | Integration | Config fields | Notes |
 |---|---|---|
-| `discord` | `webhooks[]`, `botToken`, `commandPrefix` | Webhook URLs for outbound posts; bot token only needed for a two-way bot |
+| `discord` | `webhooks[]`, `botToken`, `commandPrefix`, `mirrorChannelId` or `mirrorWebhook` | Webhook URLs for outbound posts; bot token only needed for a two-way bot. The mirror fields are explained below |
 | `obs` | `url`, `password` | OBS WebSocket (`obs-websocket`, built into OBS 28+) — Tools → WebSocket Server Settings |
 | `vtubestudio` | `url`, `authToken` | VTube Studio's API plugin — enable it in VTS settings, first connection prompts for the token in-app |
 | `osc` | `listenPort`, `listenAddress`, `targets[]` | Defaults to loopback-only (127.0.0.1) on purpose — unauthenticated UDP; widen `listenAddress` **and** the compose/helm port binding together if you need LAN access |
@@ -282,6 +289,63 @@ config fields right there. Each toggles independently.
 | `x32` | `mixers[]` (`name`, `host`, `port`, defaults to 10023) | Behringer/Midas X32 or M32, outbound OSC — channel/main mute/fader, scene/cue/snippet recall. Supports up to two consoles at once, addressed by `name` per Action step (e.g. a front-of-house desk and a separate stream-mix desk) |
 
 Kick moved to the **Platforms** page (`/platforms`) — it's a full platform connector (OAuth, its own service), not a generic webhook integration. See `packages/kick/` and `docs/ci-e2e-testing.md`'s neighbor docs for details; the earlier best-effort webhook-only module that used to live here was replaced.
+
+### Go-live posts to Bluesky and Mastodon
+
+Off until you enable it on the Integrations page. One post goes out when you go live, however
+many platforms you stream to, after a short wait (default 60 seconds) so the title is current.
+It can be updated or deleted when the stream ends. Status is listed on the **Stream title &
+posts** page.
+
+- **Bluesky:** your handle and an [app password](https://bsky.app/settings/app-passwords), never
+  your account password. The Bluesky app does not show edits, so "update" replaces the post.
+- **Mastodon:** your server's address and an access token with the `write:statuses` scope
+  (Preferences → Development → New application).
+
+Template fields: `{title}`, `{game}`, `{link}`, `{platforms}`; `\n` starts a new line. An `@name`
+inside a title or game never notifies anyone on Mastodon.
+
+A stream counts as live for as long as the connectors keep seeing it, however long it runs. Kick
+reports going live through its webhooks (the address set on your Kick app); reconnect Kick if the
+`livestream.status.updated` subscription is missing.
+
+### Discord chat mirror
+
+Off until you name a channel on the Discord integration: **channel ID** (needs the bot token) or
+**webhook name** (one from the webhooks list). Lines are sent in batches every few seconds,
+nobody is ever pinged, and during a flood or a long outage the old lines are dropped with a note.
+Follows are not listed.
+
+A message deleted while it waits is not sent; one already mirrored is edited to *removed by a
+moderator*. A timeout or ban also holds back that person's waiting lines. The moderator is named
+when the platform says who it was.
+
+| Platform | Mirrored |
+|---|---|
+| Twitch | chat, subs, gifted subs, bits, raids, bans, timeouts, deleted messages |
+| YouTube | chat, memberships, gifted memberships, Super Chats, bans, deleted messages |
+| TikTok | chat, gifts |
+| Kick | chat, subs, gifted subs, bans, timeouts |
+
+Tips from PayPal, Ko-fi, StreamElements, DonorDrive and the like are listed too.
+
+### One title for every platform
+
+**Stream title & posts** (`/stream`) sets the title on every connected platform and shows what
+each one answered. The `stream.set_title` action step does the same from a command.
+
+- **YouTube:** the live broadcast is renamed, or the next scheduled one if nothing is live
+  (YouTube keeps 100 characters), together with its vertical broadcast. A start time moves only
+  the broadcast you pick; with nothing picked, Croft reuses one it made within an hour of that time
+  or schedules a new one; while you are live, the live title stays and a
+  new broadcast is scheduled. If there is none, Croft can create a scheduled one, for now or a time you choose. This is off for the
+  Overview title box and the action step until you save it on the Stream page. To have your
+  encoder feed the new broadcast, press Refresh there and choose the stream key; choose a second
+  key for a vertical (Shorts) broadcast. YouTube's API has no vertical setting of its own.
+- **Kick:** reconnect Kick once on the Platforms page to grant `channel:write`, and make sure
+  your Kick app has that scope.
+- **TikTok:** TikTok has no official API to set a LIVE title. Set it in the TikTok app or LIVE
+  Studio.
 
 ### PayPal
 
@@ -578,6 +642,9 @@ the Commands page's **Starter commands** section.
 | `!permit <user>` | **mod-only** | Grants that viewer a one-time exemption from the link filter below |
 | `!automod add\|remove\|list\|enable\|disable` | **mod-only** | Manages auto-moderation rules from chat — see §13 |
 | `!join` / `!position` / `!queue` | everyone (`!queue` sub-commands `next`/`remove`/`clear`/`max` are mod-only) | Viewer game queue — see §15 |
+| `!translate [to:es] [text]` | everyone, **off** until enabled | Translates the text, or the last chat message — see §22 |
+| `!light <colour>` | everyone, **off** until enabled | Sets the room lights for a moment. Silent until Room Lights is set up — see §23 |
+| `!song` | everyone, **off** until enabled | Says what is playing. Silent until Now Playing is set up — see §24 |
 
 **Link filter** (not a `!command` — it fires on every chat message, seeded as
 its own action named "Link filter (!permit enforcement)"): any message
@@ -730,7 +797,7 @@ The one thing you can author here is a **rotating message**: a list of lines,
 posted one after the next. It is meant for promos, so it can wait:
 
 - **only while live** — the interval is counted from going live. "Live" is
-  known from Twitch, YouTube and TikTok; Kick does not report it. A platform that
+  known from Twitch, YouTube, TikTok and Kick. A platform that
   has not been seen live for 30 minutes (its service was down, say) no longer
   counts.
 - **after N chat lines** — nothing posts until chat has said that much since
@@ -796,13 +863,16 @@ emote rendering.
 Currently-active viewers earn loyalty points once a minute just for
 watching. The per-minute rate is configurable **per platform** (Settings
 page) — defaults to 1 point/minute for any platform you haven't explicitly
-set. Twitch and TikTok have reliable per-viewer presence data (`viewer.join`/
-`viewer.leave` events); **YouTube does not** — there's no public API for
-per-viewer presence, so YouTube's accrual only ever starts if/when a
-connector begins reporting real viewer join/leave activity for it, and is
-best-effort even then. Setting YouTube's own rate has no effect until that
-changes — it's not a bug, it's the actual state of YouTube's public API
-surface.
+set. Where the viewers come from depends on the platform:
+
+- **Twitch:** the list of who is in chat (Get Chatters), read every minute while live. It needs the
+  `moderator:read:chatters` scope, so reconnect Twitch after upgrading; a separate bot account has
+  to be a moderator. Without it no Twitch viewer earns anything.
+- **TikTok:** join events.
+- **YouTube and Kick:** neither has a viewer list, so a viewer counts for 10 minutes after each chat
+  message, while something is live.
+
+Known chat bots and your own connected accounts are left out.
 
 ## 19. Random steps, queues and run history
 
@@ -885,10 +955,10 @@ source; add the ones you use in OBS with the URL shown on that page.
   games, the best of the day and the leader lists. Hide someone by the name you
   see; a YouTube viewer can only be hidden once they have chatted while a game
   or the chat log was on. While at least one game is on, bans and timeouts from
-  Twitch and YouTube are added automatically, a timeout for as long as it lasts
+  Twitch, YouTube and Kick are added automatically, a timeout for as long as it lasts
   (10 minutes if the platform gives no time). A Twitch unban lifts them;
-  YouTube reports no unban, so remove those on the page. Croft gets no bans
-  from TikTok or Kick. Auto-moderation word rules also apply to names.
+  YouTube and Kick report no unban, so remove those on the page. Croft gets no
+  bans from TikTok. Auto-moderation word rules also apply to names.
 - **TikTok** cannot send chat messages, so TikTok viewers only see results on
   screen.
 - **Old rows.** Drop throws and Pokemon appearances are deleted after a week;
@@ -955,6 +1025,208 @@ like any other. The server decides every result and the overlay only shows it.
   (CC BY 4.0) and [cuss](https://github.com/words/cuss) (MIT); Pokémon from [PokeAPI](https://pokeapi.co); emotes from your own
   list, or 7TV and BetterTTV. No artwork from any of these is stored in Croft.
 
+## 24. Raid out, ad breaks, panic button, temporary VIP
+
+All four have a dashboard page. They need Twitch permissions added in this
+version, so **reconnect Twitch once** on the Platforms page; each page says
+what is still missing. `core` reaches the `twitch` service at `TWITCH_URL`
+(default `http://twitch:4001`, already set in docker-compose and the chart).
+
+**Raid out** (Raid Out page). Pick a live channel you follow, or start a chat
+vote (`!pick 1`). Croft starts the raid and posts your raid message for viewers
+to copy. Twitch only; YouTube and Kick chat can vote too.
+
+**Ad breaks** (Ad Breaks page). Chat messages are off until you switch them on.
+Add `/overlays/ad-break` in OBS for the countdown. Actions can trigger on the
+events `ad.warning`, `ad.begin` and `ad.end`. Twitch only.
+
+**Panic button** (Panic Button page, or `!panic` / `!panic off` for mods once
+you switch `!panic` on under Actions). Mutes alerts and TTS, turns on Shield
+Mode and lists strangers from the wave: accounts that followed or posted the
+repeated message and that Croft knows nothing else about. You tick who goes; the
+default is a timeout, a permanent ban is a separate button, and **Undo removals**
+lifts what Croft did (YouTube bans made permanent must be lifted in YouTube
+Studio). Undo restores only what Croft changed and nobody changed since. The
+automatic triggers (follow burst, repeated message) are off until you switch
+them on, and wait after an incoming raid. Shield Mode and chat settings exist on
+Twitch only; accounts can be removed on Twitch and YouTube.
+
+`!pick`, `!panic` and `!checkvip` arrive switched off.
+
+**Temporary VIP** (Temporary VIP page). Off until switched on. Give it through a
+channel point reward (enter its title on the page) or through a Rewards Store
+item linked to an action with the step `vip.grant`; use one or the other per
+reward. Twitch only lets Croft refund channel points for rewards Croft itself
+created, so for a reward you made by hand chat is told a mod should refund.
+`!checkvip [@user]` shows the time left. Croft removes only VIPs it gave. One
+limit: if you remove such a VIP by hand and add it again while Croft is not
+running, Croft cannot tell and will remove it when the time is up.
+
+## 25. Alerts, emote effects and shoutout card
+
+**Sound in OBS.** Add each overlay as a Browser Source and tick **Control audio
+via OBS** to mix its sound; without it the sound plays on the desktop audio
+device. `?volume=50` on the URL overrides the volume.
+
+**Alerts** (Dashboard → Alerts, overlay `/overlays/alert-box`). A type with no
+variant looks as before. A variant has its own text, sound, picture or video,
+style and minimum amount (for example 100, 1000 and 5000 bits). The highest
+minimum reached wins; variants sharing it are picked at random. Upload files on
+the Overlays page. Each type and variant has a Test button. For `gift` alerts
+pick what the amount counts (TikTok coins, YouTube memberships or money). A gift
+bomb is one alert, not one per recipient.
+
+Blocked users are never shown. Types with a variant pass names and messages
+through your auto-mod rules; built-in alerts do so once you switch on **Run
+names and messages of the built-in alerts through auto-mod** in the alert-box
+settings. Patreon alerts show the first name only.
+
+**Emote effects** (`/overlays/emote-fx`): an emote combo counter and
+`!kappagen` (arrives switched off, 30s cooldown, editable on the Commands page). Any action can start
+an effect with the step `fx.start`, params `{ "effect": "confetti" }`
+(`confetti`, `fireworks`, `hearts` or `kappagen`). Twitch and Kick send their
+emotes; YouTube and TikTok do not send their own emote images, so only emoji and
+7TV/BTTV/FFZ words count there.
+
+**Shoutout card** (`/overlays/shoutout`): picture, last game and a clip, one
+card at a time. Automatic shoutouts for raiders (off by default) are under
+*shoutout settings* on the Overlays page. Add streamer friends on the Alerts page
+by searching their display name; they have to have chatted once. Use the step `shoutout.card` for a chat command. Clips and
+last game are Twitch only. Twitch clip embeds need the overlay served from a
+hostname with HTTPS (or `localhost`).
+
+## 26. Subathon, goals, event list, labels and stream screens
+
+All five are browser sources copied from **Overlays** in the dashboard, where their options are set.
+They are transparent (the stream screens have their own background) and everything they count is
+kept in Postgres, so it survives restarts.
+
+| Source | What it shows | Options that matter |
+|---|---|---|
+| `subathon` | the countdown and the time just added | seconds per sub, gift, bits, tip, superchat and TikTok coins; maximum length |
+| `goals` | follower, sub, bits and tip bars (all off until switched on) | targets, what you already have, joke mode, `?show=sub` |
+| `event-list` | recent follows and support, as a list or a ticker | which kinds, how many, `?layout=ticker` |
+| `labels` | one name, such as latest follower or top tipper | `?label=top-tipper`, this stream or all time |
+| `screens` | starting soon, BRB or ending screen | `?screen=brb`, titles, social links, chat, background |
+
+**Subathon.** Start, pause, resume, add and stop it on the **Subathon** page, or with
+`!subathon start [time] | pause | resume | add 5m | stop` (mods). The clock is stored as an end
+time, so it keeps running while a service is down. Each support event is counted once, and only
+events that happen after the start add time.
+
+**Countdown.** Set it on the **Stream screens** page or with `!countdown 10m` / `!countdown off`
+(mods). Chat messages that an automod rule would act on are not shown on the screens.
+
+**`!subathon` and `!countdown`** are added by the upgrade unless an action of that name exists.
+They arrive **switched off**: enable them on the Actions page.
+
+**What each platform reports.** Follows: Twitch, TikTok, Kick (not YouTube). Subs: Twitch, YouTube
+members, Kick, Ko-fi and Patreon (not TikTok). Bits and raids: Twitch. Superchats: YouTube. Coins:
+TikTok. Tips: Ko-fi, PayPal, StreamElements, DonorDrive, TITS and Throne. Viewers whose name
+contains a blocked automod word are left off the screen; a ban hides that viewer's earlier entries,
+a timeout hides them until it ends, and a deleted message leaves the lists.
+
+**Currencies.** Tips and superchats are converted with the tip cup's rates
+(`donation.currency.XXX` = how much of it makes one unit). The defaults are rough; edit them under
+**Overlays**. A currency without a rate counts as nothing, adds no time, and is named on the
+**Goals** page. A rate added later applies to new support only.
+
+**PayPal names.** Donors are shown by first name, or as Anonymous (a switch on the PayPal card).
+
+## 27. Highlight, Q&A, chat badges and screen toys
+
+Everything here is off, closed or unused until you use it: `!highlight`, `!ask` and `!pixel` start
+switched off. `!highlight` has its own button on the Highlight & Q&A page; opening Q&A or the
+canvas switches `!ask` or `!pixel` on. If you already have a command of that name, yours is left
+alone and you can give it the step yourself. Overlay URLs come from the Overlays page
+(they carry your overlays token); their options are on the same page.
+
+| Command | Who | What it does |
+|---|---|---|
+| `!highlight <viewer>`, or reply to a message with `!highlight` (Twitch) | mod | Shows that message large on `/overlays/highlight` |
+| `!highlight off` | mod | Takes it down |
+| `!ask <question>` | everyone | Adds to the question list while Q&A is open (at most 3 waiting each); silent when closed |
+| `!pixel <column> <row> <colour>` | everyone | Paints one pixel while the canvas is open; silent when closed |
+| `!pixel clear` | mod | Wipes the canvas |
+
+**Highlight and Q&A** (dashboard page of the same name): click a recent message to show it, open or
+close Q&A, and go through the questions one by one. Croft keeps the last 200 chat messages, for two
+hours at most, to make this work. Automod rules apply to what can be shown, judged by the writer's
+level; a question automod refuses is marked on the list.
+
+**Moderation.** A deleted message, a timeout, a ban or `/clear` takes the message off the highlight
+overlay and both chat boxes at once, on Twitch and YouTube. Kick reports bans and timeouts, but not
+a single deleted message; TikTok reports nothing. Hide or remove those by hand. Removals are remembered for a day, so a later reply cannot
+bring a message back. `/clear` leaves waiting questions on the list. Twitch moderation is read from chat itself, so no extra
+permission is needed.
+
+**Chat box looks.** Each chat box has a theme (`classic` is the old look; `?theme=neon` on the URL
+overrides), your own badges (dashboard Chat Badges page; an action can hand one out with
+`badge.grant`) and Twitch pronouns. Pronouns are off by default: when on, the overlays service asks
+`pronouns.alejo.io` about each Twitch chatter and caches the answer for some hours. That needs
+outbound HTTPS from the overlays service; `PRONOUNS_API_URL` points it elsewhere.
+
+**Screen toys** (`/overlays/screen-toys`, full screen): make an action triggered by a reward (or a
+command) with the step `toy.play`, for example `{"toy":"tomatoes","count":20}`. Toys: `tomatoes`,
+`roses`, `bad-connection`, `barrel-roll`, `game-boy` (a handheld camera), `wasted`. All art and
+sound is drawn and synthesised by Croft. With the OBS integration connected, `barrel-roll` also turns
+a source (`sceneName` and `sourceName`) and `game-boy` shows a camera (`sourceName`). That starts
+when the toy starts on screen, so the overlay has to be open. A turned source is put back where it
+was, also after OBS or Croft restarted in the middle.
+
+**Pixel canvas** (`/overlays/pixel-canvas`): open it on the Screen Toys page. A channel point reward
+with text input and the step `pixel.paint` paints too. The picture is kept in the database.
+
+## 28. Live captions and chat translation
+
+Speech stays on your own hardware: the dashboard's **Captions** page records
+your microphone and the `ai` service sends it to a speech-to-text server you
+run (anything with the OpenAI `/v1/audio/transcriptions` API, e.g. LocalAI
+with a Whisper model). The browser's cloud speech feature is never used.
+
+- `STT_URL` — the speech-to-text server, required: the audio is never sent to
+  the chat model's address just because one is set. `STT_API_KEY` is its key and
+  `STT_MODEL` defaults to `localai/whisper-1`. The Captions page names the host
+  the audio goes to.
+- `TRANSLATE_MODEL` — the default translation model (a local one).
+  `TRANSLATE_MODELS` lists others the Captions page may offer.
+- Captions show as soon as you have spoken; the second language follows. Anything
+  more than a few seconds late is dropped, so the first sentence after the speech
+  model has been idle may be missing.
+- The dashboard needs `AI_URL` (compose and the Helm chart set it).
+
+Add `/overlays/captions` to OBS, open **Captions**, press start, and keep that
+tab open while you stream. Browsers only give the microphone to `https://` or
+`localhost` pages. Automatic chat translation is off until you switch it on.
+TikTok cannot receive chat messages from Croft, so its translations appear on
+the overlay. Messages with links, or that auto-moderation would catch, are not
+translated, and neither is a translation that would contain them.
+
+## 29. Room lights (Home Assistant)
+
+On **Room Lights**, enter the Home Assistant address and a long-lived access
+token (Home Assistant profile page → Security), save, wait about 15 seconds,
+then tick the lights Croft may use and the events that should light them. Each
+effect remembers how the lights looked and puts them back, also after a restart.
+A short effect during a longer one hands back to the longer one.
+The `integrations` service must be able to reach Home Assistant, and the
+dashboard needs `INTEGRATIONS_URL`.
+
+## 30. Now playing
+
+Add `/overlays/now-playing` to OBS. It is hidden while nothing plays. Sources:
+
+- **Tuna** (OBS plugin): turn on its web server, then enter
+  `http://localhost:1608/` as the Tuna address in the overlay's settings.
+- **Anything that can POST**: create a player token on the **Now Playing**
+  page (it is shown once); the page shows the address and body.
+- **ListenBrainz-compatible players** (Navidrome, multi-scrobbler): use the
+  ListenBrainz address shown on the same page and the player token.
+- **Navidrome / Subsonic** or a **ListenBrainz server**: Croft asks it every
+  few seconds.
+- **Spotify**: create your own app at developer.spotify.com, add the redirect
+  URI shown on the page, save the client ID and secret, then **Connect Spotify**.
+
 ## Troubleshooting
 
 - **A service refuses to start, complaining about a missing env var.**
@@ -981,3 +1253,36 @@ like any other. The server decides every result and the overlay only shows it.
 - **Health checks:** every service exposes `GET /health` — `docker compose
   ps` shows health status, or curl `http://localhost:<port>/health`
   directly (ports listed in `.env.example`).
+
+## Viewers: check-in, lurk, ranks and walk-ons
+
+Set up on the dashboard's **Check-in & Ranks** page. Everything is off after an install or upgrade;
+each **Turn on** button enables the matching actions (also visible on the Actions page, where you
+can change cooldowns and permissions).
+
+| Feature | What viewers do | Overlay |
+|---|---|---|
+| Daily check-in | `!checkin` or a channel point reward, once per stream | `stamp-card` |
+| Lurk | `!lurk`; their next message says how long they were away | `lurkers` |
+| Ranks | `!rank` | `viewer-podium` (top three of the month) |
+| Walk-ons | a chosen viewer's first chat of a stream | `walk-on` |
+
+- A **stream** is everything that overlaps: two platforms at once count once, and a restart or
+  dropped connection within 30 minutes is the same stream. Streaks count streams in a row, not days.
+- **Channel point check-in** is Twitch only: create the reward in Twitch and enter its exact title.
+  Pause it while offline, or viewers spend points without checking in.
+- **Viewer of the month** resets on the 1st, Pacific time. Points count what was earned (watching and
+  bonuses), not spending, gifts or gambling.
+- **Watched hours** are counted from this version on; see *Watch-time loyalty accrual* for how each
+  platform is counted.
+- **Streaks** count the streams on the viewer's own platform: a Twitch-only stream does not break a
+  YouTube viewer's streak.
+- **Walk-ons** are set by picking someone Croft has already seen chat.
+- **Chat replies** do not reach TikTok. **Kick** reports going live through its webhooks (see
+  go-live posts); without them Kick viewers can check in, walk on or earn watch time only while you
+  are also live on another platform.
+- **Walk-on files** are uploaded on the Overlays page (png, jpg, gif, webp, mp3, wav, ogg).
+- **Hidden viewers** (bots, blocked people) and anything tripping an auto-moderation word rule are
+  never shown on screen.
+
+Add each overlay to OBS as a 1920×1080 browser source.

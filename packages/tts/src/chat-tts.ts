@@ -16,6 +16,7 @@ import {
   type UserLevel,
 } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
+import { isTtsPaused } from './pause-gate.js';
 import type { PlaybackQueue } from './queue.js';
 import * as repo from './repo.js';
 import { getCachedTtsSettings } from './settings-cache.js';
@@ -89,7 +90,7 @@ async function handleChatMessage(
   queue: PlaybackQueue,
 ): Promise<void> {
   const settings = await getCachedTtsSettings(db);
-  if (!settings.chatTts.enabled) return;
+  if (!settings.chatTts.enabled || isTtsPaused()) return;
   if (settings.chatTts.platforms && !settings.chatTts.platforms.includes(event.platform)) return;
 
   const text = String((event.data as Record<string, unknown>)?.text ?? '').trim();

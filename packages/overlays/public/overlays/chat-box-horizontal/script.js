@@ -190,6 +190,7 @@
       body.appendChild(node);
     });
     el.appendChild(body);
+    window.chatExtras?.decorate(el, nameEl, event);
 
     // appendChild on a flex-row container naturally lands the new message at the right end of
     // the strip — "newest on one side" from this feature's spec, no extra positioning needed.

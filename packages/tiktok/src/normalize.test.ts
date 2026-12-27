@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TikTokChatEvent, TikTokUser } from './adapter.js';
-import { normalizeChat } from './normalize.js';
+import { normalizeChat, normalizeFollow, normalizeGift } from './normalize.js';
 
 const user: TikTokUser = {
   userId: 'u1',
@@ -44,4 +44,20 @@ describe('tiktok normalizeChat', () => {
     const draft = normalizeChat(chatEvent('wow!! amazing'));
     expect(draft.type).toBe('chat.message');
   });
+});
+
+it("keeps TikTok's message id on gifts and follows", () => {
+  const user = { userId: '1', username: 'a', displayName: 'A' };
+  const gift = normalizeGift({
+    user,
+    giftId: '5655',
+    giftName: 'Rose',
+    diamondCount: 1,
+    repeatCount: 1,
+    repeatEnd: true,
+    groupId: 'g',
+    msgId: '7401',
+  });
+  expect(gift.data.messageId).toBe('7401');
+  expect(normalizeFollow({ user, msgId: '7402' }).data.messageId).toBe('7402');
 });
