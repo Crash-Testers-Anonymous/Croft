@@ -468,6 +468,27 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
   // Best-effort, in-memory, per-entry last error text — see module comment above for why this
   // can't be a durable/cross-pod source of truth.
   const lastErrors = new Map<string, string>();
+  // Entries that are done (handled, skipped or dead-lettered) but whose XACK failed. They are
+  // still pending in Redis, so the loop acks them later and never hands them out again.
+  const unacked = new Set<string>();
+
+  /** XACK that never rejects: a Redis error here must not end the process. */
+  async function ack(...ids: string[]): Promise<void> {
+    try {
+      await redis.xack(stream, groupName, ...ids);
+      for (const id of ids) {
+        unacked.delete(id);
+        lastErrors.delete(id);
+      }
+    } catch (err) {
+      for (const id of ids) unacked.add(id);
+      logger.error('XACK failed, will retry', { eventIds: ids, groupName, error: err });
+    }
+  }
+
+  const ackUnacked = async () => {
+    if (unacked.size > 0) await ack(...unacked);
+  };
 
   async function deadLetter(id: string, deliveryCount: number, lastError: string | undefined) {
     const range = await redis.xrange(stream, id, id);
@@ -486,8 +507,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       lastError ?? '(unknown — reclaimed/dead-lettered by a different consumer or process restart)',
       ...fields,
     );
-    await redis.xack(stream, groupName, id);
-    lastErrors.delete(id);
+    await ack(id);
     logger.error(`event ${id} exceeded max delivery attempts, moved to dead-letter stream`, {
       eventId: id,
       deliveryCount,
@@ -542,8 +562,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
         eventId: id,
         groupName,
       });
-      lastErrors.delete(id);
-      await redis.xack(stream, groupName, id);
+      await ack(id);
       return;
     }
     try {
@@ -567,8 +586,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       return; // no XACK — reclaimStale()'s periodic XPENDING/XCLAIM pass (or the immediate
       // dead-letter above) is what resolves this, not a plain infinite-retry loop.
     }
-    lastErrors.delete(id);
-    await redis.xack(stream, groupName, id);
+    await ack(id);
   }
 
   function dispatch(id: string, fields: string[]): void {
@@ -581,7 +599,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
           eventId: id,
         },
       );
-      void redis.xack(stream, groupName, id).catch(() => {});
+      void ack(id);
       return;
     }
     let event: StreamEvent;
@@ -595,14 +613,14 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
           error: err,
         },
       );
-      void redis.xack(stream, groupName, id).catch(() => {});
+      void ack(id);
       return;
     }
     // Second lock on the guest rule: even if a guest's event ends up in the normal stream, no
     // normal reader (alerts, points, goals, AI, counters) gets to see it.
     if (stream === STREAM_EVENTS_STREAM && event.channel?.kind === 'guest') {
       logger.warn(`dropped a guest channel event from the normal stream`, { eventId: event.id });
-      void redis.xack(stream, groupName, id).catch(() => {});
+      void ack(id);
       return;
     }
     // M8: the other half of publishEvent's injection above — extract the producer's traceparent
@@ -637,7 +655,8 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       logger.error('XPENDING failed during stale-entry reclaim pass', { error: err });
       return;
     }
-    if (!pending || pending.length === 0) return;
+    pending = pending?.filter((row) => !unacked.has(row[0])) ?? [];
+    if (pending.length === 0) return;
 
     const deadRows = pending.filter((row) => row[3] >= maxDeliveries);
     const reclaimIds = pending.filter((row) => row[3] < maxDeliveries).map((row) => row[0]);
@@ -731,6 +750,8 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
           stream,
           '>',
         )) as XReadGroupReply;
+        // The read worked, so the connection is back.
+        await ackUnacked();
       } catch (err) {
         logger.error('XREADGROUP failed, backing off briefly before retrying', { error: err });
         await sleep(Math.min(blockMs, 1000));
@@ -757,6 +778,9 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     // reclaim pass) finish being acked/dead-lettered before resolving, so a shutdown doesn't quit
     // the Redis connection out from under a handler that's still awaiting its XACK.
     await Promise.all(inFlight);
+    // One last try. What is still pending after it is reclaimed by the next consumer, which skips
+    // it by its seen marker.
+    await ackUnacked();
   })();
 
   return {
