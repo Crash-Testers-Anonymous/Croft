@@ -19,12 +19,20 @@ export function registerStreamInfoSteps(deps: BuiltinStepDeps): void {
   // after the chat command are used.
   registerActionStep(manifest('stream.set_title'), {
     type: 'stream.set_title',
-    schema: { type: 'object', properties: { title: { type: 'string' } } },
+    schema: {
+      type: 'object',
+      properties: { title: { type: 'string' }, verticalTitle: { type: 'string' } },
+    },
     async execute(context, params) {
       const given = typeof params.title === 'string' ? params.title : '';
       const title = (given || commandArgs(context.event).join(' ')).trim().slice(0, 140);
       if (!title) return { ok: false, error: 'no title given' };
-      const push = await pushStreamTitle({ db, publisher }, { title });
+      const vertical = typeof params.verticalTitle === 'string' ? params.verticalTitle : '';
+      const verticalTitle = vertical.trim().slice(0, 140);
+      const push = await pushStreamTitle(
+        { db, publisher },
+        { title, ...(verticalTitle ? { verticalTitle } : {}) },
+      );
       return push
         ? { ok: true, output: { updated: push.updated } }
         : { ok: false, error: 'no connected platform to set the title on' };

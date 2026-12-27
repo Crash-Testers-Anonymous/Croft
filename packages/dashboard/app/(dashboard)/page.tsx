@@ -1,5 +1,5 @@
 import { schema } from '@streamtool/db';
-import { eq } from 'drizzle-orm';
+import { desc, eq, ne } from 'drizzle-orm';
 import Link from 'next/link';
 import { ActionForm } from '@/components/ActionForm';
 import { Toggle } from '@/components/Toggle';
@@ -11,7 +11,8 @@ import { updateStreamTitle } from '@/lib/stream-info-actions';
 import { HomeFeed } from './HomeFeed';
 
 async function getOverviewData() {
-  const [integrations, personas, platformAccounts, actions, rewardItems, redemptions30d] =
+  const results = schema.streamTitleResults;
+  const [integrations, personas, platformAccounts, actions, rewardItems, redemptions30d, pushed] =
     await Promise.all([
       db().select().from(schema.integrations),
       db().select().from(schema.personas),
@@ -22,9 +23,23 @@ async function getOverviewData() {
       db().select().from(schema.actions),
       db().select().from(schema.redemptionStoreItems),
       db().select().from(schema.redemptionLog),
+      db()
+        .select({ id: results.id })
+        .from(results)
+        .where(ne(results.title, ''))
+        .orderBy(desc(results.id))
+        .limit(1),
     ]);
 
-  return { integrations, personas, platformAccounts, actions, rewardItems, redemptions30d };
+  return {
+    integrations,
+    personas,
+    platformAccounts,
+    actions,
+    rewardItems,
+    redemptions30d,
+    lastPush: pushed[0]?.id,
+  };
 }
 
 function shiftMonth(monthKey: string, delta: number): string {
@@ -75,6 +90,17 @@ export default async function OverviewPage({
   const actionsEnabled = data?.actions.filter((a) => a.enabled).length ?? 0;
   const platformsConnected = data?.platformAccounts.filter((p) => p.connectedAt).length ?? 0;
   const rewardsEnabled = data?.rewardItems.filter((r) => r.enabled).length ?? 0;
+  const settings = data?.integrations.find((i) => i.name === 'dashboard-settings')?.config ?? {};
+  // A field for the vertical title only makes sense when there is a vertical stream to name.
+  const hasVertical =
+    data?.platformAccounts.some((a) => a.platform === 'youtube' && a.connectedAt) &&
+    Boolean(
+      settings.youtubeVerticalStreamId ||
+        settings.youtubeShortsBroadcastId ||
+        (settings.youtubeCroftBroadcasts as { vertical: boolean }[] | undefined)?.some(
+          (b) => b.vertical,
+        ),
+    );
 
   return (
     <>
@@ -201,6 +227,20 @@ export default async function OverviewPage({
               <label htmlFor="stream_title">Stream title</label>
               <input id="stream_title" name="title" required placeholder="Playing something fun" />
             </div>
+            {hasVertical ? (
+              <div className="field">
+                <label htmlFor="stream_vertical_title">
+                  Title for the vertical stream (optional)
+                </label>
+                {/* Keyed by the last push: an own vertical title is for one push only. */}
+                <input
+                  key={data?.lastPush}
+                  id="stream_vertical_title"
+                  name="verticalTitle"
+                  maxLength={100}
+                />
+              </div>
+            ) : null}
             <button type="submit" className="btn primary">
               Update
             </button>

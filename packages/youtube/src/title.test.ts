@@ -1,6 +1,6 @@
 import type { youtube_v3 } from '@googleapis/youtube';
 import { describe, expect, it, vi } from 'vitest';
-import { applyTitle, listStreamKeys, youtubeTitle } from './title.js';
+import { applyTitle, listBroadcasts, listStreamKeys, retitleLive } from './title.js';
 
 const HOUR = 3_600_000;
 const inHours = (h: number) => new Date(Date.now() + h * HOUR).toISOString();
@@ -30,13 +30,6 @@ function fake(active: unknown[], upcoming: unknown[], streams = [stream('s1'), s
 function stream(id: string) {
   return { id, snippet: { title: `key ${id}` }, contentDetails: { isReusable: true } };
 }
-
-describe('youtubeTitle', () => {
-  it('drops angle brackets and stops at 100 characters', () => {
-    expect(youtubeTitle('<b>hi</b>')).toBe('bhi/b');
-    expect([...youtubeTitle('😀'.repeat(150))]).toHaveLength(100);
-  });
-});
 
 describe('applyTitle', () => {
   it('renames every live broadcast, marks the Shorts one and keeps the rest of the snippet', async () => {
@@ -274,5 +267,162 @@ describe('applyTitle', () => {
     expect(api.liveStreams.list.mock.calls[0][0]).toMatchObject({
       part: ['id', 'snippet', 'contentDetails'],
     });
+  });
+});
+
+describe('the vertical broadcast and its title', () => {
+  /** A broadcast as the API answers with part contentDetails: bound to a stream key. */
+  const bound = (id: string, boundStreamId: string, scheduled = inHours(0)) => ({
+    ...broadcast(id, scheduled),
+    contentDetails: { boundStreamId },
+  });
+  const titles = (api: ReturnType<typeof fake>['api']) =>
+    api.liveBroadcasts.update.mock.calls.map(([c]) => {
+      const { id, snippet } = (c as { requestBody: { id: string; snippet: { title: string } } })
+        .requestBody;
+      return [id, snippet.title];
+    });
+  const twoLive = () => [bound('wide', 's1'), bound('tall', 's2')];
+
+  it('recognises it by the stream key it is bound to', async () => {
+    const { api, youtube } = fake(twoLive(), []);
+    const report = await applyTitle(youtube, { title: 'New', verticalStreamId: 's2' });
+    expect(titles(api)).toEqual([
+      ['wide', 'New'],
+      ['tall', 'New [Shorts]'],
+    ]);
+    expect(report.data.broadcasts.map((b) => [b.title, b.vertical])).toEqual([
+      ['New', false],
+      ['New [Shorts]', true],
+    ]);
+    expect(api.liveBroadcasts.list.mock.calls[0][0]).toMatchObject({
+      part: expect.arrayContaining(['contentDetails']),
+    });
+    // Only the snippet is sent back.
+    expect(api.liveBroadcasts.update.mock.calls[0][0]).toMatchObject({ part: ['snippet'] });
+    expect(report.detail).toBeUndefined();
+  });
+
+  it('gives it the own title exactly, or the saved prefix and suffix', async () => {
+    const own = fake(twoLive(), []);
+    const request = { title: 'New', verticalStreamId: 's2', verticalPrefix: 'V: ' };
+    await applyTitle(own.youtube, { ...request, verticalTitle: 'Only tall' });
+    expect(titles(own.api)).toEqual([
+      ['wide', 'New'],
+      ['tall', 'Only tall'],
+    ]);
+    const affixed = fake(twoLive(), []);
+    await applyTitle(affixed.youtube, { ...request, verticalSuffix: '' });
+    expect(titles(affixed.api)[1]).toEqual(['tall', 'V: New']);
+  });
+
+  it('prefers the broadcast picked by hand over the stream key, for the same stream', async () => {
+    const { api, youtube } = fake(twoLive(), []);
+    await applyTitle(youtube, {
+      title: 'New',
+      verticalStreamId: 's2',
+      verticalBroadcastId: 'wide',
+    });
+    expect(titles(api)).toEqual([
+      ['wide', 'New [Shorts]'],
+      ['tall', 'New'],
+    ]);
+  });
+
+  it('prefers the one Croft made as vertical over the stream key', async () => {
+    const { api, youtube } = fake(twoLive(), []);
+    await applyTitle(youtube, {
+      title: 'New',
+      verticalStreamId: 's2',
+      croft: [{ id: 'wide', vertical: true }],
+    });
+    expect(titles(api).map(([, t]) => t)).toEqual(['New [Shorts]', 'New']);
+  });
+
+  it('ignores a picked broadcast that is gone', async () => {
+    const { api, youtube } = fake(twoLive(), []);
+    const report = await applyTitle(youtube, {
+      title: 'New',
+      verticalStreamId: 's2',
+      verticalBroadcastId: 'lastweek',
+    });
+    expect(titles(api)[1]).toEqual(['tall', 'New [Shorts]']);
+    expect(report.status).toBe('ok');
+  });
+
+  it('keeps every scheduled vertical one recognised when another one is picked', async () => {
+    const startAt = inHours(72);
+    const upcoming = [
+      bound('mon', 's1', inHours(2)),
+      bound('monTall', 's2', inHours(2)),
+      bound('wedTall', 's2', startAt),
+    ];
+    const { youtube } = fake([], upcoming);
+    const report = await listBroadcasts(youtube, {
+      verticalStreamId: 's2',
+      verticalBroadcastId: 'wedTall',
+    });
+    expect(report.data.broadcasts.map((b) => b.vertical)).toEqual([false, true, true]);
+  });
+
+  it('with nothing live, names the next one and its bound vertical one', async () => {
+    const at = inHours(2);
+    const { api, youtube } = fake([], [bound('next', 's1', at), bound('nextTall', 's2', at)]);
+    await applyTitle(youtube, { title: 'New', verticalStreamId: 's2' });
+    expect(titles(api)).toEqual([
+      ['next', 'New'],
+      ['nextTall', 'New [Shorts]'],
+    ]);
+  });
+
+  it('gives both the main title when neither is known, and says how to fix that', async () => {
+    const { api, youtube } = fake(twoLive(), []);
+    const report = await applyTitle(youtube, { title: 'New' });
+    expect(titles(api).map(([, t]) => t)).toEqual(['New', 'New']);
+    expect(report.status).toBe('ok');
+    expect(report.detail).toContain('Stream key for the vertical broadcast');
+  });
+
+  it('does not speak of both when only a picked broadcast is renamed', async () => {
+    const { youtube } = fake(twoLive(), []);
+    const report = await applyTitle(youtube, { title: 'New', broadcastId: 'wide' });
+    expect(report.detail).toBeUndefined();
+  });
+
+  it('schedules Monday and Wednesday without moving either, with bound stream keys', async () => {
+    const [monday, wednesday] = [inHours(24), inHours(72)];
+    const upcoming: unknown[] = [];
+    const { api, youtube } = fake([], upcoming);
+    api.liveBroadcasts.bind.mockImplementation(async (call) => {
+      const { id, streamId } = call as { id: string; streamId: string };
+      const made = Number(id.slice(3)) - 1;
+      const { scheduledStartTime, title } =
+        api.liveBroadcasts.insert.mock.calls[made][0].requestBody.snippet;
+      upcoming.push({
+        ...bound(id, streamId, scheduledStartTime),
+        snippet: { title, scheduledStartTime },
+      });
+      return { data: {} };
+    });
+    const push = (startAt: string) =>
+      applyTitle(youtube, { title: 'S', startAt, createVertical: true, verticalStreamId: 's2' });
+    await push(monday);
+    await push(wednesday);
+    expect(api.liveBroadcasts.update).not.toHaveBeenCalled();
+    expect(api.liveBroadcasts.insert.mock.calls.map(([c]) => c.requestBody.snippet)).toEqual([
+      { title: 'S', scheduledStartTime: monday },
+      { title: 'S [Shorts]', scheduledStartTime: monday },
+      { title: 'S', scheduledStartTime: wednesday },
+      { title: 'S [Shorts]', scheduledStartTime: wednesday },
+    ]);
+  });
+
+  it('uses the same rule without a title push', async () => {
+    const { youtube } = fake(twoLive(), []);
+    const titleFor = await retitleLive(youtube, 'New', {
+      verticalStreamId: 's2',
+      verticalSuffix: ' (tall)',
+    });
+    expect([titleFor('wide'), titleFor('tall')]).toEqual(['New', 'New (tall)']);
   });
 });

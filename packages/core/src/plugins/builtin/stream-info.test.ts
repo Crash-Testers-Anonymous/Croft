@@ -3,6 +3,7 @@ import type { ActionStepContext, StreamEvent } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as repo from '../../repo.js';
+import * as streamTitle from '../../stream-title.js';
 import { registerBuiltinSteps } from '../builtin.js';
 import { actionStepRegistry } from '../registry.js';
 
@@ -126,5 +127,19 @@ describe('alerts.toggle', () => {
     await step.execute(makeContext(makeEvent({}, ['banana'])), {});
     expect(spy).not.toHaveBeenCalled();
     expect(lastChatMessage()).toBe('Usage: !alerts on|off');
+  });
+});
+
+describe('stream.set_title', () => {
+  const step = actionStepRegistry.get('stream.set_title')!;
+
+  it('passes on the optional title for the vertical stream', async () => {
+    const push = vi
+      .spyOn(streamTitle, 'pushStreamTitle')
+      .mockResolvedValue({ batchId: 'b', updated: ['youtube'], unsupported: [] });
+    await step.execute(makeContext(makeEvent()), { title: 'Wide', verticalTitle: ' Tall ' });
+    expect(push.mock.calls[0][1]).toEqual({ title: 'Wide', verticalTitle: 'Tall' });
+    await step.execute(makeContext(makeEvent()), { title: 'Wide' });
+    expect(push.mock.calls[1][1]).toEqual({ title: 'Wide' });
   });
 });

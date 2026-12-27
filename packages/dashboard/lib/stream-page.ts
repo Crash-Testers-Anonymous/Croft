@@ -1,3 +1,5 @@
+import { VERTICAL_AFFIX_MAX } from '@streamtool/shared/youtube-title';
+
 /** Pure logic of the Stream page: reading its forms and wording its status rows. */
 
 export const TITLE_PLATFORMS = [
@@ -9,6 +11,7 @@ export const TITLE_PLATFORMS = [
 
 export interface TitleBody {
   title: string;
+  verticalTitle?: string;
   createIfNone?: boolean;
   createVertical?: boolean;
   startAt?: string;
@@ -25,14 +28,28 @@ export function parseTitleForm(formData: FormData, now = Date.now()): TitleBody 
   if (startAt && !(Date.parse(startAt) > now - 60_000)) {
     throw new Error('The start time must be in the future.');
   }
+  const verticalTitle = String(formData.get('verticalTitle') ?? '').trim();
   return {
     title,
+    ...(verticalTitle ? { verticalTitle } : {}),
     createIfNone: formData.get('createIfNone') === 'on',
     createVertical: formData.get('createVertical') === 'on',
     privacy: String(formData.get('privacy') || 'public'),
     ...(startAt ? { startAt } : {}),
     ...(formData.get('broadcastId') ? { broadcastId: String(formData.get('broadcastId')) } : {}),
   };
+}
+
+/** Saved with its spaces; empty is a choice, a missing field leaves the default. */
+function affix<K extends string>(
+  formData: FormData,
+  field: string,
+  key: K,
+): Partial<Record<K, string>> {
+  const value = formData.get(field);
+  if (value === null) return {};
+  const clean = [...String(value).replace(/[<>]/g, '')].slice(0, VERTICAL_AFFIX_MAX).join('');
+  return { [key]: clean } as Partial<Record<K, string>>;
 }
 
 export function parseYoutubeSettings(formData: FormData) {
@@ -44,6 +61,8 @@ export function parseYoutubeSettings(formData: FormData) {
     youtubePrivacy: ['public', 'unlisted', 'private'].includes(privacy) ? privacy : 'public',
     youtubeStreamId: String(formData.get('streamId') ?? ''),
     youtubeVerticalStreamId: String(formData.get('verticalStreamId') ?? ''),
+    ...affix(formData, 'verticalPrefix', 'youtubeVerticalPrefix'),
+    ...affix(formData, 'verticalSuffix', 'youtubeVerticalSuffix'),
   };
 }
 

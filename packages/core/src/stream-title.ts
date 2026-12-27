@@ -17,6 +17,8 @@ const API_PLATFORMS = ['twitch', 'youtube', 'kick'];
 
 export interface TitleRequest {
   title: string;
+  /** A title of its own for the vertical YouTube broadcast, for this push only. */
+  verticalTitle?: string;
   /** Create a scheduled YouTube broadcast when there is none. Unset: the saved setting. */
   createIfNone?: boolean;
   createVertical?: boolean;
@@ -46,6 +48,7 @@ async function youtubeOptions(db: Database, request: TitleRequest) {
     createIfNone: request.createIfNone ?? c.youtubeCreateIfNone === true,
     createVertical: request.createVertical ?? c.youtubeCreateVertical === true,
     startAt: request.startAt,
+    verticalTitle: request.verticalTitle,
     broadcastId: request.broadcastId,
     privacy: privacy === 'unlisted' || privacy === 'private' ? privacy : 'public',
     madeForKids: c.youtubeMadeForKids === true,

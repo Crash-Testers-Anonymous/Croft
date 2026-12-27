@@ -262,13 +262,15 @@ export default async function SettingsPage() {
           </div>
           <ActionForm action={saveYoutubeShortsSetting} className="form-card">
             <div className="field">
-              <label htmlFor="f_youtubeShortsBroadcastId">Designated Shorts Live Broadcast</label>
+              <label htmlFor="f_youtubeShortsBroadcastId">
+                Vertical (Shorts) broadcast picked by hand
+              </label>
               <select
                 id="f_youtubeShortsBroadcastId"
                 name="youtubeShortsBroadcastId"
                 defaultValue={String(config.youtubeShortsBroadcastId ?? '')}
               >
-                <option value="">None (all streams treated as regular)</option>
+                <option value="">None (recognised by its stream key)</option>
                 {Array.isArray(config.youtubeActiveBroadcasts) &&
                   config.youtubeActiveBroadcasts.map(
                     (b: { id: string; liveChatId: string; title?: string }) => (
@@ -279,9 +281,10 @@ export default async function SettingsPage() {
                   )}
               </select>
               <div className="hint">
-                When running dual streams (Regular + Shorts), select which live broadcast is the
-                Shorts stream. Title updates via !title will append &quot; [Shorts]&quot; to this
-                broadcast.
+                Usually not needed: set the vertical stream key on the Stream page once, and Croft
+                recognises the vertical broadcast every time. A broadcast picked here comes first
+                while it is live or scheduled. It gets the vertical title: your own one, or the main
+                title with the prefix and suffix saved on the Stream page.
               </div>
             </div>
             <button type="submit" className="btn primary">

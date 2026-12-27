@@ -10,6 +10,7 @@ import {
   setTitleEverywhere,
 } from '@/lib/stream-page-actions';
 import { AutoRefresh, StartTimeField } from './StreamClient';
+import { AffixFields, TitleFields } from './TitleFields';
 
 interface Broadcast {
   id: string;
@@ -19,6 +20,7 @@ interface Broadcast {
   url: string;
   vertical: boolean;
   created: boolean;
+  failed?: boolean;
 }
 
 const TONES = { ok: 'live', bad: 'off', muted: 'off' } as const;
@@ -57,6 +59,9 @@ export default async function StreamPage() {
     (r) => describeResult(r).label === 'sending…',
   );
   const privacy = String(config.youtubePrivacy ?? 'public');
+  const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+  const prefix = text(config.youtubeVerticalPrefix);
+  const suffix = text(config.youtubeVerticalSuffix);
 
   return (
     <>
@@ -78,18 +83,13 @@ export default async function StreamPage() {
             <h2>Title</h2>
           </div>
           <ActionForm action={setTitleEverywhere} className="form-card" style={{ maxWidth: 640 }}>
-            <div className="field">
-              <label htmlFor="title">Stream title</label>
-              <input
-                id="title"
-                name="title"
-                required
-                maxLength={140}
-                defaultValue={pushed[0]?.title ?? ''}
-                placeholder="Playing something fun"
-              />
-              <div className="hint">YouTube keeps the first 100 characters.</div>
-            </div>
+            <TitleFields
+              key={pushed[0]?.batchId}
+              initialTitle={pushed[0]?.title ?? ''}
+              youtube={hasYoutube}
+              prefix={prefix}
+              suffix={suffix}
+            />
             {hasYoutube ? (
               <>
                 <input type="hidden" name="youtube" value="1" />
@@ -174,6 +174,16 @@ export default async function StreamPage() {
                       </td>
                       <td style={view.tone === 'bad' ? { color: 'var(--danger)' } : undefined}>
                         {view.detail}
+                        {p.id === 'youtube'
+                          ? ((row?.data as { broadcasts?: Broadcast[] })?.broadcasts ?? []).map(
+                              (b) => (
+                                <div key={b.id}>
+                                  {b.vertical ? 'vertical' : 'horizontal'}: {b.title}
+                                  {b.failed ? ' (not renamed)' : ''}
+                                </div>
+                              ),
+                            )
+                          : null}
                       </td>
                     </tr>
                   );
@@ -237,8 +247,9 @@ export default async function StreamPage() {
             <ActionForm action={saveStreamSettings} className="form-card" style={{ maxWidth: 640 }}>
               <p className="hint">
                 Saved choices, also used by the quick title box and the stream.set_title action.
-                YouTube&apos;s API cannot mark a broadcast as vertical: the vertical one follows the
-                stream key your vertical encoder sends to.
+                YouTube&apos;s API cannot mark a broadcast as vertical. Croft knows the vertical one
+                by the stream key your vertical encoder sends to: set that key below once. A
+                broadcast picked on the Settings page, or one Croft made as vertical, comes first.
               </p>
               <Check
                 name="createIfNone"
@@ -270,6 +281,7 @@ export default async function StreamPage() {
                 value={String(config.youtubeVerticalStreamId ?? '')}
                 streams={data.streams ?? []}
               />
+              <AffixFields title={pushed[0]?.title ?? ''} prefix={prefix} suffix={suffix} />
               <button type="submit" className="btn primary">
                 Save
               </button>
