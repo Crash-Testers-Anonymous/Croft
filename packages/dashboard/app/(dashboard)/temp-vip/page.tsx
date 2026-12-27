@@ -62,8 +62,8 @@ export default async function TempVipPage({
       <div className="page">
         <p className="page-intro">
           VIP for a set time, taken away again by Croft, also after a restart. Croft never removes a
-          VIP it did not give. Viewers check with <code>!checkvip</code>. VIP is a Twitch feature;
-          redemptions on other platforms are refused and refunded.
+          VIP it did not give. Viewers check with <code>!checkvip</code> once you switch it on under
+          Actions. VIP is a Twitch feature; redemptions on other platforms are refused and refunded.
         </p>
         <TwitchToolNotices
           problem={problem}

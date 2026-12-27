@@ -24,6 +24,7 @@ export function fakeTwitch() {
     getChatSettings: vi.fn().mockResolvedValue(CHAT_BEFORE),
     setChatSettings: vi.fn().mockResolvedValue(undefined),
     ban: vi.fn().mockResolvedValue(undefined),
+    unban: vi.fn().mockResolvedValue(undefined),
     isVip: vi.fn().mockResolvedValue(false),
     addVip: vi.fn().mockResolvedValue(undefined),
     removeVip: vi.fn().mockResolvedValue(undefined),

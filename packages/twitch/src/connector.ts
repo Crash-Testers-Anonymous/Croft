@@ -14,6 +14,7 @@
  * this mirrors that pattern instead of adding a second, different mechanism.
  */
 import type { Database } from '@streamtool/db';
+import { touchStreamSession } from '@streamtool/db';
 import type { PlatformConnector } from '@streamtool/shared';
 import { createLogger, setConnectorState } from '@streamtool/shared';
 import { ApiClient } from '@twurple/api';
@@ -135,6 +136,8 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
       this.publisher,
       auth.streamerUserId,
       auth.streamerUsername,
+      undefined,
+      () => touchStreamSession(this.db!, 'twitch'),
     );
     this.reconciler.start();
 
@@ -160,6 +163,7 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
       moderatorId,
       api: apiClient,
       chat: this.chat,
+      publisher: this.publisher,
     };
     subscribeToCommands(this.subscriber, commandDeps);
   }

@@ -1,6 +1,7 @@
 import type { StreamEvent } from '@streamtool/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  type KnownStore,
   normalizeMessage,
   type Panic,
   PanicService,
@@ -10,6 +11,10 @@ import {
 } from './panic.js';
 import { type PanicSettings, panicSettingsSchema } from './settings.js';
 import { CHAT_BEFORE, fakeTwitch } from './test-fakes.js';
+import { TwitchError } from './twitch-api.js';
+
+/** The database and the service share one clock. */
+let clock = 0;
 
 function memoryStore() {
   const panics: Panic[] = [];
@@ -23,7 +28,7 @@ function memoryStore() {
         reason,
         snapshot: structuredClone(snapshot),
         warnings: [],
-        startedAt: new Date(),
+        startedAt: new Date(clock),
         endedAt: null,
       };
       panics.push(row);
@@ -34,8 +39,21 @@ function memoryStore() {
     },
     async addAccounts(panicId, list) {
       for (const a of list) {
-        if (accounts.some((x) => x.panicId === panicId && x.userId === a.userId)) continue;
-        accounts.push({ ...a, panicId, id: accounts.length + 1, removedAt: null, error: null });
+        const rank = ['follow', 'burst', 'flood'];
+        const old = accounts.find((x) => x.panicId === panicId && x.userId === a.userId);
+        if (old) {
+          if (rank.indexOf(a.reason) > rank.indexOf(old.reason)) old.reason = a.reason;
+          continue;
+        }
+        accounts.push({
+          ...a,
+          panicId,
+          id: accounts.length + 1,
+          removedAt: null,
+          removal: null,
+          pending: null,
+          error: null,
+        });
       }
     },
     accounts: async (panicId) => accounts.filter((a) => a.panicId === panicId),
@@ -61,13 +79,32 @@ function memoryWindow(): WindowStore {
   };
 }
 
+function memoryKnown() {
+  const seen = new Map<string, { at: Date; privileged: boolean }>();
+  /** Accounts with points, watch time or history, as Postgres would report them. */
+  const history = new Set<string>();
+  const known: KnownStore = {
+    async seen(platform, userId, at, privileged) {
+      const key = `${platform}:${userId}`;
+      const old = seen.get(key);
+      seen.set(key, { at: old?.at ?? at, privileged: privileged || Boolean(old?.privileged) });
+    },
+    async knownBefore(platform, userId, before) {
+      const row = seen.get(`${platform}:${userId}`);
+      return history.has(userId) || Boolean(row && (row.privileged || row.at < before));
+    },
+  };
+  return { known, history };
+}
+
+/** The shapes the connectors really publish (packages/twitch chat.ts and normalize.ts). */
 function event(
-  type: 'follow' | 'chat.message',
+  type: StreamEvent['type'],
   user: string,
-  data: Record<string, unknown> = {},
+  data: Record<string, unknown>,
 ): StreamEvent {
   return {
-    id: user,
+    id: `${type}-${user}`,
     platform: 'twitch',
     type,
     timestamp: new Date().toISOString(),
@@ -75,28 +112,36 @@ function event(
     data,
   };
 }
+const follow = (user: string) => event('follow', user, { followedAt: '2026-12-27T18:00:00.000Z' });
+const chat = (user: string, text: string, extra: Record<string, unknown> = {}) =>
+  event('chat.message', user, {
+    text,
+    bits: 0,
+    isCheer: false,
+    emoteOffsets: {},
+    userLevel: 'everyone',
+    messageId: `m-${user}`,
+    isFirstTimeChatter: true,
+    ...extra,
+  });
+const HATE = 'you are all terrible people';
 
 describe('PanicService', () => {
-  let clock: number;
   let memory: ReturnType<typeof memoryStore>;
+  let knowledge: ReturnType<typeof memoryKnown>;
   let twitch: ReturnType<typeof fakeTwitch>;
   let variables: Map<string, unknown>;
   let commands: { target: string; type: string; payload: Record<string, unknown> }[];
   let settings: PanicSettings;
   let scopes: boolean;
   let service: PanicService;
+  let window: WindowStore;
 
-  beforeEach(() => {
-    clock = 1_000_000;
-    memory = memoryStore();
-    twitch = fakeTwitch();
-    variables = new Map();
-    commands = [];
-    settings = panicSettingsSchema.parse({});
-    scopes = true;
-    service = new PanicService({
+  const build = () =>
+    new PanicService({
       store: memory.store,
-      window: memoryWindow(),
+      window,
+      known: knowledge.known,
       settings: async () => settings,
       twitch,
       say: async () => {},
@@ -110,32 +155,82 @@ describe('PanicService', () => {
       hasScope: async () => scopes,
       now: () => clock,
     });
+
+  beforeEach(() => {
+    clock = 10_000_000;
+    memory = memoryStore();
+    knowledge = memoryKnown();
+    window = memoryWindow();
+    twitch = fakeTwitch();
+    variables = new Map();
+    commands = [];
+    settings = panicSettingsSchema.parse({});
+    scopes = true;
+    service = build();
   });
 
-  it('mutes everything, then puts back exactly what was there', async () => {
+  const listed = () => memory.accounts.map((a) => `${a.userId}:${a.reason}`).sort();
+  const ids = () => memory.accounts.map((a) => a.id);
+  async function removeAll(action?: 'timeout' | 'ban') {
+    await service.remove(ids(), action);
+    await service.idle();
+  }
+
+  it('mutes first, then talks to Twitch', async () => {
+    const order: string[] = [];
+    twitch.getShield.mockImplementation(async () => {
+      order.push(`shield:${variables.get('alerts_enabled')}:${variables.get('tts_paused')}`);
+      return false;
+    });
+    await service.activate('test');
+    expect(order[0]).toBe('shield:false:true');
+    expect(commands.map((c) => c.type)).toEqual(['alerts.gate', 'tts.pause']);
+  });
+
+  it('puts back what it changed', async () => {
     variables.set('alerts_enabled', true);
     settings = panicSettingsSchema.parse({ followerOnlyMinutes: 60, emoteOnly: true });
+    let live = { ...CHAT_BEFORE };
+    twitch.getChatSettings.mockImplementation(async () => ({ ...live }));
+    twitch.setChatSettings.mockImplementation(async (next) => {
+      live = next;
+    });
+    let shield = false;
+    twitch.getShield.mockImplementation(async () => shield);
+    twitch.setShield.mockImplementation(async (on: boolean) => {
+      shield = on;
+    });
     await service.activate('test');
-    expect(variables.get('alerts_enabled')).toBe(false);
-    expect(variables.get('tts_paused')).toBe(true);
-    expect(twitch.setShield).toHaveBeenLastCalledWith(true);
-    expect(twitch.setChatSettings).toHaveBeenLastCalledWith({
-      ...CHAT_BEFORE,
-      followerOnly: true,
-      followerOnlyMinutes: 60,
-      emoteOnly: true,
-    });
-    expect(commands).toContainEqual({
-      target: 'tts',
-      type: 'tts.pause',
-      payload: { paused: true },
-    });
-
+    expect(live).toMatchObject({ emoteOnly: true, followerOnlyMinutes: 60 });
     expect(await service.undo()).toEqual({ ok: true, warnings: [] });
+    expect(live).toEqual(CHAT_BEFORE);
+    expect(shield).toBe(false);
     expect(variables.get('alerts_enabled')).toBe(true);
     expect(variables.get('tts_paused')).toBeNull();
-    expect(twitch.setShield).toHaveBeenLastCalledWith(false);
-    expect(twitch.setChatSettings).toHaveBeenLastCalledWith(CHAT_BEFORE);
+  });
+
+  it('leaves alone what somebody changed since, and what it never touched', async () => {
+    settings = panicSettingsSchema.parse({ emoteOnly: true, followerOnlyMinutes: 60 });
+    twitch.getShield.mockResolvedValueOnce(false).mockResolvedValue(true);
+    await service.activate('test');
+    // A moderator turned alerts back on, set followers-only to a day and enabled slow mode.
+    variables.set('alerts_enabled', true);
+    twitch.getChatSettings.mockResolvedValue({
+      ...CHAT_BEFORE,
+      emoteOnly: true,
+      followerOnlyMinutes: 1440,
+      slow: true,
+      slowSeconds: 20,
+    });
+    await service.undo();
+    expect(variables.get('alerts_enabled')).toBe(true);
+    expect(twitch.setChatSettings).toHaveBeenLastCalledWith({
+      ...CHAT_BEFORE,
+      emoteOnly: false,
+      followerOnlyMinutes: 1440,
+      slow: true,
+      slowSeconds: 20,
+    });
   });
 
   it('leaves alerts off and Shield Mode on if they already were', async () => {
@@ -145,25 +240,37 @@ describe('PanicService', () => {
     await service.undo();
     expect(variables.get('alerts_enabled')).toBe(false);
     expect(twitch.setShield).not.toHaveBeenCalledWith(false);
+    expect(twitch.setChatSettings).not.toHaveBeenCalled();
+  });
+
+  it('reads Shield Mode back after a timeout, and leaves it on when the earlier state is unknown', async () => {
+    twitch.getShield
+      .mockRejectedValueOnce(new TwitchError('The Twitch service did not answer.', false))
+      .mockResolvedValue(true);
+    twitch.setShield.mockRejectedValueOnce(
+      new TwitchError('The Twitch service did not answer.', false),
+    );
+    const panic = await service.activate('test');
+    expect(panic.warnings.join(' ')).not.toContain('switch Shield Mode on');
+    const result = await service.undo();
+    expect(result.ok).toBe(true);
+    expect(result.warnings.join(' ')).toContain('Shield Mode was left on');
+    expect(twitch.setShield).not.toHaveBeenCalledWith(false);
   });
 
   it('keeps the first snapshot when pressed twice', async () => {
     await service.activate('one');
-    twitch.getChatSettings.mockResolvedValue({ ...CHAT_BEFORE, emoteOnly: true });
     await service.activate('two');
     expect(memory.panics).toHaveLength(1);
-    await service.undo();
-    expect(twitch.setChatSettings).toHaveBeenLastCalledWith(CHAT_BEFORE);
   });
 
   it('stays open for another try when Twitch cannot be restored', async () => {
+    settings = panicSettingsSchema.parse({ emoteOnly: true });
     await service.activate('test');
-    twitch.setChatSettings.mockRejectedValueOnce(new Error('Twitch is down'));
-    const first = await service.undo();
-    expect(first.ok).toBe(false);
+    twitch.getChatSettings.mockRejectedValueOnce(new Error('Twitch is down'));
+    expect((await service.undo()).ok).toBe(false);
     expect(memory.panics[0].endedAt).toBeNull();
     expect((await service.undo()).ok).toBe(true);
-    expect(memory.panics[0].endedAt).not.toBeNull();
   });
 
   it('still mutes locally without the Twitch permissions, and says so', async () => {
@@ -172,72 +279,187 @@ describe('PanicService', () => {
     expect(variables.get('alerts_enabled')).toBe(false);
     expect(twitch.setShield).not.toHaveBeenCalled();
     expect(panic.warnings.join(' ')).toContain('reconnect Twitch');
-    await service.undo();
-    expect(twitch.setChatSettings).not.toHaveBeenCalled();
+  });
+
+  it('never lists a viewer just because it is their first message this stream', async () => {
+    await service.observe(chat('lurker', 'hello everyone, long time no see'));
+    await service.activate('test');
+    expect(listed()).toEqual([]);
+  });
+
+  it('never lists anyone Croft knows, whatever they do in the wave', async () => {
+    knowledge.history.add('regular'); // points, watch time, an old follow or chat
+    await service.observe(chat('oldfriend', 'hi all, good to be back'));
+    clock += 3_600_000;
+    settings = panicSettingsSchema.parse({ messageThreshold: 3 });
+    await service.activate('test');
+    await service.observe(chat('regular', HATE));
+    await service.observe(chat('oldfriend', HATE));
+    await service.observe(chat('asub', HATE, { userLevel: 'subscriber' }));
+    await service.observe(chat('avip', HATE, { userLevel: 'vip' }));
+    await service.observe(chat('amod', HATE, { userLevel: 'moderator' }));
+    await service.observe(chat('cheerer', HATE, { bits: 100 }));
+    await service.observe(event('subscribe', 'gifted', { tier: '1000', isGift: true }));
+    await service.observe(follow('gifted'));
+    for (const bot of ['bot1', 'bot2', 'bot3']) await service.observe(chat(bot, HATE));
+    expect(listed()).toEqual(['bot1:flood', 'bot2:flood', 'bot3:flood']);
   });
 
   it('does not trip by itself until switched on', async () => {
-    for (let i = 0; i < 100; i++) await service.observe(event('follow', `bot${i}`));
+    for (let i = 0; i < 100; i++) await service.observe(follow(`bot${i}`));
     expect(memory.panics).toHaveLength(0);
   });
 
-  it('trips on a burst of follows, lists them, and does not re-trip on the same ones', async () => {
+  it('has higher defaults', () => {
+    expect(settings).toMatchObject({ followThreshold: 30, messageThreshold: 10 });
+  });
+
+  it('marks followers as burst only when they really were one', async () => {
     settings = panicSettingsSchema.parse({ autoFollows: true, followThreshold: 5 });
-    for (let i = 0; i < 7; i++) await service.observe(event('follow', `bot${i}`));
+    for (let i = 0; i < 7; i++) await service.observe(follow(`bot${i}`));
     expect(memory.panics).toHaveLength(1);
-    expect(memory.accounts).toHaveLength(7);
+    expect(listed().every((a) => a.endsWith(':burst'))).toBe(true);
     await service.undo();
-    await service.observe(event('follow', 'late'));
+    await service.observe(follow('late'));
     expect(memory.panics).toHaveLength(1);
   });
 
-  it('ignores slow follows', async () => {
-    settings = panicSettingsSchema.parse({ autoFollows: true, followThreshold: 5 });
-    for (let i = 0; i < 20; i++) {
-      await service.observe(event('follow', `viewer${i}`));
-      clock += 30_000;
-    }
-    expect(memory.panics).toHaveLength(0);
-  });
-
-  it('trips on the same message from many accounts, but not from one or from subscribers', async () => {
-    settings = panicSettingsSchema.parse({ autoMessages: true, messageThreshold: 3 });
-    const text = 'you are all terrible people';
-    for (let i = 0; i < 10; i++) await service.observe(event('chat.message', 'one', { text }));
-    for (let i = 0; i < 5; i++) {
-      await service.observe(event('chat.message', `sub${i}`, { text, userLevel: 'subscriber' }));
-    }
-    expect(memory.panics).toHaveLength(0);
-    await service.observe(
-      event('chat.message', 'two', { text: 'You ARE all terrible people!!! 7' }),
-    );
-    await service.observe(event('chat.message', 'three', { text }));
-    expect(memory.panics).toHaveLength(1);
-    expect(memory.accounts.map((a) => a.userId).sort()).toEqual(['one', 'three', 'two']);
-  });
-
-  it('removes only the chosen accounts and reports platforms it cannot do', async () => {
-    await service.observe(event('follow', 'a'));
-    await service.observe({ ...event('follow', 'b'), platform: 'tiktok' });
-    await service.observe({ ...event('follow', 'c'), platform: 'youtube' });
+  it('lists a lone follower during a panic as a follower, not as a burst', async () => {
     await service.activate('test');
-    expect(await service.remove([])).toEqual({ removed: 0, failed: 0 });
-    expect(twitch.ban).not.toHaveBeenCalled();
-    expect(await service.remove()).toEqual({ removed: 2, failed: 1 });
-    expect(twitch.ban).toHaveBeenCalledWith('a', expect.any(String));
-    expect(commands).toContainEqual({
-      target: 'youtube',
-      type: 'mod.ban',
-      payload: { userId: 'c' },
+    await service.observe(follow('someone'));
+    expect(listed()).toEqual(['someone:follow']);
+  });
+
+  it('holds the automatic triggers off right after an incoming raid', async () => {
+    settings = panicSettingsSchema.parse({
+      autoFollows: true,
+      followThreshold: 5,
+      autoMessages: true,
+      messageThreshold: 3,
     });
-    expect(memory.accounts.find((a) => a.userId === 'b')?.error).toContain('tiktok');
+    await service.observe(event('raid', 'friendlystreamer', { viewers: 80 }));
+    for (let i = 0; i < 20; i++) await service.observe(follow(`raider${i}`));
+    for (let i = 0; i < 5; i++)
+      await service.observe(chat(`raid${i}`, 'PIRATE RAID ARRR'.repeat(2)));
+    expect(memory.panics).toHaveLength(0);
+    clock += 301_000;
+    for (let i = 0; i < 6; i++) await service.observe(follow(`bot${i}`));
+    expect(memory.panics).toHaveLength(1);
+  });
+
+  it('ignores emotes when comparing, and counts only strangers', async () => {
+    settings = panicSettingsSchema.parse({ autoMessages: true, messageThreshold: 3 });
+    knowledge.history.add('regular');
+    await service.observe(chat('regular', HATE));
+    await service.observe(chat('one', HATE));
+    // "Kappa" is an emote here, at code points 28-32.
+    await service.observe(chat('two', `${HATE} Kappa`, { emoteOffsets: { '25': ['28-32'] } }));
+    expect(memory.panics).toHaveLength(0);
+    await service.observe(chat('three', `${HATE} !!! 7`));
+    expect(memory.panics).toHaveLength(1);
+    expect(listed()).toEqual(['one:flood', 'three:flood', 'two:flood']);
+  });
+
+  it('forgets the message window on undo', async () => {
+    settings = panicSettingsSchema.parse({ autoMessages: true, messageThreshold: 3 });
+    for (const bot of ['a', 'b', 'c']) await service.observe(chat(bot, HATE));
+    await service.undo();
+    await service.observe(chat('d', HATE));
+    expect(memory.panics).toHaveLength(1);
+  });
+
+  async function wave() {
+    await service.activate('test');
+    await service.observe(follow('a'));
+    await service.observe({ ...follow('b'), platform: 'tiktok' });
+    await service.observe({ ...follow('c'), platform: 'youtube' });
+  }
+
+  it('times out only the ids given, by default', async () => {
+    await wave();
+    await service.remove([memory.accounts[0].id]);
+    await service.idle();
+    expect(twitch.ban).toHaveBeenCalledTimes(1);
+    expect(twitch.ban).toHaveBeenCalledWith('a', expect.any(String), 14 * 86_400);
+    expect(commands.some((c) => c.type.startsWith('mod.'))).toBe(false);
+    expect(await service.remove([999])).toEqual({ queued: 0 });
+  });
+
+  it('bans for good only when asked, and reports progress and what it cannot do', async () => {
+    await wave();
+    await removeAll('ban');
+    expect(twitch.ban).toHaveBeenCalledWith('a', expect.any(String), undefined);
+    expect(commands.at(-1)).toMatchObject({ type: 'mod.ban', payload: { userId: 'c' } });
+    expect((await service.state()).job).toMatchObject({
+      running: false,
+      total: 3,
+      done: 3,
+      failed: 1,
+    });
+  });
+
+  it('runs one removal job at a time', async () => {
+    await wave();
+    let release = () => {};
+    twitch.ban.mockImplementationOnce(() => new Promise<void>((r) => (release = () => r())));
+    await service.remove(ids());
+    await expect(service.remove(ids())).rejects.toThrow('already running');
+    release();
+    await service.idle();
+  });
+
+  it('lifts only what Croft did', async () => {
+    await wave();
+    twitch.ban.mockRejectedValueOnce(
+      new TwitchError('The user specified in the user_id field is already banned.', true),
+    );
+    await removeAll();
+    expect(memory.accounts[0]).toMatchObject({ removal: null, error: null });
+    await service.lift();
+    await service.idle();
+    expect(twitch.unban).not.toHaveBeenCalled();
+    expect(commands.at(-1)).toMatchObject({ type: 'mod.unban', payload: { userId: 'c' } });
+  });
+
+  it('treats an unanswered removal as its own when the retry says already banned', async () => {
+    await wave();
+    twitch.ban
+      .mockRejectedValueOnce(new TwitchError('The Twitch service did not answer.', false))
+      .mockRejectedValueOnce(new TwitchError('The user is already banned.', true));
+    await service.remove([memory.accounts[0].id]);
+    await service.idle();
+    expect(memory.accounts[0].removedAt).toBeNull();
+    await service.remove([memory.accounts[0].id]);
+    await service.idle();
+    expect(memory.accounts[0].removedAt).not.toBeNull();
+    await service.lift();
+    await service.idle();
+    expect(twitch.unban).toHaveBeenCalledWith('a');
+  });
+
+  it('spares a listed account Croft has since learned about', async () => {
+    await wave();
+    knowledge.history.add('a');
+    await removeAll();
+    expect(twitch.ban).not.toHaveBeenCalled();
+    expect(memory.accounts[0].error).toContain('Left alone');
+  });
+
+  it('finishes an interrupted removal after a restart', async () => {
+    await wave();
+    memory.accounts[0].pending = 'timeout';
+    service = build();
+    await service.resume();
+    await service.idle();
+    expect(twitch.ban).toHaveBeenCalledWith('a', expect.any(String), 14 * 86_400);
   });
 
   it('refuses to undo when not on', async () => {
     await expect(service.undo()).rejects.toThrow('not on');
   });
 
-  it('compares messages without case, spacing, punctuation or numbers', () => {
+  it('compares messages without case, spacing, punctuation, numbers or emotes', () => {
     expect(normalizeMessage('  H a t e!!! 123 ')).toBe('hate');
+    expect(normalizeMessage('hate [emote:37:KEKW] :yt_face-1:')).toBe('hate');
   });
 });

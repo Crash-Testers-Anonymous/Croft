@@ -12,7 +12,7 @@ import { getVariable, setVariable } from '../repo/variables.js';
 import { isLive } from '../stream-session.js';
 import { AdService, pgAdStore } from './ads.js';
 import { CHAT_MAX_LENGTH, CHAT_PLATFORMS, type Say } from './common.js';
-import { PanicService, pgPanicStore, redisWindowStore } from './panic.js';
+import { PanicService, pgKnownStore, pgPanicStore, redisWindowStore } from './panic.js';
 import { pgRaidStore, RaidService } from './raid-out.js';
 import { getSettings, type PanicSettings, readBlob, writeBlob } from './settings.js';
 import { httpTwitchTools, type TwitchTools } from './twitch-api.js';
@@ -80,6 +80,7 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
   const panic = new PanicService({
     store: pgPanicStore(db),
     window: redisWindowStore(publisher),
+    known: pgKnownStore(db),
     async settings() {
       if (!cached || Date.now() - cached.at > SETTINGS_CACHE_MS) {
         cached = { value: await getSettings(db, 'panic'), at: Date.now() };
@@ -165,6 +166,7 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
     /** Picks up whatever a restart interrupted, then keeps time. */
     async start(): Promise<void> {
       await raid.recover().catch((err) => log.error('recovery failed', { error: err }));
+      await panic.resume().catch((err) => log.error('removals not resumed', { error: err }));
       void tick();
       timer = setInterval(() => void tick(), TICK_MS);
     },

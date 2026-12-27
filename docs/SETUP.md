@@ -27,7 +27,10 @@ overview; this doc is the "how do I actually get this running" companion.
 - [16. Game queue](#16-game-queue)
 - [17. Chat overlay: platform badges, third-party emotes, horizontal layout](#17-chat-overlay-platform-badges-third-party-emotes-horizontal-layout)
 - [18. Watch-time loyalty accrual](#18-watch-time-loyalty-accrual)
-- [19. Raid out, ad breaks, panic button, temporary VIP](#19-raid-out-ad-breaks-panic-button-temporary-vip)
+- [19. Random steps, queues and run history](#19-random-steps-queues-and-run-history)
+- [20. OBS actions](#20-obs-actions)
+- [21. Mark the moment](#21-mark-the-moment)
+- [22. Raid out, ad breaks, panic button, temporary VIP](#22-raid-out-ad-breaks-panic-button-temporary-vip)
 - [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
@@ -722,6 +725,23 @@ individually to see what's scheduled. Create/edit a timer trigger the same
 way as always, from an Action's own edit page — this page is a read+toggle
 surface on top of that, not a separate place to author one.
 
+The one thing you can author here is a **rotating message**: a list of lines,
+posted one after the next. It is meant for promos, so it can wait:
+
+- **only while live** — the interval is counted from going live. "Live" is
+  known from Twitch, YouTube and TikTok; Kick does not report it. A platform that
+  has not been seen live for 30 minutes (its service was down, say) no longer
+  counts.
+- **after N chat lines** — nothing posts until chat has said that much since
+  the last post.
+
+Any timer can be given these two rules in the "waits for" column; existing
+timers have neither and behave as before. The bot's own messages do not count as
+chat lines (without a bot account, that is the streamer account). A timer that had to wait does not
+catch up with a burst: waiting timers post one at a time, at least a minute
+apart. Rotating messages post to Twitch, YouTube and Kick (TikTok cannot be
+posted to).
+
 ## 16. Game queue
 
 A **viewer** queue — "who's up next to play with the streamer" / a co-op
@@ -783,7 +803,64 @@ best-effort even then. Setting YouTube's own rate has no effect until that
 changes — it's not a bug, it's the actual state of YouTube's public API
 surface.
 
-## 19. Raid out, ad breaks, panic button, temporary VIP
+## 19. Random steps, queues and run history
+
+On an Action's edit page, **Add a step** builds the new step types (you can
+also edit the JSON):
+
+- **random** picks one branch by weight (3 is picked three times as often as 1).
+- **action.run** runs another action. A loop (A calls B calls A) is refused, a
+  chain stops at 5 actions deep, and one run stops after 500 steps.
+
+**Queue**: actions with the same queue name run one at a time, which keeps
+alerts from talking over each other. The queue moves on when the last step is
+done, so end an alert with a `delay` step as long as the alert shows. A queue
+holds at most 100 waiting runs; more are recorded as skipped. Waiting runs
+survive a restart, but ones older than 10 minutes are dropped.
+
+**Run History** (owner and editor only) shows what ran and whether it worked,
+including what OBS, Twitch or Discord answered. Runs are kept for 7 days; change
+that on the page (up to 365; 0 keeps no history).
+
+- Viewer names, messages and step values are kept only when the Settings page
+  would log that event anyway: **chat logging** for chat, **event logging** for
+  subs, donations, raids and the like. Otherwise a run keeps the action, time,
+  result, step types and platform.
+- E-mail addresses, and values that look like passwords, tokens, keys or webhook
+  URLs, are removed before they are stored, and custom code is not stored. Do not
+  rely on that for secrets typed into ordinary text.
+- A run waiting in a queue holds the full event until it has run.
+- **Run again** uses the stored copy, so it is refused when something was left out
+  of it, and for runs that move loyalty points.
+
+## 20. OBS actions
+
+Besides scene switching, source show/hide and start/stop of stream and
+recording, actions can switch a source filter on or off, mute, set volume,
+change a text source, restart media, save the replay buffer and add a recording
+chapter. All need the OBS integration (section 7).
+
+- **Replay buffer** must be running in OBS before it can be saved.
+- **Recording chapters** need OBS 30.2 or newer, a running recording and the
+  Hybrid MP4 format.
+- **obs.raw** sends any other obs-websocket request. Because it can do anything
+  OBS can, only the **owner** role can add it in the dashboard.
+
+## 21. Mark the moment
+
+`!moment [note]` sets a Twitch stream marker and an OBS recording chapter,
+saves the replay buffer, makes a Twitch clip and posts the clip to Discord. It
+is **off** until you enable the `!moment` action on the Actions page, and only
+moderators and you can use it (30 second cooldown).
+
+- **Stream Deck**: through the Streamer.bot-compatible WebSocket, run
+  `DoAction` with the action's id.
+- **Discord**: map a channel purpose named `clips` (needs the bot token), or set
+  `discordWebhook` on the step to the name of a configured webhook.
+- Markers and clips are Twitch only, and Twitch accepts them only while you are
+  live. A part that cannot run is named in Run History; the others still run.
+
+## 22. Raid out, ad breaks, panic button, temporary VIP
 
 All four have a dashboard page. They need Twitch permissions added in this
 version, so **reconnect Twitch once** on the Platforms page; each page says
@@ -798,12 +875,18 @@ to copy. Twitch only; YouTube and Kick chat can vote too.
 Add `/overlays/ad-break` in OBS for the countdown. Actions can trigger on the
 events `ad.warning`, `ad.begin` and `ad.end`. Twitch only.
 
-**Panic button** (Panic Button page, or `!panic` / `!panic off` for mods). Turns
-on Shield Mode, mutes alerts and TTS and lists the accounts that just arrived.
-Undo restores alerts, TTS, Shield Mode and the chat settings from before. The
+**Panic button** (Panic Button page, or `!panic` / `!panic off` for mods once
+you switch `!panic` on under Actions). Mutes alerts and TTS, turns on Shield
+Mode and lists strangers from the wave: accounts that followed or posted the
+repeated message and that Croft knows nothing else about. You tick who goes; the
+default is a timeout, a permanent ban is a separate button, and **Undo removals**
+lifts what Croft did (YouTube bans made permanent must be lifted in YouTube
+Studio). Undo restores only what Croft changed and nobody changed since. The
 automatic triggers (follow burst, repeated message) are off until you switch
-them on. Shield Mode and chat settings exist on Twitch only; accounts can be
-removed on Twitch and YouTube.
+them on, and wait after an incoming raid. Shield Mode and chat settings exist on
+Twitch only; accounts can be removed on Twitch and YouTube.
+
+`!pick`, `!panic` and `!checkvip` arrive switched off.
 
 **Temporary VIP** (Temporary VIP page). Off until switched on. Give it through a
 channel point reward (enter its title on the page) or through a Rewards Store

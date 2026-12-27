@@ -18,6 +18,8 @@ import {
 } from '@streamtool/shared';
 import { initErrorReporting } from '@streamtool/shared/errreport';
 import { ConcurrencyLimiter } from './concurrency.js';
+import { countChatLine } from './engine/chat-lines.js';
+import { startRunEngine } from './engine/start.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
 import { publishFirstMessage } from './first-message.js';
 import { createHttpApp } from './http.js';
@@ -104,6 +106,9 @@ async function main() {
   // plugins/discovery.ts for exactly what "loading a plugin" means today.
   await loadPlugins(db, PLUGINS_DIR);
 
+  // Run history, per-action queues and failure reports from other services.
+  const stopRunEngine = await startRunEngine(deps, subscriber);
+
   const twitchTools = createTwitchTools({ db, publisher });
   registerTwitchToolSteps(twitchTools);
   await twitchTools.start();
@@ -116,7 +121,10 @@ async function main() {
   // loadEnabledEventActions and redis.ts's publishActionsChanged/subscribeToActionsChanged (the
   // latter is what keeps a SECOND core replica's cache in sync with an edit made against the
   // first's REST API).
-  subscribeToActionsChanged(subscriber, () => repo.invalidateActionCache());
+  subscribeToActionsChanged(subscriber, () => {
+    repo.invalidateActionCache();
+    deps.runs?.invalidate();
+  });
 
   // Bounds how many events are processed concurrently — Redis keeps delivering messages
   // regardless of how fast the previous one finished, so an unbounded handler here means a raid
@@ -162,6 +170,7 @@ async function main() {
     void publishFirstMessage(publisher, event).catch((err) =>
       log.error('failed to publish chat.first_message', { error: err }),
     );
+    countChatLine(event);
     void twitchTools
       .onEvent(event)
       .catch((err) => log.error('twitch tools failed on an event', { error: err }));
@@ -255,6 +264,7 @@ async function main() {
     server,
     onStop: [
       () => clearInterval(scheduledTriggerLoop),
+      () => stopRunEngine(),
       () => clearInterval(watchTimeLoop),
       () => clearInterval(retentionPruneLoop),
       () => clearInterval(writeBatcherLoop),

@@ -115,12 +115,18 @@ export function registerTwitchToolRoutes(app: Express, tools: TwitchToolsService
     '/panic/remove',
     handle(async (req) => {
       const ids = req.body?.ids;
-      // No list means everyone, so an empty or malformed one must not.
-      if (ids !== undefined && !(Array.isArray(ids) && ids.every(Number.isInteger))) {
-        throw new ToolError('Pick the accounts to remove.');
+      const action = req.body?.action ?? 'timeout';
+      // Only what was shown and ticked: there is no "everyone".
+      if (!(Array.isArray(ids) && ids.length && ids.every(Number.isInteger))) {
+        throw new ToolError('Tick the accounts to remove.');
       }
-      return tools.panic.remove(ids);
+      if (action !== 'timeout' && action !== 'ban') throw new ToolError('Unknown removal.');
+      return tools.panic.remove(ids, action);
     }),
+  );
+  app.post(
+    '/panic/lift',
+    handle(async () => tools.panic.lift()),
   );
 
   // --- Temporary VIP (STREAM-33) ---

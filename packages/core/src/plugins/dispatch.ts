@@ -128,6 +128,12 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
     target: 'overlays',
     description: 'Fire a named event to overlay WS clients',
   },
+  {
+    type: 'obs.raw',
+    target: 'integrations',
+    description: 'Any OBS WebSocket request (only the owner can add this step)',
+  },
+  { type: 'twitch.marker', target: 'twitch', description: 'Set a Twitch stream marker' },
 ];
 
 function makeDispatchStep(def: DispatchStepDef, publisher: Redis): ActionStep {

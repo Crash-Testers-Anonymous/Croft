@@ -31,7 +31,9 @@ export interface TwitchTools {
   setShield(active: boolean): Promise<void>;
   getChatSettings(): Promise<ChatSettings>;
   setChatSettings(settings: ChatSettings): Promise<void>;
-  ban(userId: string, reason: string): Promise<void>;
+  /** A timeout when seconds are given, else a permanent ban. */
+  ban(userId: string, reason: string, seconds?: number): Promise<void>;
+  unban(userId: string): Promise<void>;
   isVip(userId: string): Promise<boolean>;
   addVip(userId: string): Promise<void>;
   removeVip(userId: string): Promise<void>;
@@ -101,7 +103,9 @@ export function httpTwitchTools(
     setShield: async (active) => void (await call('PUT', '/shield', { active })),
     getChatSettings: () => call('GET', '/chat-settings'),
     setChatSettings: async (settings) => void (await call('PATCH', '/chat-settings', settings)),
-    ban: async (userId, reason) => void (await call('POST', '/ban', { userId, reason })),
+    ban: async (userId, reason, seconds) =>
+      void (await call('POST', '/ban', { userId, reason, durationSeconds: seconds })),
+    unban: async (userId) => void (await call('DELETE', `/ban/${id(userId)}`)),
     isVip: async (userId) => (await call<{ vip: boolean }>('GET', `/vips/${id(userId)}`)).vip,
     addVip: async (userId) => void (await call('POST', '/vips', { userId })),
     removeVip: async (userId) => void (await call('DELETE', `/vips/${id(userId)}`)),

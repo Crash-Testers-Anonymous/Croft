@@ -9,7 +9,7 @@
  * opening a second concurrent session — connectors can and do re-fire this on reconnect (see
  * youtube's poller and twitch's EventSub resubscribe path).
  */
-import { type Database, streamSessions } from '@streamtool/db';
+import { type Database, isSessionStale, streamSessions, touchStreamSession } from '@streamtool/db';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 
 export async function getOpenSessionId(db: Database, platform: string): Promise<number | null> {
@@ -29,18 +29,33 @@ export async function getOpenSessionStartedAt(
   platform: string,
 ): Promise<Date | null> {
   const [row] = await db
-    .select({ startedAt: streamSessions.startedAt })
+    .select({ startedAt: streamSessions.startedAt, lastSeenAt: streamSessions.lastSeenAt })
     .from(streamSessions)
     .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)))
     .orderBy(desc(streamSessions.startedAt))
     .limit(1);
-  return row?.startedAt ?? null;
+  return row && !isSessionStale(row.lastSeenAt) ? row.startedAt : null;
 }
 
 /** Returns the (possibly newly created) open session id for this platform. */
 export async function startStreamSession(db: Database, platform: string): Promise<number> {
-  const existing = await getOpenSessionId(db, platform);
-  if (existing !== null) return existing;
+  const [open] = await db
+    .select({ id: streamSessions.id, lastSeenAt: streamSessions.lastSeenAt })
+    .from(streamSessions)
+    .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)))
+    .orderBy(desc(streamSessions.startedAt))
+    .limit(1);
+  if (open && !isSessionStale(open.lastSeenAt)) {
+    await touchStreamSession(db, platform);
+    return open.id;
+  }
+  // A leftover from a missed stream.offline ends where it was last seen; this is a new stream.
+  if (open) {
+    await db
+      .update(streamSessions)
+      .set({ endedAt: open.lastSeenAt })
+      .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)));
+  }
   const [row] = await db
     .insert(streamSessions)
     .values({ platform })
@@ -62,6 +77,10 @@ export async function bumpSessionPeakViewers(
 ): Promise<void> {
   await db
     .update(streamSessions)
-    .set({ peakViewers: sql`GREATEST(${streamSessions.peakViewers}, ${viewerCount})` })
+    .set({
+      peakViewers: sql`GREATEST(${streamSessions.peakViewers}, ${viewerCount})`,
+      // TikTok's running viewer count is also its sign that the stream is still live.
+      lastSeenAt: new Date(),
+    })
     .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)));
 }

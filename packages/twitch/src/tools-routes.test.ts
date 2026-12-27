@@ -53,6 +53,28 @@ describe('tools router', () => {
     expect((await addVip()).status).toBe(504);
   });
 
+  it('times out, bans or unbans as asked', async () => {
+    const moderation = { banUser: vi.fn(), unbanUser: vi.fn() };
+    const asUser = (_id: string, run: (ctx: unknown) => unknown) => run({ moderation });
+    Object.assign(deps, { api: { asUser }, moderatorId: '2' });
+    const ban = (body: Record<string, unknown>) =>
+      fetch(`${base}/ban`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    await ban({ userId: '7', reason: 'r', durationSeconds: 60 });
+    expect(moderation.banUser).toHaveBeenLastCalledWith('1', {
+      user: '7',
+      duration: 60,
+      reason: 'r',
+    });
+    await ban({ userId: '7' });
+    expect(moderation.banUser).toHaveBeenLastCalledWith('1', { user: '7', reason: undefined });
+    await fetch(`${base}/ban/7`, { method: 'DELETE' });
+    expect(moderation.unbanUser).toHaveBeenCalledWith('1', '7');
+  });
+
   it('falls back to the error text when Twitch sent no message', () => {
     expect(twitchErrorMessage(new Error('boom'))).toBe('boom');
     expect(twitchErrorMessage(null)).toBe('Twitch request failed');

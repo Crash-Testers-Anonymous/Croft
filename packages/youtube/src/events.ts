@@ -5,7 +5,7 @@
  */
 import type { StreamEvent, StreamEventSource, UserLevel } from '@streamtool/shared';
 import { COMMAND_PREFIX } from './config.js';
-import type { LiveChatMessageItem } from './youtube-api.js';
+import { isPostingChannel, type LiveChatMessageItem } from './youtube-api.js';
 
 type UnpublishedEvent = Omit<StreamEvent, 'id' | 'timestamp'>;
 
@@ -54,6 +54,7 @@ export function mapLiveChatMessageToEvent(
   if (!snippet?.type) return null;
   const source = sourceFrom(item);
   const ctx = {
+    ...(isPostingChannel(source.userId) ? { fromSelf: true } : {}),
     ...(context?.liveChatId ? { liveChatId: context.liveChatId } : {}),
     ...(context?.broadcastId ? { broadcastId: context.broadcastId } : {}),
   };

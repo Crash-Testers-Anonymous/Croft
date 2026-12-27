@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type Raid, RaidService, type RaidStore } from './raid-out.js';
 import { raidSettingsSchema } from './settings.js';
 import { fakeTwitch } from './test-fakes.js';
+import { TwitchError } from './twitch-api.js';
 
 function memoryStore() {
   const rows: Raid[] = [];
@@ -149,7 +150,7 @@ describe('RaidService', () => {
     expect(memory.rows[0].status).toBe('cancelled');
   });
 
-  it('marks a raid cut off by a restart instead of repeating it', async () => {
+  it('does not repeat a raid cut off by a restart, and can still cancel it', async () => {
     memory.rows.push({
       id: 1,
       status: 'starting',
@@ -160,7 +161,38 @@ describe('RaidService', () => {
       updatedAt: new Date(clock),
     });
     await service.recover();
-    expect(memory.rows[0].status).toBe('failed');
+    expect(memory.rows[0]).toMatchObject({ status: 'started' });
     expect(twitch.startRaid).not.toHaveBeenCalled();
+    expect(await service.cancel()).toBe(true);
+  });
+
+  it('does not let a second click or a vote hide a raid that is counting down', async () => {
+    await service.raid('big');
+    await expect(service.raid('small')).rejects.toThrow('counting down');
+    await expect(service.startVote()).rejects.toThrow('counting down');
+    expect(memory.rows).toHaveLength(1);
+    expect(await service.cancel()).toBe(true);
+  });
+
+  const silence = () => new TwitchError('The Twitch service did not answer.', false);
+
+  it('checks a timed-out start instead of marking it failed', async () => {
+    twitch.startRaid
+      .mockRejectedValueOnce(silence())
+      .mockRejectedValueOnce(
+        new TwitchError('The broadcaster is already in the process of raiding.', true),
+      );
+    await service.raid('big');
+    expect(memory.rows[0].status).toBe('started');
+    expect(said).toHaveLength(2);
+  });
+
+  it('keeps Cancel working when Twitch never answers', async () => {
+    twitch.startRaid.mockRejectedValue(silence());
+    await service.raid('big');
+    expect(memory.rows[0]).toMatchObject({ status: 'started' });
+    expect(said).toEqual([]);
+    expect(await service.cancel()).toBe(true);
+    expect(twitch.cancelRaid).toHaveBeenCalledTimes(1);
   });
 });

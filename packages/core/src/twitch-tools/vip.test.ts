@@ -206,4 +206,14 @@ describe('VipService', () => {
     expect(duration(90 * 60_000)).toBe('1h 30m');
     expect(duration(26 * HOUR)).toBe('1d 2h');
   });
+
+  it('refunds "Remove now" on a grant that never happened', async () => {
+    const service = make();
+    twitch.addVip.mockRejectedValueOnce(new TwitchError('timeout', false));
+    await service.grant(viewer('a'), { refund: points });
+    await service.removeNow(1);
+    expect(rows[0].status).toBe('removed');
+    expect(refundPoints).toHaveBeenCalledWith(points);
+    expect(twitch.removeVip).not.toHaveBeenCalled();
+  });
 });

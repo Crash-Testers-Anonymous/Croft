@@ -29,12 +29,14 @@ export const raidSettingsSchema = z.object({
 
 export const panicSettingsSchema = z.object({
   autoFollows: z.boolean().default(false),
-  followThreshold: int(3, 1000, 15),
+  followThreshold: int(3, 1000, 30),
   followWindowSeconds: int(5, 600, 60),
   autoMessages: z.boolean().default(false),
-  messageThreshold: int(3, 1000, 6),
+  messageThreshold: int(3, 1000, 10),
   messageWindowSeconds: int(5, 600, 30),
   messageMinLength: int(4, 500, 12),
+  /** Automatic triggers hold off this long after an incoming raid. */
+  raidGraceSeconds: int(0, 1800, 300),
   /** How far back before the panic an account still counts as part of the wave. */
   lookbackSeconds: int(30, 1800, 300),
   /** Chat settings to apply on top of Shield Mode. Empty = leave alone. */
