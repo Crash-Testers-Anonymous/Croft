@@ -12,6 +12,7 @@ import type { Express, RequestHandler } from 'express';
 import { GOAL_KINDS, type GoalKind, goalConfigs, goalViews } from './goals.js';
 import { getSettings } from './settings.js';
 import { refreshGoals } from './support-tracker.js';
+import { getSupporters } from './supporters.js';
 import { pushToOverlay } from './ws-server.js';
 
 /** The command in a request body, or an error message. */
@@ -52,6 +53,13 @@ export function registerStreamInfoRoutes(
       const snapshot = subathonSnapshot(result.clock);
       pushToOverlay('subathon', 'subathon.update', { ...snapshot });
       res.json(snapshot);
+    }),
+  );
+
+  app.get(
+    '/overlays/supporters',
+    asyncHandler(async (req, res) => {
+      res.json(await getSupporters(db, req.query.scope === 'all-time' ? 'all-time' : 'stream'));
     }),
   );
 

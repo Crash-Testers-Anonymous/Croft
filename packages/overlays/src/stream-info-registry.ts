@@ -1,12 +1,48 @@
-/** Registry entries of the info overlays (subathon, goals), spread into registry.ts. */
+/** Registry entries of the info overlays (subathon, goals, event list, labels), spread into registry.ts. */
 import { SUBATHON_DEFAULTS, type SubathonRules } from '@streamtool/db';
 import type { EventType } from '@streamtool/shared';
 import type { SettingField } from './settings-schema.js';
 
 /** All of these are fed by server pushes, not by raw StreamEvents. */
+const person = (id: number, kind: string, name: string, quantity = 1, money = 0) => ({
+  id,
+  kind,
+  platform: 'twitch',
+  name,
+  quantity,
+  money,
+});
+
+const TEST_SUPPORTERS = {
+  preview: true,
+  unit: '$',
+  recent: [
+    person(5, 'raid', 'RaidLeader', 42),
+    person(4, 'tip', 'BigTipper', 1, 10),
+    person(3, 'bits', 'Cheerful', 500),
+    person(2, 'gift_sub', 'Generous', 5),
+    person(1, 'follow', 'NewFriend'),
+  ],
+  latest: {
+    follow: person(1, 'follow', 'NewFriend'),
+    sub: person(6, 'sub', 'LoyalOne'),
+    gifter: person(2, 'gift_sub', 'Generous', 5),
+    bits: person(3, 'bits', 'Cheerful', 500),
+    tip: person(4, 'tip', 'BigTipper', 1, 10),
+    raid: person(5, 'raid', 'RaidLeader', 42),
+  },
+  top: {
+    tipper: { name: 'BigTipper', total: 45 },
+    cheerer: { name: 'Cheerful', total: 1500 },
+    gifter: { name: 'Generous', total: 25 },
+  },
+};
+
 export const STREAM_INFO_EVENT_TYPES: Record<string, EventType[]> = {
   subathon: [],
   goals: [],
+  'event-list': [],
+  labels: [],
 };
 
 export const STREAM_INFO_TEST_EVENTS: Record<
@@ -31,6 +67,8 @@ export const STREAM_INFO_TEST_EVENTS: Record<
       ],
     },
   },
+  'event-list': { type: 'supporters.update', data: TEST_SUPPORTERS },
+  labels: { type: 'supporters.update', data: TEST_SUPPORTERS },
 };
 
 const amount = (key: keyof SubathonRules, label: string, hint?: string): SettingField => ({
@@ -41,6 +79,14 @@ const amount = (key: keyof SubathonRules, label: string, hint?: string): Setting
   default: SUBATHON_DEFAULTS[key],
   min: 0,
   max: 86_400,
+});
+
+const toggle = (key: string, label: string, hint?: string): SettingField => ({
+  key,
+  type: 'switch',
+  label,
+  default: true,
+  hint,
 });
 
 const goal = (kind: string, name: string, target: number, hint?: string): SettingField[] => [
@@ -85,6 +131,49 @@ export const STREAM_INFO_SETTINGS: Record<string, SettingField[]> = {
       default: 'all',
       options: ['all', 'follow', 'sub', 'bits', 'tip'],
       hint: 'Or add ?show=sub to the URL.',
+    },
+  ],
+  'event-list': [
+    {
+      key: 'layout',
+      type: 'choice',
+      label: 'Layout',
+      default: 'list',
+      options: ['list', 'ticker'],
+    },
+    { key: 'maxItems', type: 'number', label: 'Entries shown', default: 5, min: 1, max: 30 },
+    toggle('showFollows', 'Follows', 'Twitch, TikTok and Kick. YouTube reports none.'),
+    toggle('showSubs', 'Subs and gifts', 'TikTok reports none.'),
+    toggle('showBits', 'Bits and TikTok gifts'),
+    toggle('showTips', 'Tips and superchats'),
+    toggle('showRaids', 'Raids', 'Twitch only.'),
+  ],
+  labels: [
+    {
+      key: 'label',
+      type: 'choice',
+      label: 'Label',
+      default: 'latest-follower',
+      options: [
+        'latest-follower',
+        'latest-sub',
+        'latest-gifter',
+        'latest-cheer',
+        'latest-tip',
+        'latest-raid',
+        'top-tipper',
+        'top-cheerer',
+        'top-gifter',
+      ],
+      hint: 'One browser source per label: add ?label=top-tipper to the URL.',
+    },
+    { key: 'title', type: 'text', label: 'Own title (empty = the label name)', default: '' },
+    {
+      key: 'scope',
+      type: 'choice',
+      label: 'Top supporters count',
+      default: 'stream',
+      options: ['stream', 'all-time'],
     },
   ],
   subathon: [

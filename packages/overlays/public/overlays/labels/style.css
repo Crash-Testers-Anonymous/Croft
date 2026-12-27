@@ -1,0 +1,36 @@
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: Montserrat, "Segoe UI", Arial, sans-serif;
+  color: #fff;
+}
+
+.label {
+  display: inline-block;
+  margin: 24px;
+  padding: 12px 28px;
+  border: 3px solid #38bdf8;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.88);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.55);
+}
+
+.label[hidden] {
+  display: none;
+}
+
+.title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fbbf24;
+}
+
+.value {
+  font-size: 40px;
+  font-weight: 800;
+  white-space: nowrap;
+}
