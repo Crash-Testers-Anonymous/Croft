@@ -192,4 +192,9 @@ export const STARTER_COMMANDS: Record<
     label: '!panic — mod-only, hate raid button (!panic off undoes it)',
     minLevel: 'moderator',
   },
+  checkvip: {
+    command: 'checkvip',
+    stepType: 'vip.check',
+    label: '!checkvip [@user] — time left on a temporary VIP',
+  },
 };

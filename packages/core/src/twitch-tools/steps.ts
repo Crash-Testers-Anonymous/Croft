@@ -1,4 +1,5 @@
 /** Action steps for the Twitch features, so chat commands and triggers can drive them. */
+import type { StreamEvent } from '@streamtool/shared';
 
 import { commandArgs, manifest } from '../plugins/builtin/shared.js';
 import { registerActionStep } from '../plugins/registry.js';
@@ -61,6 +62,38 @@ export function registerTwitchToolSteps(tools: TwitchToolsService): void {
         );
         return result;
       });
+    },
+  });
+
+  const viewer = (event: StreamEvent) => ({
+    platform: event.platform,
+    userId: event.source.userId,
+    username: event.source.username,
+  });
+
+  registerActionStep(manifest('vip.grant'), {
+    type: 'vip.grant',
+    schema: { type: 'object', properties: { minutes: { type: 'number' } } },
+    async execute(context, params) {
+      const data = context.event.data as { redeemed?: { cost?: number } } | undefined;
+      const cost = Number(data?.redeemed?.cost);
+      // Spent once: a second step must not refund the same payment again.
+      if (data?.redeemed) delete data.redeemed;
+      const who = viewer(context.event);
+      const given = await tools.vip.grant(who, {
+        minutes: Number(params.minutes) || undefined,
+        refund: cost > 0 ? { kind: 'points', ...who, cost } : undefined,
+      });
+      return { ok: true, output: { given } };
+    },
+  });
+
+  registerActionStep(manifest('vip.check'), {
+    type: 'vip.check',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      await tools.vip.check(viewer(context.event), commandArgs(context.event)[0]);
+      return { ok: true };
     },
   });
 }

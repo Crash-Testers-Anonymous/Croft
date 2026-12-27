@@ -113,3 +113,31 @@ export async function savePanicSettingsAction(formData: FormData) {
     }),
   );
 }
+
+const VIPS = '/temp-vip';
+
+export async function removeVipAction(id: number) {
+  await requireExactRoles([...MODS]);
+  await run(VIPS, () => core.post(`/temp-vips/${Number(id)}/remove`));
+}
+
+export async function extendVipAction(id: number, formData: FormData) {
+  await requireExactRoles([...MODS]);
+  await run(VIPS, () =>
+    core.post(`/temp-vips/${Number(id)}/extend`, { minutes: Number(formData.get('minutes')) }),
+  );
+}
+
+export async function saveVipSettingsAction(formData: FormData) {
+  await requireRole('editor');
+  await run(VIPS, () =>
+    core.put('/twitch-tools/settings/vip', {
+      enabled: formData.get('enabled') === 'on',
+      stacking: formData.get('stacking') === 'on',
+      slots: Number(formData.get('slots')),
+      defaultMinutes: Number(formData.get('defaultMinutes')),
+      maxMinutes: Number(formData.get('maxMinutes')),
+      rewardTitle: String(formData.get('rewardTitle') ?? ''),
+    }),
+  );
+}

@@ -1,12 +1,13 @@
 /**
- * Lane B Twitch features: raid out (STREAM-24), ad breaks (STREAM-23) and the panic
- * button (STREAM-26). Wires the services to Postgres, Redis and the
+ * Lane B Twitch features: raid out (STREAM-24), ad breaks (STREAM-23), the panic
+ * button (STREAM-26) and temporary VIP (STREAM-33). Wires the services to Postgres, Redis and the
  * twitch service, and runs their one shared timer.
  */
 import { type Database, hasTwitchScope } from '@streamtool/db';
 import { createLogger, type OutboundCommand, type StreamEvent } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { publishCommand, publishEvent } from '../redis.js';
+import { adjustLoyaltyBalance } from '../repo/loyalty.js';
 import { getVariable, setVariable } from '../repo/variables.js';
 import { isLive } from '../stream-session.js';
 import { AdService, pgAdStore } from './ads.js';
@@ -15,6 +16,7 @@ import { PanicService, pgPanicStore, redisWindowStore } from './panic.js';
 import { pgRaidStore, RaidService } from './raid-out.js';
 import { getSettings, type PanicSettings, readBlob, writeBlob } from './settings.js';
 import { httpTwitchTools, type TwitchTools } from './twitch-api.js';
+import { pgVipStore, VipService } from './vip.js';
 
 const log = createLogger('core').child({ module: 'twitch-tools' });
 const TICK_MS = 2_000;
@@ -35,6 +37,7 @@ export interface TwitchToolsService {
   raid: RaidService;
   ads: AdService;
   panic: PanicService;
+  vip: VipService;
   /** Call after saving panic settings. */
   forgetSettings(): void;
   onEvent(event: StreamEvent): Promise<void>;
@@ -91,6 +94,40 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
     hasScope,
   });
 
+  const vip = new VipService({
+    store: pgVipStore(db),
+    settings: () => getSettings(db, 'vip'),
+    twitch,
+    say,
+    hasScope,
+    refundPoints: (r) =>
+      adjustLoyaltyBalance(db, r.platform, r.userId, r.username, r.cost, 'refund:temp-vip'),
+  });
+
+  /** The streamer's channel point reward, matched by its title. */
+  async function onRedeem(event: StreamEvent): Promise<void> {
+    const data = event.data as {
+      rewardTitle?: unknown;
+      rewardId?: unknown;
+      redemptionId?: unknown;
+    };
+    const { enabled, rewardTitle } = await getSettings(db, 'vip');
+    const title = String(data.rewardTitle ?? '')
+      .trim()
+      .toLowerCase();
+    if (!enabled || !rewardTitle || title !== rewardTitle.trim().toLowerCase()) return;
+    await vip.grant(
+      { platform: event.platform, userId: event.source.userId, username: event.source.username },
+      {
+        refund: {
+          kind: 'twitch',
+          rewardId: String(data.rewardId),
+          redemptionId: String(data.redemptionId),
+        },
+      },
+    );
+  }
+
   let timer: NodeJS.Timeout | undefined;
   let ticking = false;
 
@@ -100,6 +137,7 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
     try {
       await raid.tick().catch((err) => log.error('raid tick failed', { error: err }));
       await ads.tick().catch((err) => log.error('ad tick failed', { error: err }));
+      await vip.tick().catch((err) => log.error('temporary VIP tick failed', { error: err }));
     } finally {
       ticking = false;
     }
@@ -113,17 +151,21 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
     raid,
     ads,
     panic,
+    vip,
     forgetSettings() {
       cached = undefined;
     },
     async onEvent(event: StreamEvent): Promise<void> {
       if (event.type === 'stream.offline' && event.platform === 'twitch') await raid.onOffline();
       if (event.type === 'ad.begin') await ads.onBegin(event);
+      if (event.type === 'vip.remove') await vip.onRemoved(event.source.userId);
+      if (event.type === 'redeem') await onRedeem(event);
       await panic.observe(event);
     },
     /** Picks up whatever a restart interrupted, then keeps time. */
     async start(): Promise<void> {
       await raid.recover().catch((err) => log.error('recovery failed', { error: err }));
+      void tick();
       timer = setInterval(() => void tick(), TICK_MS);
     },
     stop(): void {
