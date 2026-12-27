@@ -15,3 +15,9 @@ export async function subathonControl(command: string, formData: FormData) {
   });
   revalidatePath('/subathon');
 }
+
+export async function resetGoalAction(kind: string) {
+  await requireExactRoles([...MODS]);
+  await overlaysApi.post('/overlays/goals/reset', { kind });
+  revalidatePath('/goals');
+}
