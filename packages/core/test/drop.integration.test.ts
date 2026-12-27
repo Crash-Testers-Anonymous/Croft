@@ -37,7 +37,7 @@ describe('drop game (real Postgres)', () => {
     expect(first).toMatchObject({ status: 'ok', score: 40, best: true });
     expect(await balance()).toBe(130);
     expect(await play(at(61), 15)).toMatchObject({ status: 'ok', best: false });
-    expect(await bestToday(t.db, '2030-01-01')).toMatchObject({ username: 'viewer1', score: 40 });
+    expect(await bestToday(t.db, '2030-01-01')).toMatchObject({ name: 'viewer1', score: 40 });
     expect(await bestToday(t.db, '2030-01-02')).toBeNull();
   });
 

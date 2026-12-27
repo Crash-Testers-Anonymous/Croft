@@ -9,7 +9,7 @@ import {
   throwBall,
 } from '../src/repo/catch.js';
 import { adjustLoyaltyBalance, getLoyaltyBalance, getLoyaltyHistory } from '../src/repo/loyalty.js';
-import { blockViewer, isViewerBlocked } from '../src/repo/screen.js';
+import { blockViewer, hideViewer, isViewerBlocked } from '../src/repo/screen.js';
 
 const viewer = (n: number) => ({ platform: 'twitch', userId: `u${n}`, username: `viewer${n}` });
 const PIKACHU = { id: 25, name: 'Pikachu' };
@@ -93,8 +93,8 @@ describe('catching game repo (real Postgres)', () => {
   });
 
   it('keeps blocked viewers out until the block ends', async () => {
-    await blockViewer(t.db, 'twitch', 'Viewer1', null);
-    await blockViewer(t.db, 'twitch', 'u2', at(30));
+    await hideViewer(t.db, 'twitch', 'Viewer1');
+    await blockViewer(t.db, 'twitch', { userId: 'u2', username: 'viewer2' }, at(30));
     expect(await isViewerBlocked(t.db, viewer(1), T0)).toBe(true);
     expect(await isViewerBlocked(t.db, viewer(2), T0)).toBe(true);
     expect(await isViewerBlocked(t.db, viewer(2), at(31))).toBe(false);

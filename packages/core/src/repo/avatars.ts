@@ -1,5 +1,5 @@
 /** Stream avatars: who is on screen, what they wear, and whether they accept hugs. */
-import { avatarProfiles, type Database, screenBlocks } from '@streamtool/db';
+import { avatarProfiles, type Database, notHidden } from '@streamtool/db';
 import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import { spendLoyaltyPoints } from './loyalty.js';
 import type { Viewer } from './screen.js';
@@ -8,13 +8,6 @@ export type AvatarProfile = typeof avatarProfiles.$inferSelect;
 
 const presentSince = (idleMinutes: number, now: Date) =>
   gt(avatarProfiles.lastSeenAt, new Date(now.getTime() - idleMinutes * 60_000));
-
-const notBlocked = (now: Date) => sql`NOT EXISTS (
-  SELECT 1 FROM ${screenBlocks}
-  WHERE ${screenBlocks.platform} = ${avatarProfiles.platform}
-    AND ${screenBlocks.viewer} IN (${avatarProfiles.userId}, lower(${avatarProfiles.username}))
-    AND (${screenBlocks.until} IS NULL OR ${screenBlocks.until} > ${now.toISOString()})
-)`;
 
 /** Records that a viewer just chatted and returns their character. */
 export async function seeAvatar(
@@ -44,7 +37,7 @@ export async function avatarsOnScreen(
   return db
     .select()
     .from(avatarProfiles)
-    .where(and(presentSince(idleMinutes, now), notBlocked(now)))
+    .where(and(presentSince(idleMinutes, now), notHidden(avatarProfiles, now)))
     .orderBy(desc(avatarProfiles.lastSeenAt))
     .limit(max);
 }
@@ -57,16 +50,16 @@ export async function findPresentAvatar(
   idleMinutes: number,
   now = new Date(),
 ): Promise<AvatarProfile | null> {
-  const name = username.toLowerCase();
+  const name = username.replace(/^@/, '').toLowerCase();
   const [row] = await db
     .select()
     .from(avatarProfiles)
     .where(
       and(
         eq(avatarProfiles.platform, platform),
-        sql`(lower(${avatarProfiles.username}) = ${name} OR lower(${avatarProfiles.displayName}) = ${name})`,
+        sql`(lower(${avatarProfiles.username}) = ${name} OR lower(ltrim(${avatarProfiles.displayName}, '@')) = ${name})`,
         presentSince(idleMinutes, now),
-        notBlocked(now),
+        notHidden(avatarProfiles, now),
       ),
     )
     .orderBy(desc(avatarProfiles.lastSeenAt))

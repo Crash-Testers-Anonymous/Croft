@@ -27,6 +27,7 @@
   var current = null; // { spawnId, name, endsAt, total }
   var queue = [];
   var busy = false;
+  var pending = null; // a Pokemon that appeared while a throw was still playing
   var hideTimer = null;
   var audio = null;
 
@@ -57,8 +58,12 @@
 
   function spawn(data) {
     if (!data?.pokemon || (current && current.spawnId === data.spawnId)) return;
+    if (busy) {
+      pending = data;
+      return;
+    }
     clearTimeout(hideTimer);
-    queue = [];
+    queue = queue.filter((t) => t.spawnId === data.spawnId);
     var total = data.expiresAt
       ? new Date(data.expiresAt).getTime() - Date.now()
       : (data.seconds || 20) * 1000;
@@ -90,7 +95,16 @@
   async function playThrows() {
     if (busy) return;
     busy = true;
-    while (queue.length > 0) {
+    while (queue.length > 0 || pending) {
+      if (pending && (queue.length === 0 || queue[0].spawnId === pending.spawnId)) {
+        const next = pending;
+        pending = null;
+        if (!current) await sleep(1500); // leave the last result readable
+        busy = false;
+        spawn(next);
+        busy = true;
+        continue;
+      }
       const t = queue.shift();
       if (!current || current.spawnId !== t.spawnId) continue;
       thrower.textContent = `${t.user} throws!`;
@@ -110,7 +124,7 @@
         thrower.textContent = '';
         tune([523, 659, 784, 1047]);
         current = null;
-        queue = [];
+        queue = queue.filter((q) => q.spawnId !== t.spawnId);
         hideTimer = setTimeout(hide, 4000);
       } else {
         ball.className = 'ball';

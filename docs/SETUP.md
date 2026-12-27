@@ -804,11 +804,17 @@ source; add the ones you use in OBS with the URL shown on that page.
   7TV/BTTV/FFZ emotes.
 - **Hugs** need both viewers on screen, and `!hugs off` opts a viewer out.
 - **Hidden viewers.** Each page has a list that keeps a viewer off all three
-  games. YouTube reports bans, so they are added automatically. Twitch does not
-  report bans or timeouts to Croft, so add those by hand. Auto-moderation word
-  rules also apply to names.
+  games, the best of the day and the leader lists. Hide someone by the name you
+  see; a YouTube viewer can only be hidden once they have chatted while a game
+  or the chat log was on. While at least one game is on, bans and timeouts from
+  Twitch and YouTube are added automatically, a timeout for as long as it lasts
+  (10 minutes if the platform gives no time). A Twitch unban lifts them;
+  YouTube reports no unban, so remove those on the page. Croft gets no bans
+  from TikTok or Kick. Auto-moderation word rules also apply to names.
 - **TikTok** cannot send chat messages, so TikTok viewers only see results on
   screen.
+- **Old rows.** Drop throws and Pokemon appearances are deleted after a week;
+  the Pokedex is kept.
 - **PokeAPI.** The catching game and the Pokeball overlay fetch names and
   sprites from PokeAPI and cache them in the database, so core needs outbound
   HTTPS.

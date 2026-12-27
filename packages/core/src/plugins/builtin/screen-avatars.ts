@@ -55,9 +55,13 @@ export function registerAvatarSteps(deps: BuiltinStepDeps): void {
 
   register('avatar.hug', async ({ event, settings, me }) => {
     if (!settings.hugs) return;
-    const name = (commandArgs(event)[0] ?? '').replace(/^@/, '');
+    const words = commandArgs(event).filter(Boolean);
+    const name = words.join(' ').replace(/^@/, '');
     if (!name) return reply(publisher, event, `${screenName(event)}, try !hug <name>`);
-    const target = await repo.findPresentAvatar(db, event.platform, name, settings.idleMinutes);
+    const find = (who: string) =>
+      repo.findPresentAvatar(db, event.platform, who, settings.idleMinutes);
+    // Display names may have spaces; failing that, the first word is the name.
+    const target = (await find(name)) ?? (words.length > 1 ? await find(words[0]) : null);
     // The same answer for "not here" and "opted out": nobody's choice is announced in chat.
     if (!target || target.userId === me.userId || target.hugsOptOut) {
       return reply(publisher, event, `${screenName(event)}, there's no one to hug by that name.`);

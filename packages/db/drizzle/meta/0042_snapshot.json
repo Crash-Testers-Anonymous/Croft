@@ -1,5 +1,5 @@
 {
-  "id": "d506eb2e-4702-47e2-ac35-a984ee0dcfcc",
+  "id": "b1cb3a13-0aeb-4085-9a32-5342dcda1101",
   "prevId": "a98ae8de-63bf-4b5d-aad7-7b70fe5486dc",
   "version": "7",
   "dialect": "postgresql",
@@ -531,6 +531,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "catch_spawns_spawned_idx": {
+          "name": "catch_spawns_spawned_idx",
+          "columns": [
+            {
+              "expression": "spawned_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -967,6 +982,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "display_name": {
+          "name": "display_name",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "seed": {
           "name": "seed",
           "type": "bigint",
@@ -1011,6 +1033,33 @@
             },
             {
               "expression": "score",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "drop_throws_viewer_idx": {
+          "name": "drop_throws_viewer_idx",
+          "columns": [
+            {
+              "expression": "platform",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -2110,6 +2159,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "display_name": {
+          "name": "display_name",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "pokemon_id": {
           "name": "pokemon_id",
           "type": "integer",
@@ -2908,6 +2964,20 @@
           "type": "varchar(255)",
           "primaryKey": false,
           "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "source": {
+          "name": "source",
+          "type": "varchar(8)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
         },
         "until": {
           "name": "until",

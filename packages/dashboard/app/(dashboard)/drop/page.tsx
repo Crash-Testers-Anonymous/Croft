@@ -10,7 +10,7 @@ import { saveDropSettings } from '@/lib/screen-games-actions';
 
 interface State {
   settings: DropSettings;
-  best: { username: string; score: number; kind: string } | null;
+  best: { name: string; score: number; kind: string } | null;
   blocks: Block[];
 }
 
@@ -60,7 +60,7 @@ export default async function DropPage() {
                 <h2>Today's best</h2>
                 <span className="meta">
                   {state?.best
-                    ? `${state.best.username}: ${state.best.score} (${state.best.kind})`
+                    ? `${state.best.name}: ${state.best.score} (${state.best.kind})`
                     : 'no drops yet'}
                 </span>
               </div>

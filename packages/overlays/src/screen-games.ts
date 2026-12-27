@@ -7,7 +7,7 @@ import {
   catchSpawns,
   type Database,
   dropThrows,
-  screenBlocks,
+  notHidden,
   screenGameSettings,
 } from '@streamtool/db';
 import {
@@ -51,9 +51,12 @@ export async function getDropSnapshot(db: Database, now = new Date()) {
     day: '2-digit',
   }).format(now);
   const [best] = await db
-    .select({ user: dropThrows.username, score: dropThrows.score })
+    .select({
+      user: sql<string>`coalesce(nullif(${dropThrows.displayName}, ''), ${dropThrows.username})`,
+      score: dropThrows.score,
+    })
     .from(dropThrows)
-    .where(eq(dropThrows.day, day))
+    .where(and(eq(dropThrows.day, day), notHidden(dropThrows, now)))
     .orderBy(desc(dropThrows.score), dropThrows.id)
     .limit(1);
   return { enabled: true, best: best ?? null };
@@ -68,12 +71,7 @@ export async function getAvatarSnapshot(db: Database, now = new Date()) {
     .where(
       and(
         gt(avatarProfiles.lastSeenAt, new Date(now.getTime() - settings.idleMinutes * 60_000)),
-        sql`NOT EXISTS (
-          SELECT 1 FROM ${screenBlocks}
-          WHERE ${screenBlocks.platform} = ${avatarProfiles.platform}
-            AND ${screenBlocks.viewer} IN (${avatarProfiles.userId}, lower(${avatarProfiles.username}))
-            AND (${screenBlocks.until} IS NULL OR ${screenBlocks.until} > ${now.toISOString()})
-        )`,
+        notHidden(avatarProfiles, now),
       ),
     )
     .orderBy(desc(avatarProfiles.lastSeenAt))

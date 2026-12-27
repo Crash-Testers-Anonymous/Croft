@@ -11,7 +11,7 @@ import { saveCatchSettings, spawnNow } from '@/lib/screen-games-actions';
 interface State {
   settings: CatchSettings;
   spawn: { name: string; expiresAt: string } | null;
-  top: { platform: string; userId: string; username: string; species: number; total: number }[];
+  top: { platform: string; userId: string; name: string; species: number; total: number }[];
   blocks: Block[];
 }
 
@@ -127,7 +127,7 @@ export default async function CatchPage() {
                   <tbody>
                     {state?.top.map((v) => (
                       <tr key={`${v.platform}:${v.userId}`}>
-                        <td>{v.username}</td>
+                        <td>{v.name}</td>
                         <td className="mono">{v.platform}</td>
                         <td className="num mono">{v.species}</td>
                         <td className="num mono">{v.total}</td>

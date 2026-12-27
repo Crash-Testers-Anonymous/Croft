@@ -27,6 +27,7 @@ CREATE TABLE "drop_throws" (
 	"platform" varchar(32) NOT NULL,
 	"user_id" varchar(255) NOT NULL,
 	"username" varchar(255) NOT NULL,
+	"display_name" varchar(255) DEFAULT '' NOT NULL,
 	"seed" bigint NOT NULL,
 	"score" integer NOT NULL,
 	"day" varchar(10) NOT NULL,
@@ -43,6 +44,7 @@ CREATE TABLE "pokedex_entries" (
 	"platform" varchar(32) NOT NULL,
 	"user_id" varchar(255) NOT NULL,
 	"username" varchar(255) NOT NULL,
+	"display_name" varchar(255) DEFAULT '' NOT NULL,
 	"pokemon_id" integer NOT NULL,
 	"name" varchar(64) NOT NULL,
 	"count" integer DEFAULT 1 NOT NULL,
@@ -53,6 +55,8 @@ CREATE TABLE "screen_blocks" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"platform" varchar(32) NOT NULL,
 	"viewer" varchar(255) NOT NULL,
+	"name" varchar(255) DEFAULT '' NOT NULL,
+	"source" varchar(8) DEFAULT 'manual' NOT NULL,
 	"until" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -65,9 +69,12 @@ CREATE TABLE "screen_game_settings" (
 CREATE UNIQUE INDEX "avatar_profiles_viewer_idx" ON "avatar_profiles" USING btree ("platform","user_id");--> statement-breakpoint
 CREATE INDEX "avatar_profiles_seen_idx" ON "avatar_profiles" USING btree ("last_seen_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "catch_spawns_one_open_idx" ON "catch_spawns" USING btree ("status") WHERE "catch_spawns"."status" = 'open';--> statement-breakpoint
+CREATE INDEX "catch_spawns_spawned_idx" ON "catch_spawns" USING btree ("spawned_at");--> statement-breakpoint
 CREATE INDEX "drop_throws_day_idx" ON "drop_throws" USING btree ("day","kind","score");--> statement-breakpoint
+CREATE INDEX "drop_throws_viewer_idx" ON "drop_throws" USING btree ("platform","user_id","created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "pokedex_entries_viewer_species_idx" ON "pokedex_entries" USING btree ("platform","user_id","pokemon_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "screen_blocks_viewer_idx" ON "screen_blocks" USING btree ("platform","viewer");--> statement-breakpoint
+CREATE UNIQUE INDEX "screen_blocks_viewer_idx" ON "screen_blocks" USING btree ("platform","viewer");
+--> statement-breakpoint
 -- Screen games starter commands (STREAM-42/43/44). All three games are off until enabled on the
 -- dashboard, and every step stays silent while its game is off. A command is skipped when the
 -- install already has an action of that name or any trigger on the same command word.
@@ -89,9 +96,9 @@ BEGIN
   ) AS v(action_name, command, step_type, cooldown_ms) LOOP
     IF NOT EXISTS (SELECT 1 FROM actions WHERE name = c.action_name)
       AND NOT EXISTS (
-        SELECT 1 FROM triggers
-        WHERE jsonb_path_exists(condition_tree, '$.** ? (@.field == "command" && @.pattern == $cmd)',
-          jsonb_build_object('cmd', c.command))
+        SELECT 1 FROM triggers,
+          LATERAL jsonb_path_query(condition_tree, '$.** ? (@.field == "command").pattern') AS p
+        WHERE lower(p #>> '{}') = c.command
       )
     THEN
       INSERT INTO actions (name, enabled) VALUES (c.action_name, true) RETURNING id INTO new_action_id;
@@ -109,7 +116,7 @@ BEGIN
 
   FOR c IN SELECT * FROM (VALUES
     ('Stream avatars: chat presence', 'avatar.seen', '["chat.message", "chat.command"]'),
-    ('Screen games: hide banned viewers', 'screen.block', '["ban", "timeout"]')
+    ('Screen games: hide banned viewers', 'screen.block', '["ban", "timeout", "unban"]')
   ) AS v(action_name, step_type, event_types) LOOP
     IF NOT EXISTS (SELECT 1 FROM actions WHERE name = c.action_name) THEN
       INSERT INTO actions (name, enabled) VALUES (c.action_name, true) RETURNING id INTO new_action_id;
