@@ -1,7 +1,10 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import { LocalTime } from '@/components/LocalTime';
+import { getCurrentUserRole } from '@/lib/authz';
 import { core } from '@/lib/core';
+import { canSeeRunHistory } from '@/lib/history-access';
 import { clearQueued, saveHistorySettings } from '@/lib/run-actions';
 import { RerunButton } from './RerunButton';
 
@@ -46,6 +49,9 @@ export default async function HistoryPage({
 }: {
   searchParams: Promise<{ status?: string }>;
 }) {
+  // Runs can hold viewer names and messages. Checked here; each action re-checks on its own.
+  const current = await getCurrentUserRole();
+  if (!canSeeRunHistory(current?.role)) redirect('/');
   const { status = '' } = await searchParams;
   let runs: Run[] = [];
   let waiting: Run[] = [];
@@ -72,8 +78,10 @@ export default async function HistoryPage({
       <div className="page">
         <p className="page-intro">
           What ran, with which values. Passwords, tokens and keys are removed before anything is
-          stored. Checks that run on every chat line (auto-moderation, link guard) only show up when
-          they fail.
+          stored. Viewer names, messages and step values are kept only for events the Settings
+          page's chat or event logging covers. Checks that run on every chat line (auto-moderation,
+          link guard) only show up when they fail. Run again uses this stored copy, not the original
+          event, and is refused when something was left out of it.
         </p>
         {error ? (
           <div className="callout danger">

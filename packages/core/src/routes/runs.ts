@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import type { Express } from 'express';
 import { z } from 'zod';
 import { flattenSteps, POINT_MOVING_STEPS, type StepLike } from '../engine/flow.js';
+import { missingForRerun } from '../engine/history-event.js';
 import { MAX_KEEP_DAYS } from '../engine/runs.js';
 import { type ExecutorDeps, startAction } from '../executor.js';
 import { publishActionsChanged } from '../redis.js';
@@ -81,6 +82,11 @@ export function registerRunRoutes(app: Express, deps: ExecutorDeps): void {
         res.status(409).json({
           error: `not run again: "${moves}" would move a viewer's points a second time`,
         });
+        return;
+      }
+      const missing = missingForRerun(run.event);
+      if (missing) {
+        res.status(409).json({ error: `not run again: ${missing}` });
         return;
       }
       const event = {

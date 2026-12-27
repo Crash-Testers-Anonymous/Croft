@@ -3,13 +3,13 @@ import type { Database } from '@streamtool/db';
 import type { loadDueScheduledTriggers } from '../repo/actions.js';
 import * as gatesRepo from '../repo/timer-rules.js';
 import { getLiveSession } from '../stream-session.js';
-import { takeChatLines } from './chat-lines.js';
+import { hasPendingChatLines, takeChatLines } from './chat-lines.js';
 import { isGated, selectTimers } from './timers.js';
 
 type Due = Awaited<ReturnType<typeof loadDueScheduledTriggers>>;
 
 export async function applyTimerGates(db: Database, due: Due, now = Date.now()): Promise<Due> {
-  const lines = takeChatLines();
+  const lines = hasPendingChatLines() ? takeChatLines(await gatesRepo.loadChatAccounts(db)) : 0;
   if (lines > 0) await gatesRepo.addChatLines(db, lines);
   if (due.length === 0) return due;
 

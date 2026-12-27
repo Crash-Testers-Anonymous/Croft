@@ -42,7 +42,11 @@ export function registerFlowSteps(deps: BuiltinStepDeps): void {
       const branch = branches[index];
       return {
         ok: true,
-        output: { steps: branch.steps, note: `picked ${branch.label || `branch ${index + 1}`}` },
+        output: {
+          steps: branch.steps,
+          branch: index,
+          note: `picked ${branch.label || `branch ${index + 1}`}`,
+        },
       };
     },
   });
@@ -67,6 +71,7 @@ export function registerFlowSteps(deps: BuiltinStepDeps): void {
         messages: { type: 'array', items: { type: 'string' } },
         platform: { type: 'string' },
         _actionId: { type: 'number' },
+        _step: { type: 'string' },
       },
     },
     async execute(context: ActionStepContext, params) {
@@ -75,16 +80,20 @@ export function registerFlowSteps(deps: BuiltinStepDeps): void {
         : [];
       const listId = Number(params._actionId);
       if (messages.length === 0) return { ok: false, error: 'chat.rotate has no messages' };
-      // The position in the list is stored per action, so it survives a restart.
+      // Each step keeps its own place in its list, stored so it survives a restart.
+      const step = String(params._step ?? '0');
+      const next = sql`coalesce((${timerRules.rotations} ->> ${step}::text)::int, 0) + 1`;
       const [row] = await db
         .insert(timerRules)
-        .values({ actionId: listId, rotationIndex: 1 })
+        .values({ actionId: listId, rotations: { [step]: 1 } })
         .onConflictDoUpdate({
           target: timerRules.actionId,
-          set: { rotationIndex: sql`${timerRules.rotationIndex} + 1` },
+          set: {
+            rotations: sql`jsonb_set(${timerRules.rotations}, ARRAY[${step}::text], to_jsonb(${next}))`,
+          },
         })
-        .returning({ rotationIndex: timerRules.rotationIndex });
-      const message = messages[(row.rotationIndex - 1) % messages.length];
+        .returning({ rotations: timerRules.rotations });
+      const message = messages[(row.rotations[step] - 1) % messages.length];
 
       // A timer has no platform of its own, so its default is everywhere that can post.
       const wanted = (params.platform ?? context.event.platform) as Platform | 'all';

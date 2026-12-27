@@ -1,13 +1,14 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { requireRole } from '@/lib/authz';
+import { requireExactRoles, requireRole } from '@/lib/authz';
 import { CoreApiError, core } from '@/lib/core';
+import { HISTORY_ROLES } from '@/lib/history-access';
 import { buildStep } from '@/lib/step-builder';
 
 /** Returns core's refusal as text: a thrown server-action error loses its message in production. */
 export async function rerunAction(runId: number): Promise<string> {
-  await requireRole('editor');
+  await requireExactRoles(HISTORY_ROLES);
   try {
     await core.post(`/action-runs/${runId}/rerun`, {});
   } catch (err) {
@@ -23,13 +24,13 @@ export async function rerunAction(runId: number): Promise<string> {
 }
 
 export async function saveHistorySettings(formData: FormData) {
-  await requireRole('editor');
+  await requireExactRoles(HISTORY_ROLES);
   await core.put('/action-history/settings', { keepDays: Number(formData.get('keepDays') ?? 7) });
   revalidatePath('/history');
 }
 
 export async function clearQueued() {
-  await requireRole('editor');
+  await requireExactRoles(HISTORY_ROLES);
   await core.del('/action-runs/queued');
   revalidatePath('/history');
 }

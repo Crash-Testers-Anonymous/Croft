@@ -186,6 +186,8 @@ export const streamSessions = pgTable('stream_sessions', {
   startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
   endedAt: timestamp('ended_at', { withTimezone: true }),
   peakViewers: integer('peak_viewers').default(0),
+  /** Refreshed by the connector while it sees the channel live; see stream-heartbeat.ts. */
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // --- Event log (subs, raids, donations, predictions, etc.) ---
@@ -933,6 +935,8 @@ export const actionRuns = pgTable(
     // 'event' | 'timer' | 'manual' | 'websocket' | 'redeem' | 'action' | 'rerun'
     origin: varchar('origin', { length: 16 }).notNull(),
     event: jsonb('event').$type<Record<string, unknown>>().notNull(),
+    /** The real event of a run waiting in a queue; null as soon as it ends or is skipped. */
+    liveEvent: jsonb('live_event').$type<Record<string, unknown>>(),
     /** Ancestor action ids + depth, carried across a queue so loop protection still applies. */
     chain: jsonb('chain').$type<number[]>().default([]).notNull(),
     depth: integer('depth').default(0).notNull(),
@@ -972,5 +976,6 @@ export const timerRules = pgTable('timer_rules', {
   minChatLines: integer('min_chat_lines').default(0).notNull(),
   /** Chat lines seen since the timer last ran. */
   chatLines: integer('chat_lines').default(0).notNull(),
-  rotationIndex: integer('rotation_index').default(0).notNull(),
+  /** Posts made so far by each chat.rotate step, keyed by the step's place in the action. */
+  rotations: jsonb('rotations').$type<Record<string, number>>().default({}).notNull(),
 });

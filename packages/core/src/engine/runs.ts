@@ -4,7 +4,8 @@
  */
 import { actionHistorySettings, actionQueues, actionRuns, type Database } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
-import { and, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, lt, notInArray, sql } from 'drizzle-orm';
+import { keepsContent, NOT_STORED, privateTrace, storedEvent } from './history-event.js';
 import { redact } from './redact.js';
 
 const log = createLogger('core').child({ module: 'runs' });
@@ -39,11 +40,10 @@ export interface NewRun {
 }
 
 export type RunRow = typeof actionRuns.$inferSelect;
+/** What leaves the store: never the real event of a waiting run. */
+export type HistoryRow = Omit<RunRow, 'liveEvent'>;
 
-function storedEvent(event: StreamEvent): Record<string, unknown> {
-  const { raw: _raw, ...rest } = event;
-  return redact(rest) as Record<string, unknown>;
-}
+const { liveEvent: _liveEvent, ...historyColumns } = getTableColumns(actionRuns);
 
 export class RunStore {
   private queues: Map<number, string> | null = null;
@@ -93,12 +93,12 @@ export class RunStore {
     await this.prune();
   }
 
-  private values(run: NewRun) {
+  private async values(run: NewRun) {
     return {
       actionId: run.actionId,
       actionName: run.actionName,
       origin: run.origin,
-      event: storedEvent(run.event),
+      event: storedEvent(run.event, await keepsContent(this.db, run.event)),
       chain: run.chain ?? [],
       depth: run.depth ?? 0,
     };
@@ -110,7 +110,7 @@ export class RunStore {
       if ((await this.keepDays()) === 0) return null;
       const [row] = await this.db
         .insert(actionRuns)
-        .values({ ...this.values(run), status: 'running' })
+        .values({ ...(await this.values(run)), status: 'running' })
         .returning({ id: actionRuns.id });
       return row.id;
     } catch (err) {
@@ -121,11 +121,17 @@ export class RunStore {
 
   async finish(id: number, ok: boolean, steps: TraceEntry[]): Promise<void> {
     try {
+      const [row] = await this.db
+        .select({ event: actionRuns.event })
+        .from(actionRuns)
+        .where(eq(actionRuns.id, id));
+      const kept = row?.event.private ? privateTrace(steps) : steps;
       await this.db
         .update(actionRuns)
         .set({
           status: ok ? 'ok' : 'failed',
-          steps: steps as unknown as Record<string, unknown>[],
+          liveEvent: null,
+          steps: kept as unknown as Record<string, unknown>[],
           finishedAt: new Date(),
         })
         .where(eq(actionRuns.id, id));
@@ -137,9 +143,13 @@ export class RunStore {
   /** A service that ran a dispatched step says it could not. */
   async report(runId: number, part: string, error: string): Promise<void> {
     const entry = JSON.stringify([redact({ part, error })]);
+    // Another service's error text can name a viewer, so a private run keeps only which part failed.
+    const bare = JSON.stringify([{ part: redact(part), error: NOT_STORED }]);
     await this.db
       .update(actionRuns)
-      .set({ reports: sql`${actionRuns.reports} || ${entry}::jsonb` })
+      .set({
+        reports: sql`${actionRuns.reports} || CASE WHEN ${actionRuns.event} ? 'private' THEN ${bare}::jsonb ELSE ${entry}::jsonb END`,
+      })
       .where(eq(actionRuns.id, runId));
   }
 
@@ -149,8 +159,11 @@ export class RunStore {
       .from(actionRuns)
       .where(and(eq(actionRuns.queue, queue), eq(actionRuns.status, 'queued')));
     const full = count >= MAX_QUEUED_PER_QUEUE;
+    const { raw: _raw, ...live } = run.event;
     await this.db.insert(actionRuns).values({
-      ...this.values(run),
+      ...(await this.values(run)),
+      // The action runs on the real event; finish/recover clear it.
+      liveEvent: full ? null : (live as Record<string, unknown>),
       queue,
       status: full ? 'skipped' : 'queued',
       note: full ? `queue "${queue}" is full (${MAX_QUEUED_PER_QUEUE} waiting)` : null,
@@ -176,14 +189,24 @@ export class RunStore {
     return row ?? null;
   }
 
+  private async release(id: number): Promise<void> {
+    await this.db.update(actionRuns).set({ status: 'queued' }).where(eq(actionRuns.id, id));
+  }
+
   /** Runs a queue until it is empty. A second call while one is running does nothing. */
   kick(queue: string): void {
     if (!this.execute || this.draining.has(queue)) return;
     this.draining.add(queue);
     void (async () => {
       try {
-        for (let row = await this.claim(queue); row; row = await this.claim(queue)) {
-          if (!this.execute) break;
+        // Checked before claiming: a claimed run that is not started would be lost.
+        while (this.execute) {
+          const row = await this.claim(queue);
+          if (!row) break;
+          if (!this.execute) {
+            await this.release(row.id);
+            break;
+          }
           try {
             await this.execute(row);
           } catch (err) {
@@ -214,11 +237,15 @@ export class RunStore {
   async recover(now = Date.now()): Promise<void> {
     await this.db
       .update(actionRuns)
-      .set({ status: 'interrupted', note: 'core restarted while this was running' })
+      .set({
+        status: 'interrupted',
+        note: 'core restarted while this was running',
+        liveEvent: null,
+      })
       .where(eq(actionRuns.status, 'running'));
     await this.db
       .update(actionRuns)
-      .set({ status: 'skipped', note: 'waited too long across a restart' })
+      .set({ status: 'skipped', note: 'waited too long across a restart', liveEvent: null })
       .where(
         and(
           eq(actionRuns.status, 'queued'),
@@ -264,21 +291,24 @@ export class RunStore {
     return rows.length;
   }
 
-  list(filter: { actionId?: number; status?: string; limit?: number }): Promise<RunRow[]> {
+  list(filter: { actionId?: number; status?: string; limit?: number }): Promise<HistoryRow[]> {
     const where = [
       filter.actionId ? eq(actionRuns.actionId, filter.actionId) : undefined,
       filter.status ? eq(actionRuns.status, filter.status) : undefined,
     ];
     return this.db
-      .select()
+      .select(historyColumns)
       .from(actionRuns)
       .where(and(...where))
       .orderBy(desc(actionRuns.id))
       .limit(Math.min(filter.limit ?? 100, 500));
   }
 
-  async get(id: number): Promise<RunRow | null> {
-    const [row] = await this.db.select().from(actionRuns).where(eq(actionRuns.id, id));
+  async get(id: number): Promise<HistoryRow | null> {
+    const [row] = await this.db
+      .select(historyColumns)
+      .from(actionRuns)
+      .where(eq(actionRuns.id, id));
     return row ?? null;
   }
 }

@@ -1,5 +1,5 @@
 {
-  "id": "83fdf162-6da6-4cfe-891a-473126093331",
+  "id": "48ca7ad1-c05f-42b8-ba96-6953005a51ca",
   "prevId": "a98ae8de-63bf-4b5d-aad7-7b70fe5486dc",
   "version": "7",
   "dialect": "postgresql",
@@ -114,6 +114,12 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "live_event": {
+          "name": "live_event",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "chain": {
           "name": "chain",
@@ -2863,6 +2869,13 @@
           "primaryKey": false,
           "notNull": false,
           "default": 0
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {},
@@ -2904,12 +2917,12 @@
           "notNull": true,
           "default": 0
         },
-        "rotation_index": {
-          "name": "rotation_index",
-          "type": "integer",
+        "rotations": {
+          "name": "rotations",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": 0
+          "default": "'{}'::jsonb"
         }
       },
       "indexes": {},

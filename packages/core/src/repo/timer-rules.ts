@@ -1,11 +1,29 @@
 /** Gates on timer triggers: only while live, and after enough chat lines. */
-import { actions, type Database, scheduledTriggers, timerRules } from '@streamtool/db';
+import {
+  actions,
+  type Database,
+  platformAccounts,
+  scheduledTriggers,
+  timerRules,
+} from '@streamtool/db';
 import { eq, gt, or, sql } from 'drizzle-orm';
 import type { TimerGate } from '../engine/timers.js';
 
 export async function loadTimerGates(db: Database): Promise<Map<number, TimerGate>> {
   const rows = await db.select().from(timerRules);
   return new Map(rows.map((r) => [r.actionId, r]));
+}
+
+export async function loadChatAccounts(db: Database) {
+  return db
+    .select({
+      platform: platformAccounts.platform,
+      role: platformAccounts.role,
+      externalUserId: platformAccounts.externalUserId,
+      username: platformAccounts.username,
+      enabled: platformAccounts.enabled,
+    })
+    .from(platformAccounts);
 }
 
 /** When a gated timer last ran, for spacing them out. */

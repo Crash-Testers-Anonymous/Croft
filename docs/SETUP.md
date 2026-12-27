@@ -728,12 +728,15 @@ The one thing you can author here is a **rotating message**: a list of lines,
 posted one after the next. It is meant for promos, so it can wait:
 
 - **only while live** — the interval is counted from going live. "Live" is
-  known from Twitch, YouTube and TikTok; Kick does not report it.
+  known from Twitch, YouTube and TikTok; Kick does not report it. A platform that
+  has not been seen live for 30 minutes (its service was down, say) no longer
+  counts.
 - **after N chat lines** — nothing posts until chat has said that much since
   the last post.
 
 Any timer can be given these two rules in the "waits for" column; existing
-timers have neither and behave as before. A timer that had to wait does not
+timers have neither and behave as before. The bot's own messages do not count as
+chat lines (without a bot account, that is the streamer account). A timer that had to wait does not
 catch up with a burst: waiting timers post one at a time, at least a minute
 apart. Rotating messages post to Twitch, YouTube and Kick (TikTok cannot be
 posted to).
@@ -814,13 +817,20 @@ done, so end an alert with a `delay` step as long as the alert shows. A queue
 holds at most 100 waiting runs; more are recorded as skipped. Waiting runs
 survive a restart, but ones older than 10 minutes are dropped.
 
-**Run History** shows what ran, with which values, and what failed (including
-what OBS, Twitch or Discord answered). Runs are kept for 7 days; change that
-on the page (up to 365; 0 keeps no history). Values that look like passwords,
-tokens, keys or webhook URLs are removed before they are stored. Do not rely on
-that for secrets typed into ordinary text. **Run again** repeats a run with the
-same values, except runs that move loyalty points, which would pay or charge a
-viewer twice.
+**Run History** (owner and editor only) shows what ran and whether it worked,
+including what OBS, Twitch or Discord answered. Runs are kept for 7 days; change
+that on the page (up to 365; 0 keeps no history).
+
+- Viewer names, messages and step values are kept only when the Settings page
+  would log that event anyway: **chat logging** for chat, **event logging** for
+  subs, donations, raids and the like. Otherwise a run keeps the action, time,
+  result, step types and platform.
+- E-mail addresses, and values that look like passwords, tokens, keys or webhook
+  URLs, are removed before they are stored, and custom code is not stored. Do not
+  rely on that for secrets typed into ordinary text.
+- A run waiting in a queue holds the full event until it has run.
+- **Run again** uses the stored copy, so it is refused when something was left out
+  of it, and for runs that move loyalty points.
 
 ## 20. OBS actions
 

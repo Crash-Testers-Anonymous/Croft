@@ -21,7 +21,7 @@ import {
   refuseCall,
   type StepLike,
 } from './engine/flow.js';
-import { redact } from './engine/redact.js';
+import { redact, redactStepParams } from './engine/redact.js';
 import type { RunOrigin, RunRow, RunStore, TraceEntry } from './engine/runs.js';
 import { triggerAcceptsEvent } from './first-message.js';
 import { actionStepRegistry } from './plugins/registry.js';
@@ -72,6 +72,8 @@ interface Frame {
   chain: number[];
   depth: number;
   level: number;
+  /** Prefix naming where this list sits inside the action, e.g. "2.1." for a random branch. */
+  path: string;
 }
 
 function buildContext(
@@ -107,7 +109,7 @@ async function runSteps(
   onStep?: () => void,
 ): Promise<boolean> {
   const context = buildContext(state.deps, state.event, frame.actionId);
-  for (const step of steps) {
+  for (const [index, step] of steps.entries()) {
     const impl = actionStepRegistry.get(step.stepType);
     if (!impl) {
       context.log(
@@ -117,14 +119,14 @@ async function runSteps(
     }
     const entry: TraceEntry = {
       stepType: step.stepType,
-      params: redact(step.params ?? {}),
+      params: redactStepParams(step.stepType, step.params ?? {}),
       ok: false,
       level: frame.level,
     };
     state.trace.push(entry);
     const fail = (error: string | undefined) => {
       entry.ok = false;
-      entry.error = error;
+      entry.error = redact(error) as string | undefined;
       context.log(`step "${step.stepType}" failed on action ${frame.actionId}: ${error}`);
       recordActionStepFailure(step.stepType);
       return false;
@@ -133,8 +135,10 @@ async function runSteps(
       return fail(`stopped after ${MAX_STEPS_PER_RUN} steps in one run`);
     }
     let params = step.params ?? {};
-    // chat.rotate keeps its place in the list per action.
-    if (step.stepType === 'chat.rotate') params = { ...params, _actionId: frame.actionId };
+    // chat.rotate keeps its place in the list per step.
+    if (step.stepType === 'chat.rotate') {
+      params = { ...params, _actionId: frame.actionId, _step: `${frame.path}${index}` };
+    }
     // Lets the service that carries out a dispatched step report a failure into this run.
     if (state.runId && REPORTING_STEPS.has(step.stepType)) {
       params = { ...params, _runId: state.runId };
@@ -143,7 +147,7 @@ async function runSteps(
     try {
       result = await impl.execute(context, params);
     } catch (err) {
-      entry.error = (err as Error).message;
+      entry.error = redact((err as Error).message) as string;
       throw err;
     }
     onStep?.();
@@ -156,6 +160,7 @@ async function runSteps(
           linkedActionId?: unknown;
           steps?: StepLike[];
           actionId?: number;
+          branch?: number;
         }
       | undefined;
     if (output?.note) entry.note = redact(output.note) as string;
@@ -164,7 +169,8 @@ async function runSteps(
     if (step.stepType === 'conditional' && output?.matched === false) break;
 
     if (step.stepType === 'random' && output?.steps) {
-      if (!(await runSteps(output.steps, { ...frame, level: frame.level + 1 }, state))) {
+      const path = `${frame.path}${index}.${output.branch ?? 0}.`;
+      if (!(await runSteps(output.steps, { ...frame, level: frame.level + 1, path }, state))) {
         return false;
       }
     }
@@ -239,7 +245,7 @@ async function callAction(
   entry.note = `ran "${action.name}"`;
   const ok = await runSteps(
     action.steps,
-    { actionId: target, chain: [...frame.chain, target], depth, level: frame.level + 1 },
+    { actionId: target, chain: [...frame.chain, target], depth, level: frame.level + 1, path: '' },
     state,
   );
   return ok ? null : `"${action.name}" failed`;
@@ -284,6 +290,7 @@ export async function runAction(
         chain: [...(from.chain ?? []), action.id],
         depth: chainDepth,
         level: 0,
+        path: '',
       },
       state,
       () => ranSteps++,
@@ -347,7 +354,8 @@ export async function runQueued(row: RunRow, deps: ExecutorDeps): Promise<void> 
     ]);
     return;
   }
-  await runAction(action, row.event as unknown as StreamEvent, deps, row.depth, {
+  const event = (row.liveEvent ?? row.event) as unknown as StreamEvent;
+  await runAction(action, event, deps, row.depth, {
     origin: row.origin as RunOrigin,
     chain: row.chain,
     queue: row.queue,
