@@ -21,6 +21,7 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'pokeball.active',
   'subathon.update',
   'goals.update',
+  'supporters.update',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {

@@ -39,6 +39,7 @@ const log = createLogger('overlays').child({ module: 'support' });
 
 /** Serializes support processing, so goals always see every earlier event. */
 const SUPPORT_LOCK_KEY = 727_100_10;
+const SUPPORTER_OVERLAYS = ['event-list', 'labels'];
 
 export interface Tracked {
   support: Support;
@@ -113,10 +114,19 @@ async function hideViewer(db: Database, platform: string, userId: string): Promi
     .where(and(eq(supportEvents.platform, platform), eq(supportEvents.userId, userId)));
 }
 
+/** The event list, labels and screens read the lists again when told. */
+function supportersChanged(): void {
+  for (const overlay of SUPPORTER_OVERLAYS) pushToOverlay(overlay, 'supporters.update', {});
+}
+
 export async function handleSupportEvent(db: Database, event: StreamEvent): Promise<void> {
-  if (event.type === 'ban') return hideViewer(db, event.platform, event.source.userId);
+  if (event.type === 'ban') {
+    await hideViewer(db, event.platform, event.source.userId);
+    return supportersChanged();
+  }
   const tracked = await recordSupport(db, event);
   if (!tracked) return;
+  supportersChanged();
   const { subathon, support } = tracked;
   if (subathon && subathon.addedMs !== 0) {
     const blocked = isBlockedName(await blockedWords(db), tracked.name, event.source.username);
