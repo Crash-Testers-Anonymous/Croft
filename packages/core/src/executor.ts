@@ -13,6 +13,7 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { type ConditionNode, evaluateConditionTree } from './conditions.js';
+import { triggerAcceptsEvent } from './first-message.js';
 import { actionStepRegistry } from './plugins/registry.js';
 import { publishEvent, tryAcquireCooldown } from './redis.js';
 import type { LoadedAction } from './repo.js';
@@ -148,6 +149,7 @@ export async function handleInboundEvent(
   for (const action of loadedActions) {
     const { trigger } = action;
     const conditionTree = trigger.conditionTree as unknown as ConditionNode | undefined;
+    if (!triggerAcceptsEvent(conditionTree, event.type)) continue;
     const matched = await evaluateConditionTree(conditionTree, {
       event,
       getVariable: (scope, key, userId) => variableCache.get(scope, key, userId),

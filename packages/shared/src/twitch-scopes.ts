@@ -23,4 +23,54 @@ export const TWITCH_SCOPES = [
   'moderator:manage:shoutouts',
   'moderator:read:followers',
   'user:read:email',
+  // STREAM-23 groundwork: asked for up front so the streamer reconnects once. Names checked
+  // against dev.twitch.tv/docs/authentication/scopes.
+  'channel:read:ads',
+  'channel:manage:raids',
+  'channel:manage:vips',
+  'moderator:manage:shield_mode',
+  'moderator:manage:chat_settings',
+  'moderator:manage:announcements',
+  'user:read:follows',
+  'bits:read',
+  'channel:read:subscriptions',
+  'channel:read:goals',
+  'channel:read:hype_train',
 ];
+
+/** What a missing scope keeps switched off, in the words the Platforms page shows. */
+const TWITCH_SCOPE_FEATURES: Record<string, string> = {
+  'channel:read:ads': 'ads',
+  'channel:manage:raids': 'raids',
+  'channel:manage:vips': 'VIPs',
+  'moderator:manage:shield_mode': 'shield mode',
+  'moderator:manage:chat_settings': 'followers-only/slow/emote-only chat',
+  'moderator:manage:announcements': 'announcements',
+  'user:read:follows': 'followed channels',
+  'bits:read': 'bits',
+  'channel:read:subscriptions': 'subscriptions',
+  'channel:read:goals': 'channel goals',
+  'channel:read:hype_train': 'hype train',
+};
+
+export type TwitchScopeRole = 'streamer' | 'bot';
+
+/** Whose token a scope has to be on: moderator:* calls run as the bot when one is connected. */
+export function twitchScopeRole(scope: string, hasBot: boolean): TwitchScopeRole {
+  return hasBot && (scope.startsWith('moderator:') || scope.startsWith('chat:'))
+    ? 'bot'
+    : 'streamer';
+}
+
+/** Feature names to show for one account. `granted` null = not read yet, so nothing is claimed. */
+export function missingTwitchFeatures(
+  granted: readonly string[] | null | undefined,
+  role: TwitchScopeRole,
+  hasBot: boolean,
+): string[] {
+  if (!granted) return [];
+  const missing = TWITCH_SCOPES.filter(
+    (s) => twitchScopeRole(s, hasBot) === role && !granted.includes(s),
+  );
+  return [...new Set(missing.map((s) => TWITCH_SCOPE_FEATURES[s] ?? s))];
+}

@@ -24,8 +24,12 @@ export class EventSubClient {
     private readonly publisher: Redis,
     broadcasterId: string,
     moderatorId: string,
+    private readonly hasScope: (scope: string) => boolean = () => true,
   ) {
     this.listener = new EventSubWsListener({ apiClient: api });
+    this.listener.onSubscriptionCreateFailure((subscription, error) =>
+      log.error('EventSub subscription failed', { subscription: subscription.id, error }),
+    );
     this.registerSubscriptions(broadcasterId, moderatorId);
   }
 
@@ -41,6 +45,20 @@ export class EventSubClient {
     void publishEvent(this.publisher, draft).catch((err) =>
       log.error('failed to publish EventSub event', { error: err }),
     );
+  }
+
+  /** Use for any subscription needing a scope an older token may lack. Skips it when the scope is
+   * missing, and a failure here never stops the other registrations. */
+  protected registerScoped(scope: string, register: (l: EventSubWsListener) => unknown): void {
+    if (!this.hasScope(scope)) {
+      log.info('EventSub subscription off: reconnect Twitch to grant the scope', { scope });
+      return;
+    }
+    try {
+      register(this.listener);
+    } catch (error) {
+      log.error('EventSub registration failed', { scope, error });
+    }
   }
 
   private registerSubscriptions(broadcasterId: string, moderatorId: string): void {

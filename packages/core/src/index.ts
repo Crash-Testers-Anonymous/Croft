@@ -12,7 +12,6 @@ import {
   intEnv,
   recordEventProcessing,
   registerGracefulShutdown,
-  resetFirstTimeChatters,
   type StreamEvent,
   setEventBacklogSize,
   startEventStreamMetricsPoller,
@@ -20,6 +19,7 @@ import {
 import { initErrorReporting } from '@streamtool/shared/errreport';
 import { ConcurrencyLimiter } from './concurrency.js';
 import { type ExecutorDeps, handleInboundEvent } from './executor.js';
+import { publishFirstMessage } from './first-message.js';
 import { createHttpApp } from './http.js';
 import { logInboundEvent } from './logging.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
@@ -38,6 +38,7 @@ import {
   startScheduledTriggerLoop,
   startWatchTimeLoop,
 } from './scheduler.js';
+import { startChatSessionIfNew } from './stream-session.js';
 import { startWriteBatcher, stopWriteBatcher } from './write-batcher.js';
 import { broadcastEvent, broadcastRaw, createWsServer } from './ws.js';
 
@@ -131,16 +132,9 @@ async function main() {
       });
     }
     if (event.type === 'stream.online') {
-      // Clears the first-time-chatter overlay's (#32) shared "who's chatted this session" set —
-      // see @streamtool/shared's first-time-chatters.ts for why this lives in Redis (shared
-      // across the three separate connector processes that each stamp the flag at publish time)
-      // rather than here. Any platform going live counts as "a new stream started": this
-      // deployment targets one streamer running every connected platform as a single broadcast,
-      // not independently-scheduled per-platform streams, so there's no need to track
-      // per-platform session boundaries separately. Best-effort/fire-and-forget, same treatment
-      // as current_game below — a missed reset just means a few chatters who'd already spoken
-      // last stream don't get a repeat "first time" banner this stream, not a correctness issue.
-      void resetFirstTimeChatters(publisher).catch((err) =>
+      // Clears the "who has chatted this stream" set when a new broadcast starts. Awaited so it
+      // reads the sessions before logInboundEvent below opens this platform's own row.
+      await startChatSessionIfNew(db, publisher).catch((err) =>
         log.error('failed to reset first-time-chatter tracking', { error: err }),
       );
     }
@@ -159,6 +153,9 @@ async function main() {
         .catch((err) => log.error('failed to update current_game variable', { error: err }));
     }
     broadcastEvent(event);
+    void publishFirstMessage(publisher, event).catch((err) =>
+      log.error('failed to publish chat.first_message', { error: err }),
+    );
     void logInboundEvent(event, db); // best-effort dashboard log write, not part of the delivery
     // guarantee below — same fire-and-forget treatment it got under the old PUBLISH/SUBSCRIBE path.
     const handled = eventLimiter.run(async () => {

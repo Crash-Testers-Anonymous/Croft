@@ -359,6 +359,8 @@ export const platformAccounts = pgTable('platform_accounts', {
   refreshToken: text('refresh_token'),
   externalUserId: varchar('external_user_id', { length: 255 }),
   username: varchar('username', { length: 255 }),
+  /** Scopes Twitch actually granted this token; null until read. */
+  grantedScopes: jsonb('granted_scopes').$type<string[]>(),
   connectedAt: timestamp('connected_at', { withTimezone: true }),
   // Lets a streamer stop a connected account from being acted on (chat/EventSub/commands)
   // without re-running OAuth to reconnect it later — connectors treat a disabled row exactly
@@ -897,3 +899,20 @@ export const gameQueueEntries = pgTable(
   },
   (t) => [uniqueIndex('game_queue_entries_platform_user_idx').on(t.platform, t.userId)],
 );
+
+// --- Shared overlay settings and uploaded assets (STREAM-23) ---
+
+export const overlaySettings = pgTable('overlay_settings', {
+  overlay: varchar('overlay', { length: 255 }).primaryKey(),
+  settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const overlayAssets = pgTable('overlay_assets', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 255 }).notNull(),
+  fileName: varchar('file_name', { length: 255 }).notNull().unique(),
+  kind: varchar('kind', { length: 16 }).notNull(), // 'image' | 'sound' | 'video'
+  size: integer('size').notNull(),
+  uploadedAt: timestamp('uploaded_at', { withTimezone: true }).defaultNow().notNull(),
+});

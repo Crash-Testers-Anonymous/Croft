@@ -91,6 +91,10 @@ In Helm, set these under `flipt:` in the chart values.
 
 New features go in behind a flag (wiki: Flipt - feature flags).
 
+## Overlays
+
+Overlay settings, uploaded files and how to add an overlay: [docs/OVERLAYS.md](docs/OVERLAYS.md).
+
 ## Plugins
 
 `core` and the `integrations` service each discover their own plugin type
