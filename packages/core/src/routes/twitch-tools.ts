@@ -40,8 +40,7 @@ export function registerTwitchToolRoutes(app: Express, tools: TwitchToolsService
       const feature = String(req.params.feature);
       if (!Object.hasOwn(SETTINGS_SCHEMAS, feature)) throw new ToolError('Unknown feature.');
       const key = feature as keyof typeof SETTINGS_SCHEMAS;
-      // A partial update keeps what was not sent.
-      return saveSettings(db, key, { ...(await getSettings(db, key)), ...req.body });
+      return saveSettings(db, key, req.body ?? {});
     }),
   );
 
@@ -76,5 +75,16 @@ export function registerTwitchToolRoutes(app: Express, tools: TwitchToolsService
   app.post(
     '/raid-out/cancel',
     handle(async () => tools.raid.cancel()),
+  );
+
+  // --- Ad breaks (STREAM-23) ---
+
+  app.get(
+    '/ad-breaks',
+    handle(async () => ({
+      ...(await tools.ads.state()),
+      settings: await getSettings(db, 'ads'),
+      scope: await tools.hasScope('channel:read:ads'),
+    })),
   );
 }

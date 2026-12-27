@@ -51,3 +51,18 @@ export async function saveRaidSettingsAction(formData: FormData) {
     }),
   );
 }
+
+const ADS = '/ad-breaks';
+
+export async function saveAdSettingsAction(formData: FormData) {
+  await requireRole('editor');
+  await run(ADS, () =>
+    core.put('/twitch-tools/settings/ads', {
+      enabled: formData.get('enabled') === 'on',
+      warnSeconds: Number(formData.get('warnSeconds')),
+      warnMessage: String(formData.get('warnMessage') ?? ''),
+      startMessage: String(formData.get('startMessage') ?? ''),
+      endMessage: String(formData.get('endMessage') ?? ''),
+    }),
+  );
+}
