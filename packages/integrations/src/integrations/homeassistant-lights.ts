@@ -110,6 +110,22 @@ export function captureLight(entityId: string, state: HaState): SavedLight {
   return { entityId, on: state.state === 'on', data, modes };
 }
 
+/** Home Assistant rounds what it is given, so "restored" allows for that. */
+const near = (a: unknown, b: unknown, slack: number): boolean => {
+  if (Array.isArray(a)) {
+    return Array.isArray(b) && a.every((v, i) => near(v, b[i], slack));
+  }
+  return typeof a === 'number' ? typeof b === 'number' && Math.abs(a - b) <= slack : a === b;
+};
+const SLACK: Record<string, number> = { color_temp_kelvin: 100, xy_color: 0.02, hs_color: 5 };
+
+export function isRestored(light: SavedLight, state: HaState): boolean {
+  if (state.state !== (light.on ? 'on' : 'off')) return false;
+  if (!light.on) return true;
+  const now = captureLight(light.entityId, state).data;
+  return Object.entries(light.data).every(([key, value]) => near(value, now[key], SLACK[key] ?? 3));
+}
+
 /** What a light can take of an effect: on/off plugs get neither brightness nor colour. */
 function effectData(light: SavedLight, effect: LightEffect): Record<string, unknown> {
   if (light.modes.length > 0 && light.modes.every((m) => m === 'onoff')) return {};
@@ -126,11 +142,16 @@ export const MAX_HOLD_MS = 10 * 60_000;
 export const FLASH_MS = 750;
 const RETRY_MS = 30_000;
 const GIVE_UP_MS = 60 * 60_000;
+/** How often, and for how long, Home Assistant is asked whether a restore has arrived. */
+export const SETTLE_POLL_MS = 1_000;
+export const SETTLE_LIMIT_MS = 30_000;
 
 export class LightController {
   private queue: Promise<unknown> = Promise.resolve();
   private restoreTimer: NodeJS.Timeout | undefined;
   private flashTimer: NodeJS.Timeout | undefined;
+  /** Running effects, newest last: the newest is what the lights show. */
+  private layers: { effect: LightEffect; until: number }[] = [];
 
   constructor(
     private readonly client: () => HaClient,
@@ -164,18 +185,28 @@ export class LightController {
     });
   }
 
-  private restoreIn(ms: number): void {
+  /** Drops pending timers; the snapshot stays for the next start. */
+  stop(): void {
+    this.stopFlashing();
+    clearTimeout(this.restoreTimer);
+  }
+
+  private later(ms: number, task: () => Promise<void>): void {
     clearTimeout(this.restoreTimer);
     this.restoreTimer = setTimeout(
       () => {
-        this.restore().catch((err) => {
+        this.run(task).catch((err) => {
           this.warn('restoring the lights failed, retrying', err);
-          this.restoreIn(RETRY_MS);
+          this.later(RETRY_MS, () => this.putBack());
         });
       },
       Math.max(0, ms),
     );
     this.restoreTimer.unref?.();
+  }
+
+  private restoreIn(ms: number): void {
+    this.later(ms, () => this.putBack());
   }
 
   private stopFlashing(): void {
@@ -188,9 +219,10 @@ export class LightController {
     if (!chosen.length) throw new Error('No lights are chosen');
     const client = this.client();
     const now = Date.now();
+    this.layers = this.layers.filter((l) => l.until > now);
+    // While a restore is settling the snapshot is still there, and still the lights' own look.
     const snapshot = (await this.store.load()) ?? { lights: [], takenAt: now, restoreAt: now };
-    // Left over from a failed restore: the saved look is still the right one, the clock is not.
-    if (snapshot.restoreAt < now) snapshot.takenAt = now;
+    if (!this.layers.length) snapshot.takenAt = now;
 
     const known = new Set(snapshot.lights.map((l) => l.entityId));
     for (const entityId of chosen.filter((id) => !known.has(id))) {
@@ -204,16 +236,28 @@ export class LightController {
         this.warn(`could not read ${entityId}`, err);
       }
     }
-    const targets = snapshot.lights.filter((l) => chosen.includes(l.entityId));
-    if (!targets.length) throw new Error('None of the chosen lights are available');
+    if (!snapshot.lights.some((l) => chosen.includes(l.entityId))) {
+      throw new Error('None of the chosen lights are available');
+    }
 
+    const until = Math.min(now + effect.seconds * 1000, snapshot.takenAt + MAX_HOLD_MS);
+    this.layers.push({ effect, until });
     snapshot.restoreAt = Math.min(
-      Math.max(snapshot.restoreAt, now + effect.seconds * 1000),
+      Math.max(...this.layers.map((l) => l.until)),
       snapshot.takenAt + MAX_HOLD_MS,
     );
     await this.store.save(snapshot); // before touching anything
-    this.restoreIn(snapshot.restoreAt - now);
+    await this.render(snapshot);
+  }
 
+  /** Shows the newest running effect until it ends, then whatever is still running under it. */
+  private async render(snapshot: Snapshot): Promise<void> {
+    const top = this.layers.at(-1);
+    if (!top) return this.putBack();
+    const { effect, until } = top;
+    const chosen = this.chosen();
+    const targets = snapshot.lights.filter((l) => chosen.includes(l.entityId));
+    const client = this.client();
     const show = (on: boolean) =>
       Promise.all(
         targets.map((light) =>
@@ -224,10 +268,14 @@ export class LightController {
         ),
       );
     this.stopFlashing();
+    this.later(until - Date.now(), async () => {
+      this.layers = this.layers.filter((l) => l.until > Date.now());
+      const current = await this.store.load();
+      if (current) await this.render(current);
+    });
     await show(true);
     if (effect.mode !== 'flash') return;
     let on = true;
-    const until = now + effect.seconds * 1000;
     this.flashTimer = setInterval(() => {
       if (Date.now() >= until) {
         this.stopFlashing();
@@ -244,31 +292,61 @@ export class LightController {
     this.flashTimer.unref?.();
   }
 
+  /** Sends every light its own look back; the snapshot stays until Home Assistant agrees. */
   private async putBack(): Promise<void> {
     this.stopFlashing();
     clearTimeout(this.restoreTimer);
+    this.layers = [];
     const snapshot = await this.store.load();
     if (!snapshot) return;
     const client = this.client();
-    const left: SavedLight[] = [];
+    for (const light of snapshot.lights) {
+      try {
+        const state = await client.getState(light.entityId);
+        if (!state || state.state === 'unavailable') continue; // judged when it settles
+        if (light.on) await client.turnOn(light.entityId, light.data);
+        else await client.turnOff(light.entityId);
+      } catch (err) {
+        this.warn(`could not restore ${light.entityId}`, err);
+      }
+    }
+    // A restart during the wait sends the restore again.
+    await this.store.save({ ...snapshot, restoreAt: Date.now() });
+    const until = Date.now() + SETTLE_LIMIT_MS;
+    this.later(SETTLE_POLL_MS, () => this.settle(until));
+  }
+
+  private async settle(until: number): Promise<void> {
+    const snapshot = await this.store.load();
+    if (!snapshot) return;
+    const client = this.client();
+    const waiting: SavedLight[] = [];
+    const unreachable: SavedLight[] = [];
     for (const light of snapshot.lights) {
       try {
         const state = await client.getState(light.entityId);
         if (!state) continue; // removed from Home Assistant: nothing to restore
-        if (state.state === 'unavailable') left.push(light);
-        else if (light.on) await client.turnOn(light.entityId, light.data);
-        else await client.turnOff(light.entityId);
+        if (state.state === 'unavailable') unreachable.push(light);
+        else if (!isRestored(light, state)) waiting.push(light);
       } catch (err) {
-        this.warn(`could not restore ${light.entityId}`, err);
-        left.push(light);
+        this.warn(`could not read ${light.entityId}`, err);
+        unreachable.push(light);
       }
     }
-    if (left.length && Date.now() - snapshot.takenAt < GIVE_UP_MS) {
-      await this.store.save({ ...snapshot, lights: left, restoreAt: Date.now() });
+    if (!waiting.length && !unreachable.length) return this.store.clear();
+    if (Date.now() < until) {
+      this.later(SETTLE_POLL_MS, () => this.settle(until));
+      return;
+    }
+    // Time is up. Lights that answer were told; ones that do not are tried again for a while.
+    if (unreachable.length && Date.now() - snapshot.takenAt < GIVE_UP_MS) {
+      await this.store.save({ ...snapshot, lights: unreachable, restoreAt: Date.now() });
       this.restoreIn(RETRY_MS);
       return;
     }
-    if (left.length) this.warn(`giving up restoring ${left.map((l) => l.entityId).join(', ')}`);
+    if (unreachable.length) {
+      this.warn(`giving up restoring ${unreachable.map((l) => l.entityId).join(', ')}`);
+    }
     await this.store.clear();
   }
 }

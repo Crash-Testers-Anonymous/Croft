@@ -360,6 +360,7 @@ services:
       STT_API_KEY: ${STT_API_KEY:-}
       STT_MODEL: ${STT_MODEL:-localai/whisper-1}
       TRANSLATE_MODEL: ${TRANSLATE_MODEL:-localai/qwen4:35b-a3b}
+      TRANSLATE_MODELS: ${TRANSLATE_MODELS:-}
       # Feature flags; unset FLIPT_URL = every flag keeps its default behaviour.
       FLIPT_URL: ${FLIPT_URL:-}
       FLIPT_ENVIRONMENT: ${FLIPT_ENVIRONMENT:-production}

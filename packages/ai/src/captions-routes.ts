@@ -1,11 +1,19 @@
 /** The dashboard's microphone page posts one spoken utterance (WAV) at a time. */
 import { asyncHandler, createLogger } from '@streamtool/shared';
 import express, { type Express } from 'express';
-import { CaptionBusyError, caption, type SpeechDeps } from './translate.js';
+import { CaptionBusyError, caption, type SpeechDeps, translateModels } from './translate.js';
 
 const log = createLogger('ai');
 /** 16 kHz mono 16-bit is 32 KB a second; an utterance is cut off well before this. */
 const MAX_AUDIO_BYTES = 1024 * 1024;
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
 
 export const isWav = (body: unknown): body is Buffer =>
   Buffer.isBuffer(body) &&
@@ -15,7 +23,13 @@ export const isWav = (body: unknown): body is Buffer =>
 
 export function registerCaptionRoutes(app: Express, deps: SpeechDeps): void {
   app.get('/captions/status', (_req, res) => {
-    res.json({ speech: Boolean(deps.stt), translation: Boolean(deps.engine) });
+    res.json({
+      speech: Boolean(deps.stt),
+      // Named on the Captions page: where the microphone audio goes.
+      speechHost: deps.stt ? hostOf(deps.stt.url) : '',
+      translation: Boolean(deps.engine),
+      models: translateModels(),
+    });
   });
 
   app.post(

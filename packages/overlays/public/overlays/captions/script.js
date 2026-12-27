@@ -34,11 +34,20 @@
 
   streamtool.on('captions.line', (event) => {
     var data = event.data || {};
+    var shown;
     if (!data.text) return;
+    // The translation arrives after the line it belongs to, if that line is still on screen.
+    if (data.update) {
+      shown = Array.from(captions.children).find((el) => el.dataset.id === data.id);
+      if (!shown || !data.translation) return;
+      if (!options.showOriginal) shown.replaceChildren();
+      shown.appendChild(span('second', data.translation));
+      return;
+    }
     var line = document.createElement('div');
+    line.dataset.id = data.id || '';
     line.className = 'line';
-    if (options.showOriginal || !data.translation) line.appendChild(span('', data.text));
-    if (data.translation) line.appendChild(span('second', data.translation));
+    line.appendChild(span('', data.text));
     show(captions, line, options.lines);
   });
 

@@ -83,17 +83,27 @@ const get = (url: string, headers?: Record<string, string>) =>
 const trackKey = (t: Track | null) =>
   t ? JSON.stringify([t.title, t.artist, t.album, t.coverUrl, t.source]) : '';
 
+/** Whether a player sent the track or Croft fetched it. */
+type Via = 'push' | 'poll';
+
 export function createNowPlaying(db: Database, push: (track: Track | null) => void) {
-  const lastFrom = new Map<NowPlayingSource, { key: string; until: number }>();
+  const lastFrom = new Map<string, { key: string; until: number }>();
   let shown = '';
   let queue: Promise<unknown> = Promise.resolve();
   let spotifyToken: { value: string; expires: number; refreshToken: string } | null = null;
   let spotifyPausedUntil = 0;
 
-  async function current(): Promise<Track | null> {
+  async function stored(): Promise<(Track & { via?: Via }) | null> {
     const [row] = await db.select().from(nowPlayingState).where(eq(nowPlayingState.id, 1));
     if (!row || row.expiresAt.getTime() <= Date.now()) return null;
-    return row.track as unknown as Track;
+    return row.track as unknown as Track & { via?: Via };
+  }
+
+  async function current(): Promise<Track | null> {
+    const found = await stored();
+    if (!found) return null;
+    const { via: _, ...t } = found;
+    return t;
   }
 
   async function sync(): Promise<void> {
@@ -104,20 +114,27 @@ export function createNowPlaying(db: Database, push: (track: Track | null) => vo
   }
 
   /** A source takes over the screen only when what it plays changes, so two players that are
-   * both running do not flip between each other. "Stopped" only clears its own track. */
-  async function apply(source: NowPlayingSource, t: Track | null, ttlMs: number): Promise<void> {
-    const showing = await current();
+   * both running do not flip between each other. "Stopped" only clears its own track: a poll that
+   * finds nothing never removes what a player pushed. */
+  async function apply(
+    source: NowPlayingSource,
+    t: Track | null,
+    ttlMs: number,
+    via: Via,
+  ): Promise<void> {
+    const showing = await stored();
+    const own = showing?.source === source && (showing.via ?? 'push') === via;
     // A source that went quiet and comes back counts as new, even with the same song.
-    const last = lastFrom.get(source);
+    const last = lastFrom.get(`${via}:${source}`);
     const changed = !last || last.until <= Date.now() || last.key !== trackKey(t);
-    lastFrom.set(source, { key: trackKey(t), until: Date.now() + ttlMs });
+    lastFrom.set(`${via}:${source}`, { key: trackKey(t), until: Date.now() + ttlMs });
     if (!t) {
-      if (showing?.source === source) {
+      if (own) {
         await db.delete(nowPlayingState).where(eq(nowPlayingState.id, 1));
       }
-    } else if (!showing || showing.source === source || changed) {
+    } else if (!showing || own || changed) {
       const values = {
-        track: t as unknown as Record<string, unknown>,
+        track: { ...t, via } as unknown as Record<string, unknown>,
         expiresAt: new Date(Date.now() + ttlMs),
       };
       await db
@@ -128,8 +145,13 @@ export function createNowPlaying(db: Database, push: (track: Track | null) => vo
     await sync();
   }
 
-  function report(source: NowPlayingSource, t: Track | null, ttlMs: number): Promise<void> {
-    const next = queue.then(() => apply(source, t, ttlMs));
+  function report(
+    source: NowPlayingSource,
+    t: Track | null,
+    ttlMs: number,
+    via: Via = 'push',
+  ): Promise<void> {
+    const next = queue.then(() => apply(source, t, ttlMs, via));
     queue = next.catch(() => undefined);
     return next;
   }
@@ -232,10 +254,7 @@ export function createNowPlaying(db: Database, push: (track: Track | null) => vo
     await Promise.all(
       sources.map(async ([source, read]) => {
         try {
-          const t = await read();
-          // A ListenBrainz server with nothing to say must not clear what a client pushed here.
-          if (!t && source === 'listenbrainz' && !lastFrom.get(source)) return;
-          await report(source, t, POLLED_TTL_MS);
+          await report(source, await read(), POLLED_TTL_MS, 'poll');
         } catch (error) {
           log.warn(`now-playing: ${source} could not be read`, { error });
         }

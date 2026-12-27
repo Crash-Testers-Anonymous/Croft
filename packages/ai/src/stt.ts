@@ -2,8 +2,8 @@
  * Speech-to-text over the OpenAI-compatible /v1/audio/transcriptions API, which self-hosted
  * Whisper servers (LocalAI, speaches, whisper.cpp server, or a gateway in front of them) speak.
  *
- * STT_URL points at it; without it, an AI_PROVIDER=openai base URL is used, with its key. A
- * separate STT_URL only ever gets STT_API_KEY, never the chat endpoint's key.
+ * STT_URL names it and is required: the microphone audio never goes to the chat endpoint just
+ * because one is configured. It only ever gets STT_API_KEY, never the chat endpoint's key.
  */
 
 export interface SttConfig {
@@ -14,12 +14,11 @@ export interface SttConfig {
 }
 
 export function loadSttConfig(env: NodeJS.ProcessEnv = process.env): SttConfig | undefined {
-  const own = env.STT_URL?.trim();
-  const url = own || (env.AI_PROVIDER === 'openai' ? env.AI_BASE_URL?.trim() : undefined);
+  const url = env.STT_URL?.trim();
   if (!url) return undefined;
   return {
     url,
-    apiKey: env.STT_API_KEY || (own ? undefined : env.AI_API_KEY),
+    apiKey: env.STT_API_KEY || undefined,
     model: env.STT_MODEL || 'localai/whisper-1',
     timeoutMs: Number(env.STT_TIMEOUT_MS) || 30_000,
   };

@@ -68,6 +68,13 @@ describe('translate.auto', () => {
     });
   });
 
+  it('never translates a message with a link, automatically or on request', async () => {
+    settings = { autoTranslate: true };
+    await run('translate.auto', { data: { text: 'mira www.evil.example amigos' } });
+    await run('translate.command', { type: 'chat.command' }, ['ver', 'https://evil.example']);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it('never translates what automod would act on', async () => {
     settings = { autoTranslate: true };
     vi.spyOn(repo, 'getEnabledAutomodRules').mockResolvedValue([

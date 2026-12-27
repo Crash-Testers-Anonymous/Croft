@@ -63,6 +63,8 @@ describe('other sources', () => {
   it('keeps a pushed track about as long as it lasts', () => {
     const t = { title: 't', artist: '', album: '', coverUrl: '', source: 'api' as const };
     expect(trackTtlMs(t, 600_000)).toBe(600_000);
-    expect(trackTtlMs({ ...t, durationMs: 100_000, positionMs: 40_000 }, 1)).toBe(90_000);
+    expect(trackTtlMs({ ...t, durationMs: 100_000, positionMs: 40_000 }, 1)).toBe(70_000);
+    // Already over according to the player: gone within seconds.
+    expect(trackTtlMs({ ...t, durationMs: 100_000, positionMs: 130_000 }, 1)).toBe(10_000);
   });
 });

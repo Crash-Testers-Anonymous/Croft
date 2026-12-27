@@ -1,4 +1,5 @@
 export * from './async-handler.js';
+export * from './automod-rules.js';
 export * from './crypto.js';
 export * from './env.js';
 export * from './event-stream-metrics.js';
