@@ -335,6 +335,34 @@ and `XCLAIM` with a minimum idle time gives it to one consumer only. So *acked* 
 
 - After `maxDeliveries` the event goes to `streamtool:events:dlq`, with the group and the last error.
 
+**Every branch.** Can a `once` part that has begun run again? Can an event nobody started be given up?
+The marker says who wrote it (`by`). A process trusts its memory only about its own marker, and a late
+delivery always reads the marker first. It then replaces it only if it is still the one it read.
+
+| Where | What happens | Begun part runs again? | Unstarted event given up? |
+|---|---|---|---|
+| New entry, marker confirmed | runs | no | no |
+| New entry, no answer (written or not) | nothing runs; the next pass knows it was not started | no | no |
+| New entry, marker is its own | the client sent it twice: runs | no | no |
+| New entry, marker of another process | this one stood still and lost the entry: nothing runs | no | no |
+| New or late, marker of another entry | the same event published twice: acked | no | no |
+| New or late, marker cannot be read | nothing runs, nothing is remembered from it | no | no |
+| Late, no marker | nobody started it: runs | no | no |
+| Late, no marker, older than a marker lives | taken as cut off | no | yes, unknown |
+| Late, own marker, failed here | runs on from memory, which is newer | no | no |
+| Late, `running: false` of another process | runs on from the marker | no | no |
+| Late, `running: true` or `interrupted` | `once` parts are given up | no | yes, if it died between its marker and the part |
+| Late, new marker written but not confirmed | nothing runs; the next pass takes it as cut off, unless it failed here before | no | yes |
+| Late, marker changed since it was read | another process has it: nothing runs | no | no |
+| A part failed before `begin` | saved; if that fails, kept in memory | no | no |
+| A part failed after `begin` | dead letter; if that fails, kept and written on the next delivery | no | no |
+| Saving, but another process took over | its marker stays, the memory is dropped | no | no |
+| All ended, ack fails | acked later; if the process dies first, taken as cut off | no | a finished part is reported too |
+| Five deliveries, whatever the reason | dead letter | no | yes, with the reason |
+
+"Given up" always means the dead-letter stream, never silence. With `dedupTtlSeconds: 0` there is no
+marker, and the whole handler runs each time (support tracker).
+
 **Parts.** `onEvent(event, parts)`:
 
 - `parts.safe(name, fn)`: may run again. Retried until it succeeds.
@@ -406,3 +434,6 @@ in the run history as before, and not dead-lettered.
 - If Valkey itself crashes and comes back from an older snapshot, it has forgotten the newest acks and
   markers, and those events run again.
 - During a rollout with the version before this one, that version can still skip a failed event.
+- Two event triggers on one action would share the part name `action:<id>`, so only the first would run.
+  The trigger route keeps one per action, so it does not happen normally.
+- A pending entry that was trimmed from the stream (it keeps 50,000) is dropped without a dead letter.
