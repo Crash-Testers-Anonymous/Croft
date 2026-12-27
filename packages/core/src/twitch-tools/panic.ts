@@ -14,8 +14,9 @@ import {
   type StreamEvent,
   type UserLevel,
 } from '@streamtool/shared';
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or } from 'drizzle-orm';
+import { type AnyColumn, asc, desc, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
+import { Batcher } from '../batcher.js';
 import { CHAT_PLATFORMS, createLock, type Say, ToolError } from './common.js';
 import type { PanicSettings } from './settings.js';
 import { type ChatSettings, TwitchError, type TwitchTools } from './twitch-api.js';
@@ -77,17 +78,23 @@ export interface PanicStore {
   updateAccount(id: number, patch: Partial<StoredAccount>): Promise<void>;
 }
 
+/** privileged: sub, VIP, mod or supporter. */
+export type Sighting = SeenViewer & { at: Date; privileged: boolean };
+
 /** What Croft already knows about an account, from any time before the wave. */
 export interface KnownStore {
-  /** Remembers the first time an account was seen. privileged: sub, VIP, mod or supporter. */
-  seen(viewer: SeenViewer, at: Date, privileged: boolean): Promise<void>;
-  knownBefore(platform: string, userId: string, before: Date): Promise<boolean>;
+  /** Remembers the first time each account was seen. */
+  seen(viewers: Sighting[]): Promise<void>;
+  /** One answer per account, in the same order. */
+  knownBefore(accounts: { platform: string; userId: string; before: Date }[]): Promise<boolean[]>;
 }
 
 /** A time window of strings; re-adding a member only moves its time. */
 export interface WindowStore {
-  add(key: string, member: string, at: number, keepMs: number): Promise<void>;
-  since(key: string, at: number, until?: number): Promise<string[]>;
+  add(key: string, members: string[], at: number, keepMs: number): Promise<void>;
+  count(key: string, at: number, until: number): Promise<number>;
+  /** Members with their time. */
+  since(key: string, at: number, until?: number): Promise<[string, number][]>;
   clear(keys: string[]): Promise<void>;
 }
 
@@ -122,6 +129,7 @@ const SUPPORT_EVENTS = new Set<StreamEvent['type']>([
   'donation',
   'redeem',
 ]);
+const BY_STRENGTH: AccountReason[] = ['follow', 'burst', 'flood'];
 /** Platforms whose connector can ban. */
 const CAN_BAN = new Set(['twitch', 'youtube']);
 /** Longest lookback the settings allow, so changing the setting never finds the window cut off. */
@@ -131,7 +139,19 @@ const ORDER_SLACK_MS = 1000;
 /** Twitch's longest timeout, and YouTube's longest temporary ban. */
 const TWITCH_TIMEOUT_SECONDS = 14 * 86_400;
 const YOUTUBE_TIMEOUT_SECONDS = 86_400;
-const STRENGTH: Record<AccountReason, number> = { follow: 0, burst: 1, flood: 2 };
+/** A message window outlives its length by this, for a pass that comes late and for a retried event. */
+const LATE_MS = 60_000;
+/** Between two looks at the database an account stays a stranger this long. */
+const STRANGER_MS = 10_000;
+/** Bounds for what waits in memory while the database is slow or away. */
+const MAX_SIGHTINGS = 10_000;
+const MAX_SUSPICIONS = 1000;
+const MAX_STRANGERS = 20_000;
+const WARN_EVERY_MS = 10_000;
+const STRENGTH = Object.fromEntries(BY_STRENGTH.map((reason, i) => [reason, i])) as Record<
+  AccountReason,
+  number
+>;
 
 /**
  * Flood bots vary case, spacing, punctuation and tack on numbers or emotes; compare without any of
@@ -161,6 +181,23 @@ export interface RemovalJob {
   failed: number;
 }
 
+/** An account in a window, not yet checked: Croft may know it. */
+interface Member {
+  account: WaveAccount;
+  at: number;
+}
+
+/** A window that looks like a wave, or a follow while panic mode is on. */
+interface Suspicion {
+  key: string;
+  at: number;
+  /** Who followed. */
+  followers: Member[];
+  /** Of the event that waits for the answer. */
+  begin?: () => void;
+}
+
+const whoOf = (a: { platform: string; userId: string }) => `${a.platform}:${a.userId}`;
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : 'failed');
 
 /** Settings that go together: both are restored, or neither. */
@@ -195,8 +232,31 @@ export class PanicService {
   /** undefined until first read; kept so the chat hot path does not ask Postgres. */
   private activeId: number | null | undefined;
   private activeSince: number | null = null;
+  /** Once known, always known. */
   private readonly knownCache = new Set<string>();
+  /** Accounts Croft did not know at `cutoff`, for a short time. */
+  private readonly strangers = new Map<string, { cutoff: number; until: number }>();
+  /** What is on the list of the running panic, with the strength of the reason. */
+  private readonly listed = new Map<string, number>();
   private readonly recorded = new Set<string>();
+  private readonly sightings = new Batcher<Sighting>(
+    (batch) => this.writeSightings([...batch.values()]),
+    (old, added) => ({
+      ...added,
+      at: old.at < added.at ? old.at : added.at,
+      privileged: old.privileged || added.privileged,
+    }),
+  );
+  private readonly suspicions = new Batcher<Suspicion>(
+    (batch) => this.lookInto(batch),
+    (old, added) => ({
+      key: old.key,
+      at: Math.max(old.at, added.at),
+      followers: [...old.followers, ...added.followers],
+      begin: old.begin ?? added.begin,
+    }),
+  );
+  private warnedAt = 0;
   private job: RemovalJob = { running: false, lifting: false, total: 0, done: 0, failed: 0 };
   private working: Promise<void> = Promise.resolve();
 
@@ -214,8 +274,13 @@ export class PanicService {
     };
   }
 
-  /** Every event goes through here. `begin` is called right before panic mode starts: looking at an
-   * event twice is harmless, starting twice is not. */
+  /**
+   * Every event goes through here, so a chat line only counts, in one trip to Valkey. Who is a
+   * stranger is asked in Postgres for a whole window at once, and only when it looks like a wave.
+   * The first event of such a look waits for the answer, and is retried when there is none; the
+   * others are in the window already. `begin` is called right before panic mode starts: looking at an
+   * event twice is harmless, starting twice is not.
+   */
   async observe(event: StreamEvent, begin = () => {}): Promise<void> {
     const data = event.data as {
       text?: unknown;
@@ -229,7 +294,7 @@ export class PanicService {
     const now = Date.parse(event.timestamp) || this.now();
     const until = now + ORDER_SLACK_MS;
     if (event.type === 'raid') {
-      await this.deps.window.add(RAIDS, event.id, now, KEEP_MS);
+      await this.deps.window.add(RAIDS, [event.id], now, KEEP_MS);
       return;
     }
     const isFollow = event.type === 'follow';
@@ -245,10 +310,13 @@ export class PanicService {
       Boolean(data.userLevel && EXEMPT.includes(data.userLevel));
     const settings = await this.deps.settings();
     if (this.activeId === undefined) await this.loadActive();
-    const cutoff = (this.activeSince ?? now) - settings.lookbackSeconds * 1000;
-    const known = privileged || (await this.isKnown(event.platform, userId, cutoff));
-    await this.remember(event, now, privileged);
-    if (known) return;
+    if (privileged) this.knownCache.add(whoOf({ platform: event.platform, userId }));
+    if (privileged || isFollow) await this.remember(event, now, privileged);
+    else if (this.sightings.size < MAX_SIGHTINGS) {
+      // A plain chat line does not wait, and may be left out: the viewer's next one tries again.
+      this.remember(event, now, false).catch(() => {});
+    }
+    if (this.knownCache.has(whoOf({ platform: event.platform, userId }))) return;
 
     const account = (reason: AccountReason): WaveAccount => ({
       platform: event.platform,
@@ -256,53 +324,124 @@ export class PanicService {
       username: event.source.username.slice(0, 100),
       reason,
     });
+    if (isFollow) {
+      const [, , size] = await Promise.all([
+        this.deps.window.add(FOLLOWS, [JSON.stringify(account('burst'))], now, KEEP_MS),
+        this.deps.window.add(ARRIVALS, [JSON.stringify(account('follow'))], now, KEEP_MS),
+        this.deps.window.count(FOLLOWS, now - settings.followWindowSeconds * 1000, until),
+      ]);
+      if (this.activeId == null && size < settings.followThreshold) return;
+      await this.suspect(FOLLOWS, now, begin, [{ account: account('follow'), at: now }]);
+      return;
+    }
+    const text = normalizeMessage(
+      String(data.text ?? data.message ?? data.rawText ?? ''),
+      data.emoteOffsets,
+    );
+    if (text.length < settings.messageMinLength) return;
+    const key = msgKey(createHash('sha1').update(text).digest('hex').slice(0, 16));
+    const windowMs = settings.messageWindowSeconds * 1000;
+    const [, , size] = await Promise.all([
+      this.deps.window.add(key, [JSON.stringify(account('flood'))], now, windowMs + LATE_MS),
+      this.deps.window.add(MESSAGE_KEYS, [key], now, KEEP_MS),
+      this.deps.window.count(key, now - windowMs, until),
+    ]);
+    if (size >= settings.messageThreshold) await this.suspect(key, now, begin);
+  }
+
+  private async suspect(
+    key: string,
+    at: number,
+    begin: () => void,
+    followers: Member[] = [],
+  ): Promise<void> {
+    if (this.suspicions.size >= MAX_SUSPICIONS) {
+      if (Date.now() - this.warnedAt > WARN_EVERY_MS) {
+        this.warnedAt = Date.now();
+        log.warn('cannot keep up with looking for waves, skipping some lines');
+      }
+      return;
+    }
+    // Per second, so a late event is still judged by its own time.
+    const id = `${key}@${Math.floor(at / 1000)}`;
+    const { first, done } = this.suspicions.add(id, { key, at, followers, begin });
+    if (first) await done;
+  }
+
+  /** One pass over everything that looked like a wave since the last one. */
+  private async lookInto(batch: Map<string, Suspicion>): Promise<void> {
+    const suspicions = [...batch.values()];
+    let begun = false;
+    try {
+      await this.judge(suspicions, () => {
+        begun = true;
+        for (const { begin } of suspicions) begin?.();
+      });
+    } catch (err) {
+      // The events behind these are done with, so the next pass takes them along.
+      if (!begun) for (const [id, s] of batch) this.suspicions.keep(id, { ...s, begin: undefined });
+      throw err;
+    }
+  }
+
+  private async judge(suspicions: Suspicion[], begin: () => void): Promise<void> {
+    const panicId = this.activeId;
+    const settings = await this.deps.settings();
+    const windowMs = (key: string) =>
+      1000 * (key === FOLLOWS ? settings.followWindowSeconds : settings.messageWindowSeconds);
+    const graceMs = settings.raidGraceSeconds * 1000;
+
+    const times = new Map<string, number[]>();
+    for (const { key, at } of suspicions) times.set(key, [...(times.get(key) ?? []), at]);
+    const windows = new Map<string, Member[]>();
+    const [raids] = await Promise.all([
+      this.deps.window.since(RAIDS, Math.min(...suspicions.map((s) => s.at)) - graceMs),
+      ...[...times].map(async ([key, at]) => {
+        const from = Math.min(...at) - windowMs(key);
+        const members = await this.deps.window.since(key, from, Math.max(...at) + ORDER_SLACK_MS);
+        windows.set(
+          key,
+          members.map(([json, time]) => ({ account: JSON.parse(json) as WaveAccount, at: time })),
+        );
+      }),
+    ]);
+    const strangers = await this.findStrangers(
+      [...[...windows.values()].flat(), ...suspicions.flatMap((s) => s.followers)],
+      settings.lookbackSeconds * 1000,
+    );
+    const isStranger = (m: Member) => strangers.has(whoOf(m.account));
+
     const arrived: WaveAccount[] = [];
     let trip: string | null = null;
-    // Right after an incoming raid many strangers arrive at once, and that is good news.
-    const raided =
-      (await this.deps.window.since(RAIDS, now - settings.raidGraceSeconds * 1000, until)).length >
-      0;
-
-    if (isFollow) {
-      await this.deps.window.add(FOLLOWS, JSON.stringify(account('burst')), now, KEEP_MS);
-      const recent = await this.deps.window.since(
-        FOLLOWS,
-        now - settings.followWindowSeconds * 1000,
-        until,
+    for (const { key, at, followers } of suspicions) {
+      const within = (time: number, ms: number) => time >= at - ms && time <= at + ORDER_SLACK_MS;
+      // Right after an incoming raid many strangers arrive at once, and that is good news.
+      const raided = raids.some(([, time]) => within(time, graceMs));
+      const wave = (windows.get(key) ?? []).filter(
+        (m) => within(m.at, windowMs(key)) && isStranger(m),
       );
-      if (!raided && recent.length >= settings.followThreshold) {
-        arrived.push(...recent.map((r) => JSON.parse(r) as WaveAccount));
-        if (settings.autoFollows) {
-          trip = `${recent.length} follows in ${settings.followWindowSeconds} seconds`;
+      let found: Member[] = [];
+      if (key === FOLLOWS) {
+        const burst = !raided && wave.length >= settings.followThreshold;
+        found = burst ? wave : followers.filter(isStranger);
+        if (burst && settings.autoFollows) {
+          trip ??= `${wave.length} follows in ${settings.followWindowSeconds} seconds`;
         }
-      } else {
-        arrived.push(account('follow'));
-      }
-    } else if (isChat) {
-      const text = normalizeMessage(
-        String(data.text ?? data.message ?? data.rawText ?? ''),
-        data.emoteOffsets,
-      );
-      if (text.length >= settings.messageMinLength) {
-        const key = msgKey(createHash('sha1').update(text).digest('hex').slice(0, 16));
-        const windowMs = settings.messageWindowSeconds * 1000;
-        await this.deps.window.add(key, JSON.stringify(account('flood')), now, windowMs);
-        await this.deps.window.add(MESSAGE_KEYS, key, now, KEEP_MS);
-        const senders = await this.deps.window.since(key, now - windowMs, until);
-        if (senders.length >= settings.messageThreshold) {
-          if (settings.autoMessages && !raided) {
-            trip = `the same message from ${senders.length} accounts`;
-          }
-          arrived.push(...senders.map((s) => JSON.parse(s) as WaveAccount));
+      } else if (wave.length >= settings.messageThreshold) {
+        found = wave;
+        if (settings.autoMessages && !raided) {
+          trip ??= `the same message from ${wave.length} accounts`;
         }
       }
+      if (!found.length) continue;
+      const members = found.map((m) => JSON.stringify(m.account));
+      await this.deps.window.add(ARRIVALS, members, at, KEEP_MS);
+      arrived.push(...found.map((m) => m.account));
     }
-
-    for (const a of arrived) {
-      await this.deps.window.add(ARRIVALS, JSON.stringify(a), now, KEEP_MS);
-    }
+    // Undone while this ran: what was read belongs to the panic that is over.
+    if (panicId != null && this.activeId !== panicId) return;
     if (this.activeId != null) {
-      if (arrived.length) await this.deps.store.addAccounts(this.activeId, arrived);
+      await this.list(this.activeId, arrived);
     } else if (trip) {
       begin();
       await this.activate(`Automatic: ${trip}`);
@@ -326,8 +465,7 @@ export class PanicService {
       };
       // Saved before anything changes, so a crash half way can still be undone.
       const panic = await this.deps.store.insert(reason.slice(0, 250), snapshot);
-      this.activeId = panic.id;
-      this.activeSince = panic.startedAt.getTime();
+      this.setActive(panic);
 
       // Our own noise first: Twitch may be slow.
       await this.setAlertsAndTts(false, true);
@@ -370,15 +508,16 @@ export class PanicService {
       await this.deps.store.update(panic.id, { snapshot, warnings });
 
       const since = this.now() - settings.lookbackSeconds * 1000;
-      const arrivals = (await this.deps.window.since(ARRIVALS, since))
-        .map((a) => JSON.parse(a) as WaveAccount)
-        .sort((a, b) => STRENGTH[b.reason] - STRENGTH[a.reason]);
-      const listed: WaveAccount[] = [];
-      for (const a of arrivals) {
-        const cutoff = new Date(this.activeSince - settings.lookbackSeconds * 1000);
-        if (!(await this.deps.known.knownBefore(a.platform, a.userId, cutoff))) listed.push(a);
-      }
-      await this.deps.store.addAccounts(panic.id, listed);
+      const arrivals = (await this.deps.window.since(ARRIVALS, since)).map(([json, at]) => ({
+        account: JSON.parse(json) as WaveAccount,
+        at,
+      }));
+      // Asked again for everyone: this is the list a person bans from.
+      const strangers = await this.findStrangers(arrivals, settings.lookbackSeconds * 1000, true);
+      await this.list(
+        panic.id,
+        arrivals.map((a) => a.account).filter((a) => strangers.has(whoOf(a))),
+      );
       if (settings.chatMessage) await this.safeSay(settings.chatMessage);
       log.warn('panic mode on', { reason, warnings: warnings.length });
       return { ...panic, snapshot, warnings };
@@ -414,11 +553,13 @@ export class PanicService {
       }
       const all = [...warnings, ...notes];
       await this.deps.store.update(panic.id, { endedAt: new Date(this.now()), warnings: all });
-      this.activeId = null;
-      this.activeSince = null;
-      // Otherwise the follows and messages that tripped it would trip it again at once.
-      const messages = await this.deps.window.since(MESSAGE_KEYS, 0);
-      await this.deps.window.clear([FOLLOWS, MESSAGE_KEYS, ...messages]);
+      try {
+        // Otherwise the follows and messages that tripped it would trip it again at once.
+        const messages = (await this.deps.window.since(MESSAGE_KEYS, 0)).map(([key]) => key);
+        await this.deps.window.clear([FOLLOWS, MESSAGE_KEYS, ...messages]);
+      } finally {
+        this.setActive(null);
+      }
       log.info('panic mode off', { forced: force });
       return { ok: true, warnings: all };
     });
@@ -549,7 +690,9 @@ export class PanicService {
     }
     const done = { removal: action, removedAt: new Date(this.now()), error: null };
     try {
-      if (await this.deps.known.knownBefore(row.platform, row.userId, cutoff)) {
+      const { platform, userId } = row;
+      const [known] = await this.deps.known.knownBefore([{ platform, userId, before: cutoff }]);
+      if (known) {
         return { error: 'Left alone: Croft knows this account after all.' };
       }
       if (row.platform === 'youtube') {
@@ -603,25 +746,91 @@ export class PanicService {
   }
 
   private async loadActive(): Promise<void> {
-    const panic = await this.deps.store.active();
+    this.setActive(await this.deps.store.active());
+  }
+
+  private setActive(panic: Panic | null): void {
+    if (this.activeId === (panic?.id ?? null)) return;
     this.activeId = panic?.id ?? null;
     this.activeSince = panic?.startedAt.getTime() ?? null;
+    this.listed.clear();
   }
 
-  /** Once known, always known, so only strangers are looked up again. */
-  private async isKnown(platform: string, userId: string, cutoff: number): Promise<boolean> {
-    const who = `${platform}:${userId}`;
-    if (this.knownCache.has(who)) return true;
-    const known = await this.deps.known.knownBefore(platform, userId, new Date(cutoff));
-    if (known) this.knownCache.add(who);
-    return known;
+  private async list(panicId: number, accounts: WaveAccount[]): Promise<void> {
+    const isNew = (a: WaveAccount) => STRENGTH[a.reason] > (this.listed.get(whoOf(a)) ?? -1);
+    const added = accounts.filter(isNew);
+    if (!added.length) return;
+    await this.deps.store.addAccounts(panicId, added);
+    if (this.activeId !== panicId) return;
+    for (const a of added) if (isNew(a)) this.listed.set(whoOf(a), STRENGTH[a.reason]);
   }
 
-  private async remember({ platform, source }: StreamEvent, at: number, privileged: boolean) {
-    const key = `${platform}:${source.userId || source.username}:${privileged}`;
-    if (this.recorded.has(key)) return;
-    await this.deps.known.seen({ platform, ...source }, new Date(at), privileged);
-    this.recorded.add(key);
+  /** Those Croft did not know before the wave, as `platform:userId`. One query for all of them. */
+  private async findStrangers(
+    members: Member[],
+    lookbackMs: number,
+    askAgain = false,
+  ): Promise<Set<string>> {
+    const found = new Set<string>();
+    const ask = new Map<string, { platform: string; userId: string; before: Date }>();
+    for (const { account, at } of members) {
+      const who = whoOf(account);
+      if (this.knownCache.has(who)) continue;
+      const cutoff = (this.activeSince ?? at) - lookbackMs;
+      const earlier = this.strangers.get(who);
+      const stillValid =
+        earlier && earlier.until > this.now() && cutoff <= earlier.cutoff + STRANGER_MS;
+      if (stillValid && !askAgain) {
+        found.add(who);
+        continue;
+      }
+      // Seen at several moments: the latest cutoff knows the most.
+      const other = ask.get(who);
+      if (other && other.before.getTime() >= cutoff) continue;
+      const { platform, userId } = account;
+      ask.set(who, { platform, userId, before: new Date(cutoff) });
+    }
+    if (!ask.size) return found;
+    const known = await this.deps.known.knownBefore([...ask.values()]);
+    if (this.strangers.size > MAX_STRANGERS) this.strangers.clear();
+    for (const [i, [who, { before }]] of [...ask].entries()) {
+      if (known[i]) {
+        this.knownCache.add(who);
+        this.strangers.delete(who);
+        found.delete(who);
+      } else if (!this.knownCache.has(who)) {
+        // It may have subscribed while the database was looking; then it is no stranger.
+        found.add(who);
+        this.strangers.set(who, { cutoff: before.getTime(), until: this.now() + STRANGER_MS });
+      }
+    }
+    return found;
+  }
+
+  /** Resolves when it is written, together with whoever else came by. */
+  private remember(
+    { platform, source }: StreamEvent,
+    at: number,
+    privileged: boolean,
+  ): Promise<void> {
+    const who = whoOf({ platform, userId: source.userId || source.username });
+    if (this.recorded.has(`${who}:${privileged}`)) return Promise.resolve();
+    this.recorded.add(`${who}:${privileged}`);
+    return this.sightings.add(who, { platform, ...source, at: new Date(at), privileged }).done;
+  }
+
+  private async writeSightings(batch: Sighting[]): Promise<void> {
+    try {
+      await this.deps.known.seen(batch);
+    } catch (err) {
+      for (const { platform, userId, username } of batch) {
+        const who = whoOf({ platform, userId: userId || username });
+        this.recorded.delete(`${who}:true`);
+        this.recorded.delete(`${who}:false`);
+      }
+      log.warn('viewers not remembered, trying again with their next event', { error: err });
+      throw err;
+    }
   }
 
   private async setAlertsAndTts(alerts: unknown, tts: unknown): Promise<void> {
@@ -661,18 +870,34 @@ export class PanicService {
   }
 }
 
+/** Per statement, well under Postgres's limit of 65,535 parameters. */
+const ROWS = 1000;
+
+function* inRows<T>(items: T[]): Generator<T[]> {
+  for (let i = 0; i < items.length; i += ROWS) yield items.slice(i, i + ROWS);
+}
+
 export function redisWindowStore(redis: Redis): WindowStore {
   const full = (key: string) => `streamtool:panic:${key}`;
   return {
-    async add(key, member, at, keepMs) {
-      await redis
-        .multi()
-        .zadd(full(key), 'GT', at, member)
+    async add(key, members, at, keepMs) {
+      const multi = redis.multi();
+      for (const some of inRows(members)) {
+        multi.zadd(full(key), 'GT', ...some.flatMap((m) => [at, m]));
+      }
+      await multi
         .zremrangebyscore(full(key), 0, at - keepMs)
         .pexpire(full(key), keepMs)
         .exec();
     },
-    since: (key, at, until) => redis.zrangebyscore(full(key), at, until ?? '+inf'),
+    count: (key, at, until) => redis.zcount(full(key), at, until),
+    async since(key, at, until) {
+      const flat = await redis.zrangebyscore(full(key), at, until ?? '+inf', 'WITHSCORES');
+      return Array.from({ length: flat.length / 2 }, (_, i) => [
+        flat[2 * i],
+        Number(flat[2 * i + 1]),
+      ]);
+    },
     async clear(keys) {
       await redis.del(...keys.map(full));
     },
@@ -710,19 +935,24 @@ export function pgPanicStore(db: Database): PanicStore {
         .where(eq(panics.id, id));
     },
     async addAccounts(panicId, accounts) {
+      // One row per account in a statement, and always in the same order: two of these may overlap.
+      const strongest = new Map<string, WaveAccount>();
       for (const a of accounts) {
-        const weaker = Object.entries(STRENGTH)
-          .filter(([, strength]) => strength < STRENGTH[a.reason])
-          .map(([reason]) => reason);
-        const insert = db.insert(panicAccounts).values({ ...a, panicId });
-        if (!weaker.length) await insert.onConflictDoNothing();
-        else {
-          await insert.onConflictDoUpdate({
+        const old = strongest.get(whoOf(a));
+        if (!old || STRENGTH[a.reason] > STRENGTH[old.reason]) strongest.set(whoOf(a), a);
+      }
+      const sorted = [...strongest].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, a]) => a);
+      const rank = (reason: unknown) =>
+        sql`array_position(${sql.param(BY_STRENGTH)}::text[], ${reason}::text)`;
+      for (const rows of inRows(sorted)) {
+        await db
+          .insert(panicAccounts)
+          .values(rows.map((a) => ({ ...a, panicId })))
+          .onConflictDoUpdate({
             target: [panicAccounts.panicId, panicAccounts.platform, panicAccounts.userId],
-            set: { reason: a.reason },
-            setWhere: inArray(panicAccounts.reason, weaker),
+            set: { reason: sql`excluded.reason` },
+            setWhere: sql`${rank(sql`excluded.reason`)} > ${rank(panicAccounts.reason)}`,
           });
-        }
       }
     },
     async accounts(panicId) {
@@ -748,76 +978,51 @@ const SUPPORT_TYPES = [...SUPPORT_EVENTS];
 
 export function pgKnownStore(db: Database): KnownStore {
   const { seenViewers, chatMessages, events, loyaltyPoints, activeViewers, tempVips } = schema;
-  const found = async (query: PromiseLike<unknown[]>) => (await query).length > 0;
   return {
-    seen: (viewer, at, privileged) => rememberViewers(db, [viewer], { at, privileged }),
-    async knownBefore(platform, userId, before) {
-      const checks = [
-        () =>
-          db
-            .select({ x: seenViewers.userId })
-            .from(seenViewers)
-            .where(
-              and(
-                eq(seenViewers.platform, platform),
-                eq(seenViewers.userId, userId),
-                or(lt(seenViewers.firstSeenAt, before), eq(seenViewers.privileged, true)),
-              ),
-            )
-            .limit(1),
-        () =>
-          db
-            .select({ x: loyaltyPoints.userId })
-            .from(loyaltyPoints)
-            .where(
-              and(
-                eq(loyaltyPoints.platform, platform),
-                eq(loyaltyPoints.userId, userId),
-                gt(loyaltyPoints.balance, 0),
-              ),
-            )
-            .limit(1),
-        () =>
-          db
-            .select({ x: activeViewers.userId })
-            .from(activeViewers)
-            .where(
-              and(
-                eq(activeViewers.platform, platform),
-                eq(activeViewers.userId, userId),
-                lt(activeViewers.joinedAt, before),
-              ),
-            )
-            .limit(1),
-        () =>
-          db
-            .select({ x: chatMessages.id })
-            .from(chatMessages)
-            .where(
-              and(
-                eq(chatMessages.platform, platform),
-                eq(chatMessages.userId, userId),
-                lt(chatMessages.timestamp, before),
-              ),
-            )
-            .limit(1),
-        () =>
-          db
-            .select({ x: events.id })
-            .from(events)
-            .where(
-              and(
-                eq(events.platform, platform),
-                eq(events.sourceUserId, userId),
-                or(lt(events.createdAt, before), inArray(events.type, SUPPORT_TYPES)),
-              ),
-            )
-            .limit(1),
-        () =>
-          db.select({ x: tempVips.id }).from(tempVips).where(eq(tempVips.userId, userId)).limit(1),
-      ];
-      for (const check of checks) if (await found(check())) return true;
-      return false;
+    async seen(viewers) {
+      for (const rows of inRows(viewers)) await rememberViewers(db, rows);
+    },
+    async knownBefore(accounts) {
+      const known = accounts.map(() => false);
+      /** Marks who a query finds; it gets the accounts not known yet, as rows of `who`. */
+      const mark = async (query: (who: SQL) => SQL) => {
+        const open = accounts.map((a, i) => ({ ...a, i })).filter(({ i }) => !known[i]);
+        if (!open.length) return;
+        const who = sql`unnest(
+          ${sql.param(open.map((a) => a.i))}::int[],
+          ${sql.param(open.map((a) => a.platform))}::text[],
+          ${sql.param(open.map((a) => a.userId))}::text[],
+          ${sql.param(open.map((a) => a.before.toISOString()))}::timestamptz[]
+        ) AS who(i, platform, user_id, before)`;
+        const { rows } = await db.execute<{ i: number }>(query(who));
+        for (const { i } of rows) known[i] = true;
+      };
+      const same = (table: { platform: AnyColumn; userId: AnyColumn }) =>
+        sql`${table.platform} = who.platform AND ${table.userId} = who.user_id`;
+      await mark(
+        (who) => sql`
+          SELECT who.i FROM ${who} JOIN ${seenViewers} ON ${same(seenViewers)}
+            WHERE ${seenViewers.firstSeenAt} < who.before OR ${seenViewers.privileged}
+          UNION SELECT who.i FROM ${who} JOIN ${loyaltyPoints} ON ${same(loyaltyPoints)}
+            WHERE ${loyaltyPoints.balance} > 0
+          UNION SELECT who.i FROM ${who} JOIN ${activeViewers} ON ${same(activeViewers)}
+            WHERE ${activeViewers.joinedAt} < who.before
+          UNION SELECT who.i FROM ${who} JOIN ${tempVips} ON ${tempVips.userId} = who.user_id`,
+      );
+      // The logs have no index on the viewer, so each is read once, for all who are left.
+      await mark(
+        (who) => sql`
+          SELECT DISTINCT who.i FROM ${who} JOIN ${chatMessages} ON ${same(chatMessages)}
+            WHERE ${chatMessages.timestamp} < who.before`,
+      );
+      await mark(
+        (who) => sql`
+          SELECT DISTINCT who.i FROM ${who} JOIN ${events}
+            ON ${same({ platform: events.platform, userId: events.sourceUserId })}
+            WHERE ${events.createdAt} < who.before
+              OR ${events.type} = ANY(${sql.param(SUPPORT_TYPES)}::text[])`,
+      );
+      return known;
     },
   };
 }

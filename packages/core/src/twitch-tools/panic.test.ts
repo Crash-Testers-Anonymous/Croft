@@ -67,12 +67,15 @@ function memoryStore() {
 function memoryWindow(): WindowStore {
   const data = new Map<string, Map<string, number>>();
   return {
-    async add(key, member, at) {
+    async add(key, members, at) {
       const set = data.get(key) ?? new Map<string, number>();
-      data.set(key, set.set(member, at));
+      for (const member of members) set.set(member, at);
+      data.set(key, set);
     },
+    count: async (key, at, until) =>
+      [...(data.get(key) ?? [])].filter(([, t]) => t >= at && t <= until).length,
     since: async (key, at, until = Number.POSITIVE_INFINITY) =>
-      [...(data.get(key) ?? [])].filter(([, t]) => t >= at && t <= until).map(([member]) => member),
+      [...(data.get(key) ?? [])].filter(([, t]) => t >= at && t <= until),
     async clear(keys) {
       for (const key of keys) data.delete(key);
     },
@@ -84,15 +87,18 @@ function memoryKnown() {
   /** Accounts with points, watch time or history, as Postgres would report them. */
   const history = new Set<string>();
   const known: KnownStore = {
-    async seen({ platform, userId, username }, at, privileged) {
-      const key = `${platform}:${userId || username}`;
-      const old = seen.get(key);
-      seen.set(key, { at: old?.at ?? at, privileged: privileged || Boolean(old?.privileged) });
+    async seen(viewers) {
+      for (const { platform, userId, username, at, privileged } of viewers) {
+        const key = `${platform}:${userId || username}`;
+        const old = seen.get(key);
+        seen.set(key, { at: old?.at ?? at, privileged: privileged || Boolean(old?.privileged) });
+      }
     },
-    async knownBefore(platform, userId, before) {
-      const row = seen.get(`${platform}:${userId}`);
-      return history.has(userId) || Boolean(row && (row.privileged || row.at < before));
-    },
+    knownBefore: async (accounts) =>
+      accounts.map(({ platform, userId, before }) => {
+        const row = seen.get(`${platform}:${userId}`);
+        return history.has(userId) || Boolean(row && (row.privileged || row.at < before));
+      }),
   };
   return { known, history };
 }
@@ -385,6 +391,115 @@ describe('PanicService', () => {
     await service.undo();
     await service.observe(chat('d', HATE));
     expect(memory.panics).toHaveLength(1);
+  });
+
+  describe('under load', () => {
+    /** Counts the lookups, and holds them until released. */
+    function slowDatabase() {
+      const asked: string[][] = [];
+      const ask = knowledge.known.knownBefore;
+      let open = () => {};
+      let gate = new Promise<void>((done) => (open = done));
+      knowledge.known.knownBefore = async (accounts) => {
+        asked.push(accounts.map((a) => a.userId));
+        await gate;
+        return ask(accounts);
+      };
+      return {
+        asked,
+        open: () => open(),
+        close: () => {
+          gate = new Promise<void>((done) => (open = done));
+        },
+      };
+    }
+
+    it('asks the database nothing about ordinary chat', async () => {
+      const { asked } = slowDatabase();
+      settings = panicSettingsSchema.parse({ autoMessages: true, autoFollows: true });
+      for (let i = 0; i < 500; i++) {
+        const word = String(i).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+        await service.observe(chat(`viewer${i}`, `something new to say ${word}`));
+      }
+      expect(asked).toEqual([]);
+    });
+
+    it('holds up one event, not the wave, while the database is slow', async () => {
+      const database = slowDatabase();
+      settings = panicSettingsSchema.parse({ autoMessages: true, messageThreshold: 3 });
+      for (const bot of ['a', 'b']) await service.observe(chat(bot, HATE));
+      const first = service.observe(chat('c', HATE));
+      await expect.poll(() => database.asked).toEqual([['a', 'b', 'c']]);
+      let waiting = 0;
+      const rest = Array.from({ length: 100 }, async (_, i) => {
+        waiting++;
+        await service.observe(chat(`d${i}`, HATE));
+        waiting--;
+      });
+      await expect.poll(() => waiting).toBe(1); // the one that starts the next look
+      database.open();
+      await Promise.all([first, ...rest]);
+      expect(memory.panics).toHaveLength(1);
+      expect(listed()).toHaveLength(103);
+      expect(database.asked).toHaveLength(3); // the look, the list, and everyone who came later
+    });
+
+    it('does not count or list who subscribes while the database is looking', async () => {
+      const database = slowDatabase();
+      settings = panicSettingsSchema.parse({ autoMessages: true, messageThreshold: 3 });
+      for (const bot of ['a', 'b']) await service.observe(chat(bot, HATE));
+      const look = service.observe(chat('c', HATE));
+      await expect.poll(() => database.asked).toHaveLength(1);
+      await service.observe(event('subscribe', 'c', { tier: '1000' }));
+      database.open();
+      await look;
+      expect(memory.panics).toHaveLength(0);
+    });
+
+    it('looks again at a wave the database could not answer for', async () => {
+      settings = panicSettingsSchema.parse({ autoMessages: true, messageThreshold: 3 });
+      const ask = knowledge.known.knownBefore;
+      knowledge.known.knownBefore = async () => {
+        throw new Error('the database is away');
+      };
+      let begun = false;
+      for (const bot of ['a', 'b']) await service.observe(chat(bot, HATE));
+      const third = chat('c', HATE);
+      await expect(
+        service.observe(third, () => {
+          begun = true;
+        }),
+      ).rejects.toThrow('away');
+      expect(begun).toBe(false); // so the event reader delivers it again
+      knowledge.known.knownBefore = ask;
+      clock += 35_000;
+      await service.observe(third);
+      expect(listed()).toEqual(['a:flood', 'b:flood', 'c:flood']);
+    });
+
+    it('does not start again from what it read before an undo', async () => {
+      settings = panicSettingsSchema.parse({ autoMessages: true, messageThreshold: 3 });
+      for (const bot of ['a', 'b', 'c']) await service.observe(chat(bot, HATE));
+      const database = slowDatabase();
+      const look = service.observe(chat('d', HATE));
+      await expect.poll(() => database.asked).toHaveLength(1);
+      await service.undo();
+      database.open();
+      await look;
+      expect(memory.panics).toHaveLength(1);
+      expect(listed()).toHaveLength(3);
+    });
+
+    it('does not keep an account a stranger for a later wave', async () => {
+      settings = panicSettingsSchema.parse({ autoMessages: true, messageThreshold: 3 });
+      const early = ['a', 'b', 'c'].map((bot) => chat(bot, HATE));
+      settings.autoMessages = false;
+      for (const e of early) await service.observe(e);
+      settings.autoMessages = true;
+      clock += 400_000; // longer than the lookback: now they were here before the wave
+      for (const bot of ['a', 'b', 'c']) await service.observe(chat(bot, HATE));
+      expect(memory.panics).toHaveLength(0);
+    });
   });
 
   async function wave() {

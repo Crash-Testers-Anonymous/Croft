@@ -397,7 +397,7 @@ time.
 | core: raid cancelled, VIP removed | database, Twitch read | none | safe (conditional updates) | `safe` |
 | core: ad break | database | chat line | safe until the break is stored, which also hides a repeat | `once`, begins after the insert |
 | core: VIP for channel points | database, Twitch | VIP, redemption, chat | safe until the VIP is stored; its own tick settles the rest | `once`, begins after the insert |
-| core: panic detection | database, Redis | alerts and TTS off, Shield Mode | safe until panic mode starts | `once`, begins there |
+| core: panic detection | database, Redis | alerts and TTS off, Shield Mode | safe until panic mode starts | `once`, begins there; see "Panic detection under load" |
 | core: each matching action | any step | anything | not safe half way | `once` per action, begins at its first step; 60 s |
 | core: an action with a queue | database | none | safe; looks for its own row first | the same part; it runs from the queue later |
 | overlays: broadcast (alerts) | nothing (memory) | alert | not safe | `once` |
@@ -417,6 +417,15 @@ started more than 60 seconds after the event (`CORE_ACTION_MAX_AGE_MS`; `OVERLAY
 An action that throws after its first step shows as `failed` in the run history; one cut off by a
 crash as `interrupted`. The history write is repeated when the database is back. To find an event's own
 run, a private row now keeps the event's id (random, not the viewer's).
+
+**Panic detection under load (STREAM-76).** A chat line only counts, in one trip to Valkey. Who is a
+stranger is asked in Postgres for a whole window at once, one look at a time, and only when a window
+has reached the threshold or panic mode is on. The event that starts such a look waits for it and is
+retried when it fails; the events that join it are acked, because they are in the window already. A
+look rests four times as long as it took (at most half a second), so a slow database delays the list,
+not chat. `seen_viewers` is written in batches the same way: follows, supporters, subs, VIPs and mods
+wait for their row, a plain chat line does not, and the viewer's next line writes one that was lost.
+The load test is `packages/core/test/panic-load.integration.test.ts` (`CORE_LOAD_TEST=1`).
 
 **At most once on purpose.** Actions after their first step, alerts, AI replies, chat TTS, room lights,
 the start of panic mode, chat and event log rows. Also: guards that run on every chat line (automod,
