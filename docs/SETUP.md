@@ -883,11 +883,20 @@ events that happen after the start add time.
 (mods). Chat messages that an automod rule would act on are not shown on the screens.
 
 **`!subathon` and `!countdown`** are added by the upgrade unless an action of that name exists.
+They arrive **switched off**: enable them on the Actions page.
 
 **What each platform reports.** Follows: Twitch, TikTok, Kick (not YouTube). Subs: Twitch, YouTube
 members, Kick, Ko-fi and Patreon (not TikTok). Bits and raids: Twitch. Superchats: YouTube. Coins:
 TikTok. Tips: Ko-fi, PayPal, StreamElements, DonorDrive, TITS and Throne. Viewers whose name
-contains a blocked automod word are left off the screen; a ban hides that viewer's earlier entries.
+contains a blocked automod word are left off the screen; a ban hides that viewer's earlier entries,
+a timeout hides them until it ends, and a deleted message leaves the lists.
+
+**Currencies.** Tips and superchats are converted with the tip cup's rates
+(`donation.currency.XXX` = how much of it makes one unit). The defaults are rough; edit them under
+**Overlays**. A currency without a rate counts as nothing, adds no time, and is named on the
+**Goals** page. A rate added later applies to new support only.
+
+**PayPal names.** Donors are shown by first name, or as Anonymous (a switch on the PayPal card).
 
 ## Troubleshooting
 

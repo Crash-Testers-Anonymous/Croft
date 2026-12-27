@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { verifyWithPaypal } from './paypal.js';
+import { donorName, verifyWithPaypal } from './paypal.js';
 
 describe('verifyWithPaypal (PayPal IPN round-trip verification)', () => {
   const originalFetch = global.fetch;
@@ -53,5 +53,13 @@ describe('verifyWithPaypal (PayPal IPN round-trip verification)', () => {
     await verifyWithPaypal('txn_id=123&mc_gross=5.00', false);
     const [, init] = vi.mocked(global.fetch).mock.calls[0];
     expect(init?.body).toBe('cmd=_notify-validate&txn_id=123&mc_gross=5.00');
+  });
+});
+
+describe('donorName', () => {
+  it('never uses a full legal name', () => {
+    expect(donorName('Ada Maria', {})).toBe('Ada');
+    expect(donorName('Ada', { anonymous: true })).toBe('Anonymous');
+    expect(donorName(undefined, {})).toBe('Anonymous');
   });
 });

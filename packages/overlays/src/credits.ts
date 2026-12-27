@@ -22,6 +22,7 @@ import {
   loyaltyPoints,
   streamSessions,
 } from '@streamtool/db';
+import { publicName } from '@streamtool/shared';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 
 const CONFIG_ROW_ID = 1;
@@ -125,12 +126,6 @@ async function findMostRecentSession(
     .orderBy(desc(streamSessions.startedAt))
     .limit(1);
   return row ?? null;
-}
-
-/** PayPal donors recorded before names were cut to the first one still have their full legal
- * name in the database; this tokenless route never shows it. */
-export function publicName(platform: string, username: string): string {
-  return platform === 'paypal' ? (username.trim().split(/\s+/)[0] ?? username) : username;
 }
 
 export async function getCreditsSnapshot(db: Database): Promise<CreditsSnapshot> {
