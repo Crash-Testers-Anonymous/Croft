@@ -34,6 +34,7 @@ export const LOGGED_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
   'share',
   'ban',
   'timeout',
+  'unban',
   'message.delete',
   'moderation.flag',
   'prediction.begin',

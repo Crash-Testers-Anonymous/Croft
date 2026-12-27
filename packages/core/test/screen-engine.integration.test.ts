@@ -214,8 +214,11 @@ describe('command matching', () => {
 
   it('the seed skips a command that already exists in another letter case', async () => {
     const dir = fileURLToPath(new URL('../../db/drizzle/', import.meta.url));
-    const file = readdirSync(dir).find((f) => f.startsWith('0042_')) as string;
-    const sqlText = readFileSync(`${dir}${file}`, 'utf8');
+    // By content: the migration is renumbered whenever main gains one first.
+    const sqlText = readdirSync(dir)
+      .filter((f) => f.endsWith('.sql'))
+      .map((f) => readFileSync(`${dir}${f}`, 'utf8'))
+      .find((text) => text.includes("'avatar.jump'")) as string;
     const seed = sqlText.slice(sqlText.indexOf('DO $$'));
     await t.db.execute(`DELETE FROM actions WHERE name = '!jump'`);
     await t.db.execute(`INSERT INTO actions (name) VALUES ('my jump')`);

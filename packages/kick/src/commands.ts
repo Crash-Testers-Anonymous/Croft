@@ -11,6 +11,7 @@ import { COMMANDS_CHANNEL, createLogger, type OutboundCommand } from '@streamtoo
 import type { Redis } from 'ioredis';
 import * as api from './api.js';
 import type { KickAccount } from './auth.js';
+import { rememberPost } from './own-posts.js';
 
 const log = createLogger('kick');
 
@@ -47,7 +48,9 @@ export async function handleCommand(command: OutboundCommand, deps: CommandDeps)
 
   switch (type) {
     case 'chat.send': {
-      await api.sendChatMessage(db, account, broadcasterUserId, String(payload.message ?? ''));
+      const message = String(payload.message ?? '');
+      rememberPost(account.externalUserId, message); // before sending: the echo can be faster
+      await api.sendChatMessage(db, account, broadcasterUserId, message);
       return;
     }
     default:
