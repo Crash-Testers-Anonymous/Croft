@@ -13,6 +13,7 @@ export interface TitleBody {
   createVertical?: boolean;
   startAt?: string;
   privacy?: string;
+  broadcastId?: string;
 }
 
 /** `youtube` = the form showed the YouTube choices, so an unticked box means "no". */
@@ -30,6 +31,7 @@ export function parseTitleForm(formData: FormData, now = Date.now()): TitleBody 
     createVertical: formData.get('createVertical') === 'on',
     privacy: String(formData.get('privacy') || 'public'),
     ...(startAt ? { startAt } : {}),
+    ...(formData.get('broadcastId') ? { broadcastId: String(formData.get('broadcastId')) } : {}),
   };
 }
 

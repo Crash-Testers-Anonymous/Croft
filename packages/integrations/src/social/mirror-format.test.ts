@@ -48,3 +48,16 @@ describe('formatLine', () => {
     expect(formatLine(event('chat.message', { text: ' ' }))).toBeNull();
   });
 });
+
+it('shows a YouTube temporary ban as a timeout with its length and moderator', () => {
+  // What youtube/src/events.ts emits for userBannedEvent; int64 values arrive as strings.
+  const event = {
+    platform: 'youtube',
+    type: 'ban',
+    source: { userId: 'UCbad', username: 'Spammer', displayName: 'Spammer' },
+    data: { banType: 'temporary', banDurationSeconds: '300', moderatorUsername: 'Mod Person' },
+  } as unknown as StreamEvent;
+  expect(formatLine(event)?.line).toBe(
+    '⏱️ [YouTube] **Spammer** was timed out for 300s by **Mod Person**',
+  );
+});

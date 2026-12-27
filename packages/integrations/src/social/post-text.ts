@@ -10,6 +10,11 @@ export interface PostVars {
 export const DEFAULT_LIVE_TEMPLATE = '🔴 Live now: {title}\nPlaying: {game}\n{link}';
 export const DEFAULT_END_TEMPLATE = 'The stream has ended. Thanks for watching: {title}\n{link}';
 
+/** Stops "@name" in viewer-written text from notifying a Mastodon account. */
+export function neutraliseMentions(text: string): string {
+  return text.replace(/(^|[^\p{L}\p{N}_/])@(?=[\p{L}\p{N}_])/gu, '$1@\u200b');
+}
+
 const PLACEHOLDER = /\{(title|game|link|platforms)\}/g;
 
 /** A line whose placeholders are all empty is dropped, so no "Playing:" with nothing after it. */

@@ -42,6 +42,27 @@ describe('StreamReconciler', () => {
     }
   });
 
+  it('gives the reconciled online event the title and start time of the stream', async () => {
+    // HelixStream getters (title, gameName, startDate).
+    const api = fakeApi({
+      id: 's',
+      title: 'Night',
+      gameName: 'Chess',
+      startDate: new Date('2026-01-01T20:00:00Z'),
+    } as never);
+    const reconciler = new StreamReconciler(api, {} as Redis, 'broadcaster-1', 'zoe', 1_000_000);
+    reconciler.start();
+    await vi.waitFor(() =>
+      expect(redisModule.publishEvent).toHaveBeenCalledWith(
+        {},
+        expect.objectContaining({
+          data: { title: 'Night', categoryName: 'Chess', startedAt: '2026-01-01T20:00:00.000Z' },
+        }),
+      ),
+    );
+    reconciler.stop();
+  });
+
   it('publishes stream.online on the first check when the channel is already live', async () => {
     const api = fakeApi({ id: 'stream-1' });
     const reconciler = new StreamReconciler(api, {} as Redis, 'broadcaster-1', 'zoe', 1_000_000);

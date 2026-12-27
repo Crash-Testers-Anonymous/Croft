@@ -5,15 +5,16 @@
  * been offline for a while (a dropped connection does not end it).
  */
 import { randomUUID } from 'node:crypto';
-import { type Database, schema } from '@streamtool/db';
+import { type Database, SESSION_STALE_MS, schema } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
-import { desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte, ne } from 'drizzle-orm';
 import { decryptFields, getIntegrationRow } from '../config.js';
 import { NETWORK_CLIENTS, NETWORKS, type NetworkConfig, type NetworkName } from './networks.js';
 import {
   DEFAULT_END_TEMPLATE,
   DEFAULT_LIVE_TEMPLATE,
   fitPost,
+  neutraliseMentions,
   type PostVars,
 } from './post-text.js';
 
@@ -31,8 +32,10 @@ export const SECRET_FIELDS: Record<NetworkName, string[]> = {
 const DEFAULT_POST_DELAY_S = 60;
 const DEFAULT_END_DELAY_MIN = 10;
 const MAX_ATTEMPTS = 5;
-/** A missed stream.offline stops counting after this long. */
+/** For a platform with no heartbeat: a missed stream.offline stops counting after this long. */
 const STALE_MS = 24 * 60 * 60 * 1000;
+/** A heartbeat this long after a session opened shows the connector really sends them. */
+const FIRST_HEARTBEAT_MS = 60_000;
 /** An online event this old (replayed after an outage) no longer announces anything. */
 const MAX_EVENT_AGE_MS = 60 * 60 * 1000;
 /** Which platform's link and title win when several are live. */
@@ -58,10 +61,47 @@ function num(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
+/**
+ * Every platform's state, with when it was last seen live. The connectors refresh
+ * stream_sessions.last_seen_at while live (see db/stream-heartbeat.ts), so a stream of any length
+ * stays live, and one whose offline event was missed goes stale.
+ */
+async function platformStates(db: Database, now: Date) {
+  const rows = await db.select().from(goLivePlatforms);
+  const sessions = schema.streamSessions;
+  return Promise.all(
+    rows.map(async (row) => {
+      // This stream's session, not a newer one opened by the next stream's online event.
+      const [session] = row.onlineAt
+        ? await db
+            .select()
+            .from(sessions)
+            .where(
+              and(
+                eq(sessions.platform, row.platform),
+                lte(sessions.startedAt, new Date(row.onlineAt.getTime() + 10 * 60_000)),
+              ),
+            )
+            .orderBy(desc(sessions.startedAt))
+            .limit(1)
+        : [];
+      const beating =
+        !!session &&
+        session.lastSeenAt.getTime() - session.startedAt.getTime() > FIRST_HEARTBEAT_MS;
+      const seenAt = !row.live
+        ? row.updatedAt
+        : beating
+          ? new Date(Math.max(session.lastSeenAt.getTime(), row.updatedAt.getTime()))
+          : (row.onlineAt ?? row.updatedAt);
+      const limit = beating ? SESSION_STALE_MS : STALE_MS;
+      return { ...row, seenAt, isLive: row.live && now.getTime() - seenAt.getTime() < limit };
+    }),
+  );
+}
+
 async function livePlatforms(db: Database, now: Date) {
-  const rows = await db.select().from(goLivePlatforms).where(eq(goLivePlatforms.live, true));
-  return rows
-    .filter((r) => r.onlineAt && now.getTime() - r.onlineAt.getTime() < STALE_MS)
+  return (await platformStates(db, now))
+    .filter((r) => r.isLive)
     .sort((a, b) => rank(a.platform) - rank(b.platform));
 }
 
@@ -87,18 +127,47 @@ export async function handleStreamEvent(
   };
 
   if (event.type === 'stream.online') {
-    const wasLive = (await livePlatforms(db, now)).length > 0;
-    const values = { platform, live: true, onlineAt: now, updatedAt: now, ...reported };
+    const states = await platformStates(db, now);
+    const previous = states.find((r) => r.platform === platform);
+    // A retried event that the platform's offline has already overtaken.
+    if (previous && !previous.live && previous.updatedAt.getTime() > Date.parse(event.timestamp)) {
+      return;
+    }
+    const parsed = Date.parse(String(event.data.startedAt ?? ''));
+    const startedAt = Number.isFinite(parsed) ? new Date(parsed) : undefined;
+    // A clearly later start time means the offline in between was missed.
+    const newStream =
+      !!startedAt &&
+      !!previous?.startedAt &&
+      startedAt.getTime() - previous.startedAt.getTime() > SESSION_STALE_MS;
+    const others = states.filter((r) => !(newStream && r.platform === platform));
+    const wasLive = others.some((r) => r.isLive);
+    const lastSeen = Math.max(0, ...others.map((r) => r.seenAt.getTime()));
+    const values = {
+      platform,
+      live: true,
+      onlineAt: now,
+      updatedAt: now,
+      startedAt: startedAt ?? null,
+      ...reported,
+    };
     await db
       .insert(goLivePlatforms)
       .values(values)
       .onConflictDoUpdate({
         target: goLivePlatforms.platform,
         // A repeated "online" (connector restart) keeps what was reported before.
-        set: { live: true, onlineAt: now, updatedAt: now, ...defined(reported) },
+        set: {
+          live: true,
+          onlineAt: now,
+          updatedAt: now,
+          ...defined({ ...reported, startedAt }),
+        },
       });
     const age = now.getTime() - Date.parse(event.timestamp);
-    if (!wasLive && !(age > MAX_EVENT_AGE_MS)) await openBroadcast(db, now);
+    if (!wasLive && !(age > MAX_EVENT_AGE_MS)) {
+      await openBroadcast(db, now, startedAt, lastSeen);
+    }
     return;
   }
 
@@ -124,11 +193,37 @@ function defined<T extends Record<string, unknown>>(obj: T): Partial<T> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
-/** Plans one post per enabled network, unless the broadcast is already planned or posted. */
-async function openBroadcast(db: Database, now: Date): Promise<void> {
+/** Plans one post per enabled network, unless this stream is already planned or posted. */
+async function openBroadcast(
+  db: Database,
+  now: Date,
+  startedAt: Date | undefined,
+  lastSeen: number,
+): Promise<void> {
+  // A post made since the stream began is this stream's post: a connector coming back after a
+  // long outage must not announce it twice.
+  if (startedAt) {
+    const [posted] = await db
+      .select({ id: goLivePosts.id })
+      .from(goLivePosts)
+      .where(
+        and(
+          gte(goLivePosts.createdAt, new Date(startedAt.getTime() - 60_000)),
+          ne(goLivePosts.status, 'cancelled'),
+        ),
+      )
+      .limit(1);
+    if (posted) return;
+  }
   const open = await db.select().from(goLivePosts).where(isNull(goLivePosts.closedAt));
-  if (open.some((r) => now.getTime() - r.createdAt.getTime() < STALE_MS)) return;
   if (open.length > 0) {
+    // Seen moments ago: the same broadcast coming back.
+    if (now.getTime() - lastSeen < DEFAULT_END_DELAY_MIN * 60_000) return;
+    for (const row of open) {
+      const config = await networkConfig(db, row.network as NetworkName);
+      const waitMs = num(config?.endDelayMinutes, DEFAULT_END_DELAY_MIN) * 60_000;
+      if (row.offlineSince && now.getTime() - row.offlineSince.getTime() < waitMs) return;
+    }
     await db.update(goLivePosts).set({ closedAt: now }).where(isNull(goLivePosts.closedAt));
   }
   const broadcastId = randomUUID();
@@ -154,9 +249,7 @@ export async function postVars(db: Database, config: NetworkConfig, now: Date): 
   let live = await livePlatforms(db, now);
   // After the stream there is nobody live: use what the platforms last reported.
   if (live.length === 0) {
-    live = (await db.select().from(goLivePlatforms)).sort(
-      (x, y) => rank(x.platform) - rank(y.platform),
-    );
+    live = (await platformStates(db, now)).sort((x, y) => rank(x.platform) - rank(y.platform));
   }
   const [pushed] = await db
     .select()
@@ -170,9 +263,10 @@ export async function postVars(db: Database, config: NetworkConfig, now: Date): 
     (pushed && (!reported?.title || pushed.createdAt > reported.updatedAt)
       ? pushed.title
       : reported?.title) ?? 'Streaming now';
+  // Titles and game names can come from chat (stream.set_title), so they never mention anyone.
   return {
-    title,
-    game: live.find((r) => r.category)?.category ?? '',
+    title: neutraliseMentions(title),
+    game: neutraliseMentions(live.find((r) => r.category)?.category ?? ''),
     link: text(config.link) ?? (await streamLink(db, live)),
     platforms: live.map((r) => PLATFORM_LABELS[r.platform] ?? r.platform).join(', '),
   };

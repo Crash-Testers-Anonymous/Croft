@@ -16,6 +16,15 @@ export interface TitleOptions {
   streamId?: string;
   verticalStreamId?: string;
   verticalBroadcastId?: string | null;
+  /** The broadcast picked in the form. */
+  broadcastId?: string;
+  /** Broadcasts Croft made earlier: the only ones a chosen start time may move on its own. */
+  croft?: CroftBroadcast[];
+}
+
+export interface CroftBroadcast {
+  id: string;
+  vertical: boolean;
 }
 
 export interface BroadcastInfo {
@@ -40,6 +49,7 @@ export interface TitleReport {
   data: { broadcasts: BroadcastInfo[]; streams: StreamKeyInfo[]; otherScheduled: number };
   /** Set when a vertical broadcast was created, to remember which one it is. */
   newVerticalBroadcastId?: string;
+  created?: CroftBroadcast[];
 }
 
 type Broadcast = youtube_v3.Schema$LiveBroadcast;
@@ -50,13 +60,16 @@ export function youtubeTitle(title: string): string {
 }
 
 const HOUR = 60 * 60 * 1000;
-/** A broadcast this close to "now" (or to the chosen time) is the one being prepared. */
-const NOW_WINDOW = 24 * HOUR;
-const CHOSEN_WINDOW = 12 * HOUR;
+/** A scheduled broadcast this long past its time was never started and is not "the next one". */
+const OVERDUE = 12 * HOUR;
+/** A regular and a vertical broadcast starting this close together are one stream. */
+const SAME_STREAM = HOUR;
 
-function isNear(b: Broadcast, target: number, window: number): boolean {
-  const scheduled = Date.parse(b.snippet?.scheduledStartTime ?? '');
-  return Number.isFinite(scheduled) && Math.abs(scheduled - target) <= window;
+const startOf = (b: Broadcast) =>
+  Date.parse(b.snippet?.actualStartTime ?? b.snippet?.scheduledStartTime ?? '');
+
+function nearest(list: Broadcast[], target: number): Broadcast | undefined {
+  return [...list].sort((a, b) => Math.abs(startOf(a) - target) - Math.abs(startOf(b) - target))[0];
 }
 
 async function list(youtube: youtube_v3.Youtube, status: 'active' | 'upcoming') {
@@ -156,59 +169,138 @@ async function create(
   }
 }
 
+/**
+ * Which broadcasts get the title. With a chosen start time: only the picked one, or the one Croft
+ * made; anything else is created. Without: what is live, or else the next one. Both times the
+ * vertical broadcast of the same stream comes along.
+ */
+function chooseTargets(
+  active: Broadcast[],
+  upcoming: Broadcast[],
+  opts: TitleOptions,
+  isVertical: (b: Broadcast) => boolean,
+): Broadcast[] {
+  const all = [...active, ...upcoming];
+  const partnerOf = (main: Broadcast) =>
+    nearest(
+      all.filter(
+        (b) =>
+          b.id !== main.id &&
+          isVertical(b) !== isVertical(main) &&
+          Math.abs(startOf(b) - startOf(main)) <= SAME_STREAM,
+      ),
+      startOf(main),
+    );
+  const withPartner = (main: Broadcast) => {
+    const partner = partnerOf(main);
+    return partner ? [main, partner] : [main];
+  };
+
+  if (opts.broadcastId) {
+    const picked = all.find((b) => b.id === opts.broadcastId);
+    return picked ? withPartner(picked) : [];
+  }
+  if (opts.startAt) {
+    const mine = upcoming.filter((b) => opts.croft?.some((c) => c.id === b.id));
+    const target = Date.parse(opts.startAt);
+    const regular = nearest(
+      mine.filter((b) => !isVertical(b)),
+      target,
+    );
+    const vertical = opts.createVertical ? nearest(mine.filter(isVertical), target) : undefined;
+    return [regular, vertical].filter((b) => b !== undefined);
+  }
+  if (active.length > 0) {
+    // A vertical broadcast of this stream that has not started yet gets the title too.
+    const waiting = upcoming.filter(
+      (b) => isVertical(b) && active.some((a) => Math.abs(startOf(b) - startOf(a)) <= SAME_STREAM),
+    );
+    return [...active, ...waiting];
+  }
+  const due = upcoming
+    .filter((b) => startOf(b) >= Date.now() - OVERDUE)
+    .sort((a, b) => startOf(a) - startOf(b));
+  const next = due.find((b) => !isVertical(b)) ?? due[0];
+  return next ? withPartner(next) : [];
+}
+
 export async function applyTitle(
   youtube: youtube_v3.Youtube,
-  opts: TitleOptions,
+  request: TitleOptions,
 ): Promise<TitleReport> {
+  let opts = request;
   const title = youtubeTitle(opts.title);
   const [active, upcoming] = await Promise.all([
     list(youtube, 'active'),
     list(youtube, 'upcoming'),
   ]);
   const live = active.length > 0;
-  const target = opts.startAt ? Date.parse(opts.startAt) : Date.now();
-  const current = live
-    ? active
-    : upcoming.filter((b) => isNear(b, target, opts.startAt ? CHOSEN_WINDOW : NOW_WINDOW));
-  const state = live ? 'live' : 'scheduled';
-  const isVertical = (b: Broadcast) => b.id === opts.verticalBroadcastId;
-  const titleFor = (b: Broadcast) =>
-    isVertical(b) && !title.endsWith(' [Shorts]')
-      ? youtubeTitle(`${[...title].slice(0, 91).join('')} [Shorts]`)
-      : title;
+  const later = opts.startAt !== undefined && opts.startAt !== '';
+  const isVertical = (b: Broadcast) =>
+    b.id === opts.verticalBroadcastId || !!opts.croft?.some((c) => c.id === b.id && c.vertical);
+  // A live broadcast keeps its title when a later time is chosen, even if it was picked.
+  if (later && active.some((b) => b.id === opts.broadcastId)) {
+    opts = { ...opts, broadcastId: undefined };
+  }
+  // With a time, nothing moves that was neither picked nor made by Croft, and nothing live.
+  const current = chooseTargets(active, upcoming, opts, isVertical).filter(
+    (b) =>
+      !later ||
+      (!active.includes(b) &&
+        (b.id === opts.broadcastId || !!opts.croft?.some((c) => c.id === b.id))),
+  );
+  const shorts = () => youtubeTitle(`${[...title].slice(0, 91).join('')} [Shorts]`);
+  const titleFor = (vertical: boolean) =>
+    vertical && !title.endsWith(' [Shorts]') ? shorts() : title;
 
   const notes: string[] = [];
   const broadcasts: BroadcastInfo[] = [];
   let failed = false;
+  const picked = current.find((b) => b.id === opts.broadcastId);
+  if (opts.broadcastId && !picked) {
+    failed = true;
+    notes.push('The broadcast you picked is gone. Press Refresh and pick again.');
+  }
+  if (live && later) notes.push('You are live: the live broadcast keeps its title.');
 
   for (const b of current) {
+    const isLive = active.includes(b);
     const snippet = {
       ...b.snippet,
-      title: titleFor(b),
-      ...(!live && opts.startAt ? { scheduledStartTime: new Date(target).toISOString() } : {}),
+      title: titleFor(isVertical(b)),
+      ...(later && !isLive
+        ? { scheduledStartTime: new Date(opts.startAt as string).toISOString() }
+        : {}),
     };
+    const state = isLive ? 'live' : 'scheduled';
+    const entry = (broadcast: Broadcast) => ({
+      ...info(broadcast, state, opts),
+      vertical: isVertical(b),
+    });
     try {
       await youtube.liveBroadcasts.update({
         part: ['snippet'],
         requestBody: { id: b.id, snippet },
       });
-      broadcasts.push(info({ ...b, snippet }, state, opts));
+      broadcasts.push(entry({ ...b, snippet }));
     } catch (err) {
       failed = true;
       notes.push(`Could not rename "${b.snippet?.title}": ${(err as Error).message}`);
-      broadcasts.push(info(b, state, opts));
+      broadcasts.push(entry(b));
     }
   }
 
   let streams: StreamKeyInfo[] = [];
   let newVerticalBroadcastId: string | undefined;
+  const created: CroftBroadcast[] = [];
   try {
     streams = await listStreamKeys(youtube);
   } catch (err) {
     notes.push(`Could not list stream keys: ${(err as Error).message}`);
   }
 
-  if (!live && opts.createIfNone) {
+  // A chosen time is a request to schedule; "now" only creates when asked to and not yet live.
+  if (!opts.broadcastId && (later || (!live && opts.createIfNone))) {
     const known = (id: string | undefined) => streams.find((s) => s.id === id)?.id;
     const wanted: { vertical: boolean; streamId: string | undefined }[] = [];
     if (!current.some((b) => !isVertical(b))) {
@@ -223,12 +315,14 @@ export async function applyTitle(
       wanted.push({ vertical: true, streamId: known(opts.verticalStreamId) });
     }
     for (const { vertical, streamId } of wanted) {
-      const name = vertical ? youtubeTitle(`${[...title].slice(0, 91).join('')} [Shorts]`) : title;
       try {
-        const { broadcast, note } = await create(youtube, opts, name, streamId);
+        const { broadcast, note } = await create(youtube, opts, titleFor(vertical), streamId);
         if (note) notes.push(note);
-        if (vertical) newVerticalBroadcastId = broadcast.id ?? undefined;
+        if (broadcast.id) created.push({ id: broadcast.id, vertical });
+        // Marking a later one must not take the mark off the vertical broadcast that is live.
+        if (vertical && !live) newVerticalBroadcastId = broadcast.id ?? undefined;
         broadcasts.push({ ...info(broadcast, 'scheduled', opts, true), vertical });
+        if (later) notes.push(`Scheduled "${titleFor(vertical)}" for later.`);
       } catch (err) {
         failed = true;
         notes.push(`Could not create the broadcast: ${(err as Error).message}`);
@@ -249,8 +343,9 @@ export async function applyTitle(
     data: {
       broadcasts,
       streams,
-      otherScheduled: live ? upcoming.length : upcoming.length - current.length,
+      otherScheduled: upcoming.filter((b) => !current.includes(b)).length,
     },
     newVerticalBroadcastId,
+    created,
   };
 }

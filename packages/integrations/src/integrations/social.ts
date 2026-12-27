@@ -6,7 +6,7 @@
 import { createLogger } from '@streamtool/shared';
 import { SECRET_FIELDS } from '../social/golive.js';
 import { NETWORK_CLIENTS, type NetworkName } from '../social/networks.js';
-import { fitPost } from '../social/post-text.js';
+import { fitPost, neutraliseMentions } from '../social/post-text.js';
 import type { IntegrationModule } from '../types.js';
 
 const log = createLogger('integrations');
@@ -46,7 +46,9 @@ function socialModule(name: NetworkName, fields: Record<string, unknown>): Integ
           if (!enabled || !client.isConfigured(config)) {
             return { ok: false, error: `${name} is not set up` };
           }
-          const message = String(payload.message ?? '').trim();
+          const raw = String(payload.message ?? '').trim();
+          // The message may quote chat, so mentions are off unless the step asks for them.
+          const message = payload.allowMentions ? raw : neutraliseMentions(raw);
           if (!message) return { ok: false, error: 'message is empty' };
           const text = fitPost(
             '{title}',

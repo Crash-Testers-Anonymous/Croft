@@ -7,6 +7,7 @@ import {
   consumeEventsGroup,
   createLogger,
   createRedisClient,
+  EVENTS_DEDUP_KEY_PREFIX,
   resolveEventsConsumerName,
   type StreamEvent,
 } from '@streamtool/shared';
@@ -28,6 +29,24 @@ export function serial() {
     chain = next.catch(() => undefined);
     return next;
   };
+}
+
+/**
+ * A failure leaves the event unacknowledged, so the group delivers it again. The consumer has
+ * already marked it as seen, and would skip the redelivery, so that mark is taken back first.
+ */
+export async function retryable(
+  redis: { del(key: string): Promise<unknown> },
+  groupName: string,
+  event: StreamEvent,
+  fn: () => Promise<void>,
+): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    await redis.del(`${EVENTS_DEDUP_KEY_PREFIX}${groupName}:${event.id}`);
+    throw err;
+  }
 }
 
 /** Repeats `fn`, never overlapping itself. Returns a stop function. */
@@ -54,25 +73,24 @@ export function startSocial(db: Database, integrations: LoadedIntegration[]): ()
   const queue = serial();
   const mirror = createMirror(db, () => integrations.find((i) => i.name === 'discord'));
 
+  const groupName = process.env.INTEGRATIONS_EVENTS_CONSUMER_GROUP ?? 'integrations-consumers';
   const group = consumeEventsGroup({
     redis,
-    groupName: process.env.INTEGRATIONS_EVENTS_CONSUMER_GROUP ?? 'integrations-consumers',
+    groupName,
     consumerName: resolveEventsConsumerName('INTEGRATIONS_CONSUMER_NAME'),
     logger: log,
     onEvent: async (event: StreamEvent) => {
-      await golive(() => handleStreamEvent(db, event)).catch((err) =>
-        log.error('go-live tracking failed', { eventId: event.id, error: err }),
-      );
       await queue(() => mirror.add(event)).catch((err) =>
         log.error('discord mirror failed to queue', { eventId: event.id, error: err }),
       );
+      await retryable(redis, groupName, event, () => golive(() => handleStreamEvent(db, event)));
     },
   });
   group.done.catch((err) => log.error('events consumer stopped', { error: err }));
 
   const stopTick = every(GOLIVE_TICK_MS, 'go-live tick', () => golive(() => tick(db)));
 
-  const stopMirror = every(MIRROR_FLUSH_MS, 'discord mirror', () => mirror.flush());
+  const stopMirror = every(MIRROR_FLUSH_MS, 'discord mirror', () => queue(() => mirror.flush()));
 
   return async () => {
     stopTick();

@@ -99,16 +99,105 @@ describe('applyTitle', () => {
     expect(body.status.privacyStatus).toBe('unlisted');
   });
 
-  it('moves the broadcast it finds to the chosen time instead of making a second one', async () => {
-    const { api, youtube } = fake([], [broadcast('mine', inHours(47))]);
-    const startAt = inHours(48);
-    await applyTitle(youtube, { title: 'Later', createIfNone: true, startAt });
+  const updated = (api: ReturnType<typeof fake>['api']) =>
+    api.liveBroadcasts.update.mock.calls.map(
+      ([c]) =>
+        (
+          c as {
+            requestBody: { id: string; snippet: { title: string; scheduledStartTime: string } };
+          }
+        ).requestBody,
+    );
+  const several = () => [
+    broadcast('tonight', inHours(3)),
+    broadcast('nearby', inHours(47)),
+    broadcast('friday', inHours(60)),
+  ];
 
-    expect(api.liveBroadcasts.insert).not.toHaveBeenCalled();
-    const sent = api.liveBroadcasts.update.mock.calls[0][0] as {
-      requestBody: { snippet: { scheduledStartTime: string } };
-    };
-    expect(sent.requestBody.snippet.scheduledStartTime).toBe(startAt);
+  it('never moves or renames a broadcast it did not make when a time is chosen', async () => {
+    const { api, youtube } = fake([], several());
+    const report = await applyTitle(youtube, { title: 'Later', startAt: inHours(48) });
+    expect(api.liveBroadcasts.update).not.toHaveBeenCalled();
+    expect(api.liveBroadcasts.insert).toHaveBeenCalledTimes(1);
+    expect(report.created).toEqual([{ id: 'new1', vertical: false }]);
+    expect(report.data.otherScheduled).toBe(3);
+  });
+
+  it('moves only the broadcast Croft made, or only the picked one', async () => {
+    const startAt = inHours(48);
+    for (const extra of [
+      { croft: [{ id: 'friday', vertical: false }] },
+      { broadcastId: 'friday' },
+    ]) {
+      const { api, youtube } = fake([], several());
+      await applyTitle(youtube, { title: 'Later', startAt, ...extra });
+      expect(updated(api).map((b) => [b.id, b.snippet.scheduledStartTime])).toEqual([
+        ['friday', startAt],
+      ]);
+      expect(api.liveBroadcasts.insert).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps the live title and schedules new ones when live and a later time is chosen', async () => {
+    const { api, youtube } = fake([broadcast('a'), broadcast('v')], [broadcast('later')]);
+    const report = await applyTitle(youtube, {
+      title: 'Next week',
+      startAt: inHours(168),
+      createVertical: true,
+      verticalBroadcastId: 'v',
+      verticalStreamId: 's2',
+    });
+    expect(api.liveBroadcasts.update).not.toHaveBeenCalled();
+    expect(api.liveBroadcasts.insert.mock.calls.map(([c]) => c.requestBody.snippet.title)).toEqual([
+      'Next week',
+      'Next week [Shorts]',
+    ]);
+    expect(report.status).toBe('ok');
+    expect(report.detail).toContain('keeps its title');
+    // The live vertical broadcast stays the marked one.
+    expect(report.newVerticalBroadcastId).toBeUndefined();
+  });
+
+  it('with a time, leaves a live pick and a vertical partner Croft did not make alone', async () => {
+    const live = fake([broadcast('a')], []);
+    await applyTitle(live.youtube, { title: 'x', startAt: inHours(48), broadcastId: 'a' });
+    expect(live.api.liveBroadcasts.update).not.toHaveBeenCalled();
+    expect(live.api.liveBroadcasts.insert).toHaveBeenCalledTimes(1);
+
+    const pick = fake([], [broadcast('p', inHours(3)), broadcast('v', inHours(3))]);
+    await applyTitle(pick.youtube, {
+      title: 'x',
+      startAt: inHours(48),
+      broadcastId: 'p',
+      verticalBroadcastId: 'v',
+    });
+    expect(updated(pick.api).map((b) => b.id)).toEqual(['p']);
+  });
+
+  it('with nothing live, renames only the next broadcast and its vertical one', async () => {
+    const { api, youtube } = fake(
+      [],
+      [
+        broadcast('stale', inHours(-30)),
+        broadcast('after', inHours(20)),
+        broadcast('next', inHours(2)),
+        broadcast('nextV', inHours(2.5)),
+      ],
+    );
+    await applyTitle(youtube, { title: 'New', verticalBroadcastId: 'nextV' });
+    expect(updated(api).map((b) => [b.id, b.snippet.title])).toEqual([
+      ['next', 'New'],
+      ['nextV', 'New [Shorts]'],
+    ]);
+  });
+
+  it('when live, also titles the vertical broadcast of this stream that has not started', async () => {
+    const { api, youtube } = fake(
+      [broadcast('a', inHours(0))],
+      [broadcast('v', inHours(0.2)), broadcast('tomorrow', inHours(23))],
+    );
+    await applyTitle(youtube, { title: 'New', verticalBroadcastId: 'v' });
+    expect(updated(api).map((b) => b.id)).toEqual(['a', 'v']);
   });
 
   it('creates the vertical broadcast only on its own stream key, and remembers it', async () => {

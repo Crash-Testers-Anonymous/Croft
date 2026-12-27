@@ -11,6 +11,7 @@ vi.mock('@streamtool/shared/net-guard', () => ({
 }));
 
 const { handleStreamEvent, tick } = await import('../src/social/golive.js');
+const { livestreamStatus } = await import('../../kick/src/normalize.js');
 
 process.env.SECRETS_KEY = Buffer.alloc(32, 7).toString('base64');
 
@@ -162,5 +163,76 @@ describe('go-live posts (real Postgres)', () => {
     await enable();
     await handleStreamEvent(testDb.db, event('twitch', 'stream.online', at(0)), at(7200));
     expect(await posts()).toHaveLength(0);
+  });
+
+  const HOUR = 3600;
+  /** The session core keeps and the connectors' heartbeat refreshes. */
+  const session = (platform: string, from: number, seen: number) =>
+    testDb.db
+      .insert(schema.streamSessions)
+      .values({ platform, startedAt: at(from), lastSeenAt: at(seen) });
+
+  it('posts again after a missed offline once the heartbeat has gone quiet', async () => {
+    await enable();
+    await online('twitch', 0);
+    await session('twitch', 0, HOUR);
+    await tick(testDb.db, at(61));
+    await online('twitch', 5 * HOUR);
+    expect(await posts()).toHaveLength(2);
+  });
+
+  it('keeps a stream longer than a day live while it is seen', async () => {
+    await enable();
+    await online('twitch', 0);
+    await tick(testDb.db, at(61));
+    await session('twitch', 0, 30 * HOUR);
+    await tick(testDb.db, at(30 * HOUR));
+    await online('youtube', 30 * HOUR + 1);
+    await tick(testDb.db, at(30 * HOUR + 700));
+    const [post, ...more] = await posts();
+    expect(more).toHaveLength(0);
+    expect(post).toMatchObject({ status: 'posted', offlineSince: null, closedAt: null });
+  });
+
+  it('does not announce the same stream twice after a long connector outage', async () => {
+    await enable({ endDelayMinutes: 0 });
+    const data = { startedAt: at(-30).toISOString() };
+    await handleStreamEvent(testDb.db, event('twitch', 'stream.online', at(0), data), at(0));
+    await tick(testDb.db, at(61));
+    await session('twitch', 0, 600);
+    await tick(testDb.db, at(3 * HOUR));
+    await tick(testDb.db, at(3 * HOUR + 5));
+    const back = at(3 * HOUR + 60);
+    await handleStreamEvent(testDb.db, event('twitch', 'stream.online', back, data), back);
+    expect(await posts()).toHaveLength(1);
+  });
+
+  it('posts for a Kick-only stream from its livestream.status.updated webhook', async () => {
+    await enable();
+    const draft = livestreamStatus({
+      broadcaster: { user_id: 123, username: 'me', channel_slug: 'me' },
+      is_live: true,
+      title: 'Kick night',
+      started_at: at(0).toISOString(),
+      ended_at: null,
+    });
+    await handleStreamEvent(
+      testDb.db,
+      { ...draft, id: 'k', timestamp: at(0).toISOString() } as StreamEvent,
+      at(0),
+    );
+    await tick(testDb.db, at(61));
+    expect((await posts())[0].status).toBe('posted');
+  });
+
+  it('never mentions an account from a viewer-written title', async () => {
+    await enable();
+    await handleStreamEvent(
+      testDb.db,
+      event('twitch', 'stream.online', at(0), { title: 'hi @someone@example.social' }),
+      at(0),
+    );
+    await tick(testDb.db, at(61));
+    expect((await posts())[0].text).toContain('@\u200bsomeone@example.social');
   });
 });

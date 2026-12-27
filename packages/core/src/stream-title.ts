@@ -23,6 +23,8 @@ export interface TitleRequest {
   /** When a new broadcast should start (ISO date). Unset: now. */
   startAt?: string;
   privacy?: 'public' | 'unlisted' | 'private';
+  /** An existing YouTube broadcast picked in the form. */
+  broadcastId?: string;
 }
 
 export interface TitlePush {
@@ -44,6 +46,7 @@ async function youtubeOptions(db: Database, request: TitleRequest) {
     createIfNone: request.createIfNone ?? c.youtubeCreateIfNone === true,
     createVertical: request.createVertical ?? c.youtubeCreateVertical === true,
     startAt: request.startAt,
+    broadcastId: request.broadcastId,
     privacy: privacy === 'unlisted' || privacy === 'private' ? privacy : 'public',
     madeForKids: c.youtubeMadeForKids === true,
     streamId: typeof c.youtubeStreamId === 'string' ? c.youtubeStreamId : undefined,

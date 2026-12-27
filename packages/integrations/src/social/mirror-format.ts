@@ -14,6 +14,27 @@ export interface MirrorLine {
   line: string;
   /** Set for moderation events: two sources reporting the same action share it. */
   dedupeKey?: string;
+  /** Set on chat lines, so a ban or a deletion can find them again. */
+  chat?: { userId: string; username: string; messageId: string | null };
+}
+
+export function platformTag(platform: string): string {
+  return `[${PLATFORM_LABELS[platform] ?? escapeText(platform, 20)}]`;
+}
+
+export const moderatorName = (data: Record<string, unknown>): string =>
+  data.moderatorUsername ? escapeText(data.moderatorUsername, NAME_LIMIT) : '';
+
+function timeoutSeconds(data: Record<string, unknown>): number {
+  const given = Number(data.durationSeconds ?? data.banDurationSeconds);
+  if (given > 0) return Math.round(given);
+  const between = Date.parse(String(data.endsAt)) - Date.parse(String(data.bannedAt));
+  return between > 0 ? Math.round(between / 1000) : 0;
+}
+
+/** A temporary ban is a timeout, whatever the platform calls it. */
+function modType(event: StreamEvent): 'ban' | 'timeout' {
+  return event.type === 'timeout' || event.data.banType === 'temporary' ? 'timeout' : 'ban';
 }
 
 /** Viewer text made plain: one line, no markdown or masked links; web addresses stay clickable. */
@@ -39,19 +60,37 @@ export function formatLine(event: StreamEvent): MirrorLine | null {
   if (event.platform === 'discord') return null;
   const data = (event.data ?? {}) as Record<string, unknown>;
   const who = escapeText(event.source?.displayName || event.source?.username, NAME_LIMIT);
-  const tag = `[${PLATFORM_LABELS[event.platform] ?? escapeText(event.platform, 20)}]`;
+  const tag = platformTag(event.platform);
   const said = (text: unknown) => (text ? `: ${escapeText(text)}` : '');
   const info = (icon: string, what: string) => ({ line: `${icon} ${tag} **${who}** ${what}` });
-  const mod = (icon: string, what: string) => ({
-    ...info(icon, what),
-    dedupeKey: `${event.platform}:${event.type}:${(event.source?.username ?? '').toLowerCase()}`,
-  });
+  const mod = () => {
+    const kind = modType(event);
+    const by = moderatorName(data);
+    const seconds = timeoutSeconds(data);
+    const what =
+      kind === 'ban' ? 'was banned' : `was timed out${seconds ? ` for ${seconds}s` : ''}`;
+    const why = data.reason ? ` (${escapeText(data.reason, 200)})` : '';
+    return {
+      ...info(kind === 'ban' ? '🔨' : '⏱️', `${what}${by ? ` by **${by}**` : ''}${why}`),
+      dedupeKey: `${event.platform}:${kind}:${(event.source?.username ?? '').toLowerCase()}`,
+    };
+  };
 
   switch (event.type) {
     case 'chat.message':
     case 'chat.command': {
       const text = escapeText(data.text ?? data.message ?? data.rawText);
-      return text ? { line: `${tag} **${who}:** ${text}` } : null;
+      if (!text) return null;
+      return {
+        line: `${tag} **${who}:** ${text}`,
+        chat: {
+          userId: String(event.source?.userId ?? '').slice(0, 255),
+          username: String(event.source?.username ?? '')
+            .toLowerCase()
+            .slice(0, 255),
+          messageId: data.messageId ? String(data.messageId).slice(0, 255) : null,
+        },
+      };
     }
     case 'subscribe':
       return info('⭐', data.isGift ? 'received a gifted sub' : 'subscribed');
@@ -83,14 +122,8 @@ export function formatLine(event: StreamEvent): MirrorLine | null {
     case 'raid':
       return info('🚀', `raided with ${Number(data.viewers) || 0} viewers`);
     case 'ban':
-      return mod('🔨', `was banned${data.reason ? ` (${escapeText(data.reason, 200)})` : ''}`);
-    case 'timeout': {
-      const seconds = Number(data.durationSeconds) || 0;
-      return mod('⏱️', `was timed out${seconds ? ` for ${seconds}s` : ''}`);
-    }
-    case 'message.delete':
-      // Who the source is differs per platform, so no name; each deletion is its own line.
-      return { line: `🗑️ ${tag} a message was deleted` };
+    case 'timeout':
+      return mod();
     default:
       return null;
   }
