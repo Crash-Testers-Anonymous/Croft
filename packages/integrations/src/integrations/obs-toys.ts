@@ -1,0 +1,98 @@
+/**
+ * The screen toys an overlay cannot do on its own, because they act on an OBS source: a barrel
+ * roll of one source, and pictures of a camera for the handheld overlay.
+ */
+
+export interface ObsCaller {
+  // biome-ignore lint/suspicious/noExplicitAny: obs-websocket-js's typed call, kept loose for fakes
+  call(request: any, data?: any): Promise<any>;
+}
+
+export interface Transform {
+  alignment: number;
+  positionX: number;
+  positionY: number;
+  rotation: number;
+  width: number;
+  height: number;
+  boundsType?: string;
+  boundsWidth?: number;
+  boundsHeight?: number;
+}
+
+export type Sleep = (ms: number) => Promise<void>;
+const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const ALIGN = { left: 1, right: 2, top: 4, bottom: 8 };
+const ROLL_STEPS = 45;
+const ROLL_STEP_MS = 40;
+const FRAME_MS = 400;
+const MAX_SECONDS = 30;
+
+/** OBS positions a source by an anchor (its alignment) and rotates it about that anchor. */
+export function centreOf(t: Transform): { x: number; y: number } {
+  const boxed = !!t.boundsType && t.boundsType !== 'OBS_BOUNDS_NONE';
+  const width = boxed ? (t.boundsWidth ?? t.width) : t.width;
+  const height = boxed ? (t.boundsHeight ?? t.height) : t.height;
+  const dx = t.alignment & ALIGN.left ? width / 2 : t.alignment & ALIGN.right ? -width / 2 : 0;
+  const dy = t.alignment & ALIGN.top ? height / 2 : t.alignment & ALIGN.bottom ? -height / 2 : 0;
+  const angle = (t.rotation * Math.PI) / 180;
+  return {
+    x: t.positionX + dx * Math.cos(angle) - dy * Math.sin(angle),
+    y: t.positionY + dx * Math.sin(angle) + dy * Math.cos(angle),
+  };
+}
+
+export async function barrelRoll(
+  obs: ObsCaller,
+  target: { sceneName: string; sourceName: string },
+  sleep: Sleep = realSleep,
+): Promise<void> {
+  const { sceneName } = target;
+  const { sceneItemId } = await obs.call('GetSceneItemId', target);
+  const { sceneItemTransform } = await obs.call('GetSceneItemTransform', {
+    sceneName,
+    sceneItemId,
+  });
+  const before = sceneItemTransform as Transform;
+  const centre = centreOf(before);
+  const set = (transform: Record<string, number>) =>
+    obs.call('SetSceneItemTransform', { sceneName, sceneItemId, sceneItemTransform: transform });
+  try {
+    for (let step = 0; step <= ROLL_STEPS; step++) {
+      const progress = step / ROLL_STEPS;
+      const eased = (1 - Math.cos(progress * Math.PI)) / 2;
+      await set({
+        alignment: 0,
+        positionX: centre.x,
+        positionY: centre.y,
+        rotation: (before.rotation + eased * 360) % 360,
+      });
+      await sleep(ROLL_STEP_MS);
+    }
+  } finally {
+    const { alignment, positionX, positionY, rotation } = before;
+    await set({ alignment, positionX, positionY, rotation });
+  }
+}
+
+export async function cameraFrames(
+  obs: ObsCaller,
+  target: { sourceName: string; seconds: number },
+  send: (image: string) => Promise<void>,
+  sleep: Sleep = realSleep,
+): Promise<void> {
+  const seconds = Math.min(MAX_SECONDS, Math.max(1, target.seconds || 6));
+  const count = Math.floor((seconds * 1000) / FRAME_MS);
+  for (let i = 0; i < count; i++) {
+    const { imageData } = await obs.call('GetSourceScreenshot', {
+      sourceName: target.sourceName,
+      imageFormat: 'jpg',
+      imageWidth: 160,
+      imageHeight: 144,
+      imageCompressionQuality: 60,
+    });
+    await send(imageData);
+    await sleep(FRAME_MS);
+  }
+}
