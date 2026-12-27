@@ -77,4 +77,26 @@ describe('pronoun lookup', () => {
     for (const name of ['a', 'b', 'c', 'a']) await lookup(name);
     expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
+
+  it('asks for a few viewers at a time and lets the rest wait their turn', async () => {
+    const waiting: (() => void)[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL) => {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return Response.json(String(url).endsWith('/pronouns') ? LIST : [{ pronoun_id: 'sheher' }]);
+    });
+    const lookup = lookupWith(fetchImpl);
+    const all = Array.from({ length: 10 }, (_, i) => lookup(`viewer${i}`));
+    await vi.waitFor(() => expect(waiting).toHaveLength(3));
+    let done = false;
+    const result = Promise.all(all).finally(() => {
+      done = true;
+    });
+    while (!done) {
+      expect(waiting.length).toBeLessThanOrEqual(4); // three viewers and the one name list
+      waiting.shift()?.();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(await result).toEqual(Array(10).fill('She/Her'));
+    expect(fetchImpl.mock.calls.filter((c) => String(c[0]).endsWith('/pronouns'))).toHaveLength(1);
+  });
 });

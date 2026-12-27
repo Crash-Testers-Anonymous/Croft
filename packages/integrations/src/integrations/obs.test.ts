@@ -46,6 +46,19 @@ class FakeOBSWebSocket {
 
 vi.mock('obs-websocket-js', () => ({ default: FakeOBSWebSocket }));
 
+const restores = vi.hoisted(() => ({
+  list: vi.fn(async (): Promise<unknown[]> => []),
+  load: vi.fn(async (): Promise<unknown> => null),
+}));
+vi.mock('./obs-toy-store.js', () => ({
+  restoreStore: () => ({
+    load: restores.load,
+    save: async () => {},
+    clear: async () => {},
+    list: restores.list,
+  }),
+}));
+
 const { obsModule } = await import('./obs.js');
 
 function deps(config: Record<string, unknown>): IntegrationDeps {
@@ -208,5 +221,26 @@ describe('obs screen toys', () => {
     const result = await instance.handleCommand?.('obs.command', { action: 'ToyBarrelRoll' });
     expect(result).toEqual({ ok: false, error: 'OBS not connected' });
     expect(latestSocket().callMock).not.toHaveBeenCalled();
+  });
+
+  it('puts moved sources back as soon as it is connected', async () => {
+    const transform = { alignment: 5, positionX: 1, positionY: 2, rotation: 0 };
+    restores.list.mockResolvedValueOnce([{ sceneName: 'Live', sourceName: 'Cam', transform }]);
+    restores.load.mockResolvedValueOnce(transform);
+    const instance = obsModule.create(deps({ url: 'ws://localhost:4455' }));
+    const socket = latestSocket();
+    socket.connectMock.mockResolvedValue({});
+    socket.callMock.mockResolvedValue({ sceneItemId: 7 });
+
+    await instance.enable({});
+
+    await vi.waitFor(() =>
+      expect(socket.callMock).toHaveBeenCalledWith('SetSceneItemTransform', {
+        sceneName: 'Live',
+        sceneItemId: 7,
+        sceneItemTransform: transform,
+      }),
+    );
+    await instance.disable();
   });
 });

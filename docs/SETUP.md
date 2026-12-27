@@ -862,7 +862,10 @@ moderators and you can use it (30 second cooldown).
 
 ## 22. Highlight, Q&A, chat badges and screen toys
 
-Everything here is off, closed or unused until you use it. Overlay URLs come from the Overlays page
+Everything here is off, closed or unused until you use it: `!highlight`, `!ask` and `!pixel` start
+switched off. `!highlight` has its own button on the Highlight & Q&A page; opening Q&A or the
+canvas switches `!ask` or `!pixel` on. If you already have a command of that name, yours is left
+alone and you can give it the step yourself. Overlay URLs come from the Overlays page
 (they carry your overlays token); their options are on the same page.
 
 | Command | Who | What it does |
@@ -875,11 +878,13 @@ Everything here is off, closed or unused until you use it. Overlay URLs come fro
 
 **Highlight and Q&A** (dashboard page of the same name): click a recent message to show it, open or
 close Q&A, and go through the questions one by one. Croft keeps the last 200 chat messages, for two
-hours at most, to make this work. Automod rules apply to what can be shown.
+hours at most, to make this work. Automod rules apply to what can be shown, judged by the writer's
+level; a question automod refuses is marked on the list.
 
 **Moderation.** A deleted message, a timeout, a ban or `/clear` takes the message off the highlight
 overlay and both chat boxes at once, on Twitch and YouTube. TikTok and Kick report no moderation
-events: hide or remove those by hand. Twitch moderation is read from chat itself, so no extra
+events: hide or remove those by hand. Removals are remembered for a day, so a later reply cannot
+bring a message back. `/clear` leaves waiting questions on the list. Twitch moderation is read from chat itself, so no extra
 permission is needed.
 
 **Chat box looks.** Each chat box has a theme (`classic` is the old look; `?theme=neon` on the URL
@@ -892,7 +897,9 @@ outbound HTTPS from the overlays service; `PRONOUNS_API_URL` points it elsewhere
 command) with the step `toy.play`, for example `{"toy":"tomatoes","count":20}`. Toys: `tomatoes`,
 `roses`, `bad-connection`, `barrel-roll`, `game-boy` (a handheld camera), `wasted`. All art and
 sound is drawn and synthesised by Croft. With the OBS integration connected, `barrel-roll` also turns
-a source (`sceneName` and `sourceName`) and `game-boy` shows a camera (`sourceName`).
+a source (`sceneName` and `sourceName`) and `game-boy` shows a camera (`sourceName`). That starts
+when the toy starts on screen, so the overlay has to be open. A turned source is put back where it
+was, also after OBS or Croft restarted in the middle.
 
 **Pixel canvas** (`/overlays/pixel-canvas`): open it on the Screen Toys page. A channel point reward
 with text input and the step `pixel.paint` paints too. The picture is kept in the database.

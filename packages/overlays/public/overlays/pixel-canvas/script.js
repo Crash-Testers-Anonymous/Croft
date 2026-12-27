@@ -7,7 +7,9 @@
   var size = { width: 32, height: 18 };
   var numbers = true;
   var pixels = new Map(); // "x,y" -> colour
-  var changes = 0;
+  var during = []; // what was painted or cleared while a snapshot was on its way
+  var loading = 0;
+  var latest = 0;
 
   function draw() {
     const margin = numbers ? 28 : 0;
@@ -59,33 +61,42 @@
     ctx.lineWidth = 1;
   }
 
+  function apply(change) {
+    if (change) pixels.set(change.key, change.colour);
+    else pixels.clear();
+  }
+
+  function changed(change) {
+    if (loading) during.push(change);
+    apply(change);
+    draw();
+  }
+
+  /** One request per call: what happens meanwhile is put on top of the answer. */
   function load() {
-    const before = changes;
+    const mine = ++latest;
+    const from = during.length;
+    loading++;
     fetch(`/overlays/pixel-canvas/snapshot${window.location.search}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
-        if (!body) return;
-        // Painted while the request was in flight: ask again rather than lose that pixel.
-        if (before !== changes) {
-          load();
-          return;
-        }
+        if (!body || mine !== latest) return;
         size = { width: body.width, height: body.height };
         pixels = new Map(body.pixels.map((p) => [`${p.x},${p.y}`, p.colour]));
+        during.slice(from).forEach(apply);
         draw();
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (--loading === 0) during = [];
+      });
   }
 
   streamtool.on('pixel.set', (event) => {
-    changes++;
-    pixels.set(`${event.data.x},${event.data.y}`, event.data.colour);
-    draw();
+    changed({ key: `${event.data.x},${event.data.y}`, colour: event.data.colour });
   });
   streamtool.on('pixel.clear', () => {
-    changes++;
-    pixels.clear();
-    draw();
+    changed(null);
   });
   streamtool.settings((s) => {
     numbers = s.coordinates !== false;

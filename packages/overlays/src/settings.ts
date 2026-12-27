@@ -31,6 +31,7 @@ export function checkValue(field: SettingField, value: unknown): unknown {
     }
     case 'number': {
       if (typeof value !== 'number' || !Number.isFinite(value)) return fail('must be a number');
+      if (field.integer && !Number.isInteger(value)) return fail('must be a whole number');
       if (field.min !== undefined && value < field.min) return fail(`at least ${field.min}`);
       if (field.max !== undefined && value > field.max) return fail(`at most ${field.max}`);
       return value;

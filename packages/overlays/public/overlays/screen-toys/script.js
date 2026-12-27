@@ -301,6 +301,14 @@
     const data = queue.shift();
     if (!data) return;
     playing = true;
+    // The toy is on screen now: whatever it does in OBS may start.
+    if (data.id) {
+      fetch(`/overlays/screen-toys/started${window.location.search}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: data.id }),
+      }).catch(() => {});
+    }
     const root = element('div', `toy toy-${data.toy}`);
     stage.appendChild(root);
     try {
@@ -324,6 +332,7 @@
       count: Math.min(50, Math.max(1, Number(data.count) || 12)),
       seconds: Math.min(30, Math.max(2, Number(data.seconds) || 6)),
       title: typeof data.title === 'string' ? data.title.slice(0, 40) : '',
+      id: typeof data.id === 'string' ? data.id : null,
     });
     next();
   });

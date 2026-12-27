@@ -223,8 +223,24 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
   ],
   'pixel-canvas': [
     { key: 'open', type: 'switch', label: 'Viewers may paint', default: false },
-    { key: 'width', type: 'number', label: 'Width in pixels', default: 32, min: 8, max: 64 },
-    { key: 'height', type: 'number', label: 'Height in pixels', default: 18, min: 8, max: 36 },
+    {
+      key: 'width',
+      type: 'number',
+      label: 'Width in pixels',
+      default: 32,
+      min: 8,
+      max: 64,
+      integer: true,
+    },
+    {
+      key: 'height',
+      type: 'number',
+      label: 'Height in pixels',
+      default: 18,
+      min: 8,
+      max: 36,
+      integer: true,
+    },
     { key: 'coordinates', type: 'switch', label: 'Show column and row numbers', default: true },
   ],
 };

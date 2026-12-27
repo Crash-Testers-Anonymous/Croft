@@ -43,26 +43,82 @@ export function centreOf(t: Transform): { x: number; y: number } {
   };
 }
 
+export interface SourceTarget {
+  sceneName: string;
+  sourceName: string;
+}
+
+export interface RestoreStore {
+  load(target: SourceTarget): Promise<Record<string, number> | null>;
+  save(row: SourceTarget & { transform: Record<string, number> }): Promise<void>;
+  clear(target: SourceTarget): Promise<void>;
+  list(): Promise<(SourceTarget & { transform: Record<string, number> })[]>;
+}
+
+/** obs-websocket's "resource not found": the source or scene was renamed or removed. */
+const NOT_FOUND = 600;
+
+async function move(
+  obs: ObsCaller,
+  sceneName: string,
+  sceneItemId: number,
+  transform: Record<string, number>,
+): Promise<void> {
+  await obs.call('SetSceneItemTransform', {
+    sceneName,
+    sceneItemId,
+    sceneItemTransform: transform,
+  });
+}
+
+/** Puts a source back where the store says it was. The entry stays until OBS has taken it. */
+async function restore(obs: ObsCaller, target: SourceTarget, store: RestoreStore): Promise<void> {
+  const transform = await store.load(target);
+  if (!transform) return;
+  try {
+    const { sceneItemId } = await obs.call('GetSceneItemId', target);
+    await move(obs, target.sceneName, sceneItemId, transform);
+  } catch (err) {
+    if ((err as { code?: number }).code !== NOT_FOUND) throw err;
+  }
+  await store.clear(target);
+}
+
+/** After a (re)connect: every source a toy left turned goes back. */
+export async function restoreSources(obs: ObsCaller, store: RestoreStore): Promise<void> {
+  for (const { sceneName, sourceName } of await store.list()) {
+    // One that cannot be moved now is kept and tried again at the next connect or roll.
+    await restore(obs, { sceneName, sourceName }, store).catch(() => {});
+  }
+}
+
 export async function barrelRoll(
   obs: ObsCaller,
-  target: { sceneName: string; sourceName: string },
+  target: SourceTarget,
+  store: RestoreStore,
   sleep: Sleep = realSleep,
 ): Promise<void> {
-  const { sceneName } = target;
-  const { sceneItemId } = await obs.call('GetSceneItemId', target);
+  const { sceneName, sourceName } = target;
+  // Left over from a roll that was cut off: that position is the real one, not what OBS has now.
+  await restore(obs, { sceneName, sourceName }, store);
+  const { sceneItemId } = await obs.call('GetSceneItemId', { sceneName, sourceName });
   const { sceneItemTransform } = await obs.call('GetSceneItemTransform', {
     sceneName,
     sceneItemId,
   });
   const before = sceneItemTransform as Transform;
   const centre = centreOf(before);
-  const set = (transform: Record<string, number>) =>
-    obs.call('SetSceneItemTransform', { sceneName, sceneItemId, sceneItemTransform: transform });
+  const { alignment, positionX, positionY, rotation } = before;
+  await store.save({
+    sceneName,
+    sourceName,
+    transform: { alignment, positionX, positionY, rotation },
+  });
   try {
     for (let step = 0; step <= ROLL_STEPS; step++) {
       const progress = step / ROLL_STEPS;
       const eased = (1 - Math.cos(progress * Math.PI)) / 2;
-      await set({
+      await move(obs, sceneName, sceneItemId, {
         alignment: 0,
         positionX: centre.x,
         positionY: centre.y,
@@ -71,8 +127,7 @@ export async function barrelRoll(
       await sleep(ROLL_STEP_MS);
     }
   } finally {
-    const { alignment, positionX, positionY, rotation } = before;
-    await set({ alignment, positionX, positionY, rotation });
+    await restore(obs, { sceneName, sourceName }, store);
   }
 }
 
