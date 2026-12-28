@@ -175,7 +175,7 @@ describe('logInboundEvent — stream session lifecycle', () => {
 
     await logInboundEvent(makeEvent({ type: 'stream.online', platform: 'twitch' }), fakeDb);
 
-    expect(startSpy).toHaveBeenCalledWith(fakeDb, 'twitch');
+    expect(startSpy).toHaveBeenCalledWith(fakeDb, 'twitch', expect.any(Date));
   });
 
   it('closes the open stream session on stream.offline', async () => {

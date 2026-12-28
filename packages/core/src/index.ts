@@ -25,7 +25,7 @@ import { startCatchLoop } from './games/catch-game.js';
 import { startScreenCleanup } from './games/screen-cleanup.js';
 import { startGameLoop } from './games/tick.js';
 import { createHttpApp } from './http.js';
-import { createInboundHandler } from './inbound.js';
+import { createInboundHandler, finishStorage } from './inbound.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
 import { loadPlugins } from './plugins/discovery.js';
 import { registerDispatchSteps } from './plugins/dispatch.js';
@@ -45,7 +45,7 @@ import {
 import { StorageQueue } from './storage-queue.js';
 import { createTwitchTools } from './twitch-tools/index.js';
 import { registerTwitchToolSteps } from './twitch-tools/steps.js';
-import { startWriteBatcher, stopWriteBatcher } from './write-batcher.js';
+import { startWriteBatcher } from './write-batcher.js';
 import { broadcastRaw, createWsServer } from './ws.js';
 
 const log = createLogger('core');
@@ -275,8 +275,7 @@ async function main() {
         // onInboundEvent (from eventLimiter.waitIdle() above) buffering one more row after the
         // "final" flush already ran. Awaiting it right here, after eventLimiter.waitIdle()
         // resolves, is the only way to guarantee nothing buffers after this flush.
-        await storage.idle();
-        await stopWriteBatcher();
+        await finishStorage(storage);
       },
     ],
     redisClients: [publisher, subscriber, eventsConsumerRedis, guestEventsRedis],

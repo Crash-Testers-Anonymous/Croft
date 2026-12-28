@@ -9,3 +9,21 @@ export function supportKey(event: Pick<StreamEvent, 'id' | 'platform' | 'data'>)
     ? `${event.platform}:${id}`.slice(0, 255)
     : event.id;
 }
+
+const SUPPORT_TYPES: ReadonlySet<string> = new Set([
+  'subscribe',
+  'subscribe.gift',
+  'subscribe.milestone',
+  'cheer',
+  'superchat',
+  'gift',
+  'donation',
+  'kofi.donation',
+  'redeem',
+  'raid',
+]);
+
+/** Something a person paid or acted for; on Twitch bits also come with an ordinary chat message. */
+export function isSupport(event: Pick<StreamEvent, 'type' | 'data'>): boolean {
+  return SUPPORT_TYPES.has(event.type) || Number(event.data?.bits) > 0;
+}

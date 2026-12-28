@@ -10,10 +10,11 @@ import {
   createRedisClient,
   resolveEventsConsumerName,
   type StreamEvent,
+  tally,
 } from '@streamtool/shared';
 import type { LoadedIntegration } from '../registry.js';
 import { handleStreamEvent, tick } from './golive.js';
-import { createMirror } from './mirror.js';
+import { createMirror, mirrorTarget } from './mirror.js';
 
 const log = createLogger('integrations').child({ module: 'social' });
 
@@ -57,7 +58,11 @@ export function startSocial(
   const redis = createRedisClient();
   const golive = serial();
   const queue = serial();
-  const mirror = createMirror(db, () => integrations.find((i) => i.name === 'discord'));
+  const discord = () => integrations.find((i) => i.name === 'discord');
+  const mirror = createMirror(db, discord);
+  const countLateLine = tally((lines) =>
+    log.warn('chat lines came late and were not mirrored', { lines }),
+  );
 
   const group = consumeEventsGroup({
     redis,
@@ -69,7 +74,9 @@ export function startSocial(
     onEvent: async (event: StreamEvent, parts) => {
       if (event.type !== 'chat.message' && event.type !== 'chat.command') {
         await parts.safe('mirror', () => queue(() => mirror.add(event)));
-      } else if (!parts.late) {
+      } else if (parts.late) {
+        if (mirrorTarget(discord())) countLateLine();
+      } else {
         await queue(() => mirror.add(event)).catch((err) =>
           log.error('chat line not mirrored', { eventId: event.id, error: err }),
         );

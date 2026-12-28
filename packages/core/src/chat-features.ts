@@ -163,6 +163,9 @@ export function inChatOrder<T>(work: () => Promise<T>): Promise<T> {
   return result;
 }
 
+/** Resolves when every line and removal handed in so far is stored. */
+export const chatStored = (): Promise<unknown> => queue;
+
 let lines: repo.NewChatLine[] = [];
 let storing: Promise<void> | null = null;
 
