@@ -21,7 +21,8 @@ describe('patreon alerts', () => {
       }),
     );
     app.use(router);
-    const server = app.listen(0);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
     const body = JSON.stringify({
       data: { attributes: {}, relationships: { patron: { data: { id: '7' } } } },
       included: [{ type: 'user', id: '7', attributes: { full_name: 'Firstname Surname' } }],
