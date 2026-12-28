@@ -23,7 +23,7 @@ beforeAll(async () => {
       res.end(JSON.stringify({ text: ' hello there [BLANK_AUDIO] ' }));
     });
   });
-  await new Promise<void>((r) => server.listen(0, r));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => new Promise((r) => server.close(r)));
@@ -174,7 +174,8 @@ describe('translation', () => {
       engine: undefined,
       stt: { url: 'http://stt.lan:8080/v1', model: 'm', timeoutMs: 1 },
     });
-    const listening = app.listen(0);
+    const listening = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => listening.once('listening', resolve));
     const res = await fetch(
       `http://127.0.0.1:${(listening.address() as AddressInfo).port}/captions/status`,
     );

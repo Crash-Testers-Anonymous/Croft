@@ -6,12 +6,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { avatarProfiles, dropThrows, screenBlocks } from '@streamtool/db';
 import type { StreamEvent } from '@streamtool/shared';
+import { clearAllCached } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
 import * as twitch from '../../twitch/src/normalize.js';
 import { mapLiveChatMessageToEvent } from '../../youtube/src/events.js';
 import { handleInboundEvent } from '../src/executor.js';
+import { avatarsArrived } from '../src/plugins/builtin/screen-avatars.js';
 import * as repo from '../src/repo.js';
 import { harness } from './screen-steps.js';
 
@@ -68,16 +70,20 @@ beforeEach(async () => {
     await t.db.execute(`TRUNCATE TABLE ${table} RESTART IDENTITY CASCADE`);
   }
   repo.invalidateActionCache();
+  clearAllCached();
+  repo.forgetAllAvatars();
   h.sent.length = 0;
   chat.published.length = 0;
 });
 
-const fire = async (draft: Draft) =>
-  handleInboundEvent(
+const fire = async (draft: Draft) => {
+  await handleInboundEvent(
     { id: 'e', timestamp: new Date().toISOString(), ...draft } as StreamEvent,
     await repo.loadEnabledEventActions(t.db),
     { db: t.db, publisher },
   );
+  await avatarsArrived();
+};
 const enable = (game: 'catch' | 'drop' | 'avatars', more: object = {}) =>
   repo.setScreenSettings(t.db, game, { enabled: true, ...more });
 const blocks = () => t.db.select().from(screenBlocks);

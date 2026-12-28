@@ -11,6 +11,7 @@
  * `req.body` with Zod's parsed (defaulted/coerced-where-declared) output, and rejects anything
  * else with 400 before the handler runs at all.
  */
+import { YOUTUBE_TITLE_MAX } from '@streamtool/shared/youtube-title';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 
@@ -80,7 +81,14 @@ export const testFireSchema = z.object({
 
 export const updateStreamTitleSchema = z.object({
   title: z.string().trim().min(1, 'title is required').max(140),
-  verticalTitle: z.string().trim().max(140).optional(),
+  verticalTitle: z
+    .string()
+    .trim()
+    .refine(
+      (title) => [...title].length <= YOUTUBE_TITLE_MAX,
+      `the vertical title can have at most ${YOUTUBE_TITLE_MAX} characters, the most YouTube takes`,
+    )
+    .optional(),
   createIfNone: z.boolean().optional(),
   createVertical: z.boolean().optional(),
   broadcastId: z.string().max(64).optional(),

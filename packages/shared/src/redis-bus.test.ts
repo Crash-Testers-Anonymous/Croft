@@ -506,6 +506,7 @@ describe('consumeEventsGroup', () => {
     // start polling — during which it must NOT issue a second XREADGROUP. A real (short) delay
     // rather than a fixed microtask-tick count, since the startup reap adds its own await chain
     // (XGROUP CREATE, then XINFO CONSUMERS) ahead of the first XREADGROUP.
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(readCalls).toBe(1);
     expect(onEvent).toHaveBeenCalledTimes(1);
@@ -747,6 +748,7 @@ describe('consumeEventsGroup when an XACK fails', () => {
       onEvent,
       logger,
       blockMs: 2,
+      ackRetryMs: 5,
       ...extra,
     });
     return { group, onEvent, logger };
@@ -783,6 +785,38 @@ describe('consumeEventsGroup when an XACK fails', () => {
       await group.done;
       expect(onEvent).not.toHaveBeenCalled();
     }
+  });
+
+  it('tries and logs a failing ack once per pause, not once per read or event', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); // stands still, except where the test moves it
+    const redis = fakeRedis();
+    const box: { stop?: () => void } = {};
+    const logged: number[] = [];
+    let n = 0;
+    redis.xreadgroup.mockImplementation(async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      n++;
+      if (n % 20 === 0) {
+        logged.push(logger.error.mock.calls.length);
+        vi.setSystemTime(Date.now() + 100);
+      }
+      if (n === 60) {
+        redis.xack.mockResolvedValue(1);
+        box.stop?.();
+      }
+      const event = { ...sampleEvent, id: `evt-${n}` };
+      return [[STREAM_EVENTS_STREAM, [[`${n}-0`, streamEntryFields(event)]]]];
+    });
+    redis.xack.mockRejectedValue(closed);
+    const { group, onEvent, logger } = start(redis, { ackRetryMs: 100 });
+    box.stop = group.stop;
+    await group.done;
+    vi.useRealTimers();
+    expect(logged).toEqual([1, 2, 3]); // twenty events and reads in each pause
+    expect(onEvent).toHaveBeenCalledTimes(60);
+    // Nothing is lost by waiting: every handled entry is acked in the end.
+    const acked = new Set(redis.xack.mock.calls.flatMap((call: unknown[]) => call.slice(2)));
+    expect(acked.size).toBe(60);
   });
 
   it('neither redelivers nor dead-letters a handled entry whose ack is still owed', async () => {

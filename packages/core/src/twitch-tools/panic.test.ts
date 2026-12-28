@@ -1,5 +1,5 @@
 import type { StreamEvent } from '@streamtool/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type KnownStore,
   normalizeMessage,
@@ -370,6 +370,95 @@ describe('PanicService', () => {
     await service.observe(raid);
     await service.observe(follow('new4'));
     expect(memory.panics).toHaveLength(1);
+  });
+
+  describe('a wave that comes late', () => {
+    const follows = (name: string, n: number) =>
+      Array.from({ length: n }, (_, i) => follow(`${name}${i}`));
+    const observeAll = async (events: StreamEvent[]) => {
+      for (const e of events) await service.observe(e);
+    };
+    beforeEach(() => {
+      settings = panicSettingsSchema.parse({
+        autoFollows: true,
+        followThreshold: 5,
+        autoMessages: true,
+        messageThreshold: 3,
+      });
+    });
+
+    it('is logged once when it is too old, without names or text', async () => {
+      const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+      const said = () =>
+        write.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('too old'));
+      const wave = [...follows('bot', 9), ...['a', 'b', 'c', 'd'].map((bot) => chat(bot, HATE))];
+      clock += 480_000;
+      const next = follows('later', 6);
+      clock += 480_000;
+      const fresh = follows('now', 4); // too few for a wave
+      try {
+        await observeAll(wave);
+        expect(said()).toHaveLength(2); // the follows and the message
+        await observeAll(next); // another wave
+        await observeAll(fresh);
+        expect(said()).toHaveLength(3);
+        expect(said()[0]).toContain('"ageSeconds":960');
+        expect(said().join()).not.toMatch(/bot\d|terrible/i);
+      } finally {
+        write.mockRestore();
+      }
+      expect(memory.panics).toHaveLength(0);
+    });
+
+    it('does not start panic mode when it is over', async () => {
+      const wave = [...follows('bot', 5), ...['a', 'b', 'c'].map((bot) => chat(bot, HATE))];
+      clock += 480_000;
+      await observeAll(wave);
+      expect(memory.panics).toHaveLength(0);
+    });
+
+    it('starts it 60 seconds late', async () => {
+      const wave = follows('bot', 5);
+      clock += 60_000;
+      await observeAll(wave);
+      expect(memory.panics).toHaveLength(1);
+      expect(listed()).toHaveLength(5);
+    });
+
+    it('starts it for the same message 65 seconds late', async () => {
+      const wave = ['a', 'b', 'c'].map((bot) => chat(bot, HATE));
+      clock += 65_000;
+      await observeAll(wave);
+      expect(memory.panics).toHaveLength(1);
+    });
+
+    it('judges an old burst and a new one by the new one', async () => {
+      const old = follows('old', 5);
+      clock += 480_000;
+      await observeAll(old);
+      await observeAll(follows('new', 4));
+      expect(memory.panics).toHaveLength(0);
+      await service.observe(follow('new4'));
+      expect(memory.panics).toHaveLength(1);
+      expect(memory.panics[0].reason).toContain('5 follows');
+    });
+
+    it('starts it when the platform clock is slightly ahead', async () => {
+      clock += 5_000;
+      const wave = follows('bot', 5);
+      clock -= 5_000;
+      await observeAll(wave);
+      expect(memory.panics).toHaveLength(1);
+    });
+
+    it('still lists who came late once panic mode was started by hand', async () => {
+      const wave = follows('bot', 5);
+      clock += 240_000;
+      await service.activate('by hand');
+      await observeAll(wave);
+      expect(memory.panics).toHaveLength(1);
+      expect(listed()).toHaveLength(5);
+    });
   });
 
   it('ignores emotes when comparing, and counts only strangers', async () => {

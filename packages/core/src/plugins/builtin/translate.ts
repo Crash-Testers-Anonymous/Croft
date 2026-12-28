@@ -8,6 +8,7 @@
 import { chatMessages, speechConfig } from '@streamtool/db';
 import {
   type ActionStepContext,
+  Cached,
   hasLink,
   normaliseSpeechSettings,
   parseTranslateArgs,
@@ -30,10 +31,12 @@ const LAST_MESSAGE_WINDOW_MS = 10 * 60_000;
 export function registerTranslateSteps(deps: BuiltinStepDeps): void {
   const { db, publisher } = deps;
 
-  async function settings(): Promise<SpeechSettings> {
-    const [row] = await db.select().from(speechConfig).where(eq(speechConfig.id, 1));
-    return normaliseSpeechSettings(row?.settings);
-  }
+  const cachedSettings = new Cached<SpeechSettings>();
+  const settings = () =>
+    cachedSettings.get(async () => {
+      const [row] = await db.select().from(speechConfig).where(eq(speechConfig.id, 1));
+      return normaliseSpeechSettings(row?.settings);
+    });
 
   /** Link guard and automod on what was said; the ai service checks the translation again. */
   async function passesAutomod(text: string, userLevel: UserLevel): Promise<boolean> {

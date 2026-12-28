@@ -4,9 +4,14 @@
  *
  *   CORE_LOAD_TEST=1 npx vitest run --config vitest.integration.config.ts panic-load
  *
+ * "all seeded actions" is the worst install: every action the migrations seed is switched on, and so
+ * is what those that run on every chat line depend on (avatars, translation, automod, walk-ons).
+ *
+ * CORE_LOAD_DB_MS (0) makes every answer of the database that much slower, as over a network.
  * CORE_LOAD_SECONDS (60) and CORE_LOAD_HISTORY (200000 stored chat lines) change its size.
  */
 import { randomUUID } from 'node:crypto';
+import { type AddressInfo, connect, createServer, type Server } from 'node:net';
 import {
   actionSteps,
   actions,
@@ -17,7 +22,12 @@ import {
   seenViewers,
   triggers,
 } from '@streamtool/db';
-import { consumeEventsGroup, STREAM_EVENTS_STREAM, type StreamEvent } from '@streamtool/shared';
+import {
+  clearAllCached,
+  consumeEventsGroup,
+  STREAM_EVENTS_STREAM,
+  type StreamEvent,
+} from '@streamtool/shared';
 import { sql } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
@@ -28,20 +38,26 @@ import { RunStore } from '../src/engine/runs.js';
 import type { ExecutorDeps } from '../src/executor.js';
 import { GameEffects } from '../src/game-effects/engine.js';
 import { createInboundHandler } from '../src/inbound.js';
+import { registerBuiltinSteps } from '../src/plugins/builtin.js';
+import { registerDispatchSteps } from '../src/plugins/dispatch.js';
 import { registerActionStep } from '../src/plugins/registry.js';
 import { invalidateActionCache } from '../src/repo/actions.js';
+import { invalidateAutomodRulesCache } from '../src/repo/automod.js';
+import { forgetAllAvatars } from '../src/repo/avatars.js';
 import { StorageQueue } from '../src/storage-queue.js';
 import { createTwitchTools } from '../src/twitch-tools/index.js';
 import { writeBlob } from '../src/twitch-tools/settings.js';
+import { registerTwitchToolSteps } from '../src/twitch-tools/steps.js';
 import { fakeTwitch } from '../src/twitch-tools/test-fakes.js';
 import { resetSeenViewers } from '../src/viewer/presence.js';
 import { flushAll, startWriteBatcher } from '../src/write-batcher.js';
+import { readSeeds, type Seeds, switchEverythingOn } from './seeded-actions.js';
 
 const HATE = 'you are all terrible people';
 const DAY = 86_400_000;
-const PER_SECOND = 500;
 const VIEWERS = 5000;
 const SECONDS = Number(process.env.CORE_LOAD_SECONDS ?? 60);
+const DB_MS = Number(process.env.CORE_LOAD_DB_MS ?? 0);
 const HISTORY = Number(process.env.CORE_LOAD_HISTORY ?? 200_000);
 
 let t: TestDatabase;
@@ -51,16 +67,45 @@ let batcher: NodeJS.Timeout;
 let stop: () => Promise<void> = async () => {};
 /** Milliseconds from sending an event to its action's first step, per kind. */
 let waits: Record<string, number[]> = {};
+/** What the migrations seed, read before the first reset empties the tables. */
+let seeds: Seeds = [];
+
+let proxy: Server | undefined;
 
 const db = () => t.db;
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** From now on every answer of the database comes `ms` later. */
+async function slowDatabase(ms: number): Promise<void> {
+  const pool = db().$client;
+  const url = new URL(String(pool.options.connectionString));
+  const { hostname, port } = url;
+  proxy = createServer((client) => {
+    const server = connect(Number(port), hostname);
+    client.pipe(server);
+    server.on('data', (chunk) => setTimeout(() => client.write(chunk), ms));
+    server.on('close', () => setTimeout(() => client.destroy(), ms));
+    client.on('close', () => server.destroy());
+    for (const socket of [client, server]) socket.on('error', () => {});
+  });
+  await new Promise<void>((done) => proxy?.listen(0, '127.0.0.1', done));
+  url.hostname = '127.0.0.1';
+  url.port = String((proxy.address() as AddressInfo).port);
+  pool.options.connectionString = url.href;
+  while (pool.idleCount > 0) (await pool.connect()).release(true); // the direct connections
+}
 
 beforeAll(async () => {
   [t, valkey] = await Promise.all([
     startTestDatabase(),
     new GenericContainer('valkey/valkey:8-alpine').withExposedPorts(6379).start(),
   ]);
+  if (DB_MS > 0) await slowDatabase(DB_MS);
   redis = new Redis(`redis://${valkey.getHost()}:${valkey.getMappedPort(6379)}`);
+  registerDispatchSteps(redis);
+  registerBuiltinSteps({ db: db(), publisher: redis, wsBroadcast: () => {} });
+  registerTwitchToolSteps(createTwitchTools({ db: db(), publisher: redis, twitch: fakeTwitch() }));
+  seeds = await readSeeds(db());
   registerActionStep(
     { name: 'test.arrived', type: 'action-step', version: '1', entry: 'test' },
     {
@@ -79,6 +124,7 @@ beforeAll(async () => {
 afterAll(async () => {
   clearInterval(batcher);
   redis?.disconnect();
+  proxy?.close();
   await Promise.all([t?.stop(), valkey?.stop()]);
 });
 
@@ -87,6 +133,9 @@ beforeEach(async () => {
   await redis.flushall();
   resetSeenViewers();
   invalidateActionCache();
+  invalidateAutomodRulesCache();
+  clearAllCached();
+  forgetAllAvatars();
   waits = {};
 });
 afterEach(async () => {
@@ -263,13 +312,23 @@ function countStatements() {
   };
 }
 
-describe.skipIf(!process.env.CORE_LOAD_TEST)(`${PER_SECOND} lines a second`, () => {
+const RAID = ['a big raid, everyone writes something else', () => chatter(), {}] as const;
+const HATE_RAID = [
+  'a hate raid, everyone writes the same',
+  () => HATE,
+  { autoMessages: true },
+] as const;
+
+describe.skipIf(!process.env.CORE_LOAD_TEST)('under load', () => {
   it.each([
-    ['a big raid, everyone writes something else', () => chatter(), {}],
-    ['a hate raid, everyone writes the same', () => HATE, { autoMessages: true }],
-  ])(
-    '%s',
-    async (name, text, settings) => {
+    [500, 'no seeded actions', ...RAID],
+    [500, 'no seeded actions', ...HATE_RAID],
+    [100, 'all seeded actions', ...RAID],
+    [500, 'all seeded actions', ...RAID],
+    [500, 'all seeded actions', ...HATE_RAID],
+  ] as const)(
+    '%i lines a second, %s: %s',
+    async (perSecond, seeded, name, text, settings) => {
       await db()
         .insert(integrations)
         .values({
@@ -286,6 +345,7 @@ describe.skipIf(!process.env.CORE_LOAD_TEST)(`${PER_SECOND} lines a second`, () 
         SELECT 'twitch', 'chat.message', 'old' || i % 5000, now() - interval '1 day'
         FROM generate_series(1, ${sql.raw(String(HISTORY))}) i`);
       await db().execute(sql`ANALYZE`);
+      if (seeded === 'all seeded actions') await switchEverythingOn(db(), seeds);
       await addProbe('command', { kind: 'keyword', field: 'command', pattern: 'probe' });
       await addProbe('moderation', { kind: 'keyword', pattern: 'forbidden' });
       await addProbe('alert', { kind: 'eventType', values: ['cheer'] });
@@ -293,14 +353,14 @@ describe.skipIf(!process.env.CORE_LOAD_TEST)(`${PER_SECOND} lines a second`, () 
 
       const statements = countStatements();
       const began = Date.now();
-      const lines = PER_SECOND * SECONDS;
+      const lines = perSecond * SECONDS;
       let probes = 0;
       for (let sent = 0; sent < lines; ) {
-        const due = Math.min(lines, Math.floor(((Date.now() - began) / 1000) * PER_SECOND));
+        const due = Math.min(lines, Math.floor(((Date.now() - began) / 1000) * perSecond));
         for (; sent < due; sent++) {
           // A new viewer's first line makes core publish a second event.
           void chat(`x${sent % VIEWERS}`, text(), { isFirstTimeChatter: sent < VIEWERS });
-          if (sent % 100 !== 0) continue;
+          if (sent % (perSecond / 5) !== 0) continue;
           probes++;
           const probe = (kind: string) => ({ probe: kind, sentAt: Date.now() });
           void send('chat.command', 'mod', {
@@ -324,7 +384,7 @@ describe.skipIf(!process.env.CORE_LOAD_TEST)(`${PER_SECOND} lines a second`, () 
       const counts = statements();
       console.log(
         [
-          `${name}: ${lines} lines in ${SECONDS} s, waited ${drained} s, ${HISTORY} old lines, unanswered ${unanswered}`,
+          `${perSecond} a second, database +${DB_MS} ms, ${seeded}, ${name}: ${lines} lines in ${SECONDS} s, waited ${drained} s, ${HISTORY} old lines, unanswered ${unanswered}`,
           ...Object.entries(waits).map(
             ([kind, w]) =>
               `  ${kind}: p50 ${percentile(w, 0.5)} ms, p95 ${percentile(w, 0.95)} ms, max ${Math.max(...w)} ms`,

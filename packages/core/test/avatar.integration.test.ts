@@ -1,7 +1,9 @@
+import { clearAllCached } from '@streamtool/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
+import { avatarsArrived } from '../src/plugins/builtin/screen-avatars.js';
 import { createAutomodRule, invalidateAutomodRulesCache } from '../src/repo/automod.js';
-import { avatarsOnScreen, seeAvatar, wearOutfit } from '../src/repo/avatars.js';
+import { avatarsOnScreen, forgetAllAvatars, seeAvatar, wearOutfit } from '../src/repo/avatars.js';
 import { adjustLoyaltyBalance, getLoyaltyBalance } from '../src/repo/loyalty.js';
 import { setScreenSettings } from '../src/repo/screen.js';
 import { harness } from './screen-steps.js';
@@ -28,13 +30,17 @@ describe('stream avatars (real Postgres)', () => {
   beforeEach(async () => {
     await t.reset();
     invalidateAutomodRulesCache();
+    clearAllCached();
+    forgetAllAvatars();
     h.sent.length = 0;
   });
 
   const on = (extra: object = {}) =>
     setScreenSettings(t.db, 'avatars', { enabled: true, ...extra });
-  const say = (n: number, text = 'hi') =>
-    h.run('avatar.seen', { type: 'chat.message', source: source(n), data: { text } });
+  const say = async (n: number, text = 'hi') => {
+    await h.run('avatar.seen', { type: 'chat.message', source: source(n), data: { text } });
+    await avatarsArrived();
+  };
   const hug = (n: number, target: string) =>
     h.run('avatar.hug', { source: source(n), args: [target] });
   const hugs = () => h.overlay('avatars').filter((e) => e.data.action === 'hug');

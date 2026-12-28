@@ -55,9 +55,12 @@ it('still flushes when the storage queue does not get done', async () => {
   const storage = new StorageQueue();
   for (let i = 0; i < 100; i++) storage.add(() => new Promise(() => {})); // a stuck database
   bufferChatMessage(row);
-  const started = Date.now();
-  await finishStorage(storage, 100);
-  expect(Date.now() - started).toBeLessThan(1_000);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const finished = finishStorage(storage, 100);
+  await vi.advanceTimersByTimeAsync(99);
+  expect(insert).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await finished;
   expect(insert).toHaveBeenCalledTimes(1);
   expect(storage.size).toBe(0);
 });

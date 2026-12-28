@@ -7,6 +7,7 @@ import {
   viewerLurkers,
   viewerMonth,
 } from '@streamtool/db';
+import { Cached } from '@streamtool/shared';
 import { and, asc, eq, gt } from 'drizzle-orm';
 
 // Same window and cap as core's lurk list (packages/core/src/viewer/lurk.ts).
@@ -27,6 +28,18 @@ export async function getLurkerSnapshot(db: Database, now = new Date()) {
   return { entries };
 }
 
+type Leaders = Awaited<ReturnType<typeof getMonthLeaders>>;
+const LEADERS_MS = 60_000;
+const leaders = new Map<string, Cached<Leaders>>();
+
+/** Adds up a month of points, and every open overlay asks for it: once a minute is enough. */
+function monthLeaders(db: Database, month: string, basis: RankBasis): Promise<Leaders> {
+  const key = `${month} ${basis}`;
+  const cached = leaders.get(key) ?? new Cached<Leaders>(LEADERS_MS);
+  leaders.set(key, cached);
+  return cached.get(() => getMonthLeaders(db, month, basis));
+}
+
 export async function getPodiumSnapshot(
   db: Database,
   options: { month: 'current' | 'previous'; basis: RankBasis },
@@ -34,10 +47,10 @@ export async function getPodiumSnapshot(
 ) {
   const current = viewerMonth(now);
   const month = options.month === 'previous' ? previousMonth(current) : current;
-  const leaders = await getMonthLeaders(db, month, options.basis);
+  const best = await monthLeaders(db, month, options.basis);
   return {
     month,
-    entries: leaders.map((e) => ({
+    entries: best.map((e) => ({
       username: e.username,
       value: options.basis === 'hours' ? Math.floor(e.minutes / 6) / 10 : e.points,
     })),

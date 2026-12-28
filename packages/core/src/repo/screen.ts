@@ -10,6 +10,7 @@ import {
 } from '@streamtool/db';
 import {
   type AvatarSettings,
+  Cached,
   type CatchSettings,
   type DropSettings,
   normalizeAvatarSettings,
@@ -18,6 +19,7 @@ import {
   type ScreenGame,
 } from '@streamtool/shared';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { forgetAvatar } from './avatars.js';
 
 export interface Viewer {
   platform: string;
@@ -47,6 +49,12 @@ export async function getScreenSettings<G extends ScreenGame>(
   return NORMALIZE[game](row?.settings);
 }
 
+const cachedAvatarSettings = new Cached<AvatarSettings>();
+
+/** For avatar.seen, which runs on every chat line. */
+export const avatarSettings = (db: Database): Promise<AvatarSettings> =>
+  cachedAvatarSettings.get(() => getScreenSettings(db, 'avatars'));
+
 export async function setScreenSettings<G extends ScreenGame>(
   db: Database,
   game: G,
@@ -58,7 +66,28 @@ export async function setScreenSettings<G extends ScreenGame>(
     .insert(screenGameSettings)
     .values({ game, ...values })
     .onConflictDoUpdate({ target: screenGameSettings.game, set: values });
+  if (game === 'avatars') cachedAvatarSettings.clear();
   return settings;
+}
+
+/** Leaves out who is hidden from the screen right now. */
+export async function withoutBlocked<T extends Viewer>(
+  db: Database,
+  viewers: T[],
+  now = new Date(),
+): Promise<T[]> {
+  if (viewers.length === 0) return [];
+  const rows = await db
+    .select({ platform: screenBlocks.platform, viewer: screenBlocks.viewer })
+    .from(screenBlocks)
+    .where(
+      and(
+        inArray(screenBlocks.viewer, viewers.flatMap(keysOf)),
+        or(isNull(screenBlocks.until), sql`${screenBlocks.until} > ${now.toISOString()}`),
+      ),
+    );
+  const blocked = new Set(rows.map((r) => `${r.platform}:${r.viewer}`));
+  return viewers.filter((v) => !keysOf(v).some((key) => blocked.has(`${v.platform}:${key}`)));
 }
 
 export async function isViewerBlocked(
@@ -66,18 +95,7 @@ export async function isViewerBlocked(
   viewer: Viewer,
   now = new Date(),
 ): Promise<boolean> {
-  const rows = await db
-    .select({ id: screenBlocks.id })
-    .from(screenBlocks)
-    .where(
-      and(
-        eq(screenBlocks.platform, viewer.platform),
-        inArray(screenBlocks.viewer, [viewer.userId, viewer.username.toLowerCase()]),
-        or(isNull(screenBlocks.until), sql`${screenBlocks.until} > ${now.toISOString()}`),
-      ),
-    )
-    .limit(1);
-  return rows.length > 0;
+  return (await withoutBlocked(db, [viewer], now)).length === 0;
 }
 
 type Source = 'manual' | 'platform';
@@ -107,6 +125,7 @@ async function writeBlock(
       .values({ platform, viewer: key, ...values })
       .onConflictDoUpdate({ target: [screenBlocks.platform, screenBlocks.viewer], set: values });
   });
+  forgetAvatar(platform, viewer);
 }
 
 /** A platform ban or timeout; `until` null is a permanent ban. */

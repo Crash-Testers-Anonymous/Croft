@@ -1,9 +1,6 @@
 import { ActionForm } from '@/components/ActionForm';
-import {
-  deleteOverlayAsset,
-  saveOverlaySettings,
-  uploadOverlayAsset,
-} from '@/lib/overlay-settings-actions';
+import { UploadForm } from '@/components/UploadForm';
+import { deleteOverlayAsset, saveOverlaySettings } from '@/lib/overlay-settings-actions';
 import type { FormField } from '@/lib/overlay-settings-form';
 
 export type Field = FormField & {
@@ -195,7 +192,7 @@ export function OverlaySettingsSection({
             </tbody>
           </table>
         </div>
-        <ActionForm action={uploadOverlayAsset} className="form-card">
+        <UploadForm kind="asset" className="form-card">
           <div className="field">
             <label htmlFor="asset_file">Add a file</label>
             <input
@@ -209,7 +206,7 @@ export function OverlaySettingsSection({
           <button type="submit" className="btn primary">
             Upload
           </button>
-        </ActionForm>
+        </UploadForm>
       </div>
     </>
   );

@@ -125,7 +125,6 @@ async function buildPuzzle(
       secret: {
         answer: emote.name,
         imageUrl: emote.url,
-        trusted: emote.trusted === true,
         roundSeconds: settings.values.roundSeconds,
       },
       prompt: 'Name the emote on screen: !guess <name>',
