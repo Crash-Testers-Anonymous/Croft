@@ -172,7 +172,8 @@ export function createTwitchTools(deps: TwitchToolsDeps): TwitchToolsService {
         await parts.safe('raid-offline', () => raid.onOffline(), { outdated });
       }
       if (event.type === 'ad.begin') {
-        await parts.once('ad-break', (begin) => ads.onBegin(event, begin), { outdated });
+        // Also when it is over by now: its end must still be told, for whoever waits for that.
+        await parts.once('ad-break', (begin) => ads.onBegin(event, begin));
       }
       if (event.type === 'vip.remove') {
         await parts.safe('vip-removed', () => vip.onRemoved(event.source.userId));

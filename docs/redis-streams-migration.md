@@ -308,7 +308,7 @@ losing one message is self-healing).
 
 **The rule.** A failed event is tried again, but a part of it that may already have been seen, posted,
 paid or switched is never run twice. That part goes to the dead-letter stream instead, with a log
-line. Nothing is dropped without one of the two.
+line. Nothing is dropped without one of the two, except late chat lines, which are only counted.
 
 **Before.** The `seen` marker was written before the handler ran. A handler that failed left its event
 pending, the next pass found the marker, took the event for done and acked it.
@@ -328,7 +328,7 @@ and `XCLAIM` with a minimum idle time gives it to one consumer only. So *acked* 
 | `running: true` | the process died | `safe` parts run; `once` parts are given up |
 | `interrupted: true` | it died in an earlier delivery | the same, until the event is acked |
 | none | nobody started it: a handler never starts before its marker is written | handled normally |
-| none, and the event is older than a marker lives | unknown | as after a crash |
+| none, and the event is older than half a marker's life (30 minutes) | unknown | as after a crash |
 | `"1"` | done, written by a version before this one | ack |
 | another entry's id | the same event was published twice | ack |
 | Redis cannot be read or written | unknown | nothing runs; the next pass looks again |
@@ -342,13 +342,13 @@ delivery always reads the marker first. It then replaces it only if it is still 
 | Where | What happens | Begun part runs again? | Unstarted event given up? |
 |---|---|---|---|
 | New entry, marker confirmed | runs | no | no |
-| New entry, no answer (written or not) | nothing runs; the next pass knows it was not started | no | no |
+| New entry, no answer (written or not) | nothing runs; the next pass of this process knows it was not started | no | yes, when the marker was written and another process picks it up |
 | New entry, marker is its own | the client sent it twice: runs | no | no |
 | New entry, marker of another process | this one stood still and lost the entry: nothing runs | no | no |
 | New or late, marker of another entry | the same event published twice: acked | no | no |
 | New or late, marker cannot be read | nothing runs, nothing is remembered from it | no | no |
-| Late, no marker | nobody started it: runs | no | no |
-| Late, no marker, older than a marker lives | taken as cut off | no | yes, unknown |
+| Late, no marker | nobody started it: runs | only in the rollout that brings this version: the one before it runs an event even when its `SET NX` failed, so with a Redis fault at that moment a part can run twice | no |
+| Late, no marker, older than half a marker's life | taken as cut off | no | yes, unknown |
 | Late, own marker, failed here | runs on from memory, which is newer | no | no |
 | Late, `running: false` of another process | runs on from the marker | no | no |
 | Late, `running: true` or `interrupted` | `once` parts are given up | no | yes, if it died between its marker and the part |
@@ -360,7 +360,8 @@ delivery always reads the marker first. It then replaces it only if it is still 
 | All ended, ack fails | acked later; if the process dies first, taken as cut off | no | a finished part is reported too |
 | Five deliveries, whatever the reason | dead letter | no | yes, with the reason |
 
-"Given up" always means the dead-letter stream, never silence. With `dedupTtlSeconds: 0` there is no
+"Given up" means the dead-letter stream. Chat lines are the exception: one that comes late, or is dropped
+under overload, is not stored or mirrored, and a log line says once a minute how many. With `dedupTtlSeconds: 0` there is no
 marker, and the whole handler runs each time (support tracker).
 
 **Parts.** `onEvent(event, parts)`:
@@ -375,8 +376,12 @@ marker, and the whole handler runs each time (support tracker).
   an event that waited for a stopped service is still handled.
 
 **Late events.** On a later delivery newer events may have been handled already. `event-order.ts`
-compares with the database, so also after a restart: an online after its offline, an ad break that is
-over, an old category, a command whose message was removed do not take effect any more. A late ban,
+compares with the database, so also after a restart: an online or offline that a newer one followed, an
+old category, a command whose message was removed do not take effect any more. What a platform
+reported last, and when, is in the variables `stream_state:<platform>` and `current_game:<platform>`;
+`current_game` is the newest of all. Online and offline are handled one after the other. An ad break that
+is over is still stored, so that `ad.end` is told (up to 10 minutes later) and the ad scene is left; only its
+chat line and the actions of `ad.begin` are left out. A late ban,
 `/clear` or `viewer.leave` only touches what is older than itself. Panic mode counts events by their own
 time.
 
@@ -395,13 +400,13 @@ time.
 | core: first message event | Redis | a new event | safe: its id is derived from the message's, so readers skip a second one | `safe`, 60 s |
 | core: game effects, own and guest stream | database, Redis | refunds, chat | safe: unique payment reference, one answer per event; keeps its own retry list, which lasts longer than ours | `safe` |
 | core: raid cancelled, VIP removed | database, Twitch read | none | safe (conditional updates) | `safe` |
-| core: ad break | database | chat line | safe until the break is stored, which also hides a repeat | `once`, begins after the insert |
+| core: ad break | database | chat line | safe until the break is stored, which also hides a repeat | `once`, begins after the insert; stored however late |
 | core: VIP for channel points | database, Twitch | VIP, redemption, chat | safe until the VIP is stored; its own tick settles the rest | `once`, begins after the insert |
 | core: panic detection | database, Redis | alerts and TTS off, Shield Mode | safe until panic mode starts | `once`, begins there |
-| core: each matching action | any step | anything | not safe half way | `once` per action, begins at its first step; 60 s |
+| core: each matching action | any step | anything | not safe half way | `once` per action, begins at its first step; 60 s, or 10 minutes for support |
 | core: an action with a queue | database | none | safe; looks for its own row first | the same part; it runs from the queue later |
 | overlays: broadcast (alerts) | nothing (memory) | alert | not safe | `once` |
-| overlays: shoutout | database | none (its queue shows it) | safe: one card per channel in 10 minutes | `safe`, 60 s |
+| overlays: shoutout | database | none (its queue shows it) | safe: one card per channel in 10 minutes | `safe`, 60 s, or 10 minutes for a raid |
 | overlays: tip cup | database | none | safe: unique key in `counted_events` | `safe` |
 | overlays: support tracker (own group) | database | none | safe: unique key in `support_events`; keeps `dedupTtlSeconds: 0` and 100 tries | whole handler |
 | ai: personas | database, model | chat, TTS | not safe | `once`, begins after the personas are read; 60 s |
@@ -412,8 +417,14 @@ time.
 
 **Actions.** An action does not start while the database is away, so an outage delays it instead of
 breaking it half way. When only its history cannot be written, it runs without. A retried one is not
-started more than 60 seconds after the event (`CORE_ACTION_MAX_AGE_MS`; `OVERLAYS_SHOUTOUT_MAX_AGE_MS`,
-`AI_REPLY_MAX_AGE_MS`): the run history shows it as `skipped`, with the reason. The cooldown remembers which event took it, so the retry is not stopped by its own cooldown.
+started any more when the event is too old, and the run history shows it as `skipped`, with the reason:
+
+- 60 seconds for chat commands, replies, greetings and scene changes (`CORE_ACTION_MAX_AGE_MS`), and for
+  shoutouts to friends (`OVERLAYS_SHOUTOUT_MAX_AGE_MS`) and AI replies (`AI_REPLY_MAX_AGE_MS`).
+- 10 minutes for what somebody paid or acted for: subs, gift subs, bits, tips, superchats, gifts, channel
+  point redemptions and raids (`CORE_SUPPORT_MAX_AGE_MS`).
+
+The cooldown remembers which event took it, so the retry is not stopped by its own cooldown.
 An action that throws after its first step shows as `failed` in the run history; one cut off by a
 crash as `interrupted`. The history write is repeated when the database is back. To find an event's own
 run, a private row now keeps the event's id (random, not the viewer's).
@@ -427,7 +438,7 @@ in the run history as before, and not dead-lettered.
 **Limits.**
 
 - A retry comes 30 to 45 seconds after the failure (`claimIdleMs`, `claimIntervalMs`, and up to `blockMs`).
-  So an action gets one second chance within its minute, and everything else five deliveries, about
+  So a chat command gets one second chance within its minute, and everything else five deliveries, about
   three minutes. When many events wait, passes follow each other at once.
 - After a hard crash a part that had just finished can be in the dead-letter stream too: the ack waits
   for the blocking read, up to `blockMs`.
@@ -436,4 +447,6 @@ in the run history as before, and not dead-lettered.
 - During a rollout with the version before this one, that version can still skip a failed event.
 - Two event triggers on one action would share the part name `action:<id>`, so only the first would run.
   The trigger route keeps one per action, so it does not happen normally.
+- On shutdown core stores waiting chat lines for up to 2 seconds, then gives up the rest, so that the last
+  flush gets its turn within the 10 seconds.
 - A pending entry that was trimmed from the stream (it keeps 50,000) is dropped without a dead letter.

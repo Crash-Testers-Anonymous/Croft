@@ -41,6 +41,8 @@ export interface AdDeps {
 
 /** An end or warning this late is not worth telling chat about. */
 const STALE_MS = 2 * 60_000;
+/** ad.end itself is told for longer: an action may have to leave the ad scene. */
+const END_STALE_MS = 10 * 60_000;
 const SCHEDULE_POLL_MS = 30_000;
 const SAME_AD_MS = 60_000;
 const SCHEDULE_FAST_POLL_MS = 10_000;
@@ -78,13 +80,14 @@ export class AdService {
     const seconds = Math.min(Math.round(Number(data.durationSeconds)), MAX_AD_SECONDS);
     if (!(seconds > 0)) return;
     const given = Date.parse(String(data.startedAt ?? ''));
-    const startedAt = new Date(Number.isNaN(given) ? this.now() : given);
+    const startedAt = new Date(given || Date.parse(event.timestamp) || this.now());
     const last = await this.deps.store.latest();
     // The same break delivered twice
     if (last && Math.abs(last.startedAt.getTime() - startedAt.getTime()) < 5_000) return;
+    const endsAt = new Date(startedAt.getTime() + seconds * 1000);
     await this.deps.store.insert({
       startedAt,
-      endsAt: new Date(startedAt.getTime() + seconds * 1000),
+      endsAt,
       durationSeconds: seconds,
       automatic: data.isAutomatic === true,
     });
@@ -92,7 +95,8 @@ export class AdService {
     this.nextAdAt = null;
     this.polledAt = Number.NEGATIVE_INFINITY;
     const settings = await this.deps.settings();
-    if (settings.enabled && settings.startMessage && this.now() - startedAt.getTime() < STALE_MS) {
+    const isNews = this.now() - startedAt.getTime() < STALE_MS && endsAt.getTime() > this.now();
+    if (settings.enabled && settings.startMessage && isNews) {
       await this.deps.say(fill(settings.startMessage, { duration: seconds }), ['twitch']);
     }
   }
@@ -106,7 +110,8 @@ export class AdService {
     for (const ad of await this.deps.store.running()) {
       if (ad.endsAt.getTime() > this.now()) continue;
       if (!(await this.deps.store.end(ad.id, new Date(this.now())))) continue;
-      if (this.now() - ad.endsAt.getTime() > STALE_MS) continue;
+      const endedFor = this.now() - ad.endsAt.getTime();
+      if (endedFor > END_STALE_MS) continue;
       await this.deps.publish({
         platform: 'twitch',
         type: 'ad.end',
@@ -114,7 +119,7 @@ export class AdService {
         data: { durationSeconds: ad.durationSeconds },
       });
       const settings = await this.deps.settings();
-      if (settings.enabled && settings.endMessage) {
+      if (settings.enabled && settings.endMessage && endedFor <= STALE_MS) {
         await this.deps.say(fill(settings.endMessage, { duration: ad.durationSeconds }), [
           'twitch',
         ]);

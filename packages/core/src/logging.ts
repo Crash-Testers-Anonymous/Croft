@@ -14,7 +14,7 @@
 import type { Database } from '@streamtool/db';
 import { createLogger, directParts, type EventParts, type StreamEvent } from '@streamtool/shared';
 import { isLoggableEvent } from './event-log.js';
-import { eventTime } from './event-order.js';
+import { eventTime, streamStateKey } from './event-order.js';
 import * as repo from './repo.js';
 import { trackSeenViewer } from './viewer/presence.js';
 import * as batcher from './write-batcher.js';
@@ -57,8 +57,8 @@ async function resolveOpenSessionId(db: Database, platform: string): Promise<num
   return resolved;
 }
 
-async function handleStreamOnline(db: Database, platform: string): Promise<void> {
-  const id = await repo.startStreamSession(db, platform);
+async function handleStreamOnline(db: Database, platform: string, at: Date): Promise<void> {
+  const id = await repo.startStreamSession(db, platform, at);
   openSessionIdByPlatform.set(platform, id);
 }
 
@@ -100,11 +100,14 @@ async function trackSession(event: StreamEvent, db: Database): Promise<void> {
     if (Number.isFinite(viewerCount)) {
       await repo.bumpSessionPeakViewers(db, event.platform, viewerCount);
     }
-  } else if (event.type === 'stream.online') {
-    await handleStreamOnline(db, event.platform);
-  } else if (event.type === 'stream.offline') {
-    await handleStreamOffline(db, event.platform, eventTime(event));
+    return;
   }
+  if (event.type !== 'stream.online' && event.type !== 'stream.offline') return;
+  const at = eventTime(event);
+  if (event.type === 'stream.online') await handleStreamOnline(db, event.platform, at);
+  else await handleStreamOffline(db, event.platform, at);
+  // For a late event about the same platform: event-order.ts.
+  await repo.setFromEvent(db, streamStateKey(event.platform), event.type, at);
 }
 
 /** Chat and event log rows. Nothing after `begin` can fail: buffering is a push in memory. */

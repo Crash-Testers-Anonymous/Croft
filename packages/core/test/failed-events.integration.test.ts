@@ -174,9 +174,10 @@ async function startCore(timing: object = quick) {
   deps.runs?.startQueueWorker((row) => runQueued(row, deps));
   const effectsEngine = new GameEffects(db(), redis, { tickMs: 50, pickUpMs: 60_000 });
   effectsEngine.start();
+  const twitchTools = createTwitchTools({ db: db(), publisher: redis });
   const handle = createInboundHandler({
     deps,
-    twitchTools: createTwitchTools({ db: db(), publisher: redis }),
+    twitchTools,
     effectsEngine,
     eventLimiter: new ConcurrencyLimiter(32),
     storage: new StorageQueue(),
@@ -186,7 +187,7 @@ async function startCore(timing: object = quick) {
     () => deps.runs?.stop(),
     () => effectsEngine.stop(),
   );
-  return { ...reader, deps };
+  return { ...reader, deps, twitchTools };
 }
 
 async function startReader(
@@ -205,19 +206,21 @@ async function startReader(
   });
   await groupExists(groupName);
   let dead = false;
-  stops.push(async () => {
+  const stop = async () => {
     group.stop();
     if (dead) return;
+    dead = true;
     await group.done;
     client.disconnect();
-  });
+  };
+  stops.push(stop);
   /** The process is gone: it acks nothing and keeps nothing claimed. */
   const die = () => {
     dead = true;
     client.disconnect();
     group.done.catch(() => {});
   };
-  return { die };
+  return { die, stop };
 }
 
 const groupNames = async () => {
@@ -251,9 +254,10 @@ async function sendLate(
   type: string,
   data: Record<string, unknown> = {},
   marker: object | null = { running: false },
+  platform = 'twitch',
 ) {
   await redis.xgroup('CREATE', STREAM_EVENTS_STREAM, CORE, '$', 'MKSTREAM').catch(() => {});
-  const event = await send(type, data, 'twitch', ageSeconds);
+  const event = await send(type, data, platform, ageSeconds);
   const read = (await redis.xreadgroup(
     'GROUP',
     CORE,
@@ -583,13 +587,12 @@ it('does not start an action any more when the moment has passed, and says why',
   expect((await runs()).map((r) => [r.actionName, r.status, r.note]).sort()).toEqual([
     ['ad', 'skipped', 'not started: the ad break is over'],
     ['late', 'skipped', expect.stringMatching(/^not started: 9\d s after the event is too late$/)],
-    ['live', 'skipped', 'not started: the stream has ended'],
+    ['live', 'skipped', 'not started: the stream went online or offline again'],
     ['removed', 'skipped', 'not started: the message was removed from chat'],
   ]);
   expect(await deadLetters()).toHaveLength(4);
   const open = await db().select().from(streamSessions).where(isNull(streamSessions.endedAt));
   expect(open).toEqual([]);
-  expect(await db().select().from(adBreaks)).toEqual([]);
 }, 60_000);
 
 it('runs an action whose history cannot be written', async () => {
@@ -611,7 +614,10 @@ it('a late event does not undo a newer one, also after a restart', async () => {
   // All that is left of the newer events is in the database.
   await db()
     .insert(variables)
-    .values({ scope: 'global', key: 'current_game', value: 'New', updatedAt: at(10) });
+    .values([
+      { scope: 'global', key: 'current_game', value: 'New', updatedAt: at(10) },
+      { scope: 'global', key: 'current_game:twitch', value: 'New', updatedAt: at(10) },
+    ]);
   await db()
     .insert(streamSessions)
     .values({ platform: 'twitch', startedAt: at(10) });
@@ -631,4 +637,127 @@ it('a late event does not undo a newer one, also after a restart', async () => {
   await send('viewer.leave');
   await settled();
   expect(await db().select().from(activeViewers)).toHaveLength(0);
+}, 60_000);
+
+const session = async (platform = 'twitch') =>
+  (await db().select().from(streamSessions).orderBy(streamSessions.id)).filter(
+    (row) => row.platform === platform,
+  );
+const isLive = async (platform = 'twitch') =>
+  (await session(platform)).some((row) => row.endedAt === null);
+
+it('a late offline does not end a stream that came back in the same session', async () => {
+  const past = (seconds: number) => new Date(Date.now() - seconds * 1000);
+  await db()
+    .insert(streamSessions)
+    .values({ platform: 'twitch', startedAt: past(3600) });
+  await db()
+    .insert(streamSessions)
+    .values({ platform: 'kick', startedAt: past(3600) });
+  // Twitch is back before the retries are due, with its session still open.
+  const core = await startCore();
+  await send('stream.online', {}, 'twitch', 20);
+  await settled();
+  await core.stop();
+  await sendLate(40, 'stream.offline');
+  await sendLate(40, 'stream.offline', {}, undefined, 'kick'); // this one really ended
+  await startCore();
+  await settled();
+  expect(await isLive()).toBe(true);
+  expect(await session()).toHaveLength(1);
+  expect(await isLive('kick')).toBe(false);
+}, 60_000);
+
+it.each([
+  ['with', { startedAt: new Date(Date.now() - 45_000).toISOString() }],
+  ['without', {}],
+])(
+  'online and offline that both come late end offline, %s a start time',
+  async (_with, data) => {
+    await sendLate(40, 'stream.online', data);
+    await sendLate(20, 'stream.offline');
+    await startCore();
+    await settled();
+    const [row] = await session();
+    expect(row.endedAt).not.toBeNull();
+    // The session has the events' own times.
+    expect(Number(row.endedAt) - Number(row.startedAt)).toBeGreaterThan(19_000);
+    expect(Number(row.endedAt) - Number(row.startedAt)).toBeLessThan(21_000);
+  },
+  60_000,
+);
+
+it('a late online does not start a stream that has ended without a session', async () => {
+  const core = await startCore();
+  await send('stream.offline', {}, 'twitch', 20);
+  await settled();
+  await core.stop();
+  await sendLate(40, 'stream.online');
+  await startCore();
+  await settled();
+  expect(await isLive()).toBe(false);
+}, 60_000);
+
+it('offline, online and online again in time order leave one running session', async () => {
+  await startCore();
+  await send('stream.online', {}, 'twitch', 50);
+  await settled();
+  await send('stream.offline', {}, 'twitch', 40);
+  await settled();
+  expect(await isLive()).toBe(false);
+  await send('stream.online', {}, 'twitch', 20);
+  await settled();
+  await send('stream.online', {}, 'twitch', 10); // a connector that starts again
+  await settled();
+  expect(await isLive()).toBe(true);
+  expect(await session()).toHaveLength(2);
+  await send('stream.offline');
+  await settled();
+  expect(await isLive()).toBe(false);
+}, 60_000);
+
+it('tells the end of an ad break that was over before it could be stored', async () => {
+  await addAction('begin', { kind: 'eventType', values: ['ad.begin'] }, [
+    ['chat.send', { message: 'to the ad scene' }],
+  ]);
+  await addAction('end', { kind: 'eventType', values: ['ad.end'] }, [
+    ['chat.send', { message: 'back to the game' }],
+  ]);
+  await sendLate(170, 'ad.begin', { durationSeconds: 30 });
+  const { twitchTools } = await startCore();
+  await settled();
+  expect(await db().select().from(adBreaks)).toHaveLength(1);
+  await twitchTools.ads.tick();
+  await vi.waitFor(() => expect(said('back to the game')).toHaveLength(1), { timeout: 5_000 });
+  await settled();
+  expect(said('to the ad scene')).toEqual([]);
+}, 60_000);
+
+it('still runs the action of a sub after minutes, but not a chat command', async () => {
+  await addAction('sub', { kind: 'eventType', values: ['subscribe'] }, [
+    ['chat.send', { message: 'thank you' }],
+  ]);
+  await addAction('cmd', command('cmd'), [['chat.send', { message: 'an answer' }]]);
+  await sendLate(300, 'subscribe', { tier: '1000' });
+  await sendLate(300, 'chat.command', { command: 'cmd', args: [] });
+  await sendLate(700, 'subscribe', { tier: '1000' });
+  await startCore();
+  await settled();
+  expect(said('thank you')).toHaveLength(1);
+  expect(said('an answer')).toEqual([]);
+}, 60_000);
+
+it('compares the category per platform, and shows the newest of all', async () => {
+  const core = await startCore();
+  await send('stream.category_change', { categoryName: 'On Kick' }, 'kick', 10);
+  await settled();
+  await core.stop();
+  await sendLate(40, 'stream.category_change', { categoryName: 'On Twitch' });
+  await startCore();
+  await settled();
+  const rows = await db().select().from(variables);
+  const value = (key: string) => rows.find((row) => row.key === key)?.value;
+  expect(value('current_game:twitch')).toBe('On Twitch');
+  expect(value('current_game')).toBe('On Kick');
+  expect(await deadLetters()).toEqual([]);
 }, 60_000);

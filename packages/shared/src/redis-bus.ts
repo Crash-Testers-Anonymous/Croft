@@ -616,8 +616,9 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
           dead: found.dead ?? {},
           interrupted: found.running || found.interrupted === true,
         };
-      } else if (!found && Number.parseInt(id, 10) < Date.now() - dedupTtlSeconds * 1000) {
-        saved = { done: [], dead: {}, interrupted: true }; // older than a marker lives
+      } else if (!found && Number.parseInt(id, 10) < Date.now() - dedupTtlSeconds * 500) {
+        // Half a marker's life old: it may have had one. Half, as clocks differ and lives end early.
+        saved = { done: [], dead: {}, interrupted: true };
       }
       const taken = await replaceMarker(key, raw ?? '', marker(id, true, saved));
       return taken ? start(saved) : 'later';
