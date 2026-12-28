@@ -383,9 +383,27 @@ describe('offline', () => {
     await status('done', 1);
   });
 
+  it('starts nothing when the stream ends while the engine is looking', async () => {
+    const e = engine();
+    const kick = vi.spyOn(e, 'kick').mockResolvedValue();
+    await ask(e, 'mob');
+    kick.mockRestore();
+    // Runs right after the engine has read that the stream is live.
+    const keepSessions = vi.spyOn(guests, 'keepSessions').mockImplementationOnce(async () => {
+      await db().update(streamSessions).set({ endedAt: new Date() });
+    });
+    await e.kick();
+    expect(keepSessions).toHaveBeenCalled();
+    keepSessions.mockRestore();
+    expect((await rows())[0]).toMatchObject({ status: 'queued', phase: null });
+  });
+
   it('holds what was waiting when the stream ended, and gives it back after a while', async () => {
     const e = engine();
+    // Asking wakes the engine; here it looks only once the stream has ended.
+    const kick = vi.spyOn(e, 'kick').mockResolvedValue();
     await ask(e, 'mob');
+    kick.mockRestore();
     await db().update(streamSessions).set({ endedAt: new Date() });
     await e.kick();
     expect(ops).toEqual([]);
