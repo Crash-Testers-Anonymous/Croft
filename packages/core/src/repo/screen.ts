@@ -10,6 +10,7 @@ import {
 } from '@streamtool/db';
 import {
   type AvatarSettings,
+  Cached,
   type CatchSettings,
   type DropSettings,
   normalizeAvatarSettings,
@@ -18,7 +19,6 @@ import {
   type ScreenGame,
 } from '@streamtool/shared';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { Cached } from '../cached.js';
 import { forgetAvatar } from './avatars.js';
 
 export interface Viewer {

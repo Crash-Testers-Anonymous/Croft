@@ -8,12 +8,14 @@ import {
   getMonthLeaders,
   getViewerStanding,
   platformAccounts,
+  pruneViewerFeatures,
   replaceChatters,
   saveViewerSettings,
   streamSessions,
   viewerCheckins,
   viewerLurkers,
   viewerMonth,
+  viewerMonthStats,
   viewerWalkons,
   viewerWatchTime,
 } from '@streamtool/db';
@@ -22,6 +24,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
 import { chatMessage as kickChat } from '../../kick/src/normalize.js';
+import { getPodiumSnapshot } from '../../overlays/src/viewers.js';
 import { normalizeViewerJoin } from '../../tiktok/src/normalize.js';
 import { mapLiveChatMessageToEvent } from '../../youtube/src/events.js';
 
@@ -40,13 +43,14 @@ vi.mock('../src/redis.js', async (original) => ({
   },
 }));
 
-import { clearAllCached } from '../src/cached.js';
+import { clearAllCached } from '@streamtool/shared';
 import { logInboundEvent } from '../src/logging.js';
 import { registerViewerSteps } from '../src/plugins/builtin/viewers.js';
 import { actionStepRegistry } from '../src/plugins/registry.js';
 import { adjustLoyaltyBalance } from '../src/repo/loyalty.js';
 import { startStreamSession } from '../src/repo/sessions.js';
 import { accrueWatchTimePoints, pruneStaleActiveViewers } from '../src/repo/viewers.js';
+import { LURK_MAX_MS } from '../src/viewer/lurk.js';
 import { resetSeenViewers } from '../src/viewer/presence.js';
 
 const HOUR = 3_600_000;
@@ -277,6 +281,49 @@ describe('viewer features fed by connector events (real Postgres)', () => {
     expect((await getViewerStanding(db(), 'twitch', '1')).points).toBe(100);
     const [leader] = await getMonthLeaders(db(), viewerMonth(), 'points');
     expect(leader.points).toBe(100);
+  });
+
+  it('deletes old month figures and lurks, and keeps what ranks and streaks need', async () => {
+    const now = new Date('2027-02-10T20:00:00Z');
+    const viewer = { platform: 'twitch', userId: '1', username: 'alice' };
+    const months = ['2026-11', '2026-12', '2027-01', '2027-02'];
+    await db()
+      .insert(viewerMonthStats)
+      .values(months.map((month) => ({ ...viewer, month, minutes: 5 })));
+    const lurk = (userId: string, hours: number) => ({
+      ...viewer,
+      userId,
+      since: new Date(now.getTime() - hours * HOUR),
+    });
+    await db()
+      .insert(viewerLurkers)
+      .values([lurk('old', 13), lurk('now', 11)]);
+    await db().insert(viewerWatchTime).values({ platform: 'twitch', userId: '1', minutes: 5 });
+    await db()
+      .insert(viewerCheckins)
+      .values({ ...viewer, total: 3 });
+
+    expect(await pruneViewerFeatures(db(), LURK_MAX_MS, now)).toEqual({ months: 2, lurkers: 1 });
+    const left = await db().select().from(viewerMonthStats);
+    expect(left.map((r) => r.month)).toEqual(['2027-01', '2027-02']); // the podium shows these two
+    expect((await db().select().from(viewerLurkers)).map((r) => r.userId)).toEqual(['now']);
+    expect(await db().select().from(viewerWatchTime)).toHaveLength(1);
+    expect(await db().select().from(viewerCheckins)).toHaveLength(1);
+  });
+
+  it('adds the month up once a minute, however many overlays ask', async () => {
+    const execute = vi.spyOn(db(), 'execute');
+    const ask = () => getPodiumSnapshot(db(), { month: 'current', basis: 'points' });
+    await Promise.all([ask(), ask(), ask()]);
+    await ask();
+    expect(execute).toHaveBeenCalledTimes(1);
+    await getPodiumSnapshot(db(), { month: 'current', basis: 'hours' });
+    expect(execute).toHaveBeenCalledTimes(2);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+    await ask();
+    vi.useRealTimers();
+    expect(execute).toHaveBeenCalledTimes(3);
+    execute.mockRestore();
   });
 
   it('indexes the month query', async () => {

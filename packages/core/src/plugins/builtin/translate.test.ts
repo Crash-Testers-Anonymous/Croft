@@ -1,8 +1,8 @@
 import type { Database } from '@streamtool/db';
 import type { ActionStepContext, StreamEvent } from '@streamtool/shared';
+import { clearAllCached } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearAllCached } from '../../cached.js';
 import * as repo from '../../repo.js';
 import { registerBuiltinSteps } from '../builtin.js';
 import { actionStepRegistry } from '../registry.js';

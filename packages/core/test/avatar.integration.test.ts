@@ -1,6 +1,6 @@
+import { clearAllCached } from '@streamtool/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
-import { clearAllCached } from '../src/cached.js';
 import { avatarsArrived } from '../src/plugins/builtin/screen-avatars.js';
 import { createAutomodRule, invalidateAutomodRulesCache } from '../src/repo/automod.js';
 import { avatarsOnScreen, forgetAllAvatars, seeAvatar, wearOutfit } from '../src/repo/avatars.js';

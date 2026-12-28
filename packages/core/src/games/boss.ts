@@ -79,6 +79,29 @@ async function attackers(tx: Tx, roundId: number) {
     .orderBy(desc(gamePlayers.score), asc(gamePlayers.id));
 }
 
+/**
+ * The pool split by damage, to the last point: what rounding or a player's `most` leaves over goes to
+ * the others. Only when everybody has their most is anything left. `players` have the best first.
+ */
+export function splitPool(pool: number, players: { score: number; most: number }[]): number[] {
+  const points = players.map(() => 0);
+  let left = pool;
+  while (left > 0) {
+    const open = players.flatMap((p, i) => (p.score > 0 && points[i] < p.most ? [i] : []));
+    if (open.length === 0) break;
+    const total = open.reduce((sum, i) => sum + players[i].score, 0);
+    const round = left;
+    for (const i of open) {
+      // At least one, so that a rest smaller than the number of players goes out too.
+      const share = Math.max(1, Math.floor((round * players[i].score) / total));
+      const got = Math.min(share, players[i].most - points[i], left);
+      points[i] += got;
+      left -= got;
+    }
+  }
+  return points;
+}
+
 /** Ends a fight: pays the pool by damage, or refunds what was spent. */
 export async function finishBoss(
   tx: Tx,
@@ -88,20 +111,28 @@ export async function finishBoss(
   now: Date,
 ): Promise<Round> {
   const players = await attackers(tx, round.id);
-  const total = players.reduce((sum, p) => sum + p.score, 0);
+  // Attacks that cost points must not be a way to make points.
+  const most = (stake: number) => (stake ? Math.floor(stake * MAX_RETURN) : rewardPool);
+  const shares = splitPool(
+    rewardPool,
+    players.map((p) => ({ score: p.score, most: most(p.stake) })),
+  );
   const results: { name: string; points: number }[] = [];
-  for (const p of players) {
-    const share = total ? Math.floor((rewardPool * p.score) / total) : 0;
-    // Attacks that cost points must not be a way to make points.
-    const won = p.stake ? Math.min(share, Math.floor(p.stake * MAX_RETURN)) : share;
-    const points = outcome === 'won' ? won : p.stake;
+  for (const [i, p] of players.entries()) {
+    const points = outcome === 'won' ? shares[i] : p.stake;
     await creditPoints(tx, p, points, outcome === 'won' ? 'boss-reward' : 'boss-refund');
     results.push({ name: p.screenName, points });
   }
   return endRound(
     tx,
     round,
-    { phase: outcome, rewards: outcome === 'won' ? results.slice(0, 5) : [] },
+    outcome === 'won'
+      ? {
+          phase: outcome,
+          rewards: results.slice(0, 5),
+          paid: shares.reduce((sum, n) => sum + n, 0),
+        }
+      : { phase: outcome, rewards: [] },
     now,
     outcome === 'cancelled' ? 'cancelled' : 'done',
   );
@@ -166,7 +197,7 @@ export async function attackBoss(deps: GameDeps, event: StreamEvent): Promise<vo
     await say(
       deps.publisher,
       event,
-      `⚔️ ${String(result.round.state.name)} is defeated! ${rewardPool} points are shared by the attackers.`,
+      `⚔️ ${String(result.round.state.name)} is defeated! ${Number(result.round.state.paid)} points are shared by the attackers.`,
     );
   }
 }

@@ -121,6 +121,17 @@ describe('chat feature storage', () => {
     expect((await repo.listRecent(db)).map((r) => r.platform)).toEqual(['youtube']);
   });
 
+  it('a chat clear deletes no question, finished or waiting', async () => {
+    const { db } = testDb;
+    await repo.addQuestion(db, message(1));
+    await repo.addQuestion(db, message(2, 'u2'));
+    await repo.showQuestion(db, Number(await repo.oldestWaitingQuestion(db)));
+    await repo.finishShownQuestion(db);
+    await repo.applyRemoval(db, { platform: 'twitch', all: true });
+    const statuses = (await db.select().from(qnaQuestions)).map((q) => q.status).sort();
+    expect(statuses).toEqual(['done', 'queued']);
+  });
+
   it('limits open questions per viewer and goes through them in order', async () => {
     const { db } = testDb;
     for (let i = 1; i <= repo.QUESTIONS_PER_USER; i++) {
