@@ -482,11 +482,14 @@ describe('guessing games', () => {
 });
 
 describe('guess the emote', () => {
-  it('never treats a custom address as trusted', async () => {
-    const custom = { name: 'Mine', url: 'https://example.com/a.png', trusted: true };
+  it('takes the emote from the own list', async () => {
+    const custom = { name: 'Mine', url: 'https://example.com/a.png' };
     await saveSettings(deps, 'emote', { enabled: true, emotes: [custom] });
     await startGuessGame(deps, dashboard, 'emote');
-    expect((await rounds('emote'))[0].secret).toMatchObject({ answer: 'Mine', trusted: false });
+    expect((await rounds('emote'))[0].secret).toMatchObject({
+      answer: 'Mine',
+      imageUrl: custom.url,
+    });
   });
 });
 

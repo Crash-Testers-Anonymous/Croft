@@ -200,15 +200,22 @@ export class RunStore {
       .where(and(eq(actionRuns.queue, queue), eq(actionRuns.status, 'queued')));
     const full = count >= MAX_QUEUED_PER_QUEUE;
     const { raw: _raw, ...live } = run.event;
-    await this.db.insert(actionRuns).values({
-      ...(await this.values(run)),
-      // The action runs on the real event; finish/recover clear it.
-      liveEvent: full ? null : (live as Record<string, unknown>),
-      queue,
-      status: full ? 'skipped' : 'queued',
-      note: full ? `queue "${queue}" is full (${MAX_QUEUED_PER_QUEUE} waiting)` : null,
-      finishedAt: full ? new Date() : null,
-    });
+    const values = await this.values(run);
+    try {
+      await this.db.insert(actionRuns).values({
+        ...values,
+        // The action runs on the real event; finish/recover clear it.
+        liveEvent: full ? null : (live as Record<string, unknown>),
+        queue,
+        status: full ? 'skipped' : 'queued',
+        note: full ? `queue "${queue}" is full (${MAX_QUEUED_PER_QUEUE} waiting)` : null,
+        finishedAt: full ? new Date() : null,
+      });
+    } catch (err) {
+      // The query error repeats every value, so the real event would end up in the log.
+      const { cause } = err as Error;
+      throw new Error('could not put the action in its queue', { cause });
+    }
     if (!full) this.kick(queue);
     return !full;
   }
