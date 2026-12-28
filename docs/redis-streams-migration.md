@@ -404,7 +404,7 @@ time.
 | core: raid cancelled, VIP removed | database, Twitch read | none | safe (conditional updates) | `safe` |
 | core: ad break | database | chat line | safe until the break is stored, which also hides a repeat | `once`, begins after the insert; stored however late |
 | core: VIP for channel points | database, Twitch | VIP, redemption, chat | safe until the VIP is stored; its own tick settles the rest | `once`, begins after the insert |
-| core: panic detection | database, Redis | alerts and TTS off, Shield Mode | safe until panic mode starts | `once`, begins there; no age limit, counted by the event's own time; see "Panic detection under load" |
+| core: panic detection | database, Redis | alerts and TTS off, Shield Mode | safe until panic mode starts | `once`, begins there; no age limit for counting and listing, but it only starts by itself for a wave of the last 2 minutes; see "Panic detection under load" |
 | core: each matching action | any step | anything | not safe half way | `once` per action, begins at its first step; 60 s, or 10 minutes for support |
 | core: an action with a queue | database | none | safe; looks for its own row first | the same part; it runs from the queue later |
 | overlays: broadcast (alerts) | nothing (memory) | alert | not safe | `once` |
@@ -440,7 +440,9 @@ not chat. `seen_viewers` is written in batches the same way: follows, supporters
 wait for their row, a plain chat line does not, and the viewer's next line writes one that was lost.
 A late event is looked at in the window of its own time, so it never adds to a wave of this moment. The
 10 minutes for support are for actions only: they do not reach follows and plain chat lines, and somebody
-who paid is never counted as a stranger.
+who paid is never counted as a stranger. Panic mode only starts by itself when the newest account of the wave
+came at most 2 minutes ago (STREAM-78): a retried wave still starts it, one that waited for a stopped core
+does not.
 The load test is `packages/core/test/panic-load.integration.test.ts` (`CORE_LOAD_TEST=1`).
 
 **At most once on purpose.** Actions after their first step, alerts, AI replies, chat TTS, room lights,
