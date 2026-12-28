@@ -1,3 +1,21 @@
+### Version 0.11.1
+
+- Merge pull request #76 from Crash-Testers-Anonymous/fix/panic-detector-load
+- Merge remote-tracking branch 'origin/fix/retry-failed-events' into fix/panic-detector-load
+- fix(events): order of late stream events, longer for support (STREAM-75)
+- test(core): first-time chatters in the raid load test (STREAM-76)
+- fix(core): hate raid detector under load (STREAM-76)
+- fix(events): trust memory only about our own marker (STREAM-75)
+- fix(events): review round for retried events (STREAM-75)
+- Merge remote-tracking branch 'origin/main' into fix/retry-failed-events
+- Merge pull request #74 from Crash-Testers-Anonymous/fix/event-ack-and-viewers-test
+- Merge pull request #73 from Crash-Testers-Anonymous/fix/guest-isolation-test
+- fix(events): retry an event whose handler failed (STREAM-75)
+- docs: what happens when an event handler fails (STREAM-75)
+- fix(core): batched viewer touch uses the app clock (STREAM-73)
+- fix(events): survive a failed event ack (STREAM-74)
+- test: close connections cleanly in the guest isolation test (STREAM-71)
+
 ### Version 0.11.0
 
 - Merge pull request #72 from Crash-Testers-Anonymous/feat/vertical-title
