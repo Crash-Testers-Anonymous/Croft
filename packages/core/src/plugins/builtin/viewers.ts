@@ -18,8 +18,8 @@ import type { Redis } from 'ioredis';
 import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo.js';
 import { checkIn } from '../../viewer/checkin.js';
-import { endLurk, listLurkers, startLurk } from '../../viewer/lurk.js';
-import { claimWalkon, findWalkon } from '../../viewer/walkon.js';
+import { endLurk, isLurking, listLurkers, startLurk } from '../../viewer/lurk.js';
+import { claimWalkon, findWalkon, hasWalkon } from '../../viewer/walkon.js';
 import { registerActionStep } from '../registry.js';
 import { type BuiltinStepDeps, chatMessageText, manifest, sendChatMessage } from './shared.js';
 
@@ -150,16 +150,13 @@ export function registerViewerSteps(deps: BuiltinStepDeps): void {
     schema: { type: 'object', properties: {} },
     async execute(context) {
       const event = context.event;
-      if (!event.source.userId || (await isOwnPost(db, event))) return { ok: true };
+      const { userId } = event.source;
+      if (!userId || !(await isLurking(db, event.platform, userId))) return { ok: true };
+      if (await isOwnPost(db, event)) return { ok: true };
       // "!lurk" again is not coming back.
       const command = String((event.data as { command?: unknown }).command ?? '').toLowerCase();
       if (event.type === 'chat.command' && command === 'lurk') return { ok: true };
-      const away = await endLurk(
-        db,
-        event.platform,
-        event.source.userId,
-        new Date(event.timestamp),
-      );
+      const away = await endLurk(db, event.platform, userId, new Date(event.timestamp));
       if (away === null) return { ok: true };
       const awayText = formatDuration(away);
       const welcome = (await mayShow(db, event)) ? { name: nameOf(event), away: awayText } : null;
@@ -199,7 +196,9 @@ export function registerViewerSteps(deps: BuiltinStepDeps): void {
     schema: { type: 'object', properties: {} },
     async execute(context) {
       const event = context.event;
-      const found = await findWalkon(db, event.platform, event.source.userId);
+      const { userId } = event.source;
+      if (!(await hasWalkon(db, event.platform, userId))) return { ok: true };
+      const found = await findWalkon(db, event.platform, userId);
       if (!found || (await isOwnPost(db, event))) return { ok: true };
       // Checked before claiming, so a blocked message leaves the walk-on for the next one.
       if (!(await mayShow(db, event))) return { ok: true };

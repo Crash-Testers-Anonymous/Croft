@@ -11,7 +11,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
 import * as twitch from '../../twitch/src/normalize.js';
 import { mapLiveChatMessageToEvent } from '../../youtube/src/events.js';
+import { clearAllCached } from '../src/cached.js';
 import { handleInboundEvent } from '../src/executor.js';
+import { avatarsArrived } from '../src/plugins/builtin/screen-avatars.js';
 import * as repo from '../src/repo.js';
 import { harness } from './screen-steps.js';
 
@@ -68,16 +70,20 @@ beforeEach(async () => {
     await t.db.execute(`TRUNCATE TABLE ${table} RESTART IDENTITY CASCADE`);
   }
   repo.invalidateActionCache();
+  clearAllCached();
+  repo.forgetAllAvatars();
   h.sent.length = 0;
   chat.published.length = 0;
 });
 
-const fire = async (draft: Draft) =>
-  handleInboundEvent(
+const fire = async (draft: Draft) => {
+  await handleInboundEvent(
     { id: 'e', timestamp: new Date().toISOString(), ...draft } as StreamEvent,
     await repo.loadEnabledEventActions(t.db),
     { db: t.db, publisher },
   );
+  await avatarsArrived();
+};
 const enable = (game: 'catch' | 'drop' | 'avatars', more: object = {}) =>
   repo.setScreenSettings(t.db, game, { enabled: true, ...more });
 const blocks = () => t.db.select().from(screenBlocks);

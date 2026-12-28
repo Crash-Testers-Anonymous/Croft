@@ -40,6 +40,7 @@ vi.mock('../src/redis.js', async (original) => ({
   },
 }));
 
+import { clearAllCached } from '../src/cached.js';
 import { logInboundEvent } from '../src/logging.js';
 import { registerViewerSteps } from '../src/plugins/builtin/viewers.js';
 import { actionStepRegistry } from '../src/plugins/registry.js';
@@ -90,6 +91,7 @@ describe('viewer features fed by connector events (real Postgres)', () => {
   beforeEach(async () => {
     await testDb.reset();
     resetSeenViewers();
+    clearAllCached();
     published.length = 0;
   });
 
