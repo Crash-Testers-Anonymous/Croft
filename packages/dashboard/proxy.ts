@@ -82,5 +82,6 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  // Not the uploads: they are larger than proxyClientMaxBodySize, and check the session themselves.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|api/uploads/).*)'],
 };

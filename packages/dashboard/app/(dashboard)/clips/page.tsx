@@ -1,6 +1,7 @@
 import { ActionForm } from '@/components/ActionForm';
+import { UploadForm } from '@/components/UploadForm';
 import { getCurrentUserRole } from '@/lib/authz';
-import { deleteClip, uploadClip } from '@/lib/clips-actions';
+import { deleteClip } from '@/lib/clips-actions';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
 
 interface ClipUpload {
@@ -99,8 +100,8 @@ export default async function ClipsPage() {
             <h2>Uploaded clips</h2>
             <span className="meta">{uploads.length} clip(s)</span>
           </div>
-          <ActionForm
-            action={uploadClip}
+          <UploadForm
+            kind="clip"
             className="form-card"
             style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}
           >
@@ -128,7 +129,7 @@ export default async function ClipsPage() {
             <button type="submit" className="btn primary">
               Upload
             </button>
-          </ActionForm>
+          </UploadForm>
           <div className="grid" style={{ marginTop: 12 }}>
             {uploads.map((u) => (
               <div className="card" key={u.id}>

@@ -21,4 +21,15 @@ describe('parseSettingsForm', () => {
       ),
     ).toEqual({ title: 'Hello', seconds: 7, debug: true, other: false, ignore: ['a', 'b'] });
   });
+
+  it('puts an emptied number field back to its default', () => {
+    const form = new FormData();
+    form.set('seconds', ' ');
+    form.set('zero', '0');
+    const number = (key: string) => ({ key, type: 'number' as const, default: 8 });
+    expect(parseSettingsForm([number('seconds'), number('zero')], form)).toEqual({
+      seconds: 8,
+      zero: 0,
+    });
+  });
 });

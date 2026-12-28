@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
+import { UploadForm } from '@/components/UploadForm';
 import { getCurrentUserRole } from '@/lib/authz';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
 import {
@@ -8,7 +9,6 @@ import {
   resetTipCup,
   saveCreditsConfig,
   saveTipCupConfig,
-  uploadOverlayFiles,
 } from '@/lib/overlays-actions';
 import {
   type OverlayAsset,
@@ -330,7 +330,7 @@ export default async function OverlaysPage() {
               <div className="label" style={{ marginBottom: 10 }}>
                 Upload files
               </div>
-              <ActionForm action={uploadOverlayFiles}>
+              <UploadForm kind="overlay">
                 <div className="field">
                   <label htmlFor="ov2_name">Name</label>
                   <input id="ov2_name" name="name" required placeholder="my-overlay" />
@@ -346,7 +346,7 @@ export default async function OverlaysPage() {
                 <button type="submit" className="btn primary">
                   Upload overlay
                 </button>
-              </ActionForm>
+              </UploadForm>
             </div>
           </div>
         </div>
