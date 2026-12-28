@@ -21,7 +21,7 @@ const { publicId } = await import('./publicIds.js');
 let server: Server;
 let base: string;
 beforeAll(async () => {
-  server = createHttpApp().listen(0);
+  server = createHttpApp().listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
