@@ -16,16 +16,83 @@ export async function seeAvatar(
   displayName: string,
   now = new Date(),
 ): Promise<AvatarProfile> {
-  const seen = { username: viewer.username, displayName, lastSeenAt: now };
-  const [row] = await db
+  const [row] = await seeAvatars(db, [{ ...viewer, displayName }], now);
+  return row;
+}
+
+export async function seeAvatars(
+  db: Database,
+  viewers: (Viewer & { displayName: string })[],
+  now = new Date(),
+): Promise<AvatarProfile[]> {
+  if (viewers.length === 0) return [];
+  // Always in the same order, so two writes with the same viewers cannot block each other.
+  const order = (v: Viewer) => `${v.platform}:${v.userId}`;
+  const sorted = [...viewers].sort((a, b) => (order(a) < order(b) ? -1 : 1));
+  // Postgres refuses this character, and with it everyone else in the statement.
+  const clean = (text: string) => text.replaceAll('\0', '').slice(0, 255);
+  return db
     .insert(avatarProfiles)
-    .values({ platform: viewer.platform, userId: viewer.userId, ...seen })
+    .values(
+      sorted.map((v) => ({
+        platform: v.platform,
+        userId: v.userId,
+        username: clean(v.username),
+        displayName: clean(v.displayName),
+        lastSeenAt: now,
+      })),
+    )
     .onConflictDoUpdate({
       target: [avatarProfiles.platform, avatarProfiles.userId],
-      set: seen,
+      set: {
+        username: sql`excluded.username`,
+        displayName: sql`excluded.display_name`,
+        lastSeenAt: sql`excluded.last_seen_at`,
+      },
     })
     .returning();
-  return row;
+}
+
+// Who was seen a moment ago, so that their next chat line needs no query. Hiding a viewer and a new
+// outfit take them out.
+const SEEN_FRESH_MS = 20_000;
+const seen = new Map<string, { profile: AvatarProfile; until: number }>();
+let forgotten = 0;
+
+/** The character of a viewer who was seen a moment ago under this name. */
+export function recentAvatar(viewer: Viewer, displayName: string): AvatarProfile | null {
+  const found = seen.get(`${viewer.platform}:${viewer.userId}`);
+  if (!found || Date.now() >= found.until || found.profile.displayName !== displayName) return null;
+  return found.profile;
+}
+
+/** Remembers what `read` finds. When somebody was hidden or changed meanwhile it reads again. */
+export async function rememberAvatars(
+  read: () => Promise<AvatarProfile[]>,
+  tries = 3,
+): Promise<AvatarProfile[]> {
+  const before = forgotten;
+  const profiles = await read();
+  if (before !== forgotten) return tries > 1 ? rememberAvatars(read, tries - 1) : profiles;
+  if (seen.size > 20_000) seen.clear();
+  const until = Date.now() + SEEN_FRESH_MS;
+  for (const profile of profiles)
+    seen.set(`${profile.platform}:${profile.userId}`, { profile, until });
+  return profiles;
+}
+
+export function forgetAvatar(platform: string, viewer: { userId: string; username: string }): void {
+  forgotten++;
+  seen.delete(`${platform}:${viewer.userId}`);
+  const name = viewer.username.toLowerCase();
+  for (const [key, { profile }] of seen) {
+    if (profile.platform === platform && profile.username.toLowerCase() === name) seen.delete(key);
+  }
+}
+
+export function forgetAllAvatars(): void {
+  forgotten++;
+  seen.clear();
 }
 
 export async function avatarsOnScreen(
@@ -83,7 +150,7 @@ export async function wearOutfit(
   outfit: string,
   price: number,
 ): Promise<'worn' | 'bought' | 'poor' | 'unknown-viewer'> {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [profile] = await tx
       .select()
       .from(avatarProfiles)
@@ -112,4 +179,6 @@ export async function wearOutfit(
       .where(eq(avatarProfiles.id, profile.id));
     return owned ? 'worn' : 'bought';
   });
+  forgetAvatar(viewer.platform, viewer);
+  return result;
 }

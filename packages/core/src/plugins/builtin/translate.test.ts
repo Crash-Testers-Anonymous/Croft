@@ -2,6 +2,7 @@ import type { Database } from '@streamtool/db';
 import type { ActionStepContext, StreamEvent } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearAllCached } from '../../cached.js';
 import * as repo from '../../repo.js';
 import { registerBuiltinSteps } from '../builtin.js';
 import { actionStepRegistry } from '../registry.js';
@@ -41,6 +42,7 @@ const commands = () => publish.mock.calls.map((c) => JSON.parse(c[1] as string))
 registerBuiltinSteps({ db, publisher, wsBroadcast: vi.fn() });
 
 beforeEach(() => {
+  clearAllCached();
   settings = {};
   lastMessages = [];
   count = 0;

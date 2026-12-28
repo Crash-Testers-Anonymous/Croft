@@ -1,8 +1,22 @@
 import { type Database, viewerWalkons } from '@streamtool/db';
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
+import { Cached } from '../cached.js';
 import { getBroadcastPair } from './broadcasts.js';
 
 type Walkon = typeof viewerWalkons.$inferSelect;
+
+/** Who has a walk-on, so that a chat line of anybody else costs no query. The dashboard writes them. */
+const owners = new Cached<Set<string>>();
+
+export async function hasWalkon(db: Database, platform: string, userId: string): Promise<boolean> {
+  const ids = await owners.get(async () => {
+    const rows = await db
+      .select({ platform: viewerWalkons.platform, userId: viewerWalkons.userId })
+      .from(viewerWalkons);
+    return new Set(rows.map((r) => `${r.platform}:${r.userId}`));
+  });
+  return ids.has(`${platform}:${userId}`);
+}
 
 export async function findWalkon(
   db: Database,
