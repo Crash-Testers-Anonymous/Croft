@@ -2,11 +2,34 @@
  * Stream avatar steps: avatar.seen (every chat message), avatar.jump / dance / hug, avatar.hugs
  * (opt out) and avatar.outfit.
  */
-import { type AvatarSettings, OUTFITS, type StreamEvent } from '@streamtool/shared';
-import { mayShow, pushOverlay, reply, screenName, viewerOf } from '../../games/screen.js';
+import { type AvatarSettings, createLogger, OUTFITS, type StreamEvent } from '@streamtool/shared';
+import { Batcher } from '../../batcher.js';
+import {
+  mayShow,
+  passesAutomod,
+  pushOverlay,
+  reply,
+  screenName,
+  viewerOf,
+} from '../../games/screen.js';
 import * as repo from '../../repo.js';
 import { registerActionStep } from '../registry.js';
 import { type BuiltinStepDeps, chatMessageText, commandArgs, manifest } from './shared.js';
+
+const log = createLogger('core').child({ module: 'avatars' });
+
+/** Per statement: Postgres takes a limited number of values. */
+const MAX_ARRIVALS = 1000;
+
+let arriving: Promise<unknown> = Promise.resolve();
+/** Resolves when everybody who chatted so far has walked in. */
+export const avatarsArrived = (): Promise<unknown> => arriving;
+
+/** What was said, for automod: a command's event has its text in rawText. */
+function saidIn(event: StreamEvent): string {
+  const raw = (event.data as { rawText?: unknown }).rawText;
+  return typeof raw === 'string' ? raw : chatMessageText(event);
+}
 
 const character = (p: repo.AvatarProfile) => ({
   id: `${p.platform}:${p.userId}`,
@@ -32,9 +55,7 @@ export function registerAvatarSteps(deps: BuiltinStepDeps): void {
         const event = context.event;
         const settings = await repo.getScreenSettings(db, 'avatars');
         if (!settings.enabled) return { ok: true };
-        const raw = (event.data as { rawText?: unknown }).rawText;
-        const text = typeof raw === 'string' ? raw : chatMessageText(event);
-        if (!(await mayShow(db, event, text))) return { ok: true };
+        if (!(await mayShow(db, event, saidIn(event)))) return { ok: true };
         const me = await repo.seeAvatar(db, viewerOf(event), screenName(event));
         await act({ event, settings, me });
         return { ok: true };
@@ -45,7 +66,41 @@ export function registerAvatarSteps(deps: BuiltinStepDeps): void {
   const show = (type: string, data: Record<string, unknown>) =>
     pushOverlay(publisher, 'avatars', type, data);
 
-  register('avatar.seen', async ({ me }) => show('avatar.seen', character(me)));
+  // Runs on every chat line, so nothing here waits for the database: who was not seen a moment ago
+  // is looked up next to it, together with everybody else who came in meanwhile.
+  const arrivals = new Batcher<repo.Viewer & { displayName: string }>(
+    async (batch) => {
+      const viewers = [...batch.values()];
+      for (let i = 0; i < viewers.length; i += MAX_ARRIVALS) {
+        const some = viewers.slice(i, i + MAX_ARRIVALS);
+        const profiles = await repo.rememberAvatars(async () =>
+          repo.seeAvatars(db, await repo.withoutBlocked(db, some)),
+        );
+        await Promise.all(profiles.map((p) => show('avatar.seen', character(p))));
+      }
+    },
+    (_old, added) => added,
+  );
+
+  registerActionStep(manifest('avatar.seen'), {
+    type: 'avatar.seen',
+    schema: { type: 'object', properties: {} },
+    async execute({ event }) {
+      if (!(await repo.avatarSettings(db)).enabled) return { ok: true };
+      if (!(await passesAutomod(db, event, saidIn(event)))) return { ok: true };
+      const viewer = { ...viewerOf(event), displayName: screenName(event) };
+      const known = repo.recentAvatar(viewer, viewer.displayName);
+      if (known) {
+        await show('avatar.seen', character(known));
+        return { ok: true };
+      }
+      const { first, done } = arrivals.add(`${viewer.platform}:${viewer.userId}`, viewer);
+      if (first) {
+        arriving = done.catch((error) => log.error('avatars could not walk in', { error }));
+      }
+      return { ok: true };
+    },
+  });
 
   for (const action of ['jump', 'dance'] as const) {
     register(`avatar.${action}`, async ({ me }) =>

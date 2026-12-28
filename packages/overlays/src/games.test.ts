@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { Database } from '@streamtool/db';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   getGameImage,
   getGameOverlayState,
@@ -102,6 +104,26 @@ describe('pictures', () => {
     expect(await getGameImage(db, 4)).toBeNull();
     expect(await getGameImage(db, 1e12)).toBeNull();
     expect(await getGameImage(db, Number.NaN)).toBeNull();
+  });
+});
+
+describe('the picture of an emote', () => {
+  it('is never fetched from a private address, whoever named it', async () => {
+    const asked = vi.fn();
+    const server = createServer((_req, res) => {
+      asked();
+      res.setHeader('content-type', 'image/png').end('x');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const imageUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/4x.webp`;
+    // `trusted` is what a round from before this check says about an address of 7TV's.
+    const emote = { ...round, game: 'emote', secret: { answer: 'A', imageUrl, trusted: true } };
+    const db = {
+      select: () => ({ from: () => ({ where: async () => [emote] }) }),
+    } as unknown as Database;
+    await expect(getGameImage(db, 4)).rejects.toThrow();
+    expect(asked).not.toHaveBeenCalled();
+    server.close();
   });
 });
 

@@ -22,36 +22,29 @@ async function getJson<T>(url: string, fallback: T): Promise<T> {
   }
 }
 
-/** Where a fetched emote came from: the overlay service fetches `trusted` addresses directly and
- * puts a streamer's own through the SSRF guard. */
-export interface GameEmote extends CustomEmote {
-  trusted?: boolean;
-}
-
 type SevenTvEmote = { name: string; data?: { host?: { url?: string } } };
 type BttvEmote = { id: string; code: string };
 
-const sevenTv = (list: SevenTvEmote[] | undefined): GameEmote[] =>
+const sevenTv = (list: SevenTvEmote[] | undefined): CustomEmote[] =>
   (list ?? []).flatMap((e) => {
     const host = e.data?.host?.url;
     if (!host) return [];
     const base = host.startsWith('//') ? `https:${host}` : host;
-    return [{ name: e.name, url: `${base}/4x.webp`, trusted: true }];
+    return [{ name: e.name, url: `${base}/4x.webp` }];
   });
 
-const bttv = (list: BttvEmote[] | undefined): GameEmote[] =>
+const bttv = (list: BttvEmote[] | undefined): CustomEmote[] =>
   (list ?? [])
     // Text smileys such as ":tf:" are not something anyone can name.
     .filter((e) => /^\w+$/.test(e.code))
-    .map((e) => ({ name: e.code, url: `${bttvCdnUrl()}/emote/${e.id}/3x`, trusted: true }));
+    .map((e) => ({ name: e.code, url: `${bttvCdnUrl()}/emote/${e.id}/3x` }));
 
 /** The streamer's own list, plus the channel's and the global 7TV and BTTV emotes. */
 export async function loadEmotes(
   custom: CustomEmote[],
   twitchId: string | null,
-): Promise<GameEmote[]> {
-  // Rebuilt field by field: nothing typed into the settings can mark itself trusted.
-  if (custom.length > 0) return custom.map(({ name, url }) => ({ name, url }));
+): Promise<CustomEmote[]> {
+  if (custom.length > 0) return custom;
   const [global7, globalBttv, channel7, channelBttv] = await Promise.all([
     getJson<{ emotes?: SevenTvEmote[] }>(`${sevenTvUrl()}/emote-sets/global`, {}),
     getJson<BttvEmote[]>(`${bttvUrl()}/cached/emotes/global`, []),

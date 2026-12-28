@@ -63,12 +63,9 @@ export async function pixelate(image: Buffer, width: number): Promise<Buffer> {
   return sharp(small).resize(300, 300, { fit: 'inside', kernel: 'nearest' }).png().toBuffer();
 }
 
-async function fetchImage(url: string, trusted: boolean) {
-  const init = { signal: AbortSignal.timeout(8_000) };
-  // A streamer's own emote address is untrusted input: no private hosts, no redirects into them.
-  const res = trusted
-    ? await fetch(url, init)
-    : await guardedFetch(url, { ...init, redirect: 'error' });
+async function fetchImage(url: string) {
+  // Typed by the streamer, or named by 7TV or BTTV: no private hosts, no redirects into them.
+  const res = await guardedFetch(url, { signal: AbortSignal.timeout(8_000), redirect: 'error' });
   const type = res.headers.get('content-type') ?? '';
   if (!res.ok || !/^image\/(png|gif|webp|jpeg|avif)/.test(type)) return null;
   if (Number(res.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) return null;
@@ -86,7 +83,6 @@ export async function getGameImage(db: Database, roundId: number, now = new Date
   const secret = round.secret as {
     speciesId?: number;
     imageUrl?: string;
-    trusted?: boolean;
     roundSeconds?: number;
   };
   if (round.game === 'pokemon' && secret.speciesId) {
@@ -96,8 +92,7 @@ export async function getGameImage(db: Database, roundId: number, now = new Date
   }
   if (round.game === 'emote' && secret.imageUrl) {
     const key = `${round.id} ${secret.imageUrl}`;
-    const image =
-      held?.key === key ? held.image : await fetchImage(secret.imageUrl, secret.trusted === true);
+    const image = held?.key === key ? held.image : await fetchImage(secret.imageUrl);
     if (!image) return null;
     held = { key, image };
     if (round.status !== 'open' || !round.endsAt) return image;

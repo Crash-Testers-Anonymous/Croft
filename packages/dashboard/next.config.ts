@@ -22,9 +22,9 @@ const nextConfig: NextConfig = {
   // Threads have no child to signal.
   experimental: {
     workerThreads: true,
-    // Overlay asset uploads (videos up to 50MB) go through a server action; the default is 1MB.
-    serverActions: { bodySizeLimit: '52mb' },
-    proxyClientMaxBodySize: '52mb',
+    // For everything proxy.ts sees: forms (server actions, 1MB by default), login, a caption
+    // recording (1MB). File uploads have their own route, /api/uploads, with its own limit.
+    proxyClientMaxBodySize: '2mb',
   },
 };
 

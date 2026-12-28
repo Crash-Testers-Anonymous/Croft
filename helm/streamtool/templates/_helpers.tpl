@@ -149,10 +149,19 @@ Standard liveness/readiness probes. Expects .port. Liveness always targets .heal
 set, otherwise falls back to .healthPath — pass "/ready" once a service has a real
 dependency-aware readiness endpoint (see O3 / packages/shared/src/readiness.ts) so k8s stops
 routing traffic to a replica that's up but can't reach Postgres/Redis.
+The startup probe gives a pod 5 minutes before liveness counts: until core has migrated the database
+every other service waits, for up to 240 s (waitForSchema in packages/db), and does not listen yet.
 */}}
 {{- define "streamtool.probes" -}}
 {{- $healthPath := .healthPath | default "/health" -}}
 {{- $readyPath := .readyPath | default $healthPath -}}
+startupProbe:
+  httpGet:
+    path: {{ $healthPath }}
+    port: {{ .port }}
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 30
 readinessProbe:
   httpGet:
     path: {{ $readyPath }}

@@ -42,7 +42,7 @@ describe('WS server Subscribe/broadcast matching', () => {
     server = createServer();
     const deps = {} as ExecutorDeps; // DoAction is not exercised by these tests
     createWsServer(server, deps, AUTH_TOKEN);
-    await new Promise<void>((resolve) => server.listen(0, resolve));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     port = (server.address() as AddressInfo).port;
   });
 
@@ -56,7 +56,7 @@ describe('WS server Subscribe/broadcast matching', () => {
    * Subscribe response confirms 'ok', so callers can broadcast immediately afterward without a
    * race against subscription state not being applied yet. */
   async function connectAndSubscribe(events: Record<string, string[]>): Promise<WebSocket> {
-    const ws = new WebSocket(`ws://localhost:${port}/ws`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     clients.push(ws);
     await new Promise<void>((resolve, reject) => {
       ws.on('open', () =>

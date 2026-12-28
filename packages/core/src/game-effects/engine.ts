@@ -693,6 +693,9 @@ export class GameEffects {
       if (groups.has(group)) continue;
       if ((await store.getSettings(this.db)).paused) return; // pressed while we were busy
       if (!isTest && (await this.cooldownLeft(row, now)) > 0) continue;
+      // The stream may have ended while we were busy.
+      const needsLive = !isTest && !settings.allowOffline;
+      if (needsLive && (await store.liveSince(this.db)) === null) continue;
       groups.add(group);
       running += 1;
       try {

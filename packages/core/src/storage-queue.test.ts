@@ -16,3 +16,16 @@ it('works one at a time and drops the oldest when it is full', async () => {
   await queue.idle();
   expect(done).toEqual([0, 7, 8, 9]); // the first had started already
 });
+
+it('goes on after work that fails, and can be waited for', async () => {
+  const queue = new StorageQueue();
+  const done: number[] = [];
+  queue.add(async () => {
+    throw new Error('database away');
+  });
+  queue.add(async () => void done.push(1));
+  await queue.idle();
+  queue.add(async () => void done.push(2));
+  await queue.idle();
+  expect(done).toEqual([1, 2]);
+});

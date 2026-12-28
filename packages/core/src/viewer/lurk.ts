@@ -1,9 +1,24 @@
 import { type Database, viewerLurkers } from '@streamtool/db';
+import { Cached } from '@streamtool/shared';
 import { and, asc, eq, gt, lt } from 'drizzle-orm';
 
 /** A lurk older than this belongs to an earlier stream: no welcome back, not listed. */
 export const LURK_MAX_MS = 12 * 60 * 60 * 1000;
 export const MAX_LISTED_LURKERS = 20;
+
+/** Who lurks now, so that a chat line of anybody else costs no query. */
+const lurkers = new Cached<Set<string>>();
+
+export async function isLurking(db: Database, platform: string, userId: string): Promise<boolean> {
+  const ids = await lurkers.get(async () => {
+    const rows = await db
+      .select({ platform: viewerLurkers.platform, userId: viewerLurkers.userId })
+      .from(viewerLurkers)
+      .where(gt(viewerLurkers.since, new Date(Date.now() - LURK_MAX_MS)));
+    return new Set(rows.map((r) => `${r.platform}:${r.userId}`));
+  });
+  return ids.has(`${platform}:${userId}`);
+}
 
 export async function startLurk(
   db: Database,
@@ -23,6 +38,7 @@ export async function startLurk(
       target: [viewerLurkers.platform, viewerLurkers.userId],
       set: { username, onScreen, since: at },
     });
+  lurkers.clear();
 }
 
 /**
@@ -46,6 +62,7 @@ export async function endLurk(
     )
     .returning({ since: viewerLurkers.since });
   if (!row) return null;
+  lurkers.clear();
   const away = messageAt.getTime() - row.since.getTime();
   return away > LURK_MAX_MS ? null : away;
 }

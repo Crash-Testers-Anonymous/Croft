@@ -5,6 +5,7 @@
  */
 import type { Platform } from '@streamtool/shared';
 import { formatDuration } from '@streamtool/shared/format-duration';
+import { YOUTUBE_TITLE_MAX } from '@streamtool/shared/youtube-title';
 import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo.js';
 import { pushStreamTitle } from '../../stream-title.js';
@@ -28,13 +29,22 @@ export function registerStreamInfoSteps(deps: BuiltinStepDeps): void {
       const title = (given || commandArgs(context.event).join(' ')).trim().slice(0, 140);
       if (!title) return { ok: false, error: 'no title given' };
       const vertical = typeof params.verticalTitle === 'string' ? params.verticalTitle : '';
-      const verticalTitle = vertical.trim().slice(0, 140);
+      const typed = [...vertical.trim()];
+      const verticalTitle = typed.slice(0, YOUTUBE_TITLE_MAX).join('').trim();
       const push = await pushStreamTitle(
         { db, publisher },
         { title, ...(verticalTitle ? { verticalTitle } : {}) },
       );
       return push
-        ? { ok: true, output: { updated: push.updated } }
+        ? {
+            ok: true,
+            output: {
+              updated: push.updated,
+              ...(typed.length > YOUTUBE_TITLE_MAX
+                ? { note: `the vertical title was cut to ${YOUTUBE_TITLE_MAX} characters` }
+                : {}),
+            },
+          }
         : { ok: false, error: 'no connected platform to set the title on' };
     },
   });

@@ -61,6 +61,11 @@ export async function actionsOfGamesThatAreOff(db: Database): Promise<Set<number
  */
 export async function mayShow(db: Database, event: StreamEvent, text = ''): Promise<boolean> {
   if (await repo.isViewerBlocked(db, viewerOf(event))) return false;
+  return passesAutomod(db, event, text);
+}
+
+/** The half of mayShow that needs no query. */
+export async function passesAutomod(db: Database, event: StreamEvent, text = ''): Promise<boolean> {
   const rules = await repo.getEnabledAutomodRules(db);
   if (rules.length === 0) return true;
   const level = (event.data as { userLevel?: UserLevel } | undefined)?.userLevel ?? 'everyone';

@@ -1,4 +1,5 @@
 import { ActionForm } from '@/components/ActionForm';
+import { UploadForm } from '@/components/UploadForm';
 import { ttsApi } from '@/lib/tts';
 import {
   addVoiceProfile,
@@ -8,7 +9,6 @@ import {
   saveEngineCredentials,
   saveTtsSettings,
   skipQueue,
-  uploadSfx,
 } from '@/lib/tts-actions';
 
 interface QueueItem {
@@ -166,8 +166,8 @@ export default async function TtsPage() {
           <div className="section-head">
             <h2>SFX library</h2>
           </div>
-          <ActionForm
-            action={uploadSfx}
+          <UploadForm
+            kind="sfx"
             className="form-card"
             style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}
           >
@@ -182,7 +182,7 @@ export default async function TtsPage() {
             <button type="submit" className="btn primary">
               Upload
             </button>
-          </ActionForm>
+          </UploadForm>
           <div className="grid" style={{ marginTop: 12 }}>
             {sfx.map((s) => (
               <div className="card" key={s.id}>

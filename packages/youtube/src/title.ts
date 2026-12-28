@@ -144,9 +144,20 @@ const titleRule = (main: string, titles: VerticalTitles) => (vertical: boolean) 
       })
     : youtubeTitle(main);
 
-const NONE_RECOGNISED =
-  'Two broadcasts are live and Croft cannot tell which one is vertical, so both got the main ' +
-  'title. Set it once: Stream page, "Stream key for the vertical broadcast", Save.';
+const SET_IT_ONCE = 'Set it once: Stream page, "Stream key for the vertical broadcast", Save.';
+
+/** What to say when a title went out and none of the broadcasts it went to is known as vertical. */
+function noVerticalNote(done: BroadcastInfo[], ownTitle: string | undefined): string | null {
+  const renamed = done.filter((b) => !b.failed);
+  if (renamed.length === 0 || done.some((b) => b.vertical)) return null;
+  const live = renamed.filter((b) => b.state === 'live').length;
+  if (live > 1) {
+    const all = live === 2 ? 'both' : `all ${live}`;
+    return `${live} broadcasts are live and Croft cannot tell which one is vertical, so ${all} got the main title. ${SET_IT_ONCE}`;
+  }
+  if (!ownTitle?.trim()) return null;
+  return `The title for the vertical stream was not used: Croft knows no vertical broadcast here. ${SET_IT_ONCE}`;
+}
 
 /** The same title rule for a rename outside a title push: the title for each live broadcast. */
 export async function retitleLive(
@@ -327,9 +338,6 @@ export async function applyTitle(
     notes.push('The broadcast you picked is gone. Press Refresh and pick again.');
   }
   if (live && later) notes.push('You are live: the live broadcast keeps its title.');
-  if (!later && !opts.broadcastId && active.length > 1 && !active.some(isVertical)) {
-    notes.push(NONE_RECOGNISED);
-  }
   if (later && !opts.broadcastId && current.length > 0) {
     notes.push('Already scheduled around that time: the start time is unchanged.');
   }
@@ -398,6 +406,9 @@ export async function applyTitle(
       }
     }
   }
+
+  const note = noVerticalNote(broadcasts, opts.verticalTitle);
+  if (note) notes.push(note);
 
   if (broadcasts.length === 0 && !failed) {
     failed = true;

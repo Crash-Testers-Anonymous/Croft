@@ -28,9 +28,11 @@ vi.mock('../../viewer/checkin.js', () => ({ checkIn: mocks.checkIn }));
 vi.mock('../../viewer/walkon.js', () => ({
   claimWalkon: mocks.claimWalkon,
   findWalkon: mocks.findWalkon,
+  hasWalkon: async () => true,
 }));
 vi.mock('../../viewer/lurk.js', () => ({
   endLurk: mocks.endLurk,
+  isLurking: async () => true,
   startLurk: vi.fn(),
   listLurkers: async () => [],
 }));

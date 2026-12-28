@@ -14,9 +14,14 @@ export class StorageQueue {
     log.warn('storage cannot keep up, dropped the oldest chat lines', { dropped }),
   );
 
+  private lastError: unknown;
+  private readonly countFailed = tally((failed) =>
+    log.error('chat lines could not be stored', { failed, error: this.lastError }),
+  );
+
   constructor(private readonly limit = 2000) {}
 
-  /** `work` must not reject. */
+  /** Work that fails is lost, counted in the log, and holds up nothing after it. */
   add(work: () => Promise<void>): void {
     this.waiting.push(work);
     if (this.waiting.length > this.limit) {
@@ -44,7 +49,14 @@ export class StorageQueue {
   }
 
   private async run(): Promise<void> {
-    for (let work = this.waiting.shift(); work; work = this.waiting.shift()) await work();
+    for (let work = this.waiting.shift(); work; work = this.waiting.shift()) {
+      try {
+        await work();
+      } catch (err) {
+        this.lastError = err;
+        this.countFailed();
+      }
+    }
     this.working = null;
   }
 }

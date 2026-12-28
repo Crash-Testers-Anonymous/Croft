@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ALLOWED_KEYS, KeyHelper, linkUrl, MAX_HOLD_MS, readSteps } from './key-helper.js';
 import { KEY_TABLES } from './key-presser.js';
 
@@ -14,6 +14,9 @@ class FakeSocket {
   send() {}
 }
 vi.stubGlobal('WebSocket', FakeSocket);
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function setup(front = true, failing: { down?: number; up?: number } = {}) {
   const log: string[] = [];
@@ -104,9 +107,12 @@ describe('KeyHelper', () => {
   it('stops a series when the streamer switches windows', async () => {
     const { log, send, away } = await setup();
     const keys = [{ key: 'c', holdMs: 40, times: 5, gapMs: 20 }];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const pressing = send({ type: 'keys', id: '1', request: 1, keys });
-    await vi.waitFor(() => expect(log).toContain('down c'));
+    await vi.advanceTimersByTimeAsync(39);
+    expect(log).toEqual(['down c']);
     away();
+    await vi.advanceTimersByTimeAsync(1000);
     await pressing;
     expect(log).toEqual(['down c', 'up c']);
   });
@@ -135,11 +141,14 @@ describe('KeyHelper', () => {
   });
   it('does not wait for ever for a key that cannot be released', async () => {
     const { helper, log, send } = await setup(true, { up: 1000 });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     void send({ type: 'keys', id: '1', request: 1, keys: [{ key: 'x', holdMs: 20_000 }] });
-    await vi.waitFor(() => expect(log).toEqual(['down x']));
-    const before = Date.now();
-    await helper.stop();
-    expect(Date.now() - before).toBeLessThan(4000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toEqual(['down x']);
+    const stopped = vi.fn();
+    void helper.stop().then(stopped);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(stopped).toHaveBeenCalled();
   });
   it('ignores everything once it is off', async () => {
     const { helper, log, answers, send } = await setup();

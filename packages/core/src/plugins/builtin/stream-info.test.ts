@@ -141,5 +141,11 @@ describe('stream.set_title', () => {
     expect(push.mock.calls[0][1]).toEqual({ title: 'Wide', verticalTitle: 'Tall' });
     await step.execute(makeContext(makeEvent()), { title: 'Wide' });
     expect(push.mock.calls[1][1]).toEqual({ title: 'Wide' });
+    const long = await step.execute(makeContext(makeEvent()), {
+      title: 'Wide',
+      verticalTitle: 'x'.repeat(120),
+    });
+    expect(push.mock.calls[2][1].verticalTitle).toHaveLength(100);
+    expect(long.output).toMatchObject({ note: expect.stringContaining('100 characters') });
   });
 });

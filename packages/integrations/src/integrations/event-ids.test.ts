@@ -17,7 +17,7 @@ it('Ko-fi: the event carries the message id, which is the same when a tip is sen
   const server: Server = express()
     .use(express.urlencoded({ extended: true }))
     .use(router)
-    .listen(0);
+    .listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   const data = {
     verification_token: 'v',

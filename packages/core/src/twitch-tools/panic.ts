@@ -141,6 +141,9 @@ const TWITCH_TIMEOUT_SECONDS = 14 * 86_400;
 const YOUTUBE_TIMEOUT_SECONDS = 86_400;
 /** A message window outlives its length by this, for a pass that comes late and for a retried event. */
 const LATE_MS = 60_000;
+/** Panic mode only starts by itself for a wave that is still going on: retried events come up to about a
+ * minute late, but what waited for a stopped core is over. */
+const STILL_GOING_MS = 2 * 60_000;
 /** Between two looks at the database an account stays a stranger this long. */
 const STRANGER_MS = 10_000;
 /** Bounds for what waits in memory while the database is slow or away. */
@@ -257,6 +260,8 @@ export class PanicService {
     }),
   );
   private warnedAt = 0;
+  /** The newest time in each wave that was too old to start panic mode, by window: one log line each. */
+  private readonly tooOld = new Map<string, number>();
   private job: RemovalJob = { running: false, lifting: false, total: 0, done: 0, failed: 0 };
   private working: Promise<void> = Promise.resolve();
 
@@ -413,6 +418,7 @@ export class PanicService {
 
     const arrived: WaveAccount[] = [];
     let trip: string | null = null;
+    const late: { key: string; wave: Member[] }[] = [];
     for (const { key, at, followers } of suspicions) {
       const within = (time: number, ms: number) => time >= at - ms && time <= at + ORDER_SLACK_MS;
       // Right after an incoming raid many strangers arrive at once, and that is good news.
@@ -420,17 +426,21 @@ export class PanicService {
       const wave = (windows.get(key) ?? []).filter(
         (m) => within(m.at, windowMs(key)) && isStranger(m),
       );
+      const stillGoing = wave.some((m) => m.at >= this.now() - STILL_GOING_MS);
       let found: Member[] = [];
       if (key === FOLLOWS) {
         const burst = !raided && wave.length >= settings.followThreshold;
         found = burst ? wave : followers.filter(isStranger);
         if (burst && settings.autoFollows) {
-          trip ??= `${wave.length} follows in ${settings.followWindowSeconds} seconds`;
+          if (stillGoing) {
+            trip ??= `${wave.length} follows in ${settings.followWindowSeconds} seconds`;
+          } else late.push({ key, wave });
         }
       } else if (wave.length >= settings.messageThreshold) {
         found = wave;
         if (settings.autoMessages && !raided) {
-          trip ??= `the same message from ${wave.length} accounts`;
+          if (stillGoing) trip ??= `the same message from ${wave.length} accounts`;
+          else late.push({ key, wave });
         }
       }
       if (!found.length) continue;
@@ -445,7 +455,24 @@ export class PanicService {
     } else if (trip) {
       begin();
       await this.activate(`Automatic: ${trip}`);
+    } else {
+      for (const { key, wave } of late) this.logTooOld(key, wave, windowMs(key));
     }
+  }
+
+  /** So that the log tells "no wave" from "a wave, but too old". Every further event of a wave leads
+   * here again: a window that touches the last one is the same wave. */
+  private logTooOld(key: string, wave: Member[], windowMs: number): void {
+    const newest = Math.max(...wave.map((m) => m.at));
+    const before = this.tooOld.get(key);
+    if (this.tooOld.size > 1000) this.tooOld.clear();
+    this.tooOld.set(key, Math.max(newest, before ?? 0));
+    if (before !== undefined && Math.abs(newest - before) <= windowMs) return;
+    log.info('a wave did not start panic mode: it is too old', {
+      kind: key === FOLLOWS ? 'follows' : 'the same message',
+      accounts: wave.length,
+      ageSeconds: Math.round((this.now() - newest) / 1000),
+    });
   }
 
   /** Does nothing when already on, so the snapshot of "before" is never overwritten. */

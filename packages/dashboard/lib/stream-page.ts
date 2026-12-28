@@ -9,6 +9,17 @@ export const TITLE_PLATFORMS = [
   { id: 'tiktok', label: 'TikTok' },
 ] as const;
 
+/** Whether there is, or may be, a vertical YouTube broadcast to name: the saved stream settings. */
+export function verticalPossible(config: Record<string, unknown>): boolean {
+  const made = config.youtubeCroftBroadcasts as { vertical: boolean }[] | undefined;
+  return Boolean(
+    config.youtubeCreateVertical === true ||
+      config.youtubeVerticalStreamId ||
+      config.youtubeShortsBroadcastId ||
+      made?.some((b) => b.vertical),
+  );
+}
+
 export interface TitleBody {
   title: string;
   verticalTitle?: string;

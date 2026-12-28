@@ -69,8 +69,11 @@ beforeEach(async () => {
       res.end('[]');
     });
   });
-  await new Promise<void>((r) => server.listen(0, r));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -100,9 +103,18 @@ const controller = (store: SnapshotStore, chosen = ['light.desk', 'light.shelf']
     vi.fn(),
   );
 
-/** Waits out the delayed check that Home Assistant has taken the restore. */
-const settled = (store: { value: Snapshot | null }) =>
-  vi.waitFor(() => expect(store.value).toBeNull(), { timeout: 3 * SETTLE_POLL_MS, interval: 20 });
+/** Lets time pass, and what that starts finish. The answers of the fake Home Assistant come over a
+ * real connection, so they take real time; the controller's clock stands still meanwhile. */
+async function pass(ms: number, lights: LightController): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+  await (lights as unknown as { queue: Promise<unknown> }).queue;
+}
+
+/** The delayed check that Home Assistant has taken the restore. */
+async function settled(store: { value: Snapshot | null }, lights: LightController): Promise<void> {
+  await pass(SETTLE_POLL_MS, lights);
+  expect(store.value).toBeNull();
+}
 
 const red = { colour: '#ff0000', brightness: 80, mode: 'solid' as const, seconds: 30 };
 
@@ -129,7 +141,7 @@ describe('LightController', () => {
         { service: 'turn_off', body: { entity_id: 'light.shelf' } },
       ]),
     );
-    await settled(store);
+    await settled(store, lights);
   });
 
   it('keeps the first memory when effects overlap, and caps the total time', async () => {
@@ -159,22 +171,14 @@ describe('LightController', () => {
       restoreAt: Date.now() - 1,
     };
     states['light.desk'] = { state: 'unavailable', attributes: {} };
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const lights = controller(store);
     await lights.recover();
     expect(calls).toHaveLength(0);
-    const tick = async (ms: number) => {
-      await vi.advanceTimersByTimeAsync(ms);
-      vi.useRealTimers();
-      await new Promise((r) => setTimeout(r, 50));
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: Date.now() + ms });
-    };
-    await tick(SETTLE_POLL_MS);
+    await pass(SETTLE_POLL_MS, lights);
     expect(store.value?.lights).toHaveLength(1);
     states['light.desk'] = { state: 'on', attributes: {} };
     await controller(store).recover();
     expect(calls).toHaveLength(1);
-    vi.useRealTimers();
     lights.stop();
   });
 
@@ -190,7 +194,7 @@ describe('LightController', () => {
     expect(store.value?.lights).toEqual(own);
     lagging = false;
     await lights.restore();
-    await settled(store);
+    await settled(store, lights);
     expect(states['light.desk'].attributes.color_temp_kelvin).toBe(2700);
     expect(SETTLE_LIMIT_MS).toBeGreaterThan(SETTLE_POLL_MS);
   });
@@ -201,15 +205,20 @@ describe('LightController', () => {
     const sent = () => calls.map((c) => c.body.rgb_color ?? c.body.color_temp_kelvin);
     await lights.effect({ ...red, seconds: 3 });
     await lights.effect({ ...red, colour: '#0000ff', seconds: 1 });
-    await vi.waitFor(() => expect(sent()).toHaveLength(3), { timeout: 2000 });
+    await pass(999, lights);
+    expect(sent()).toHaveLength(2);
+    await pass(1, lights);
     expect(sent()).toEqual([
       [255, 0, 0],
       [0, 0, 255],
       [255, 0, 0],
     ]);
-    await vi.waitFor(() => expect(sent().at(-1)).toBe(2700), { timeout: 3000 });
-    await settled(store);
-  }, 10_000);
+    await pass(1999, lights);
+    expect(sent()).toHaveLength(3);
+    await pass(1, lights);
+    expect(sent().at(-1)).toBe(2700);
+    await settled(store, lights);
+  });
 
   it('refuses when nothing is chosen or reachable', async () => {
     await expect(controller(memoryStore(), []).effect(red)).rejects.toThrow('No lights');

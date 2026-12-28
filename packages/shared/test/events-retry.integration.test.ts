@@ -148,6 +148,19 @@ it('after a crash runs what is safe and dead-letters what is not', async () => {
   expect(JSON.parse(dead.data).id).toBe('e1');
 });
 
+/** While this process stands still it does not keep its entries either. Returns what wakes it up. */
+function standStill(client: Redis): () => void {
+  let still = true;
+  const real = client.eval.bind(client) as (...args: unknown[]) => Promise<unknown>;
+  Object.assign(client, {
+    eval: async (...args: unknown[]) =>
+      still && String(args[0]).includes('JUSTID') ? null : real(...args),
+  });
+  return () => {
+    still = false;
+  };
+}
+
 /** A connection on which the next calls of one command fail. `written`: Valkey did carry them out,
  * only the answer was lost. */
 function failing(command: 'get' | 'set' | 'eval', times: number, written = false) {
@@ -244,8 +257,8 @@ it('a process that stood still before writing its marker does not start a second
       }
       return real(...args);
     },
-    xclaim: async () => [], // standing still, it does not keep its entry either
   });
+  standStill(client);
   await reader('a', handler(false), {}, client);
   await send('e1');
   await vi.waitFor(() => expect(slept).toHaveBeenCalled());
@@ -293,7 +306,7 @@ it('nor does one that stood still between reading a marker and writing its own',
   });
   await reader('b', handler(false), { claimIntervalMs: 50 }, client);
   await vi.waitFor(() => expect(read).toHaveBeenCalled(), { timeout: 5_000 });
-  Object.assign(client, { xclaim: async () => [] }); // nor does it keep the entry
+  standStill(client);
   let finish = () => {};
   const busy = new Promise<void>((resolve) => {
     finish = resolve;
@@ -308,6 +321,24 @@ it('nor does one that stood still between reading a marker and writing its own',
   finish();
   await settled();
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('a process that stood still does not take its entry back from the one that has it now', async () => {
+  const hang: OnEvent = () => new Promise(() => {});
+  const owner = async () =>
+    ((await admin.xpending(stream, groupName, '-', '+', 1)) as [string, string][])[0]?.[1];
+  const client = admin.duplicate();
+  const wake = standStill(client);
+  const a = await reader('a', hang, {}, client);
+  await send('e1');
+  await vi.waitFor(async () => expect(await owner()).toBe('a'));
+  const b = await reader('b', hang);
+  await vi.waitFor(async () => expect(await owner()).toBe('b'), { timeout: 5_000 });
+  wake();
+  await new Promise((resolve) => setTimeout(resolve, 500)); // several rounds of keeping entries
+  expect(await owner()).toBe('b');
+  a.die();
+  b.die();
 });
 
 it('keeps what it knows of a failed run when that could not be saved', async () => {

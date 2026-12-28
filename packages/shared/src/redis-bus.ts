@@ -323,6 +323,8 @@ export interface ConsumeEventsGroupOptions {
    * event together. An entry left alone for longer counts as cut off, so its `once` parts are not
    * run. 0 = no marker: every delivery runs the whole handler, which must then be safe to repeat. */
   dedupTtlSeconds?: number;
+  /** Pause after a failed XACK before the next one. Default 1000. */
+  ackRetryMs?: number;
 }
 
 export interface ConsumeEventsGroupHandle {
@@ -344,6 +346,19 @@ if now == ARGV[2] then return 1 end
 if now ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
 return 1`;
+
+/**
+ * Makes our slow entries idle since now, without counting as a delivery. Only those still ours: after
+ * this process stood still, another one may have taken an entry over, and taking it back would make
+ * that one forget how its own run of it ended.
+ */
+const KEEP_CLAIMED = `
+for i = 3, #ARGV do
+  local id = ARGV[i]
+  if #redis.call('XPENDING', KEYS[1], ARGV[1], id, id, 1, ARGV[2]) > 0 then
+    redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[2], 0, id, 'JUSTID')
+  end
+end`;
 
 type StreamEntries = Array<[id: string, fields: string[]]>;
 type XReadGroupReply = Array<[stream: string, entries: StreamEntries]> | null;
@@ -464,6 +479,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     staleConsumerMs = 24 * 60 * 60 * 1000,
     reapIntervalMs = 60 * 60 * 1000,
     dedupTtlSeconds = 3600,
+    ackRetryMs = 1000,
   } = options;
 
   let stopped = false;
@@ -487,8 +503,15 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
   // still pending in Redis, so the loop acks them later and never hands them out again.
   const unacked = new Set<string>();
 
-  /** XACK that never rejects: a Redis error here must not end the process. */
+  let nextAckAt = 0;
+
+  /** XACK that never rejects: a Redis error here must not end the process. After a failed one the
+   * next waits, together with all that are due by then: one try and one log line per pause. */
   async function ack(...ids: string[]): Promise<void> {
+    if (!stopped && Date.now() < nextAckAt) {
+      for (const id of ids) unacked.add(id);
+      return;
+    }
     try {
       await redis.xack(stream, groupName, ...ids);
       for (const id of ids) {
@@ -498,6 +521,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       }
     } catch (err) {
       for (const id of ids) unacked.add(id);
+      nextAckAt = Date.now() + ackRetryMs;
       logger.error('XACK failed, will retry', { eventIds: ids, groupName, error: err });
     }
   }
@@ -702,7 +726,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     const slow = [...running].filter(([, since]) => Date.now() - since >= renewMs);
     if (slow.length === 0) return;
     redis
-      .xclaim(stream, groupName, consumerName, 0, ...slow.map(([id]) => id), 'JUSTID')
+      .eval(KEEP_CLAIMED, 1, stream, groupName, consumerName, ...slow.map(([id]) => id))
       .catch((err) => logger.error('could not keep slow events claimed', { error: err }));
   }, renewMs);
   renewTimer.unref();
@@ -784,6 +808,10 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     const oldest = Date.now() - dedupTtlSeconds * 1000;
     for (const id of [...waiting.keys(), ...notStarted]) {
       if (Number.parseInt(id, 10) < oldest) forget(id);
+    }
+    // Of an entry that another process finished nothing comes back here.
+    for (const id of lastErrors.keys()) {
+      if (Number.parseInt(id, 10) < oldest) lastErrors.delete(id);
     }
     pending = pending?.filter(([id]) => !unacked.has(id) && !running.has(id)) ?? [];
     if (pending.length === 0) return false;
