@@ -298,7 +298,8 @@ describe.skipIf(!process.env.CORE_LOAD_TEST)(`${PER_SECOND} lines a second`, () 
       for (let sent = 0; sent < lines; ) {
         const due = Math.min(lines, Math.floor(((Date.now() - began) / 1000) * PER_SECOND));
         for (; sent < due; sent++) {
-          void chat(`x${sent % VIEWERS}`, text());
+          // A new viewer's first line makes core publish a second event.
+          void chat(`x${sent % VIEWERS}`, text(), { isFirstTimeChatter: sent < VIEWERS });
           if (sent % 100 !== 0) continue;
           probes++;
           const probe = (kind: string) => ({ probe: kind, sentAt: Date.now() });
