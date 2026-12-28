@@ -917,6 +917,17 @@ that on the page (up to 365; 0 keeps no history).
 - **Run again** uses the stored copy, so it is refused when something was left out
   of it, and for runs that move loyalty points.
 
+**When the database is away for a moment**, actions wait and are tried again about 30 to 45
+seconds later. One that is too old by then does not run, and Run History shows it as skipped, with the
+reason:
+
+- chat commands, replies and scene changes from chat: 60 seconds (`CORE_ACTION_MAX_AGE_MS`)
+- subs, gift subs, bits, tips, superchats, gifts, channel point redemptions and raids: 10 minutes
+  (`CORE_SUPPORT_MAX_AGE_MS`)
+
+Both are set in milliseconds on the `core` service; set the second one on `overlays` too, for the shoutout
+to a raider. An action that broke off half way is never run again.
+
 ## 20. OBS actions
 
 Besides scene switching, source show/hide and start/stop of stream and

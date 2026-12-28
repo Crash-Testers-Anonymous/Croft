@@ -1,7 +1,13 @@
 /** What the overlays service does with one event, in parts that fail and retry by themselves
  * (docs/redis-streams-migration.md section 4). */
 import type { Database } from '@streamtool/db';
-import { type EventParts, intEnv, type StreamEvent, supportKey } from '@streamtool/shared';
+import {
+  type EventParts,
+  intEnv,
+  isSupport,
+  type StreamEvent,
+  supportKey,
+} from '@streamtool/shared';
 import { shoutoutFromEvent } from './shoutout.js';
 import {
   addUnitsOnce,
@@ -13,6 +19,7 @@ import {
 import { broadcastStreamEvent, pushToOverlay } from './ws-server.js';
 
 const SHOUTOUT_MAX_AGE_MS = intEnv('OVERLAYS_SHOUTOUT_MAX_AGE_MS', 60_000);
+const SUPPORT_MAX_AGE_MS = intEnv('CORE_SUPPORT_MAX_AGE_MS', 600_000);
 
 async function fillTipCup(db: Database, event: StreamEvent): Promise<void> {
   const config = await getTipCupConfig(db);
@@ -40,7 +47,7 @@ export async function handleEvent(
   });
   // One card per channel in ten minutes, so a second try adds none.
   void parts.safe('shoutout', () => shoutoutFromEvent(db, event), {
-    maxAgeMs: SHOUTOUT_MAX_AGE_MS,
+    maxAgeMs: isSupport(event) ? SUPPORT_MAX_AGE_MS : SHOUTOUT_MAX_AGE_MS, // a raid
   });
   // skip the config lookup (and its DB round trip on a cache miss) entirely for the vast
   // majority of events — only cheer/subscribe/superchat/gift/donation ever move the total

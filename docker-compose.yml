@@ -155,6 +155,9 @@ services:
       # — see packages/core/src/write-batcher.ts)
       CORE_WRITE_BATCH_INTERVAL_MS: ${CORE_WRITE_BATCH_INTERVAL_MS:-500}
       CORE_WRITE_BATCH_MAX_SIZE: ${CORE_WRITE_BATCH_MAX_SIZE:-200}
+      # How old an event may be when its action is tried again (docs/SETUP.md section 19).
+      CORE_ACTION_MAX_AGE_MS: ${CORE_ACTION_MAX_AGE_MS:-60000}
+      CORE_SUPPORT_MAX_AGE_MS: ${CORE_SUPPORT_MAX_AGE_MS:-600000}
       # Raid out, panic button and temporary VIP ask the twitch service to act on Twitch.
       TWITCH_URL: ${TWITCH_URL:-http://twitch:4001}
     ports:
@@ -393,6 +396,7 @@ services:
       PORT: 4007
       OTEL_SERVICE_NAME: overlays
       OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:?OVERLAYS_TOKEN must be set — see .env.example}
+      CORE_SUPPORT_MAX_AGE_MS: ${CORE_SUPPORT_MAX_AGE_MS:-600000}
       # Reached to merge Twitch's own clips into the clips-overlay pool (D5) — SERVICE_TOKEN
       # (already in common-env) is the shared bearer token every service's HTTP API requires, see
       # packages/overlays/src/twitch-client.ts.

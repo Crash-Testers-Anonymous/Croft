@@ -928,6 +928,35 @@ describe('consumeEventsGroup markers', () => {
     expect(redis.xadd).not.toHaveBeenCalled();
   });
 
+  it('takes an entry without a marker as cut off from half a marker life on', async () => {
+    for (const [minutes, runs] of [
+      [20, 1],
+      [40, 0],
+    ]) {
+      const id = `${Date.now() - (minutes as number) * 60_000}-0`;
+      const redis = fakeRedis();
+      redis.xpending.mockResolvedValueOnce([[id, 'gone', 60_000, 1]]);
+      redis.xclaim.mockResolvedValueOnce([[id, streamEntryFields(sampleEvent)]]);
+      redis.xreadgroup.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(null), 2)),
+      );
+      const post = vi.fn(async () => {});
+      const group = consumeEventsGroup({
+        redis: redis as never,
+        groupName: 'g',
+        consumerName: 'c',
+        onEvent: async (_event, parts) => void (await parts.once('post', post)),
+        logger: fakeLogger(),
+        blockMs: 2,
+        claimIntervalMs: 0,
+      });
+      await vi.waitFor(() => expect(redis.xack).toHaveBeenCalled());
+      group.stop();
+      await group.done;
+      expect(post).toHaveBeenCalledTimes(runs as number);
+    }
+  });
+
   it('runs nothing while the marker of a redelivered entry cannot be read or written', async () => {
     for (const command of ['get', 'eval'] as const) {
       const redis = fakeRedis();
