@@ -1,4 +1,4 @@
-/** A batch takes at most a fifth of the time, however slow the database is. */
+/** A batch takes at most a fifth of the time, unless it takes so long that this rest is the longest. */
 const REST_FACTOR = 4;
 const MAX_REST_MS = 500;
 
@@ -40,9 +40,15 @@ export class Batcher<T> {
     this.waiting.set(key, old === undefined ? item : this.merge(old, item));
   }
 
+  private rest(): number {
+    return this.restUntil - performance.now();
+  }
+
   private async run(): Promise<void> {
-    const rest = this.restUntil - performance.now();
-    if (rest > 1) await new Promise((done) => setTimeout(done, rest));
+    // Until the clock says so: a timer may fire a millisecond or two before its time.
+    for (let rest = this.rest(); rest > 0; rest = this.rest()) {
+      await new Promise((done) => setTimeout(done, Math.ceil(rest)));
+    }
     const batch = this.waiting;
     this.waiting = new Map();
     this.next = null;

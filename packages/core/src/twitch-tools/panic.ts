@@ -260,6 +260,8 @@ export class PanicService {
     }),
   );
   private warnedAt = 0;
+  /** The newest time in each wave that was too old to start panic mode, by window: one log line each. */
+  private readonly tooOld = new Map<string, number>();
   private job: RemovalJob = { running: false, lifting: false, total: 0, done: 0, failed: 0 };
   private working: Promise<void> = Promise.resolve();
 
@@ -416,6 +418,7 @@ export class PanicService {
 
     const arrived: WaveAccount[] = [];
     let trip: string | null = null;
+    const late: { key: string; wave: Member[] }[] = [];
     for (const { key, at, followers } of suspicions) {
       const within = (time: number, ms: number) => time >= at - ms && time <= at + ORDER_SLACK_MS;
       // Right after an incoming raid many strangers arrive at once, and that is good news.
@@ -428,13 +431,16 @@ export class PanicService {
       if (key === FOLLOWS) {
         const burst = !raided && wave.length >= settings.followThreshold;
         found = burst ? wave : followers.filter(isStranger);
-        if (burst && settings.autoFollows && stillGoing) {
-          trip ??= `${wave.length} follows in ${settings.followWindowSeconds} seconds`;
+        if (burst && settings.autoFollows) {
+          if (stillGoing) {
+            trip ??= `${wave.length} follows in ${settings.followWindowSeconds} seconds`;
+          } else late.push({ key, wave });
         }
       } else if (wave.length >= settings.messageThreshold) {
         found = wave;
-        if (settings.autoMessages && !raided && stillGoing) {
-          trip ??= `the same message from ${wave.length} accounts`;
+        if (settings.autoMessages && !raided) {
+          if (stillGoing) trip ??= `the same message from ${wave.length} accounts`;
+          else late.push({ key, wave });
         }
       }
       if (!found.length) continue;
@@ -449,7 +455,24 @@ export class PanicService {
     } else if (trip) {
       begin();
       await this.activate(`Automatic: ${trip}`);
+    } else {
+      for (const { key, wave } of late) this.logTooOld(key, wave, windowMs(key));
     }
+  }
+
+  /** So that the log tells "no wave" from "a wave, but too old". Every further event of a wave leads
+   * here again: a window that touches the last one is the same wave. */
+  private logTooOld(key: string, wave: Member[], windowMs: number): void {
+    const newest = Math.max(...wave.map((m) => m.at));
+    const before = this.tooOld.get(key);
+    if (this.tooOld.size > 1000) this.tooOld.clear();
+    this.tooOld.set(key, Math.max(newest, before ?? 0));
+    if (before !== undefined && Math.abs(newest - before) <= windowMs) return;
+    log.info('a wave did not start panic mode: it is too old', {
+      kind: key === FOLLOWS ? 'follows' : 'the same message',
+      accounts: wave.length,
+      ageSeconds: Math.round((this.now() - newest) / 1000),
+    });
   }
 
   /** Does nothing when already on, so the snapshot of "before" is never overwritten. */

@@ -1,5 +1,5 @@
 import type { StreamEvent } from '@streamtool/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type KnownStore,
   normalizeMessage,
@@ -385,6 +385,29 @@ describe('PanicService', () => {
         autoMessages: true,
         messageThreshold: 3,
       });
+    });
+
+    it('is logged once when it is too old, without names or text', async () => {
+      const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+      const said = () =>
+        write.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('too old'));
+      const wave = [...follows('bot', 9), ...['a', 'b', 'c', 'd'].map((bot) => chat(bot, HATE))];
+      clock += 480_000;
+      const next = follows('later', 6);
+      clock += 480_000;
+      const fresh = follows('now', 4); // too few for a wave
+      try {
+        await observeAll(wave);
+        expect(said()).toHaveLength(2); // the follows and the message
+        await observeAll(next); // another wave
+        await observeAll(fresh);
+        expect(said()).toHaveLength(3);
+        expect(said()[0]).toContain('"ageSeconds":960');
+        expect(said().join()).not.toMatch(/bot\d|terrible/i);
+      } finally {
+        write.mockRestore();
+      }
+      expect(memory.panics).toHaveLength(0);
     });
 
     it('does not start panic mode when it is over', async () => {
