@@ -44,7 +44,7 @@ describe('ai http API (real Postgres via Testcontainers)', () => {
     engine = fakeEngine();
     const deps: RespondDeps = { db, publisher: fakeRedis(), engine: engine as ChatEngine };
     const app = createHttpApp(deps, () => engine);
-    server = app.listen(0);
+    server = app.listen(0, '127.0.0.1');
     await new Promise<void>((resolve) => server.once('listening', resolve));
     const { port } = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${port}`;
