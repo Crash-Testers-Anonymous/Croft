@@ -1,6 +1,8 @@
+import { inspect } from 'node:util';
 import type { Database } from '@streamtool/db';
 import { actionRuns, touchStreamSession } from '@streamtool/db';
 import type { StreamEvent } from '@streamtool/shared';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import type { Redis } from 'ioredis';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runAction, runQueued } from '../executor.js';
@@ -66,6 +68,20 @@ describe('queued runs keep the real event', () => {
     await store.finish(1, true, []);
     expect(written[1].liveEvent).toBeNull();
     expect(actionRuns.liveEvent).toBeDefined();
+  });
+
+  it('keeps the event out of the error when the queue cannot be written', async () => {
+    logging(false);
+    const { db } = fakeDb([[{ count: 0 }]]);
+    const cause = new Error('connection lost');
+    const values = async (row: unknown) => {
+      throw new DrizzleQueryError('insert into "action_runs"', [JSON.stringify(row)], cause);
+    };
+    Object.assign(db, { insert: () => ({ values }) });
+    const run = { actionId: 1, actionName: 'a', origin: 'event', event: chat } as const;
+    const error = await new RunStore(db).enqueue(run, 'q').catch((err) => err);
+    expect(error).toMatchObject({ message: expect.stringContaining('queue'), cause });
+    expect(inspect(error, { depth: 9 })).not.toContain(chat.source.username);
   });
 
   it('runs a waiting action on the real event, not the history copy', async () => {
