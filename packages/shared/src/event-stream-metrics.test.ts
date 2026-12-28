@@ -90,6 +90,7 @@ describe('startEventStreamMetricsPoller', () => {
     const xrange = vi.fn().mockResolvedValue([['1-0', []]]);
     const redis = { xlen, xinfo, xrange } as never;
 
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
     const handle = startEventStreamMetricsPoller({
       redis,
       logger: fakeLogger(),
@@ -103,11 +104,11 @@ describe('startEventStreamMetricsPoller', () => {
       // Only what was dead-lettered in the last ten minutes is news.
       const [stream, since] = xrange.mock.calls[0];
       expect(stream).toBe('streamtool:events:dlq');
-      expect(Date.now() - Number(since)).toBeGreaterThanOrEqual(600_000);
-      expect(Date.now() - Number(since)).toBeLessThan(605_000);
+      expect(since).toBe(String(1_800_000_000_000 - 600_000));
       expect(xlen.mock.calls[0][0]).toBe('streamtool:events:dlq');
       expect(xinfo.mock.calls[0]).toEqual(['GROUPS', 'streamtool:events:stream']);
     } finally {
+      now.mockRestore();
       handle.stop();
     }
   });
