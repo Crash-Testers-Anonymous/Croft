@@ -1,6 +1,6 @@
 import { type Database, viewerLurkers } from '@streamtool/db';
+import { Cached } from '@streamtool/shared';
 import { and, asc, eq, gt, lt } from 'drizzle-orm';
-import { Cached } from '../cached.js';
 
 /** A lurk older than this belongs to an earlier stream: no welcome back, not listed. */
 export const LURK_MAX_MS = 12 * 60 * 60 * 1000;

@@ -22,13 +22,17 @@ import {
   seenViewers,
   triggers,
 } from '@streamtool/db';
-import { consumeEventsGroup, STREAM_EVENTS_STREAM, type StreamEvent } from '@streamtool/shared';
+import {
+  clearAllCached,
+  consumeEventsGroup,
+  STREAM_EVENTS_STREAM,
+  type StreamEvent,
+} from '@streamtool/shared';
 import { sql } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
-import { clearAllCached } from '../src/cached.js';
 import { ConcurrencyLimiter } from '../src/concurrency.js';
 import { RunStore } from '../src/engine/runs.js';
 import type { ExecutorDeps } from '../src/executor.js';

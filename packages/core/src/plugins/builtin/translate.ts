@@ -8,6 +8,7 @@
 import { chatMessages, speechConfig } from '@streamtool/db';
 import {
   type ActionStepContext,
+  Cached,
   hasLink,
   normaliseSpeechSettings,
   parseTranslateArgs,
@@ -17,7 +18,6 @@ import {
   worthTranslating,
 } from '@streamtool/shared';
 import { and, desc, eq, gt, ne, notLike } from 'drizzle-orm';
-import { Cached } from '../../cached.js';
 import { publishCommand } from '../../redis.js';
 import * as repo from '../../repo.js';
 import { registerActionStep } from '../registry.js';

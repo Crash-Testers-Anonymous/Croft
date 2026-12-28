@@ -49,7 +49,7 @@ export interface Entrant {
 type Slice = WheelEntry & { who?: Entrant };
 
 export const MAX_QUEUED_SPINS = 20;
-/** A spin whose action spins again stops here. */
+/** Spins in a row when a prize action spins the wheel again: the first one counts. */
 export const MAX_SPIN_CHAIN = 5;
 
 export async function findWheel(
@@ -121,7 +121,7 @@ export async function spinWheel(
   const settings = await getSettings(deps.db, 'wheel');
   if (!settings.enabled) return { ok: false, error: 'The prize wheel is switched off.' };
   const depth = options.depth ?? 0;
-  if (depth > MAX_SPIN_CHAIN) return { ok: false, error: 'Too many chained spins.' };
+  if (depth >= MAX_SPIN_CHAIN) return { ok: false, error: 'Too many chained spins.' };
   const wheel = await findWheel(deps, options);
   if (!wheel) return { ok: false, error: 'There is no such wheel.' };
   const all = await wheelSlices(deps, wheel);

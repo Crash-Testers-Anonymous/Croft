@@ -139,10 +139,14 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(async () => {
-  await Promise.all(stops.map((stop) => stop()));
-  redis?.disconnect();
-  listener?.disconnect();
-  await Promise.all([t?.stop(), valkey?.stop()]);
+  try {
+    await Promise.all(stops.map((stop) => stop()));
+  } finally {
+    // Also when a reader ended with an error: otherwise the containers stay behind.
+    redis?.disconnect();
+    listener?.disconnect();
+    await Promise.allSettled([t?.stop(), valkey?.stop()]);
+  }
 });
 
 /** One checksum per table, of everything in it. */

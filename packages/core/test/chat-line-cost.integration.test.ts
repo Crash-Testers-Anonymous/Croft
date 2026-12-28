@@ -6,10 +6,10 @@
 import { randomUUID } from 'node:crypto';
 import { viewerLurkers, viewerWalkons } from '@streamtool/db';
 import type { StreamEvent } from '@streamtool/shared';
+import { clearAllCached } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
-import { clearAllCached } from '../src/cached.js';
 import { handleInboundEvent } from '../src/executor.js';
 import { avatarsArrived } from '../src/plugins/builtin/screen-avatars.js';
 import { invalidateActionCache, loadEnabledEventActions } from '../src/repo/actions.js';

@@ -3,9 +3,9 @@
  * viewer of the month and walk-ons. Settings live in feature_settings, row 'viewers' (not secret: overlay
  * pages show parts of them).
  */
-import { eq, sql } from 'drizzle-orm';
+import { eq, lt, sql } from 'drizzle-orm';
 import type { Database } from './client.js';
-import { automodRules, featureSettings } from './schema.js';
+import { automodRules, featureSettings, viewerLurkers, viewerMonthStats } from './schema.js';
 
 /** The month and every "which day is it" decision for viewers is made in this zone. */
 export const VIEWER_TIME_ZONE = 'America/Los_Angeles';
@@ -170,6 +170,25 @@ export function viewerMonth(now = new Date()): string {
 export function previousMonth(month: string): string {
   const [y, m] = month.split('-').map(Number);
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+/**
+ * Deletes what no page or overlay reads any more: month figures before the previous month, and lurks
+ * of an earlier stream. Check-ins and watch time stay: one row per viewer, which streaks and ranks
+ * need for as long as the viewer may come back.
+ */
+export async function pruneViewerFeatures(
+  db: Database,
+  lurkMaxMs: number,
+  now = new Date(),
+): Promise<{ months: number; lurkers: number }> {
+  const months = await db
+    .delete(viewerMonthStats)
+    .where(lt(viewerMonthStats.month, previousMonth(viewerMonth(now))));
+  const lurkers = await db
+    .delete(viewerLurkers)
+    .where(lt(viewerLurkers.since, new Date(now.getTime() - lurkMaxMs)));
+  return { months: months.rowCount ?? 0, lurkers: lurkers.rowCount ?? 0 };
 }
 
 /** Ledger reasons that are not "earning": spending, refunds, transfers and gambling. A negative

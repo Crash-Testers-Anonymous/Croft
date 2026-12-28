@@ -1,6 +1,6 @@
 import { type Database, viewerWalkons } from '@streamtool/db';
+import { Cached } from '@streamtool/shared';
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
-import { Cached } from '../cached.js';
 import { getBroadcastPair } from './broadcasts.js';
 
 type Walkon = typeof viewerWalkons.$inferSelect;

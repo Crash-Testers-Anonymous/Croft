@@ -300,6 +300,17 @@ describe('boss fight', () => {
     expect(await balance('cy')).toBe(0);
   });
 
+  it('pays the whole pool out when it does not divide evenly', async () => {
+    await enable('boss', { bossHp: 75, minDamage: 25, maxDamage: 25, rewardPool: 100 });
+    await startBoss(deps, dashboard);
+    for (const name of ['ana', 'bo', 'cy']) {
+      await attackBoss(deps, chat(name));
+      later(5);
+    }
+    expect([await balance('ana'), await balance('bo'), await balance('cy')]).toEqual([34, 33, 33]);
+    expect(chatLines().at(-1)).toContain('100 points');
+  });
+
   it('refunds attack costs when time runs out, and ignores late attacks', async () => {
     await enable('boss', { attackCost: 20, fightSeconds: 60, restSeconds: 100 });
     await give('ana', 100);
@@ -524,6 +535,17 @@ describe('prize wheel', () => {
       expect.objectContaining({ data: expect.objectContaining({ wheelPrize: 'Hydrate' }) }),
       1,
     );
+  });
+
+  it('lets a prize spin the wheel again up to five spins in a row', async () => {
+    await enable('wheel', { spinSeconds: 8 });
+    await addWheel();
+    const spins: boolean[] = [];
+    for (let depth = 0; depth < 7; depth++) {
+      const event = { ...chat('ana'), type: 'redeem' as const, id: `spin${depth}` };
+      spins.push((await spinWheel(deps, event, { depth })).ok);
+    }
+    expect(spins).toEqual([true, true, true, true, true, false, false]);
   });
 
   it('does not wait for the prize action', async () => {
