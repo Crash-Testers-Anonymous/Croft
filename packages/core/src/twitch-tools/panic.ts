@@ -141,6 +141,9 @@ const TWITCH_TIMEOUT_SECONDS = 14 * 86_400;
 const YOUTUBE_TIMEOUT_SECONDS = 86_400;
 /** A message window outlives its length by this, for a pass that comes late and for a retried event. */
 const LATE_MS = 60_000;
+/** Panic mode only starts by itself for a wave that is still going on: retried events come up to about a
+ * minute late, but what waited for a stopped core is over. */
+const STILL_GOING_MS = 2 * 60_000;
 /** Between two looks at the database an account stays a stranger this long. */
 const STRANGER_MS = 10_000;
 /** Bounds for what waits in memory while the database is slow or away. */
@@ -420,16 +423,17 @@ export class PanicService {
       const wave = (windows.get(key) ?? []).filter(
         (m) => within(m.at, windowMs(key)) && isStranger(m),
       );
+      const stillGoing = wave.some((m) => m.at >= this.now() - STILL_GOING_MS);
       let found: Member[] = [];
       if (key === FOLLOWS) {
         const burst = !raided && wave.length >= settings.followThreshold;
         found = burst ? wave : followers.filter(isStranger);
-        if (burst && settings.autoFollows) {
+        if (burst && settings.autoFollows && stillGoing) {
           trip ??= `${wave.length} follows in ${settings.followWindowSeconds} seconds`;
         }
       } else if (wave.length >= settings.messageThreshold) {
         found = wave;
-        if (settings.autoMessages && !raided) {
+        if (settings.autoMessages && !raided && stillGoing) {
           trip ??= `the same message from ${wave.length} accounts`;
         }
       }
