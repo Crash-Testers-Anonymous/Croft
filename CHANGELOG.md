@@ -1,3 +1,21 @@
+### Version 0.12.0
+
+- Merge pull request #78 from Crash-Testers-Anonymous/fix/review-bot-findings
+- test: no real milliseconds in timing tests (STREAM-79)
+- feat(core): log a wave too old to start panic mode (STREAM-79)
+- Merge remote-tracking branch 'origin/fix/late-panic-start' into fix/review-bot-findings
+- fix: wheel chain, boss pool, viewer clean-up, podium cache (STREAM-79)
+- fix(dashboard): only uploads may be large, emptied numbers (STREAM-79)
+- fix: vertical title field, note and length (STREAM-79)
+- fix(helm): startup probe for the wait on migrations (STREAM-79)
+- fix(core): start no game effect once the stream has ended
+- fix: no event in queue errors, emotes behind the guard (STREAM-79)
+- fix(events): failed storage, ack pause, no stolen entries (STREAM-79)
+- fix(core): no database query for a plain chat line (STREAM-79)
+- Merge remote-tracking branch 'origin/main' into fix/late-panic-start
+- test: test servers listen on 127.0.0.1 only (STREAM-77)
+- fix(core): no late automatic panic start (STREAM-78)
+
 ### Version 0.11.1
 
 - Merge pull request #76 from Crash-Testers-Anonymous/fix/panic-detector-load
