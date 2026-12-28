@@ -35,7 +35,12 @@ export async function trackSeenViewer(
   if ((await viewerBotFilter(db, platform))(userId, username)) return true;
   if (written.size > 20_000) written.clear();
   written.set(key, { name: displayName, at: now });
-  await rememberViewers(db, [{ platform, userId, username, displayName }]);
+  try {
+    await rememberViewers(db, [{ platform, userId, username, displayName }]);
+  } catch (err) {
+    written.delete(key); // not written after all
+    throw err;
+  }
   // Kick chat carries on between streams, so only count while something is live.
   if (CHAT_ONLY.has(platform) && (await getBroadcastPair(db, new Date(now))).current) {
     await repo.upsertActiveViewer(db, platform, userId, username);

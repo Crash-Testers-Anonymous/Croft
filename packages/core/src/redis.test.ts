@@ -41,6 +41,18 @@ describe('tryAcquireCooldown', () => {
     expect(acquired).toBe(false);
   });
 
+  it('does not stop a redelivered event by the cooldown it took itself', async () => {
+    const redis = fakeRedis({
+      set: vi.fn().mockResolvedValue(null),
+      get: vi.fn().mockResolvedValue('event-1'),
+    });
+    const acquire = (owner: string, again: boolean) =>
+      tryAcquireCooldown(redis, 42, 'global', undefined, 5000, owner, again);
+    expect(await acquire('event-1', true)).toBe(true);
+    expect(await acquire('event-2', true)).toBe(false);
+    expect(await acquire('event-1', false)).toBe(false);
+  });
+
   it('scopes the cooldown key per-user when scope is per-user', async () => {
     const redis = fakeRedis();
     await tryAcquireCooldown(redis, 7, 'per-user', 'viewer-123', 1000);

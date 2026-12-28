@@ -1,5 +1,5 @@
 import type { StreamEvent } from '@streamtool/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AdBreak, AdService, type AdStore } from './ads.js';
 import { adSettingsSchema } from './settings.js';
 import { fakeTwitch } from './test-fakes.js';
@@ -100,11 +100,21 @@ describe('AdService', () => {
   it('ends a break that finished long ago without telling chat', async () => {
     await make().onBegin(begin(START, 30));
     said.length = 0;
-    clock += 10 * 60_000;
+    clock += 11 * 60_000;
     await make().tick();
     expect(memory.rows[0].endedAt).not.toBeNull();
     expect(said).toEqual([]);
     expect(published).toEqual([]);
+  });
+
+  it('stores a break that is over already, without announcing it, and ends it', async () => {
+    const service = make();
+    clock += 200_000;
+    await service.onBegin(begin(START, 30)); // came late: over since 170 seconds
+    expect(said).toEqual([]);
+    await service.tick();
+    expect(published).toEqual(['ad.end']);
+    expect(said).toEqual([]);
   });
 
   it('warns once per scheduled ad, also across a restart', async () => {
@@ -159,5 +169,19 @@ describe('AdService', () => {
     twitch.adSchedule.mockResolvedValue(at(clock + 40_000));
     await make().tick();
     expect(published).toEqual(['ad.warning', 'ad.warning']);
+  });
+
+  it('begins only once the break is stored: before that a second try is safe', async () => {
+    const began = vi.fn();
+    const insert = memory.store.insert;
+    memory.store.insert = async () => {
+      throw new Error('database away');
+    };
+    await expect(make().onBegin(begin(START, 60), began)).rejects.toThrow('database away');
+    expect(began).not.toHaveBeenCalled();
+
+    memory.store.insert = insert;
+    await make().onBegin(begin(START, 60), began);
+    expect(began).toHaveBeenCalledTimes(1);
   });
 });

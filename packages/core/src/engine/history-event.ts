@@ -26,7 +26,8 @@ export async function keepsContent(db: Database, event: StreamEvent): Promise<bo
 export function storedEvent(event: StreamEvent, keep: boolean): Record<string, unknown> {
   const { raw: _raw, ...rest } = event;
   if (!keep) {
-    return { type: event.type, platform: event.platform, private: true };
+    // The id is random; it is what tells that this event already had its run.
+    return { id: event.id, type: event.type, platform: event.platform, private: true };
   }
   const clean = redact(rest) as Record<string, unknown>;
   return JSON.stringify(clean) === JSON.stringify(rest) ? clean : { ...clean, partial: true };

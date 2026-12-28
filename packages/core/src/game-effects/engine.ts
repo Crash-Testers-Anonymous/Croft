@@ -64,14 +64,15 @@ const LEVEL_TTL_SECONDS = 12 * 60 * 60;
 /** Chat platforms, where a loyalty account belongs to a viewer who can use it. */
 const CHAT_PLATFORMS = ['twitch', 'youtube', 'tiktok', 'kick'];
 const RECENT_MS = 15_000;
-/** Events that failed on the database, to try again. A stream redelivery cannot do that: the reader
- * skips an event it has seen before, and the other handlers already ran. */
+/** Events that failed on the database, to try again with the next ticks: sooner and for longer than the
+ * stream reader would. Only when this list cannot be written either, the reader delivers it again. */
 export const RETRY_KEY = 'streamtool:game-effects:retry';
 const MAX_RETRIES = 1000;
 // Answers in a guest's chat. The bot is a visitor there.
 const GUEST_VIEWER_PAUSE_MS = 15_000;
 const GUEST_CHAT_WINDOW_SECONDS = 30;
 const GUEST_CHAT_MAX = 6;
+const ANSWERED_KEEP_SECONDS = 24 * 60 * 60;
 
 export interface EngineTimings {
   tickMs: number;
@@ -374,6 +375,9 @@ export class GameEffects {
       eventRef(event),
     );
     if (answer.repeated) return;
+    // The event may be delivered again after a crash; the payment above is safe then, an answer is not.
+    const once = `streamtool:game-effects:answered-event:${event.id}`;
+    if ((await this.redis.set(once, '1', 'EX', ANSWERED_KEEP_SECONDS, 'NX')) === null) return;
     const viewer = `streamtool:game-effects:answered:${guest.id}:${event.source.userId}`;
     const first = await this.redis.set(viewer, '1', 'PX', GUEST_VIEWER_PAUSE_MS, 'NX');
     if (first === null) return;

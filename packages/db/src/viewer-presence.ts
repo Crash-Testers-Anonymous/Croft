@@ -60,21 +60,26 @@ export async function viewerBotFilter(
  */
 export async function rememberViewers(
   db: Database,
-  viewers: SeenViewer[],
+  viewers: (SeenViewer & { at?: Date; privileged?: boolean })[],
   { at = new Date(), privileged = false } = {},
 ): Promise<void> {
   if (viewers.length === 0) return;
+  // Always in the same order, so two batches with the same viewers cannot block each other.
+  const order = (v: SeenViewer) => `${v.platform}:${v.userId || v.username}`;
+  const sorted = [...viewers].sort((a, b) => (order(a) < order(b) ? -1 : 1));
+  // Postgres refuses this character, and with it everyone else in the statement.
+  const clean = (text: string) => text.replaceAll('\0', '').slice(0, 255);
   await db
     .insert(seenViewers)
     .values(
-      viewers.map((v) => ({
+      sorted.map((v) => ({
         platform: v.platform,
-        userId: (v.userId || v.username).slice(0, 255),
-        username: v.username.slice(0, 255),
-        displayName: v.userId ? (v.displayName || v.username).slice(0, 255) : null,
-        firstSeenAt: at,
-        lastSeenAt: at,
-        privileged,
+        userId: clean(v.userId || v.username),
+        username: clean(v.username),
+        displayName: v.userId ? clean(v.displayName || v.username) : null,
+        firstSeenAt: v.at ?? at,
+        lastSeenAt: v.at ?? at,
+        privileged: v.privileged ?? privileged,
       })),
     )
     .onConflictDoUpdate({

@@ -3,7 +3,7 @@
  * 924-line repo.ts — see this directory's own index.ts (repo.ts) for the split rationale.
  */
 import { activeViewers, type Database, VIEWER_TIME_ZONE, watchTimeAccruals } from '@streamtool/db';
-import { and, eq, inArray, lt, not, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, lte, not, or, sql } from 'drizzle-orm';
 
 export const CHAT_PRESENCE_MS = 10 * 60_000;
 
@@ -22,10 +22,22 @@ export async function upsertActiveViewer(
     });
 }
 
-export async function removeActiveViewer(db: Database, platform: string, userId: string) {
+/** `notSeenSince`: for a late viewer.leave, which must not remove somebody who came back. */
+export async function removeActiveViewer(
+  db: Database,
+  platform: string,
+  userId: string,
+  notSeenSince?: Date,
+) {
   await db
     .delete(activeViewers)
-    .where(and(eq(activeViewers.platform, platform), eq(activeViewers.userId, userId)));
+    .where(
+      and(
+        eq(activeViewers.platform, platform),
+        eq(activeViewers.userId, userId),
+        notSeenSince && lte(activeViewers.lastSeenAt, notSeenSince),
+      ),
+    );
 }
 
 /**

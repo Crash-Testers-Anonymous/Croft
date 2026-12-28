@@ -61,20 +61,17 @@ export function startChatTtsConsumer(
     blockMs: intEnv('TTS_CHAT_EVENTS_BLOCK_MS', 5000),
     count: intEnv('TTS_CHAT_EVENTS_READ_COUNT', 32),
     claimIdleMs: intEnv('TTS_CHAT_EVENTS_CLAIM_IDLE_MS', 30_000),
-    claimIntervalMs: intEnv('TTS_CHAT_EVENTS_CLAIM_INTERVAL_MS', 30_000),
+    claimIntervalMs: intEnv('TTS_CHAT_EVENTS_CLAIM_INTERVAL_MS', 10_000),
     claimBatchSize: intEnv('TTS_CHAT_EVENTS_CLAIM_BATCH', 50),
     maxDeliveries: intEnv('TTS_CHAT_EVENTS_MAX_DELIVERIES', 5),
-    async onEvent(event) {
+    async onEvent(event, parts) {
       if (event.type !== 'chat.message') return;
-      // Caught (not rethrown) so this resolves either way — a failed chat-TTS enqueue is a
-      // "handled failure" per the same convention core's own onInboundEvent uses (see
-      // consumeEventsGroup's doc comment): still acked, not redelivered, since retrying a
-      // late chat-TTS line after the fact wouldn't be meaningful (the moment's already passed).
-      try {
-        await handleChatMessage(event, db, queue);
-      } catch (err) {
-        log.error('chat TTS handling failed', { eventId: event.id, error: err });
-      }
+      // Never tried again, not even when nothing was said yet: reading a chat line aloud a minute
+      // later is not meaningful, the moment has passed.
+      await parts.once('speak', (begin) => {
+        begin();
+        return handleChatMessage(event, db, queue);
+      });
     },
   });
   log.info('consuming streamtool:events:stream via consumer group (chat TTS)', {

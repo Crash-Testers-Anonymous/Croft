@@ -7,13 +7,14 @@
  *
  * Both writers are opt-in, gated by repo.ts's getLoggingSettings (backed by
  * the Dashboard's Settings page — see chatLoggingEnabled/eventLoggingEnabled
- * in the `integrations` row named 'dashboard-settings'). Logging failures
- * are caught and logged, never thrown — a logging bug should not be able to
- * take down action-trigger processing, which runs in the same event loop.
+ * in the `integrations` row named 'dashboard-settings'). Each kind of write is a
+ * part of its own (docs/redis-streams-migration.md section 4), so a failure here is
+ * tried again and does not touch action-trigger processing.
  */
 import type { Database } from '@streamtool/db';
-import { createLogger, type StreamEvent } from '@streamtool/shared';
+import { createLogger, directParts, type EventParts, type StreamEvent } from '@streamtool/shared';
 import { isLoggableEvent } from './event-log.js';
+import { eventTime, streamStateKey } from './event-order.js';
 import * as repo from './repo.js';
 import { trackSeenViewer } from './viewer/presence.js';
 import * as batcher from './write-batcher.js';
@@ -56,103 +57,117 @@ async function resolveOpenSessionId(db: Database, platform: string): Promise<num
   return resolved;
 }
 
-async function handleStreamOnline(db: Database, platform: string): Promise<void> {
-  const id = await repo.startStreamSession(db, platform);
+async function handleStreamOnline(db: Database, platform: string, at: Date): Promise<void> {
+  const id = await repo.startStreamSession(db, platform, at);
   openSessionIdByPlatform.set(platform, id);
 }
 
-async function handleStreamOffline(db: Database, platform: string): Promise<void> {
-  await repo.endStreamSession(db, platform);
+async function handleStreamOffline(db: Database, platform: string, at: Date): Promise<void> {
+  await repo.endStreamSession(db, platform, at);
   openSessionIdByPlatform.set(platform, null);
 }
 
-/** Active-viewer presence for watch-time loyalty accrual (see scheduler.ts's startWatchTimeLoop)
- * — kept in its own try/catch, separate from logInboundEvent's, so a presence-tracking hiccup
- * can't also take down chat/event logging for the same event (and vice-versa). */
-async function trackViewerPresence(event: StreamEvent, db: Database): Promise<void> {
-  // Its own catch: a failure here must not stop the presence bookkeeping below.
+/** Active-viewer presence for watch-time loyalty accrual (see scheduler.ts's startWatchTimeLoop). */
+async function trackViewerPresence(event: StreamEvent, db: Database, late: boolean): Promise<void> {
+  // A failure here must not stop the presence bookkeeping below.
+  let seenError: unknown;
   const isBot = await trackSeenViewer(db, event).catch((err) => {
-    log.error('failed to record a seen viewer', { eventId: event.id, error: err });
+    seenError = err;
     return false;
   });
   if (isBot) return;
-  try {
-    if (event.type === 'viewer.join' && event.source.userId) {
-      await repo.upsertActiveViewer(db, event.platform, event.source.userId, event.source.username);
-    } else if (event.type === 'viewer.leave' && event.source.userId) {
-      await repo.removeActiveViewer(db, event.platform, event.source.userId);
-    } else if (PRESENCE_REFRESH_EVENT_TYPES.has(event.type) && event.source.userId) {
-      // H3 in the engineering review: this fires on nearly every chat message (see
-      // PRESENCE_REFRESH_EVENT_TYPES above), previously a synchronous per-message UPDATE —
-      // buffered and flushed in bulk by write-batcher.ts instead. Not awaited: buffering is a
-      // synchronous in-memory push (see bufferViewerTouch), there is nothing here to await.
-      batcher.bufferViewerTouch(event.platform, event.source.userId);
+  if (event.type === 'viewer.join' && event.source.userId) {
+    await repo.upsertActiveViewer(db, event.platform, event.source.userId, event.source.username);
+  } else if (event.type === 'viewer.leave' && event.source.userId) {
+    const notSeenSince = late ? eventTime(event) : undefined;
+    await repo.removeActiveViewer(db, event.platform, event.source.userId, notSeenSince);
+  } else if (PRESENCE_REFRESH_EVENT_TYPES.has(event.type) && event.source.userId) {
+    // H3 in the engineering review: this fires on nearly every chat message (see
+    // PRESENCE_REFRESH_EVENT_TYPES above), previously a synchronous per-message UPDATE —
+    // buffered and flushed in bulk by write-batcher.ts instead. Not awaited: buffering is a
+    // synchronous in-memory push (see bufferViewerTouch), there is nothing here to await.
+    batcher.bufferViewerTouch(event.platform, event.source.userId);
+  }
+  if (seenError) throw seenError;
+}
+
+/** Session lifecycle runs regardless of the logging opt-in — streamSessions backs the
+ * Analytics/Recap page's session picker (see packages/dashboard/app/(dashboard)/analytics),
+ * which is presented as "no new data collection" and isn't gated by the chat/event opt-in. */
+async function trackSession(event: StreamEvent, db: Database): Promise<void> {
+  if (event.type === 'viewer.count') {
+    const viewerCount = Number(event.data.viewerCount ?? event.data.count ?? 0);
+    if (Number.isFinite(viewerCount)) {
+      await repo.bumpSessionPeakViewers(db, event.platform, viewerCount);
     }
-  } catch (err) {
-    log.error('failed to track viewer presence', { eventId: event.id, error: err });
+    return;
+  }
+  if (event.type !== 'stream.online' && event.type !== 'stream.offline') return;
+  const at = eventTime(event);
+  if (event.type === 'stream.online') await handleStreamOnline(db, event.platform, at);
+  else await handleStreamOffline(db, event.platform, at);
+  // For a late event about the same platform: event-order.ts.
+  await repo.setFromEvent(db, streamStateKey(event.platform), event.type, at);
+}
+
+/** Chat and event log rows. Nothing after `begin` can fail: buffering is a push in memory. */
+async function logRows(event: StreamEvent, db: Database, begin: () => void): Promise<void> {
+  const settings = await repo.getLoggingSettings(db);
+  if (
+    settings.chatLoggingEnabled &&
+    (event.type === 'chat.message' || event.type === 'chat.command')
+  ) {
+    const sessionId = await resolveOpenSessionId(db, event.platform);
+    const content =
+      typeof event.data.text === 'string'
+        ? event.data.text
+        : typeof event.data.message === 'string'
+          ? event.data.message
+          : typeof event.data.rawText === 'string'
+            ? event.data.rawText
+            : '';
+    begin();
+    // H3 in the engineering review: buffered and flushed in bulk by write-batcher.ts instead
+    // of one INSERT per message — see that module's own doc comment for the full rationale
+    // (raid-burst write amplification). Not awaited: buffering is a synchronous in-memory push.
+    batcher.bufferChatMessage({
+      platform: event.platform,
+      sessionId,
+      userId: event.source.userId,
+      username: event.source.username,
+      displayName: event.source.displayName || null,
+      content,
+    });
+  }
+
+  if (settings.eventLoggingEnabled && isLoggableEvent(event.type)) {
+    begin();
+    batcher.bufferEventLog({
+      platform: event.platform,
+      type: event.type,
+      sourceUserId: event.source.userId || null,
+      sourceUsername: event.source.username || null,
+      data: event.data,
+    });
   }
 }
 
 /** Writes an inbound StreamEvent to chat_messages and/or events per the opt-in settings, and
  * maintains stream_sessions lifecycle (open on stream.online, close on stream.offline, track
- * peak viewers on viewer.count). Never throws — logging failures are caught and reported. */
-export async function logInboundEvent(event: StreamEvent, db: Database): Promise<void> {
-  await trackViewerPresence(event, db);
-  try {
-    // Session lifecycle runs regardless of the logging opt-in — streamSessions backs the
-    // Analytics/Recap page's session picker (see packages/dashboard/app/(dashboard)/analytics),
-    // which is presented as "no new data collection" and isn't gated by the chat/event opt-in.
-    if (event.type === 'stream.online') {
-      await handleStreamOnline(db, event.platform);
-    } else if (event.type === 'stream.offline') {
-      await handleStreamOffline(db, event.platform);
-    } else if (event.type === 'viewer.count') {
-      const viewerCount = Number(event.data.viewerCount ?? event.data.count ?? 0);
-      if (Number.isFinite(viewerCount)) {
-        await repo.bumpSessionPeakViewers(db, event.platform, viewerCount);
-      }
-    }
-
-    const settings = await repo.getLoggingSettings(db);
-
-    if (
-      settings.chatLoggingEnabled &&
-      (event.type === 'chat.message' || event.type === 'chat.command')
-    ) {
-      const sessionId = await resolveOpenSessionId(db, event.platform);
-      const content =
-        typeof event.data.text === 'string'
-          ? event.data.text
-          : typeof event.data.message === 'string'
-            ? event.data.message
-            : typeof event.data.rawText === 'string'
-              ? event.data.rawText
-              : '';
-      // H3 in the engineering review: buffered and flushed in bulk by write-batcher.ts instead
-      // of one INSERT per message — see that module's own doc comment for the full rationale
-      // (raid-burst write amplification). Not awaited: buffering is a synchronous in-memory push.
-      batcher.bufferChatMessage({
-        platform: event.platform,
-        sessionId,
-        userId: event.source.userId,
-        username: event.source.username,
-        displayName: event.source.displayName || null,
-        content,
-      });
-    }
-
-    if (settings.eventLoggingEnabled && isLoggableEvent(event.type)) {
-      batcher.bufferEventLog({
-        platform: event.platform,
-        type: event.type,
-        sourceUserId: event.source.userId || null,
-        sourceUsername: event.source.username || null,
-        data: event.data,
-      });
-    }
-  } catch (err) {
-    log.error('failed to log inbound event', { eventId: event.id, error: err });
-  }
+ * peak viewers on viewer.count). Never throws: `parts` decides what happens to a failure; without
+ * it, it is logged. */
+export async function logInboundEvent(
+  event: StreamEvent,
+  db: Database,
+  parts: EventParts = directParts((part, err) =>
+    log.error(`failed to log inbound event (${part})`, { eventId: event.id, error: err }),
+  ),
+  /** Why a late event must not change the session any more. */
+  outdated: string | null = null,
+): Promise<void> {
+  await parts.safe('presence', () => trackViewerPresence(event, db, parts.late));
+  await parts.safe('session', () => trackSession(event, db), { outdated });
+  await parts.once('log', (begin) => logRows(event, db, begin));
 }
 
 /** Test-only escape hatch — the module-level cache would otherwise leak session ids from one

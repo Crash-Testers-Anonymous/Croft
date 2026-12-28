@@ -175,7 +175,7 @@ describe('logInboundEvent — stream session lifecycle', () => {
 
     await logInboundEvent(makeEvent({ type: 'stream.online', platform: 'twitch' }), fakeDb);
 
-    expect(startSpy).toHaveBeenCalledWith(fakeDb, 'twitch');
+    expect(startSpy).toHaveBeenCalledWith(fakeDb, 'twitch', expect.any(Date));
   });
 
   it('closes the open stream session on stream.offline', async () => {
@@ -184,7 +184,7 @@ describe('logInboundEvent — stream session lifecycle', () => {
 
     await logInboundEvent(makeEvent({ type: 'stream.offline', platform: 'twitch' }), fakeDb);
 
-    expect(endSpy).toHaveBeenCalledWith(fakeDb, 'twitch');
+    expect(endSpy).toHaveBeenCalledWith(fakeDb, 'twitch', expect.any(Date));
   });
 
   it('bumps peak viewers on viewer.count without hitting getOpenSessionId', async () => {
@@ -254,7 +254,7 @@ describe('logInboundEvent — active-viewer presence (watch-time loyalty)', () =
       fakeDb,
     );
 
-    expect(removeSpy).toHaveBeenCalledWith(fakeDb, 'twitch', 'u9');
+    expect(removeSpy).toHaveBeenCalledWith(fakeDb, 'twitch', 'u9', undefined);
   });
 
   it('buffers a presence touch on a chat message — this is what keeps a TikTok viewer (no viewer.leave on that platform) from going stale while they are still around', async () => {

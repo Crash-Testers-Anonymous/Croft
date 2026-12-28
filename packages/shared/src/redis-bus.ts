@@ -25,9 +25,11 @@
  * packages — only the generic functions (create clients, publish events,
  * publish/subscribe commands, the Streams consumer-group loop) live here.
  */
+import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { context, propagation, ROOT_CONTEXT } from '@opentelemetry/api';
 import { Redis } from 'ioredis';
+import { type EventParts, PartRun, type PartState } from './event-parts.js';
 import { markChatterSeen } from './first-time-chatters.js';
 import type { Logger } from './logger.js';
 import {
@@ -66,7 +68,7 @@ const GUEST_EVENTS_KEEP_MS = 15 * 60_000;
  * 10,000 dead-lettered entries pile up. */
 export const EVENTS_DLQ_MAXLEN = 10_000;
 
-/** Key prefix for consumeEventsGroup's per-(group, event) dedup marker (C8 in the engineering
+/** Key prefix for consumeEventsGroup's per-(group, event) marker (C8 in the engineering
  * review). Scoped by groupName, not just event.id — core, ai, and overlays each run their own
  * consumer group over the SAME stream, and every group is supposed to see every event exactly
  * once independently (that's the whole point of Streams consumer groups fanning out to multiple
@@ -138,11 +140,12 @@ export async function publishCommand(publisher: Redis, command: OutboundCommand)
  */
 export async function publishEvent(
   publisher: Redis,
-  event: Omit<StreamEvent, 'id' | 'timestamp'>,
+  /** `id`: for an event that may be published twice; readers skip the second one. */
+  event: Omit<StreamEvent, 'id' | 'timestamp'> & { id?: string },
 ): Promise<void> {
   const full: StreamEvent = {
     ...event,
-    id: crypto.randomUUID(),
+    id: event.id ?? crypto.randomUUID(),
     timestamp: new Date().toISOString(),
   };
   // A guest streamer's events live in a stream of their own (see StreamEventChannel).
@@ -203,13 +206,9 @@ export function subscribeToCommands(
 // decisions baked into consumeEventsGroup below, since several of them aren't fully pinned down
 // by that doc's own pseudocode sketch:
 //
-// - ACK semantics match the doc's explicit "XACK after handleInboundEvent resolves (success or
-//   handled failure)": `onEvent` resolving — even if it internally caught and logged an error —
-//   is treated as "done, ack it." Only an exception that escapes `onEvent` entirely (a bug outside
-//   its own try/catch, or the process dying mid-await) leaves an entry unacked for redelivery.
-//   This mirrors pub/sub's old behavior for ordinary handler failures (log and move on) while
-//   still gaining real redelivery for the failure modes pub/sub could never recover from (a crashed
-//   consumer, or a truly unexpected exception).
+// - An entry is acked when `onEvent` and every part it started have ended well, or were given up
+//   into the dead-letter stream. Anything else is delivered again. What may run twice and what may
+//   not is up to the handler, through `parts`: see section 4 of the doc.
 // - Prefetch (COUNT) is deliberately decoupled from processing concurrency: entries in a batch are
 //   dispatched to `onEvent` concurrently (not one-at-a-time as the doc's sketch reads) so that
 //   `core`'s own `ConcurrencyLimiter` — not this loop's batch size — is what bounds concurrent
@@ -249,9 +248,9 @@ export interface ConsumeEventsGroupOptions {
    * separate pending-entries list (PEL) per consumer. See callers for the hostname+pid pattern. */
   consumerName: string;
   /** Called once per stream entry, in delivery order per-batch but concurrently across a batch
-   * (see module doc comment above). Resolving = ack it; throwing = leave it pending for
-   * redelivery. */
-  onEvent: (event: StreamEvent) => Promise<void>;
+   * (see module doc comment above). An error, thrown or in a part, means it is delivered again;
+   * parts that ended are not repeated. Code outside a part runs on every delivery. */
+  onEvent: (event: StreamEvent, parts: EventParts) => Promise<void>;
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** How long a single XREADGROUP call blocks waiting for new entries before returning empty and
    * looping again. Also (loosely) how promptly `stop()` takes effect, since the loop only checks
@@ -275,8 +274,8 @@ export interface ConsumeEventsGroupOptions {
    * not a measured value. */
   claimIdleMs?: number;
   /** How often (wall-clock, checked between XREADGROUP calls) the reclaim/dead-letter pass runs.
-   * Default matches claimIdleMs — no point checking more often than entries can even become
-   * eligible. */
+   * Default 10s: a failed event comes back 30 to 45 seconds after it failed, in time for an action's
+   * age limit of a minute. */
   claimIntervalMs?: number;
   /** Max pending entries inspected per reclaim pass, via XPENDING's COUNT — bounds the cost of a
    * single pass if the PEL has grown large (e.g. after an extended outage). Default 50. */
@@ -319,15 +318,10 @@ export interface ConsumeEventsGroupOptions {
    * run it less often, but no benefit to running it as often as claimIntervalMs (30s) either —
    * consumer membership changes on deploy timescales, not per-batch. */
   reapIntervalMs?: number;
-  /** TTL (seconds) on the per-(group, event) dedup marker `handleEntry` sets before calling
-   * `onEvent` (C8 in the engineering review — the bus is correctly at-least-once, but no handler
-   * was idempotent and there was no dedup on event.id, so a reclaim storm after e.g. a Postgres
-   * blip would double-fire loyalty awards, chat sends, TTS enqueues, etc.). Default 3600 (1h) —
-   * comfortably longer than claimIdleMs/maxDeliveries could ever stretch a single event's
-   * delivery window, short enough not to accumulate unboundedly (same shape as
-   * webhook-dedupe.ts's existing SET NX pattern elsewhere in this codebase). Set to 0 to disable
-   * (falls back to at-least-once with no dedup, the previous behavior) — not recommended, kept
-   * only as an escape hatch. */
+  /** How long (seconds) the per-(group, event) marker is kept: which parts of a failed event have
+   * ended, and whether a delivery was cut off. Default 3600 (1h), longer than every delivery of one
+   * event together. An entry left alone for longer counts as cut off, so its `once` parts are not
+   * run. 0 = no marker: every delivery runs the whole handler, which must then be safe to repeat. */
   dedupTtlSeconds?: number;
 }
 
@@ -341,6 +335,15 @@ export interface ConsumeEventsGroupHandle {
    * Idempotent; does not itself wait for in-flight entries — await `done` for that. */
   stop: () => void;
 }
+
+/** Replaces a marker only when it is still what we read ('' = none), so a process that stood still
+ * cannot write over the one that took its entry. Ours already there: the client sent it twice. */
+const REPLACE_MARKER = `
+local now = redis.call('GET', KEYS[1]) or ''
+if now == ARGV[2] then return 1 end
+if now ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+return 1`;
 
 type StreamEntries = Array<[id: string, fields: string[]]>;
 type XReadGroupReply = Array<[stream: string, entries: StreamEntries]> | null;
@@ -452,7 +455,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     blockMs = 5000,
     count = 32,
     claimIdleMs = 30_000,
-    claimIntervalMs = 30_000,
+    claimIntervalMs = 10_000,
     claimBatchSize = 50,
     maxDeliveries = 5,
     dlqStream = EVENTS_DLQ_STREAM,
@@ -465,6 +468,18 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
 
   let stopped = false;
   const inFlight = new Set<Promise<void>>();
+  // Entries being handled here, with when that began. They are kept from being claimed as abandoned.
+  const running = new Map<string, number>();
+  // What this process knows for sure, and only about markers it wrote itself (`by`):
+  // how a run that failed here ended; newer than the marker when that could not be saved,
+  const waiting = new Map<string, PartState>();
+  // and which entries it got as their first delivery and has not started.
+  const notStarted = new Set<string>();
+  const self = randomUUID();
+  const forget = (id: string) => {
+    waiting.delete(id);
+    notStarted.delete(id);
+  };
   // Best-effort, in-memory, per-entry last error text — see module comment above for why this
   // can't be a durable/cross-pod source of truth.
   const lastErrors = new Map<string, string>();
@@ -479,6 +494,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       for (const id of ids) {
         unacked.delete(id);
         lastErrors.delete(id);
+        forget(id);
       }
     } catch (err) {
       for (const id of ids) unacked.add(id);
@@ -490,9 +506,12 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     if (unacked.size > 0) await ack(...unacked);
   };
 
-  async function deadLetter(id: string, deliveryCount: number, lastError: string | undefined) {
-    const range = await redis.xrange(stream, id, id);
-    const fields = range[0]?.[1] ?? [];
+  async function writeDeadLetter(
+    id: string,
+    deliveryCount: number,
+    lastError: string,
+    fields: string[],
+  ) {
     await redis.xadd(
       dlqStream,
       'MAXLEN',
@@ -504,8 +523,20 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       'deliveryCount',
       String(deliveryCount),
       'lastError',
-      lastError ?? '(unknown — reclaimed/dead-lettered by a different consumer or process restart)',
+      lastError,
+      'group',
+      groupName,
       ...fields,
+    );
+  }
+
+  async function deadLetter(id: string, deliveryCount: number, lastError: string | undefined) {
+    const range = await redis.xrange(stream, id, id);
+    await writeDeadLetter(
+      id,
+      deliveryCount,
+      lastError ?? '(unknown — reclaimed/dead-lettered by a different consumer or process restart)',
+      range[0]?.[1] ?? [],
     );
     await ack(id);
     logger.error(`event ${id} exceeded max delivery attempts, moved to dead-letter stream`, {
@@ -535,29 +566,73 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     }
   }
 
-  /** Marks (groupName, event.id) as seen via `SET NX` — returns true if this is the first time
-   * THIS group has seen this event (proceed), false if it's a redelivery already handled once
-   * (skip onEvent, just ack). Fails open (treats as "first time," i.e. processes anyway) on a
-   * Redis error from the SET itself: at-least-once with an occasional duplicate on a Redis blip
-   * is a better failure mode than silently dropping the event entirely. */
-  async function claimFirstDelivery(id: string, event: StreamEvent): Promise<boolean> {
-    if (dedupTtlSeconds <= 0) return true;
-    const key = `${EVENTS_DEDUP_KEY_PREFIX}${groupName}:${event.id}`;
+  const markerKey = (event: StreamEvent) => `${EVENTS_DEDUP_KEY_PREFIX}${groupName}:${event.id}`;
+  const marker = (id: string, isRunning: boolean, state?: PartState | null) =>
+    JSON.stringify({ entry: id, by: self, running: isRunning, ...state });
+
+  const replaceMarker = async (key: string, from: string, to: string): Promise<boolean> =>
+    (await redis.eval(REPLACE_MARKER, 1, key, from, to, dedupTtlSeconds)) === 1;
+
+  /**
+   * Before handling: writes that this entry is being handled, and finds out how an earlier delivery
+   * ended. 'skip' = done before; 'later' = Redis did not confirm it, or another process has the entry,
+   * so nothing runs and it stays pending. The handler never starts without a confirmed marker, so an
+   * entry that has none was never started. Every branch is in the second table of section 4 of the doc.
+   */
+  async function open(
+    id: string,
+    event: StreamEvent,
+    late: boolean,
+  ): Promise<'skip' | 'later' | { saved: PartState | null; written: string }> {
+    if (dedupTtlSeconds <= 0) return { saved: null, written: '' };
+    const key = markerKey(event);
+    const start = (saved: PartState | null) => {
+      forget(id);
+      return { saved, written: marker(id, true, saved) };
+    };
     try {
-      const result = await redis.set(key, '1', 'EX', dedupTtlSeconds, 'NX');
-      return result !== null;
+      if (!late) {
+        notStarted.add(id);
+        const written = await redis.set(key, marker(id, true), 'EX', dedupTtlSeconds, 'NX');
+        if (written !== null) return start(null);
+      }
+      // Always read: memory never stands in for an answer that did not come.
+      const raw = await redis.get(key);
+      if (raw === '1') return 'skip'; // done, says the version before this one
+      const found = raw ? JSON.parse(raw) : null;
+      if (found && found.entry !== id) return 'skip'; // the same event, published twice
+      const ours = found?.by === self;
+      // Ours: the client sent our SET NX twice. Not ours: this process stood still meanwhile, and
+      // another one took the entry over.
+      if (!late) return ours ? start(null) : 'later';
+
+      let saved: PartState | null = null;
+      const known = ours || !found ? waiting.get(id) : undefined;
+      if (known) {
+        saved = known;
+      } else if (found && !(ours && notStarted.has(id))) {
+        saved = {
+          done: found.done ?? [],
+          dead: found.dead ?? {},
+          interrupted: found.running || found.interrupted === true,
+        };
+      } else if (!found && Number.parseInt(id, 10) < Date.now() - dedupTtlSeconds * 500) {
+        // Half a marker's life old: it may have had one. Half, as clocks differ and lives end early.
+        saved = { done: [], dead: {}, interrupted: true };
+      }
+      const taken = await replaceMarker(key, raw ?? '', marker(id, true, saved));
+      return taken ? start(saved) : 'later';
     } catch (err) {
-      logger.error('event dedup SET NX failed, processing anyway', {
-        eventId: id,
-        groupName,
-        error: err,
-      });
-      return true;
+      lastErrors.set(id, 'its marker could not be read or written');
+      logger.error('event marker not available, trying again later', { eventId: id, error: err });
+      return 'later';
     }
   }
 
-  async function handleEntry(id: string, event: StreamEvent): Promise<void> {
-    if (!(await claimFirstDelivery(id, event))) {
+  async function handleEntry(id: string, event: StreamEvent, late: boolean): Promise<void> {
+    const before = await open(id, event, late);
+    if (before === 'later') return;
+    if (before === 'skip') {
       logger.info(`event ${id} already processed by ${groupName}, skipping redelivery`, {
         eventId: id,
         groupName,
@@ -565,31 +640,74 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       await ack(id);
       return;
     }
-    try {
-      await onEvent(event);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      lastErrors.set(id, message);
-      logger.error(`event ${id} handler failed, leaving unacked for retry`, {
-        eventId: id,
-        error: err,
-      });
-      const deliveryCount = await deliveryCountFor(id);
-      if (deliveryCount !== undefined && deliveryCount >= maxDeliveries) {
-        await deadLetter(id, deliveryCount, lastErrors.get(id)).catch((dlqErr) =>
-          logger.error(`failed to dead-letter event ${id} after handler failure`, {
-            eventId: id,
-            error: dlqErr,
-          }),
-        );
+    const run = new PartRun(before.saved, late, event.timestamp, (part, err, willRetry) =>
+      logger.error(
+        willRetry
+          ? `event ${id}: ${part} failed, leaving unacked for retry`
+          : `event ${id}: ${part} is given up, moving it to the dead-letter stream`,
+        { eventId: id, groupName, part, error: err },
+      ),
+    );
+    await run.handle((parts) => onEvent(event, parts));
+
+    const { state, retry } = run;
+    const dead = Object.entries(state.dead);
+    if (dead.length > 0) {
+      const lastError = dead.map(([part, error]) => `${part}: ${error}`).join('; ');
+      const { raw: _raw, ...data } = event;
+      try {
+        await writeDeadLetter(id, (await deliveryCountFor(id)) ?? 1, lastError, [
+          'data',
+          JSON.stringify(data),
+        ]);
+        state.done.push(...Object.keys(state.dead));
+        state.dead = {};
+      } catch (err) {
+        logger.error(`failed to dead-letter part of event ${id}`, { eventId: id, error: err });
+        retry.push(lastError);
       }
-      return; // no XACK — reclaimStale()'s periodic XPENDING/XCLAIM pass (or the immediate
-      // dead-letter above) is what resolves this, not a plain infinite-retry loop.
     }
-    await ack(id);
+    if (retry.length === 0) {
+      await ack(id);
+      return;
+    }
+
+    lastErrors.set(id, retry.join('; '));
+    const deliveryCount = await deliveryCountFor(id);
+    if (deliveryCount !== undefined && deliveryCount >= maxDeliveries) {
+      await deadLetter(id, deliveryCount, lastErrors.get(id)).catch((dlqErr) =>
+        logger.error(`failed to dead-letter event ${id} after handler failure`, {
+          eventId: id,
+          error: dlqErr,
+        }),
+      );
+      return;
+    }
+    // No XACK: reclaimStale's next pass delivers it again.
+    if (dedupTtlSeconds <= 0) return;
+    try {
+      // Not ours any more: another process took over, and its marker counts.
+      if (await replaceMarker(markerKey(event), before.written, marker(id, false, state))) {
+        waiting.set(id, state);
+      }
+    } catch (err) {
+      waiting.set(id, state);
+      logger.error('event marker not saved', { eventId: id, error: err });
+    }
   }
 
-  function dispatch(id: string, fields: string[]): void {
+  /** Keeps slow handlers' entries ours: idle again from now, without counting as a delivery. */
+  const renewMs = claimIdleMs / 4;
+  const renewTimer = setInterval(() => {
+    const slow = [...running].filter(([, since]) => Date.now() - since >= renewMs);
+    if (slow.length === 0) return;
+    redis
+      .xclaim(stream, groupName, consumerName, 0, ...slow.map(([id]) => id), 'JUSTID')
+      .catch((err) => logger.error('could not keep slow events claimed', { error: err }));
+  }, renewMs);
+  renewTimer.unref();
+
+  function dispatch(id: string, fields: string[], late = false): void {
     const dataIdx = fields.indexOf('data');
     const raw = dataIdx === -1 ? undefined : fields[dataIdx + 1];
     if (raw === undefined) {
@@ -633,13 +751,18 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     const parentContext = traceparent
       ? propagation.extract(ROOT_CONTEXT, { traceparent })
       : ROOT_CONTEXT;
+    running.set(id, Date.now());
     const task = context
-      .with(parentContext, () => handleEntry(id, event))
-      .finally(() => inFlight.delete(task));
+      .with(parentContext, () => handleEntry(id, event, late))
+      .finally(() => {
+        running.delete(id);
+        inFlight.delete(task);
+      });
     inFlight.add(task);
   }
 
-  async function reclaimStale(): Promise<void> {
+  /** True when there may be more than this pass could take. */
+  async function reclaimStale(): Promise<boolean> {
     let pending: XPendingRow[] | null;
     try {
       pending = (await redis.xpending(
@@ -653,10 +776,17 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       )) as XPendingRow[] | null;
     } catch (err) {
       logger.error('XPENDING failed during stale-entry reclaim pass', { error: err });
-      return;
+      return false;
     }
-    pending = pending?.filter((row) => !unacked.has(row[0])) ?? [];
-    if (pending.length === 0) return;
+    const more = (pending?.length ?? 0) >= claimBatchSize;
+    // Another process had it since: what we remember of it is out of date.
+    for (const [id, consumer] of pending ?? []) if (consumer !== consumerName) forget(id);
+    const oldest = Date.now() - dedupTtlSeconds * 1000;
+    for (const id of [...waiting.keys(), ...notStarted]) {
+      if (Number.parseInt(id, 10) < oldest) forget(id);
+    }
+    pending = pending?.filter(([id]) => !unacked.has(id) && !running.has(id)) ?? [];
+    if (pending.length === 0) return false;
 
     const deadRows = pending.filter((row) => row[3] >= maxDeliveries);
     const reclaimIds = pending.filter((row) => row[3] < maxDeliveries).map((row) => row[0]);
@@ -670,7 +800,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       );
     }
 
-    if (reclaimIds.length === 0) return;
+    if (reclaimIds.length === 0) return more;
     let claimed: StreamEntries;
     try {
       claimed = (await redis.xclaim(
@@ -682,7 +812,7 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       )) as StreamEntries;
     } catch (err) {
       logger.error('XCLAIM failed during stale-entry reclaim pass', { error: err });
-      return;
+      return false;
     }
     if (claimed.length > 0) {
       logger.warn(`reclaimed ${claimed.length} stale event(s) from the events consumer group`, {
@@ -691,7 +821,8 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
         claimIdleMs,
       });
     }
-    for (const [id, fields] of claimed) dispatch(id, fields);
+    for (const [id, fields] of claimed) dispatch(id, fields, true);
+    return more;
   }
 
   async function reapStale() {
@@ -764,8 +895,8 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
       }
 
       if (Date.now() - lastClaimAt >= claimIntervalMs) {
-        await reclaimStale();
-        lastClaimAt = Date.now();
+        // After an outage many wait: then the next pass follows at once.
+        lastClaimAt = (await reclaimStale()) ? 0 : Date.now();
       }
 
       if (Date.now() - lastReapAt >= reapIntervalMs) {
@@ -778,10 +909,10 @@ export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeE
     // reclaim pass) finish being acked/dead-lettered before resolving, so a shutdown doesn't quit
     // the Redis connection out from under a handler that's still awaiting its XACK.
     await Promise.all(inFlight);
-    // One last try. What is still pending after it is reclaimed by the next consumer, which skips
-    // it by its seen marker.
+    // One last try. What is still pending after it is delivered to the next consumer, which gives
+    // up the parts that must not run twice.
     await ackUnacked();
-  })();
+  })().finally(() => clearInterval(renewTimer));
 
   return {
     done,

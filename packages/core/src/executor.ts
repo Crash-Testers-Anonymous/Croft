@@ -7,6 +7,8 @@ import { actions as actionsTable } from '@streamtool/db';
 import {
   type ActionStepContext,
   createLogger,
+  directParts,
+  type PartOptions,
   recordActionStepFailure,
   type StreamEvent,
 } from '@streamtool/shared';
@@ -55,6 +57,11 @@ export interface RunFrom {
   queue?: string | null;
   /** Existing history row (a queued run that is now starting). */
   runId?: number;
+  /** For an event reader: called right before the first step. An error before it is safe to retry, so
+   * the action does not start when its run cannot be recorded. */
+  begin?: () => void;
+  /** The event was delivered before, so the action may be in its queue already. */
+  redelivered?: boolean;
 }
 
 interface RunState {
@@ -271,7 +278,8 @@ export async function runAction(
   // Guards that run on every chat line are only recorded when they fail.
   const quiet = isQuietAction(action.steps);
   let runId = from.runId ?? null;
-  if (!runId && !quiet) runId = (await deps.runs?.begin(newRun)) ?? null;
+  if (!runId && !quiet) runId = (await deps.runs?.begin(newRun, !!from.begin)) ?? null;
+  from.begin?.();
   const state: RunState = {
     deps,
     event,
@@ -314,6 +322,7 @@ export async function startAction(
 ): Promise<boolean> {
   const queue = deps.runs ? await deps.runs.queueFor(action.id) : null;
   if (deps.runs && queue && queue !== from.queue) {
+    if (from.redelivered && (await deps.runs.hasRun({ actionId: action.id, event }))) return false;
     await deps.runs.enqueue(
       {
         actionId: action.id,
@@ -370,37 +379,66 @@ export async function runQueued(row: RunRow, deps: ExecutorDeps): Promise<void> 
  * evaluations is deduped across however many triggers reference the same (scope, key, userId),
  * but a later, separate `handleInboundEvent` call for the NEXT event always starts with an empty
  * cache and reads fresh from Postgres — see variable-cache.ts's top comment for why that scope
- * (and not a cross-event TTL cache) is the safe choice here. */
+ * (and not a cross-event TTL cache) is the safe choice here.
+ *
+ * Each matching action is a part of its own (docs/redis-streams-migration.md section 4): one that
+ * could not start is tried again, one that stopped half way is not, and neither holds up the rest. */
 export async function handleInboundEvent(
   event: StreamEvent,
   loadedActions: LoadedAction[],
   deps: ExecutorDeps,
+  parts = directParts(),
+  options: PartOptions = {},
 ): Promise<void> {
   const variableCache = new VariableReadCache((scope, key, userId) =>
     repo.getVariable(deps.db, scope, key, userId),
   );
+  let matchError: unknown;
   for (const action of loadedActions) {
     const { trigger } = action;
     const conditionTree = trigger.conditionTree as unknown as ConditionNode | undefined;
     if (!triggerAcceptsEvent(conditionTree, event.type)) continue;
-    const matched = await evaluateConditionTree(conditionTree, {
-      event,
-      getVariable: (scope, key, userId) => variableCache.get(scope, key, userId),
-    });
+    let matched: boolean;
+    try {
+      matched = await evaluateConditionTree(conditionTree, {
+        event,
+        getVariable: (scope, key, userId) => variableCache.get(scope, key, userId),
+      });
+    } catch (err) {
+      matchError = err;
+      continue;
+    }
     if (!matched) continue;
 
-    const cooldownScope = trigger.cooldownScope === 'per-user' ? 'per-user' : 'global';
-    // Atomic check-and-set — see redis.ts's tryAcquireCooldown for why this replaced the old
-    // Postgres read-then-write, which raced under concurrent events.
-    const acquired = await tryAcquireCooldown(
-      deps.publisher,
-      trigger.id,
-      cooldownScope,
-      event.source.userId,
-      trigger.cooldownMs,
-    );
-    if (!acquired) continue;
-
-    await startAction(action, event, deps);
+    const start = async (begin: () => void) => {
+      const cooldownScope = trigger.cooldownScope === 'per-user' ? 'per-user' : 'global';
+      // Atomic check-and-set — see redis.ts's tryAcquireCooldown for why this replaced the old
+      // Postgres read-then-write, which raced under concurrent events.
+      const acquired = await tryAcquireCooldown(
+        deps.publisher,
+        trigger.id,
+        cooldownScope,
+        event.source.userId,
+        trigger.cooldownMs,
+        event.id,
+        parts.redelivered,
+      );
+      if (!acquired) return;
+      await startAction(action, event, deps, 0, { begin, redelivered: parts.redelivered });
+    };
+    await parts.once(`action:${action.id}`, start, {
+      ...options,
+      onNotStarted: async (why, cutOff) => {
+        if (isQuietAction(action.steps)) return;
+        const run = {
+          actionId: action.id,
+          actionName: action.name,
+          origin: 'event',
+          event,
+        } as const;
+        await deps.runs?.recordNotRun(run, cutOff ? 'interrupted' : 'skipped', why);
+      },
+    });
   }
+  if (matchError) throw matchError;
 }

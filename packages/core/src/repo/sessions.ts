@@ -37,8 +37,12 @@ export async function getOpenSessionStartedAt(
   return row && !isSessionStale(row.lastSeenAt) ? row.startedAt : null;
 }
 
-/** Returns the (possibly newly created) open session id for this platform. */
-export async function startStreamSession(db: Database, platform: string): Promise<number> {
+/** Returns the (possibly newly created) open session id for this platform. `at`: when it went live. */
+export async function startStreamSession(
+  db: Database,
+  platform: string,
+  at = new Date(),
+): Promise<number> {
   const [open] = await db
     .select({ id: streamSessions.id, lastSeenAt: streamSessions.lastSeenAt })
     .from(streamSessions)
@@ -58,15 +62,19 @@ export async function startStreamSession(db: Database, platform: string): Promis
   }
   const [row] = await db
     .insert(streamSessions)
-    .values({ platform })
+    .values({ platform, startedAt: at })
     .returning({ id: streamSessions.id });
   return row.id;
 }
 
-export async function endStreamSession(db: Database, platform: string): Promise<void> {
+export async function endStreamSession(
+  db: Database,
+  platform: string,
+  at = new Date(),
+): Promise<void> {
   await db
     .update(streamSessions)
-    .set({ endedAt: new Date() })
+    .set({ endedAt: sql`GREATEST(${streamSessions.startedAt}, ${at.toISOString()}::timestamptz)` })
     .where(and(eq(streamSessions.platform, platform), isNull(streamSessions.endedAt)));
 }
 
