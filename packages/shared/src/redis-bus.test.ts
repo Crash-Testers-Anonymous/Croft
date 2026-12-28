@@ -47,6 +47,10 @@ function fakeRedis() {
     // "always a first delivery" ('OK', not null) so existing tests in this file that don't care
     // about dedup see every dispatched entry actually reach onEvent, same as before C8.
     set: vi.fn().mockResolvedValue('OK'),
+    // The marker as another delivery left it; none by default.
+    get: vi.fn().mockResolvedValue(null),
+    // Replacing a marker that is still the one read.
+    eval: vi.fn().mockResolvedValue(1),
   });
 }
 
@@ -341,7 +345,7 @@ describe('consumeEventsGroup', () => {
       '$',
       'MKSTREAM',
     );
-    expect(onEvent).toHaveBeenCalledWith(sampleEvent);
+    expect(onEvent).toHaveBeenCalledWith(sampleEvent, expect.anything());
     expect(redis.xack).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'core-consumers', '1-0');
   });
 
@@ -381,7 +385,7 @@ describe('consumeEventsGroup', () => {
     });
     await box.handle.done;
 
-    expect(onEvent).toHaveBeenCalledWith(sampleEvent);
+    expect(onEvent).toHaveBeenCalledWith(sampleEvent, expect.anything());
     expect(redis.xack).not.toHaveBeenCalled();
     expect(redis.xadd).not.toHaveBeenCalled(); // not dead-lettered yet
   });
@@ -461,7 +465,7 @@ describe('consumeEventsGroup', () => {
 
     expect(redis.xack).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'g', 'dead-1'); // dead-lettered
     expect(redis.xclaim).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'g', 'c1', 30_000, 'ok-1');
-    expect(onEvent).toHaveBeenCalledWith(sampleEvent); // the reclaimed entry got processed
+    expect(onEvent).toHaveBeenCalledWith(sampleEvent, expect.anything()); // the reclaimed entry got processed
     expect(redis.xack).toHaveBeenCalledWith(STREAM_EVENTS_STREAM, 'g', 'ok-1'); // and acked on success
   });
 
@@ -547,6 +551,7 @@ describe('consumeEventsGroup', () => {
       const redis = fakeRedis();
       redis.set.mockResolvedValueOnce('OK'); // first delivery — fresh
       redis.set.mockResolvedValueOnce(null); // redelivery — SET NX fails, already seen
+      redis.get.mockResolvedValueOnce(JSON.stringify({ entry: '1-0' }));
       const onEvent = vi.fn().mockResolvedValue(undefined);
       const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
       redis.xreadgroup
@@ -571,7 +576,7 @@ describe('consumeEventsGroup', () => {
       expect(redis.set).toHaveBeenNthCalledWith(
         1,
         `streamtool:events:seen:core-consumers:${sampleEvent.id}`,
-        '1',
+        expect.stringContaining('"entry":"1-0"'),
         'EX',
         3600,
         'NX',
@@ -606,35 +611,11 @@ describe('consumeEventsGroup', () => {
       expect(onEvent).toHaveBeenCalledTimes(1);
       expect(redis.set).toHaveBeenCalledWith(
         `streamtool:events:seen:ai-consumers:${sampleEvent.id}`,
-        '1',
+        expect.stringContaining('"entry":"1-0"'),
         'EX',
         3600,
         'NX',
       );
-    });
-
-    it('fails open (processes the event) if the dedup SET NX call itself errors', async () => {
-      const redis = fakeRedis();
-      redis.set.mockRejectedValueOnce(new Error('redis down'));
-      const onEvent = vi.fn().mockResolvedValue(undefined);
-      const box: { handle?: ReturnType<typeof consumeEventsGroup> } = {};
-      redis.xreadgroup
-        .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', streamEntryFields(sampleEvent)]]]])
-        .mockImplementation(async () => {
-          box.handle?.stop();
-          return null;
-        });
-
-      box.handle = consumeEventsGroup({
-        redis: redis as never,
-        groupName: 'g',
-        consumerName: 'c1',
-        onEvent,
-        logger: fakeLogger(),
-      });
-      await box.handle.done;
-
-      expect(onEvent).toHaveBeenCalledTimes(1);
     });
 
     it('skips the dedup check entirely when dedupTtlSeconds is 0', async () => {
@@ -789,6 +770,7 @@ describe('consumeEventsGroup when an XACK fails', () => {
     for (const fields of [streamEntryFields(sampleEvent), ['data', 'not json'], ['other', 'x']]) {
       const redis = fakeRedis();
       redis.set.mockResolvedValue(null);
+      redis.get.mockResolvedValue(JSON.stringify({ entry: '0-1' }));
       redis.xreadgroup.mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [['1-0', fields]]]]);
       redis.xreadgroup.mockImplementation(
         () => new Promise((resolve) => setTimeout(() => resolve(null), 2)),
@@ -853,5 +835,142 @@ describe('consumeEventsGroup when an XACK fails', () => {
     finish();
     await group.done;
     expect(redis.xack).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('consumeEventsGroup markers', () => {
+  /** One entry, delivered as new or through a reclaim pass. */
+  function start(
+    redis: ReturnType<typeof fakeRedis>,
+    how: 'new' | 'reclaimed',
+    onEvent = vi.fn(async () => {}),
+  ) {
+    const idle = () => new Promise((resolve) => setTimeout(() => resolve(null), 2));
+    const entries = [['1-0', streamEntryFields(sampleEvent)]];
+    if (how === 'new') redis.xreadgroup.mockResolvedValueOnce([[STREAM_EVENTS_STREAM, entries]]);
+    else {
+      redis.xpending.mockResolvedValueOnce([['1-0', 'gone', 60_000, 1]]);
+      redis.xclaim.mockResolvedValueOnce(entries);
+    }
+    redis.xreadgroup.mockImplementation(idle);
+    const logger = fakeLogger();
+    const group = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'g',
+      consumerName: 'c',
+      onEvent,
+      logger,
+      blockMs: 2,
+      claimIntervalMs: how === 'new' ? 60_000 : 0,
+    });
+    const stop = () => {
+      group.stop();
+      return group.done;
+    };
+    return { onEvent, logger, stop };
+  }
+
+  it('makes no extra Redis call for an ordinary event: one SET NX and one XACK', async () => {
+    const redis = fakeRedis();
+    const { stop } = start(redis, 'new');
+    await vi.waitFor(() => expect(redis.xack).toHaveBeenCalled());
+    await stop();
+    expect(redis.set).toHaveBeenCalledTimes(1);
+    expect(redis.xack).toHaveBeenCalledTimes(1);
+    for (const other of [redis.get, redis.xpending, redis.xclaim, redis.xadd, redis.del]) {
+      expect(other).not.toHaveBeenCalled();
+    }
+  });
+
+  it('handles a new entry whose SET NX was sent twice by the client', async () => {
+    const redis = fakeRedis();
+    redis.set.mockResolvedValueOnce(null);
+    redis.get.mockImplementation(async () => redis.set.mock.calls[0][1]); // what we wrote ourselves
+    const { onEvent, stop } = start(redis, 'new');
+    await vi.waitFor(() => expect(redis.xack).toHaveBeenCalled());
+    await stop();
+    expect(onEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start without its marker, and starts normally on the next pass', async () => {
+    const redis = fakeRedis();
+    const id = `${Date.now()}-0`; // an old id could have had a marker that has expired
+    redis.set.mockRejectedValueOnce(new Error('redis down'));
+    redis.xreadgroup
+      .mockResolvedValueOnce([[STREAM_EVENTS_STREAM, [[id, streamEntryFields(sampleEvent)]]]])
+      .mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(null), 2)));
+    // Idle from the start: the pass after the failure takes it.
+    redis.xpending.mockImplementation(async () =>
+      redis.xack.mock.calls.length ? [] : [[id, 'c', 60_000, 1]],
+    );
+    redis.xclaim.mockImplementation(async () => [[id, streamEntryFields(sampleEvent)]]);
+    const post = vi.fn(async () => {});
+    const seen: boolean[] = [];
+    const group = consumeEventsGroup({
+      redis: redis as never,
+      groupName: 'g',
+      consumerName: 'c',
+      onEvent: async (_event, parts) => {
+        seen.push(parts.redelivered);
+        await parts.once('post', post);
+      },
+      logger: fakeLogger(),
+      blockMs: 2,
+      claimIntervalMs: 20,
+    });
+    await vi.waitFor(() => expect(redis.xack).toHaveBeenCalled());
+    group.stop();
+    await group.done;
+    expect(post).toHaveBeenCalledTimes(1);
+    const [claimed] = redis.xclaim.mock.invocationCallOrder;
+    expect(post.mock.invocationCallOrder[0]).toBeGreaterThan(claimed as number);
+    expect(seen).toEqual([false]); // nobody had started it
+    expect(redis.xadd).not.toHaveBeenCalled();
+  });
+
+  it('takes an entry without a marker as cut off from half a marker life on', async () => {
+    for (const [minutes, runs] of [
+      [20, 1],
+      [40, 0],
+    ]) {
+      const id = `${Date.now() - (minutes as number) * 60_000}-0`;
+      const redis = fakeRedis();
+      redis.xpending.mockResolvedValueOnce([[id, 'gone', 60_000, 1]]);
+      redis.xclaim.mockResolvedValueOnce([[id, streamEntryFields(sampleEvent)]]);
+      redis.xreadgroup.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(null), 2)),
+      );
+      const post = vi.fn(async () => {});
+      const group = consumeEventsGroup({
+        redis: redis as never,
+        groupName: 'g',
+        consumerName: 'c',
+        onEvent: async (_event, parts) => void (await parts.once('post', post)),
+        logger: fakeLogger(),
+        blockMs: 2,
+        claimIntervalMs: 0,
+      });
+      await vi.waitFor(() => expect(redis.xack).toHaveBeenCalled());
+      group.stop();
+      await group.done;
+      expect(post).toHaveBeenCalledTimes(runs as number);
+    }
+  });
+
+  it('runs nothing while the marker of a redelivered entry cannot be read or written', async () => {
+    for (const command of ['get', 'eval'] as const) {
+      const redis = fakeRedis();
+      redis[command].mockRejectedValue(new Error('redis down'));
+      const { onEvent, logger, stop } = start(redis, 'reclaimed');
+      await vi.waitFor(() =>
+        expect(logger.error).toHaveBeenCalledWith(
+          expect.stringContaining('marker not available'),
+          expect.anything(),
+        ),
+      );
+      await stop();
+      expect(onEvent).not.toHaveBeenCalled();
+      expect(redis.xack).not.toHaveBeenCalled();
+    }
   });
 });

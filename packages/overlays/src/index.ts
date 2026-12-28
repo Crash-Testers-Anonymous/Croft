@@ -7,12 +7,12 @@ import {
   intEnv,
   type OutboundCommand,
   registerGracefulShutdown,
-  supportKey,
 } from '@streamtool/shared';
 import { setAlertsEnabled, startAlertsGatePolling } from './alerts-gate.js';
 import { ensureClipsDir } from './clips.js';
 import { PORT } from './config.js';
 import { startUserOverlayDiscovery } from './discovery.js';
+import { handleEvent } from './events.js';
 import { GameLinks } from './game-link.js';
 import { createHttpApp } from './http.js';
 import { createNowPlaying } from './now-playing.js';
@@ -21,26 +21,18 @@ import {
   consumeEventsGroup,
   createRedisClients,
   resolveEventsConsumerName,
-  type StreamEvent,
   subscribeToCommands,
   TTS_QUEUE_CHANNEL,
 } from './redis.js';
 import { BUILTIN_OVERLAY_NAMES } from './registry.js';
 import { startScreenFilterPolling } from './screen-filter.js';
 import { liveSettings, settingsSchema } from './settings.js';
-import { enqueueShoutout, shoutoutFromEvent, tickShoutouts } from './shoutout.js';
+import { enqueueShoutout, tickShoutouts } from './shoutout.js';
 import { startSupportTracker } from './support-tracker.js';
-import {
-  addUnitsOnce,
-  currentPeriodKey,
-  extractUnits,
-  FINANCIAL_EVENT_TYPES,
-  getTipCupConfig,
-  markSessionStart,
-} from './tip-cup.js';
+import { markSessionStart } from './tip-cup.js';
 import { TTS_PLAYER_OVERLAY, toPlayerItem } from './tts-player.js';
 import { filterFxData, recordBlock, startViewerFilter } from './viewer-filter.js';
-import { broadcastStreamEvent, createOverlayWsServer, pushToOverlay } from './ws-server.js';
+import { createOverlayWsServer, pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
 
@@ -151,48 +143,16 @@ async function main() {
   const gameLinks = new GameLinks(db, healthRedis);
   gameLinks.attach(server);
 
-  // Every StreamEvent this service needs — broadcastStreamEvent (fan-out to connected overlay
-  // WS clients) and the tip-cup total's financial-event bump — arrives here. Streams-backed (via
-  // consumeEventsGroup) rather than pub/sub: a restart, a rolling deploy, or a brief Redis blip
-  // no longer silently drops whatever events fired during the gap. Any handler failure below is
-  // caught (not rethrown) so it's treated as "handled" and acked, same fire-and-forget-but-logged
-  // semantics the old pub/sub handler had for tip-cup's own .catch() — a missed tip-cup update
-  // just means the total lags one event behind, not something worth retrying/redelivering.
-  async function onEvent(event: StreamEvent): Promise<void> {
-    broadcastStreamEvent(event);
-    void shoutoutFromEvent(db, event);
-
-    // skip the config lookup (and its DB round trip on a cache miss) entirely for the vast
-    // majority of events — only cheer/subscribe/superchat/gift/donation ever move the total
-    if (!FINANCIAL_EVENT_TYPES.has(event.type)) return;
-
-    try {
-      const config = await getTipCupConfig(db);
-      const units = extractUnits(event, config.conversionRates);
-      if (units === null || units === 0) return;
-      const periodKey = currentPeriodKey(config.resetPeriod, config.timezone);
-      const total = await addUnitsOnce(db, supportKey(event), periodKey, units);
-      if (total === null) return;
-      pushToOverlay('tip-cup', 'tip-cup.update', {
-        total,
-        goal: config.goalUnits,
-        unitLabel: config.unitLabel,
-      });
-    } catch (err) {
-      log.error('tip-cup update failed', { error: err });
-    }
-  }
-
   const eventsGroup = consumeEventsGroup({
     redis: eventsConsumerRedis,
     groupName: EVENTS_CONSUMER_GROUP,
     consumerName: EVENTS_CONSUMER_NAME,
-    onEvent,
+    onEvent: (event, parts) => handleEvent(db, event, parts),
     logger: log,
     blockMs: intEnv('OVERLAYS_EVENTS_BLOCK_MS', 5000),
     count: intEnv('OVERLAYS_EVENTS_READ_COUNT', 32),
     claimIdleMs: intEnv('OVERLAYS_EVENTS_CLAIM_IDLE_MS', 30_000),
-    claimIntervalMs: intEnv('OVERLAYS_EVENTS_CLAIM_INTERVAL_MS', 30_000),
+    claimIntervalMs: intEnv('OVERLAYS_EVENTS_CLAIM_INTERVAL_MS', 10_000),
     claimBatchSize: intEnv('OVERLAYS_EVENTS_CLAIM_BATCH', 50),
     maxDeliveries: intEnv('OVERLAYS_EVENTS_MAX_DELIVERIES', 5),
   });
@@ -200,10 +160,8 @@ async function main() {
     group: EVENTS_CONSUMER_GROUP,
     consumer: EVENTS_CONSUMER_NAME,
   });
-  // Broadcasting to connected overlay WS clients and bumping the tip-cup total are both cheap,
-  // best-effort operations with no durable side effect worth retrying (unlike core's action
-  // engine) — a rejection here would just mean this whole loop stopped consuming, which is still
-  // worth surfacing loudly rather than limping along silently.
+  // A rejection here means this whole loop stopped consuming, which is worth surfacing loudly rather
+  // than limping along silently.
   eventsGroup.done.catch((err) => {
     log.error('events consumer group loop failed unrecoverably', { error: err });
     process.exit(1);

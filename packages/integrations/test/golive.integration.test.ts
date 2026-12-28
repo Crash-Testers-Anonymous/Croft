@@ -235,4 +235,27 @@ describe('go-live posts (real Postgres)', () => {
     await tick(testDb.db, at(61));
     expect((await posts())[0].text).toContain('@\u200bsomeone@example.social');
   });
+
+  it('plans the post on the next try when the database failed half way', async () => {
+    await enable({ delaySeconds: 0 });
+    const online = event('twitch', 'stream.online', at(0));
+    await testDb.db.execute('ALTER TABLE go_live_posts RENAME TO away');
+    await expect(handleStreamEvent(testDb.db, online, at(0))).rejects.toThrow();
+    await testDb.db.execute('ALTER TABLE away RENAME TO go_live_posts');
+
+    await handleStreamEvent(testDb.db, online, at(40));
+    await handleStreamEvent(testDb.db, online, at(80)); // and a third time changes nothing
+    expect(await posts()).toHaveLength(1);
+  });
+
+  it('a late offline does not end the stream that began after it', async () => {
+    await enable({ delaySeconds: 0 });
+    await handleStreamEvent(testDb.db, event('twitch', 'stream.online', at(60)), at(60));
+    await handleStreamEvent(testDb.db, event('twitch', 'stream.offline', at(30)), at(90), true);
+    const [twitch] = await testDb.db.select().from(schema.goLivePlatforms);
+    expect(twitch?.live).toBe(true);
+    await handleStreamEvent(testDb.db, event('twitch', 'stream.offline', at(100)), at(140), true);
+    const [ended] = await testDb.db.select().from(schema.goLivePlatforms);
+    expect(ended?.live).toBe(false);
+  });
 });

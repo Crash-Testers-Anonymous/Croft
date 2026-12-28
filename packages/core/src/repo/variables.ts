@@ -3,7 +3,7 @@
  * one 924-line repo.ts — see this directory's own index.ts (repo.ts) for the split rationale.
  */
 import { type Database, variables } from '@streamtool/db';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 
 export async function getVariable(
   db: Database,
@@ -34,6 +34,8 @@ export async function setVariable(
   key: string,
   value: unknown,
   userId?: string,
+  /** When the value became so, for one that comes from an event. */
+  at = new Date(),
 ): Promise<void> {
   // Explicit update-then-insert, not `.onConflictDoUpdate` — Postgres unique indexes treat every
   // NULL as distinct from every other NULL, so a global-scope row (userId IS NULL) never conflicts
@@ -47,11 +49,31 @@ export async function setVariable(
   );
   const [updated] = await db
     .update(variables)
-    .set({ value, updatedAt: new Date() })
+    .set({ value, updatedAt: at })
     .where(matchClause)
     .returning({ id: variables.id });
   if (updated) return;
-  await db.insert(variables).values({ scope, key, userId, value, updatedAt: new Date() });
+  await db.insert(variables).values({ scope, key, userId, value, updatedAt: at });
+}
+
+/** Sets a global variable that follows events, unless a newer event has set it already. */
+export async function setFromEvent(
+  db: Database,
+  key: string,
+  value: unknown,
+  at: Date,
+): Promise<void> {
+  if (!(await changedSince(db, key, at)))
+    await setVariable(db, 'global', key, value, undefined, at);
+}
+
+export async function changedSince(db: Database, key: string, at: Date): Promise<boolean> {
+  const [row] = await db
+    .select({ id: variables.id })
+    .from(variables)
+    .where(and(eq(variables.scope, 'global'), eq(variables.key, key), gt(variables.updatedAt, at)))
+    .limit(1);
+  return !!row;
 }
 
 /** Listing is dashboard-only (browsing/editing all variables) — action steps only ever fetch by key. */

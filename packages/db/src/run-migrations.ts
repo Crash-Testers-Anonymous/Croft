@@ -9,7 +9,9 @@
  */
 import { fileURLToPath } from 'node:url';
 import { createLogger } from '@streamtool/shared';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { Client } from 'pg';
 import type { Database } from './client.js';
 
 const log = createLogger('db');
@@ -35,27 +37,21 @@ const MIGRATION_LOCK_KEY = 837_461_029;
  * applied yet" before either commits, and both attempt the same CREATE TABLE/ALTER statements —
  * one wins, the other's transaction fails on a duplicate-object error.
  *
- * pg_advisory_lock is session-scoped (tied to the underlying connection, not a transaction), so
- * this borrows a single dedicated connection from the pool for the lock's lifetime rather than
- * using the pooled `db` client for the lock call itself — session-scoped advisory locks make no
- * sense on a connection pool where any statement might land on a different physical connection
- * (which pg_unadvisory_lock would then fail to release; a pooled connection could also be handed
- * to a totally unrelated query while still "holding" the lock from Postgres's perspective).
+ * pg_advisory_lock is session-scoped (tied to the underlying connection, not a transaction), so the
+ * lock, the migrations and the unlock share one connection. It is not one of the pool's: those have
+ * time limits (client.ts), and neither a long migration nor the wait for another process's may be cut
+ * off half way.
  */
 export async function runMigrations(db: Database): Promise<void> {
-  // db.$client is the underlying `pg` Pool this Database was created from (see client.ts's
-  // createDb) — checked out here specifically so the advisory lock and its later unlock happen
-  // on the exact same physical connection, which pg_advisory_lock requires.
-  const client = await db.$client.connect();
+  const client = new Client({ connectionString: db.$client.options.connectionString });
+  // Without a listener a lost connection would end the process; the query fails and says so.
+  client.on('error', () => {});
+  await client.connect();
   try {
     await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
-    try {
-      await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-      log.info('migrations applied (or already up to date)');
-    } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
-    }
+    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    log.info('migrations applied (or already up to date)');
   } finally {
-    client.release();
+    await client.end(); // ends the session, and the lock with it
   }
 }

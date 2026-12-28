@@ -15,8 +15,8 @@ import {
   pixelCanvas,
   qnaQuestions,
 } from '@streamtool/db';
-import type { CanvasSize, ChatRemoval, Pixel } from '@streamtool/shared';
-import { and, asc, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
+import type { CanvasSize, ChatRemoval, Pixel, StreamEvent } from '@streamtool/shared';
+import { and, asc, desc, eq, gte, inArray, lt, lte, or, sql } from 'drizzle-orm';
 
 export const RECENT_MAX = 200;
 export const RECENT_MAX_AGE_MS = 2 * 60 * 60_000;
@@ -56,14 +56,15 @@ export async function storedOverlaySettings(
 const oldest = () => new Date(Date.now() - RECENT_MAX_AGE_MS);
 const fresh = () => gte(chatRecent.createdAt, oldest());
 
-export async function recordChatMessage(
-  db: Database,
-  line: ChatLine & { userLevel: string },
-): Promise<void> {
-  const [row] = await db.insert(chatRecent).values(line).returning({ id: chatRecent.id });
+export type NewChatLine = ChatLine & { userLevel: string; createdAt?: Date };
+
+export async function recordChatMessage(db: Database, ...lines: NewChatLine[]): Promise<void> {
+  if (lines.length === 0) return;
+  const rows = await db.insert(chatRecent).values(lines).returning({ id: chatRecent.id });
+  const newest = Math.max(...rows.map((row) => row.id));
   await db
     .delete(chatRecent)
-    .where(or(lt(chatRecent.id, row.id - RECENT_MAX + 1), lt(chatRecent.createdAt, oldest())));
+    .where(or(lt(chatRecent.id, newest - RECENT_MAX + 1), lt(chatRecent.createdAt, oldest())));
 }
 
 export async function listRecent(db: Database, limit = 50): Promise<RecentMessage[]> {
@@ -125,14 +126,26 @@ export async function latestByUser(
 export async function applyRemoval(
   db: Database,
   removal: ChatRemoval,
+  /** When it was removed; what was written later stays. */
+  at = new Date(),
+  /** The event comes late, so there may be newer questions and highlights too. */
+  late = false,
 ): Promise<{ highlightHidden: boolean; questionsRemoved: number }> {
   const { platform, messageId, userId, all } = removal;
   // Every ChatRemoval names a message, a viewer or "all"; anything else matches nothing.
   const match = (table: typeof chatRecent | typeof qnaQuestions | typeof highlightState) => {
     const onPlatform = eq(table.platform, platform);
     if (messageId) return and(onPlatform, eq(table.messageId, messageId));
-    if (userId) return and(onPlatform, eq(table.userId, userId));
-    return all ? onPlatform : sql`false`;
+    const older =
+      table === chatRecent
+        ? lte(chatRecent.createdAt, at)
+        : !late
+          ? undefined
+          : table === qnaQuestions
+            ? lte(qnaQuestions.createdAt, at)
+            : lte(highlightState.shownAt, at);
+    if (userId) return and(onPlatform, eq(table.userId, userId), older);
+    return all ? and(onPlatform, older) : sql`false`;
   };
   return db.transaction(async (tx) => {
     const gone = await tx
@@ -161,7 +174,9 @@ export async function applyRemoval(
     const remembered = [...ids].flatMap((ref) => (ref ? [{ platform, kind: 'message', ref }] : []));
     if (!messageId && userId) remembered.push({ platform, kind: 'user', ref: userId });
     if (all) remembered.push({ platform, kind: 'all', ref: '' });
-    if (remembered.length > 0) await tx.insert(chatRemoved).values(remembered);
+    if (remembered.length > 0) {
+      await tx.insert(chatRemoved).values(remembered.map((r) => ({ ...r, removedAt: at })));
+    }
     return { highlightHidden: hidden.length > 0, questionsRemoved };
   });
 }
@@ -187,6 +202,28 @@ export async function wasRemoved(
         buffered
           ? is('message', line.messageId)
           : or(is('message', line.messageId), is('user', line.userId), is('all', '')),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/** Whether a chat event's message, its writer or the whole chat was removed after it was written. */
+export async function removedSince(db: Database, event: StreamEvent, at: Date): Promise<boolean> {
+  const is = (kind: string, ref: string) =>
+    and(eq(chatRemoved.kind, kind), eq(chatRemoved.ref, ref));
+  const [row] = await db
+    .select({ id: chatRemoved.id })
+    .from(chatRemoved)
+    .where(
+      and(
+        eq(chatRemoved.platform, event.platform),
+        gte(chatRemoved.removedAt, at),
+        or(
+          is('message', String(event.data.messageId ?? '')),
+          is('user', event.source.userId),
+          is('all', ''),
+        ),
       ),
     )
     .limit(1);

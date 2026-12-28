@@ -8,6 +8,7 @@
  * genuinely needs a real Postgres is already covered by
  * packages/db/test/run-migrations.integration.test.ts.
  */
+import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { PoolMock, drizzleMock } = vi.hoisted(() => {
@@ -83,7 +84,9 @@ describe('createDb', () => {
     expect(PoolMock.instances[0].options).toMatchObject({
       connectionString: 'postgres://localhost/test',
       max: 5,
+      connectionTimeoutMillis: 10_000,
       statement_timeout: 30_000,
+      query_timeout: 35_000, // the server ends a slow query first
       idle_in_transaction_session_timeout: 30_000,
     });
   });
@@ -127,6 +130,14 @@ describe('createDb', () => {
       pool.emit('error', new Error('terminating connection due to administrator command')),
     ).not.toThrow();
   });
+});
+
+it('listens for errors on every client, so one lost inside a transaction does not end the process', async () => {
+  const { createDb } = await import('./client.js');
+  createDb('postgres://localhost/a');
+  const client = new EventEmitter();
+  PoolMock.instances[0].emit('connect', client);
+  expect(() => client.emit('error', new Error('Connection terminated'))).not.toThrow();
 });
 
 describe('pingDb', () => {

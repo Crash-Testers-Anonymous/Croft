@@ -4,7 +4,7 @@
  * (repo.ts) for the split rationale.
  */
 import { chatMessages, type Database, events } from '@streamtool/db';
-import { sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
 // --- Chat log writer (opt-in — see settings.ts's getLoggingSettings) ---
 
@@ -44,7 +44,49 @@ export async function insertChatMessages(
   await db.insert(chatMessages).values(rows);
 }
 
+/** Whether this very row is stored: tells if a batch whose answer was lost was written. */
+export async function chatMessageExists(
+  db: Database,
+  row: { platform: string; userId: string; timestamp: Date; content: string },
+): Promise<boolean> {
+  const [found] = await db
+    .select({ id: chatMessages.id })
+    .from(chatMessages)
+    .where(
+      and(
+        eq(chatMessages.timestamp, row.timestamp),
+        eq(chatMessages.platform, row.platform),
+        eq(chatMessages.userId, row.userId),
+        eq(chatMessages.content, row.content),
+      ),
+    )
+    .limit(1);
+  return !!found;
+}
+
 // --- Event log writer (opt-in — see settings.ts's getLoggingSettings) ---
+
+/** Like chatMessageExists. */
+export async function eventLogExists(
+  db: Database,
+  row: { platform: string; type: string; sourceUserId: string | null; createdAt: Date },
+): Promise<boolean> {
+  const [found] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.createdAt, row.createdAt),
+        eq(events.type, row.type),
+        eq(events.platform, row.platform),
+        row.sourceUserId === null
+          ? isNull(events.sourceUserId)
+          : eq(events.sourceUserId, row.sourceUserId),
+      ),
+    )
+    .limit(1);
+  return !!found;
+}
 
 export async function insertEventLog(
   db: Database,

@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Database, SESSION_STALE_MS, schema } from '@streamtool/db';
 import { createLogger, type StreamEvent } from '@streamtool/shared';
-import { and, desc, eq, gte, isNull, lte, ne } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte, ne, or } from 'drizzle-orm';
 import { decryptFields, getIntegrationRow } from '../config.js';
 import { NETWORK_CLIENTS, NETWORKS, type NetworkConfig, type NetworkName } from './networks.js';
 import {
@@ -117,8 +117,22 @@ export async function handleStreamEvent(
   db: Database,
   event: StreamEvent,
   now = new Date(),
+  /** Newer events may have been handled before this one. */
+  late = false,
 ): Promise<void> {
   if (!['stream.online', 'stream.offline', 'stream.category_change'].includes(event.type)) return;
+  // All or nothing: a platform saved as live without its planned posts would look announced to the
+  // next try.
+  await db.transaction((tx) => saveStreamEvent(tx as unknown as Database, event, now, late));
+}
+
+async function saveStreamEvent(
+  db: Database,
+  event: StreamEvent,
+  now: Date,
+  late: boolean,
+): Promise<void> {
+  const at = new Date(Math.min(now.getTime(), Date.parse(event.timestamp) || now.getTime()));
   const platform = event.platform;
   const reported = {
     title: text(event.data.title),
@@ -146,7 +160,7 @@ export async function handleStreamEvent(
     const values = {
       platform,
       live: true,
-      onlineAt: now,
+      onlineAt: at,
       updatedAt: now,
       startedAt: startedAt ?? null,
       ...reported,
@@ -159,7 +173,7 @@ export async function handleStreamEvent(
         // A repeated "online" (connector restart) keeps what was reported before.
         set: {
           live: true,
-          onlineAt: now,
+          onlineAt: at,
           updatedAt: now,
           ...defined({ ...reported, startedAt }),
         },
@@ -175,7 +189,15 @@ export async function handleStreamEvent(
     await db
       .update(goLivePlatforms)
       .set({ live: false, updatedAt: now })
-      .where(eq(goLivePlatforms.platform, platform));
+      // A late one does not end the stream that began after it.
+      .where(
+        and(
+          eq(goLivePlatforms.platform, platform),
+          late
+            ? or(isNull(goLivePlatforms.onlineAt), lte(goLivePlatforms.onlineAt, at))
+            : undefined,
+        ),
+      );
     return;
   }
 
@@ -186,6 +208,7 @@ export async function handleStreamEvent(
     .onConflictDoUpdate({
       target: goLivePlatforms.platform,
       set: { updatedAt: now, ...defined(reported) },
+      ...(late ? { setWhere: lte(goLivePlatforms.updatedAt, at) } : {}),
     });
 }
 

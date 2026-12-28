@@ -87,11 +87,16 @@ export class VipService {
    * Gives (or extends) VIP and tells chat how it went. A refusal returns false and hands back
    * whatever was paid.
    */
-  grant(viewer: Viewer, options: { minutes?: number; refund?: Refund } = {}): Promise<boolean> {
+  /** `begin` is called once the VIP is stored: from there tick() settles it, and it must not be given
+   * again. */
+  grant(
+    viewer: Viewer,
+    options: { minutes?: number; refund?: Refund; begin?: () => void } = {},
+  ): Promise<boolean> {
     return this.lock(async () => {
       const refund = options.refund ?? null;
       try {
-        const until = await this.give(viewer, options.minutes, refund);
+        const until = await this.give(viewer, options.minutes, refund, options.begin);
         await this.settle(refund, 'fulfilled');
         await this.safeSay(
           `@${viewer.username} has VIP for ${duration(until.getTime() - this.now())}.`,
@@ -121,6 +126,7 @@ export class VipService {
     viewer: Viewer,
     requested: number | undefined,
     refund: Refund | null,
+    begin = () => {},
   ): Promise<Date> {
     const settings = await this.deps.settings();
     if (!settings.enabled) throw new ToolError('temporary VIP is switched off.');
@@ -143,6 +149,7 @@ export class VipService {
         throw new ToolError('you already have the longest VIP time.');
       }
       await this.deps.store.update(mine.id, { expiresAt: new Date(until) });
+      begin();
       return new Date(until);
     }
 
@@ -163,6 +170,7 @@ export class VipService {
       expiresAt,
       refund,
     });
+    begin();
     try {
       await this.deps.twitch.addVip(viewer.userId);
     } catch (err) {

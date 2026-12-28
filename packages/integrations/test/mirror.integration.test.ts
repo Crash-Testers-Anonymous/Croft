@@ -79,6 +79,20 @@ describe('discord mirror (real Postgres)', () => {
     expect(await queued()).toHaveLength(2);
   });
 
+  it('a late ban drops only what was written before it', async () => {
+    const mirror = createMirror(testDb.db, () => discord);
+    const said = (text: string, when: Date) => ({
+      ...event('chat.message', text),
+      timestamp: when.toISOString(),
+    });
+    await mirror.add(said('before', T0), T0);
+    await mirror.add(said('after', at(20)), at(20));
+    await mirror.add({ ...event('ban'), timestamp: at(10).toISOString() }, at(40));
+    const left = (await queued()).map((r) => r.line).join();
+    expect(left).toContain('after');
+    expect(left).not.toContain('before');
+  });
+
   it('waits as long as Discord asks, then sends the same lines', async () => {
     send.mockResolvedValueOnce({ ok: false, error: '429', output: { retryAfterMs: 60_000 } });
     const mirror = createMirror(testDb.db, () => discord);

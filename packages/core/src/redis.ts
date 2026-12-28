@@ -68,9 +68,12 @@ export async function tryAcquireCooldown(
   scope: 'global' | 'per-user',
   userId: string | undefined,
   cooldownMs: number,
+  /** The event that takes it. With `again` (a redelivery) its own earlier cooldown does not count. */
+  owner = '1',
+  again = false,
 ): Promise<boolean> {
   if (cooldownMs <= 0) return true;
   const key = `streamtool:cooldown:${triggerId}:${scope === 'per-user' ? (userId ?? '_') : '_'}`;
-  const result = await redis.set(key, '1', 'PX', cooldownMs, 'NX');
-  return result === 'OK';
+  const result = await redis.set(key, owner, 'PX', cooldownMs, 'NX');
+  return result === 'OK' || (again && (await redis.get(key)) === owner);
 }

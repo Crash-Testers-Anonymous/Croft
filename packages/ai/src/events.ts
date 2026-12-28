@@ -29,8 +29,11 @@ export async function handleStreamEvent(
   event: StreamEvent,
   sessionId: string,
   flags: Flags = staticFlags,
+  /** Called once the personas are read: from there an answer may go out, so no second run. */
+  begin: () => void = () => {},
 ): Promise<void> {
   const personas = await repo.listEnabledPersonas(deps.db);
+  begin();
 
   for (const persona of personas) {
     activateMood(persona.id, event.type, persona.moodModifiers as MoodModifiers | null);

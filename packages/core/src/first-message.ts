@@ -17,6 +17,8 @@ export function isFirstMessage(event: StreamEvent): boolean {
 export async function publishFirstMessage(publisher: Redis, event: StreamEvent): Promise<void> {
   if (!isFirstMessage(event)) return;
   await publishEvent(publisher, {
+    // Derived, so a second try is the same event and readers skip it.
+    id: `${event.id}:first`,
     platform: event.platform,
     type: 'chat.first_message',
     source: event.source,
