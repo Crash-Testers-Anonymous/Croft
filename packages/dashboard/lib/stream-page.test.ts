@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { describeResult, parseTitleForm, parseYoutubeSettings } from './stream-page';
+import {
+  describeResult,
+  parseTitleForm,
+  parseYoutubeSettings,
+  verticalPossible,
+} from './stream-page';
 
 function form(values: Record<string, string>) {
   const data = new FormData();
@@ -47,6 +52,16 @@ it('keeps the spaces of the prefix and suffix, which may be empty', () => {
   expect(long.youtubeVerticalPrefix).toBe('a'.repeat(40));
   // A form without the field leaves the default.
   expect(parseYoutubeSettings(form({}))).not.toHaveProperty('youtubeVerticalSuffix');
+});
+
+it('offers a vertical title as soon as there may be a vertical broadcast', () => {
+  expect(verticalPossible({})).toBe(false);
+  expect(verticalPossible({ youtubeCroftBroadcasts: [{ id: 'a', vertical: false }] })).toBe(false);
+  // Ticked, but no stream key saved yet.
+  expect(verticalPossible({ youtubeCreateVertical: true })).toBe(true);
+  expect(verticalPossible({ youtubeVerticalStreamId: 's' })).toBe(true);
+  expect(verticalPossible({ youtubeShortsBroadcastId: 'b' })).toBe(true);
+  expect(verticalPossible({ youtubeCroftBroadcasts: [{ id: 'a', vertical: true }] })).toBe(true);
 });
 
 it('keeps only known privacy values', () => {

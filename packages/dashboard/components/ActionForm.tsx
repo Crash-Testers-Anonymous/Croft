@@ -1,7 +1,11 @@
 'use client';
 
 import type { CSSProperties, ReactNode } from 'react';
-import { useRef, useState, useTransition } from 'react';
+import { createContext, useContext, useRef, useState, useTransition } from 'react';
+
+const Saves = createContext(0);
+/** How often the form around this has been sent with success: a key for a field to be empty again. */
+export const useSaves = () => useContext(Saves);
 
 // Next.js encodes control-flow signals (redirect(), notFound(), etc.) as thrown
 // errors carrying a `digest` starting with a known prefix. Those must propagate
@@ -55,6 +59,7 @@ export function ActionForm({
   style?: CSSProperties;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [saves, setSaves] = useState(0);
   const [pending, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -70,6 +75,7 @@ export function ActionForm({
         startTransition(async () => {
           try {
             await action(formData);
+            setSaves((n) => n + 1);
           } catch (err) {
             if (isFrameworkSignal(err)) throw err;
             if (isRedactedProductionError(err)) {
@@ -84,7 +90,7 @@ export function ActionForm({
       }}
       aria-busy={pending}
     >
-      {children}
+      <Saves.Provider value={saves}>{children}</Saves.Provider>
       {error ? (
         <div className="callout danger" role="alert" style={{ marginTop: 12 }}>
           <svg

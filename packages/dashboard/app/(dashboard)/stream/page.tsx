@@ -84,7 +84,6 @@ export default async function StreamPage() {
           </div>
           <ActionForm action={setTitleEverywhere} className="form-card" style={{ maxWidth: 640 }}>
             <TitleFields
-              key={pushed[0]?.batchId}
               initialTitle={pushed[0]?.title ?? ''}
               youtube={hasYoutube}
               prefix={prefix}

@@ -383,6 +383,28 @@ describe('the vertical broadcast and its title', () => {
     expect(report.detail).toContain('Stream key for the vertical broadcast');
   });
 
+  it('speaks of both only when both really got it', async () => {
+    const refused = fake(twoLive(), []);
+    refused.api.liveBroadcasts.update.mockRejectedValueOnce(new Error('no'));
+    expect((await applyTitle(refused.youtube, { title: 'New' })).detail).not.toContain('both');
+    // The vertical one of this stream is known: it has not started yet.
+    const waiting = fake(twoLive(), [bound('soon', 's3')]);
+    const report = await applyTitle(waiting.youtube, { title: 'New', verticalStreamId: 's3' });
+    expect(titles(waiting.api)).toContainEqual(['soon', 'New [Shorts]']);
+    expect(report.detail).toBeUndefined();
+    const three = fake([...twoLive(), bound('third', 's3')], []);
+    expect((await applyTitle(three.youtube, { title: 'New' })).detail).toContain('all 3 got');
+  });
+
+  it('says so when a typed vertical title went nowhere', async () => {
+    const own = { title: 'New', verticalTitle: 'Tall' };
+    const alone = fake([], [bound('next', 's1', inHours(2))]);
+    expect((await applyTitle(alone.youtube, own)).detail).toContain('was not used');
+    const known = fake(twoLive(), []);
+    const report = await applyTitle(known.youtube, { ...own, verticalStreamId: 's2' });
+    expect(report.detail).toBeUndefined();
+  });
+
   it('does not speak of both when only a picked broadcast is renamed', async () => {
     const { youtube } = fake(twoLive(), []);
     const report = await applyTitle(youtube, { title: 'New', broadcastId: 'wide' });

@@ -348,6 +348,13 @@ describe('core http API (real Postgres via Testcontainers)', () => {
       expect(res.status).toBe(200);
       const [, message] = vi.mocked(publisher.publish).mock.calls.at(-1) as [string, string];
       expect(JSON.parse(message).payload.youtube.verticalTitle).toBe('Tall');
+
+      const send = (n: number) =>
+        post('/stream/title', { title: 'Wide', verticalTitle: '🎮'.repeat(n) });
+      expect((await send(100)).status).toBe(200);
+      const tooLong = await send(101);
+      expect(tooLong.status).toBe(400);
+      expect(await tooLong.text()).toContain('at most 100 characters');
     });
   });
 
