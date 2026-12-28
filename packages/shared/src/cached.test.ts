@@ -18,6 +18,7 @@ it('reads once for everybody who asks, and again when the time is up', async () 
 });
 
 it('does not trust a read that was under way when the value changed', async () => {
+  vi.useFakeTimers();
   const cached = new Cached<string>();
   let finish = (_value: string) => {};
   const slow = cached.get(() => new Promise((resolve) => (finish = resolve)));
