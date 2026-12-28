@@ -318,7 +318,9 @@ and `XCLAIM` with a minimum idle time gives it to one consumer only. So *acked* 
 *pending* means being handled, and an ordinary event costs no extra Redis call.
 
 - While a handler runs, its entry's idle time is reset (`XCLAIM ... JUSTID`, only for handlers slower
-  than a quarter of `claimIdleMs`), so a slow handler keeps its event and nobody else claims it.
+  than a quarter of `claimIdleMs`), so a slow handler keeps its event and nobody else claims it. A
+  script does it, and only for entries that are still this consumer's: a process that stood still does
+  not take one back from the consumer that has it by now.
 - An entry that did go idle was left by a process that died, or by a handler that failed. The marker
   (`streamtool:events:seen:<group>:<event id>`, 1 hour) tells which:
 

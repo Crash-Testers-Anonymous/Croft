@@ -747,6 +747,7 @@ describe('consumeEventsGroup when an XACK fails', () => {
       onEvent,
       logger,
       blockMs: 2,
+      ackRetryMs: 5,
       ...extra,
     });
     return { group, onEvent, logger };
@@ -783,6 +784,28 @@ describe('consumeEventsGroup when an XACK fails', () => {
       await group.done;
       expect(onEvent).not.toHaveBeenCalled();
     }
+  });
+
+  it('tries and logs a failing ack once per pause, not once per read or event', async () => {
+    const redis = fakeRedis();
+    let n = 0;
+    redis.xreadgroup.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      n++;
+      const event = { ...sampleEvent, id: `evt-${n}` };
+      return [[STREAM_EVENTS_STREAM, [[`${n}-0`, streamEntryFields(event)]]]];
+    });
+    redis.xack.mockRejectedValue(closed);
+    const { group, onEvent, logger } = start(redis, { ackRetryMs: 100 });
+
+    await vi.waitFor(() => expect(onEvent.mock.calls.length).toBeGreaterThan(50));
+    expect(logger.error.mock.calls.length).toBeLessThan(10);
+    redis.xack.mockResolvedValue(1);
+    group.stop();
+    await group.done;
+    // Nothing is lost by waiting: every handled entry is acked in the end.
+    const acked = new Set(redis.xack.mock.calls.flatMap((call: unknown[]) => call.slice(2)));
+    expect(acked.size).toBe(onEvent.mock.calls.length);
   });
 
   it('neither redelivers nor dead-letters a handled entry whose ack is still owed', async () => {
