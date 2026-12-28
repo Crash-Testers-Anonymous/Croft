@@ -1,18 +1,19 @@
 import { schema } from '@streamtool/db';
-import { desc, eq, ne } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import Link from 'next/link';
 import { ActionForm } from '@/components/ActionForm';
+import { OneTimeInput } from '@/components/OneTimeInput';
 import { Toggle } from '@/components/Toggle';
 import { toggleIntegration, togglePersona } from '@/lib/actions-shared';
 import { db } from '@/lib/db';
 import { getHomeFeedData } from '@/lib/home-feed-data';
 import { getOverviewStats, parseMonthParam } from '@/lib/overview-stats';
 import { updateStreamTitle } from '@/lib/stream-info-actions';
+import { verticalPossible } from '@/lib/stream-page';
 import { HomeFeed } from './HomeFeed';
 
 async function getOverviewData() {
-  const results = schema.streamTitleResults;
-  const [integrations, personas, platformAccounts, actions, rewardItems, redemptions30d, pushed] =
+  const [integrations, personas, platformAccounts, actions, rewardItems, redemptions30d] =
     await Promise.all([
       db().select().from(schema.integrations),
       db().select().from(schema.personas),
@@ -23,12 +24,6 @@ async function getOverviewData() {
       db().select().from(schema.actions),
       db().select().from(schema.redemptionStoreItems),
       db().select().from(schema.redemptionLog),
-      db()
-        .select({ id: results.id })
-        .from(results)
-        .where(ne(results.title, ''))
-        .orderBy(desc(results.id))
-        .limit(1),
     ]);
 
   return {
@@ -38,7 +33,6 @@ async function getOverviewData() {
     actions,
     rewardItems,
     redemptions30d,
-    lastPush: pushed[0]?.id,
   };
 }
 
@@ -94,13 +88,7 @@ export default async function OverviewPage({
   // A field for the vertical title only makes sense when there is a vertical stream to name.
   const hasVertical =
     data?.platformAccounts.some((a) => a.platform === 'youtube' && a.connectedAt) &&
-    Boolean(
-      settings.youtubeVerticalStreamId ||
-        settings.youtubeShortsBroadcastId ||
-        (settings.youtubeCroftBroadcasts as { vertical: boolean }[] | undefined)?.some(
-          (b) => b.vertical,
-        ),
-    );
+    verticalPossible(settings);
 
   return (
     <>
@@ -232,13 +220,7 @@ export default async function OverviewPage({
                 <label htmlFor="stream_vertical_title">
                   Title for the vertical stream (optional)
                 </label>
-                {/* Keyed by the last push: an own vertical title is for one push only. */}
-                <input
-                  key={data?.lastPush}
-                  id="stream_vertical_title"
-                  name="verticalTitle"
-                  maxLength={100}
-                />
+                <OneTimeInput id="stream_vertical_title" name="verticalTitle" maxLength={100} />
               </div>
             ) : null}
             <button type="submit" className="btn primary">

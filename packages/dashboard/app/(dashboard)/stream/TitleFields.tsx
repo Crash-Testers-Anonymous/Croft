@@ -9,6 +9,7 @@ import {
   youtubeTitle,
 } from '@streamtool/shared/youtube-title';
 import { useState } from 'react';
+import { useSaves } from '@/components/ActionForm';
 
 /** Both YouTube titles as they would be sent. */
 function Preview({ title, ...vertical }: { title: string } & VerticalTitleOptions) {
@@ -31,14 +32,23 @@ function Preview({ title, ...vertical }: { title: string } & VerticalTitleOption
   );
 }
 
-/** The title to push, and for YouTube an own one for the vertical stream (this push only). */
-export function TitleFields(props: {
+interface TitleFieldsProps {
+  /** The last title sent; shown until another one is typed. */
   initialTitle: string;
   youtube: boolean;
   prefix?: string;
   suffix?: string;
-}) {
-  const [title, setTitle] = useState(props.initialTitle);
+}
+
+/** The title to push, and for YouTube an own one for the vertical stream (this push only). What is
+ * typed stays until it was sent from here, also when the page reloads its data. */
+export function TitleFields(props: TitleFieldsProps) {
+  return <Fields key={useSaves()} {...props} />;
+}
+
+function Fields(props: TitleFieldsProps) {
+  const [typed, setTitle] = useState<string | null>(null);
+  const title = typed ?? props.initialTitle;
   const [own, setOwn] = useState('');
   return (
     <>
