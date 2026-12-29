@@ -38,7 +38,7 @@ async function connect(token: string) {
   const { port } = app.address() as AddressInfo;
   const config = { address: `ws://127.0.0.1:${port}/?token=${token}` };
   board = soundboardModule.create({ config } as unknown as IntegrationDeps);
-  await board.enable();
+  await board.enable({});
 }
 const run = (type: string, payload = {}) => board.handleCommand?.(type, payload);
 
