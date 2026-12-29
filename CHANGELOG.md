@@ -1,3 +1,8 @@
+### Version 0.12.1
+
+- Merge pull request #79 from Crash-Testers-Anonymous/fix/STREAM-105-twitch-bot-connect
+- fix: save and use the Twitch bot account (STREAM-105)
+
 ### Version 0.12.0
 
 - Merge pull request #78 from Crash-Testers-Anonymous/fix/review-bot-findings
