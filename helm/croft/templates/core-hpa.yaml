@@ -1,0 +1,38 @@
+{{- if .Values.hpa.core.enabled }}
+{{- /*
+core is the sole business-logic service and still dispatches outbound
+commands over a Redis PUBLISH/PSUBSCRIBE fan-out with no load-balancing.
+Event ingestion uses Redis Streams with consumer groups, but scaling core
+past one replica still duplicates every command and breaks single-tenant
+invariants. Scheduler loops use Postgres advisory locks, but those protect
+DB rows, not the command fan-out. Running more than one core pod means every
+triggered action, overlay broadcast, and loyalty award fires once per pod —
+silently, with no error. Fail the render rather than let that ship. See
+the engineering review of 2026-08-07 H1/H2.
+*/}}
+{{- if gt (.Values.hpa.core.maxReplicas | int) 1 }}
+{{- fail "hpa.core.maxReplicas must stay 1 — core remains a single-tenant singleton and dispatches commands over Redis pub/sub with no load-balancing. See the comment above hpa.core in values.yaml and the engineering review of 2026-08-07 H1/H2. Scaling core past one replica today duplicates every triggered action, overlay broadcast, and loyalty award." }}
+{{- end }}
+{{- $ctx := merge (dict "service" "core") . -}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "croft.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "croft.labels" $ctx | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "croft.fullname" $ctx }}
+  minReplicas: {{ .Values.hpa.core.minReplicas }}
+  maxReplicas: {{ .Values.hpa.core.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.hpa.core.targetCPUUtilizationPercentage }}
+{{- end }}

@@ -1,0 +1,313 @@
+# Default values for the croft chart.
+# Deploys the main self-hosted stack: core, platform connectors, TTS, AI
+# personas, overlays, and dashboard. The public-api service is intentionally
+# NOT included here — see helm/croft-public-api for its own chart.
+
+namespace: croft
+
+# For an install made when this chart was called streamtool: set it to
+# streamtool, or Kubernetes refuses the upgrade.
+nameOverride: ""
+
+image:
+  # Where the released images are. Change it only for images you build yourself.
+  registry: ghcr.io/crash-testers-anonymous
+  # Per-service repository names default to "croft-<service>" via
+  # _helpers.tpl; override image.tag to pin a release instead of the
+  # chart's appVersion default.
+  tag: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# --- Ingress (Traefik on k3s by default) ---
+ingress:
+  enabled: true
+  className: traefik
+  host: croft.example.com
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  tls:
+    enabled: true
+    secretName: croft-tls
+  # The overlays service is meant to be loaded as an OBS browser source. Set a
+  # host name of its own, for example overlays.example.com, to reach it from a
+  # machine outside the cluster. Blank = not published.
+  overlaysHost: ""
+
+# --- Postgres ---
+postgres:
+  internal:
+    enabled: true
+    # A newer major version does not read the data of an older one: see "Moving an older database
+    # to a new major version" in the runbooks before you change it.
+    image: postgres:19-alpine
+    storage:
+      size: 8Gi
+      storageClass: ""
+  auth:
+    database: streamtool
+    username: streamtool
+    # Password comes from the shared secret (see auth.existingSecret below),
+    # never set in plain values.
+  # Set when postgres.internal.enabled is false to point at an external server.
+  externalDatabaseUrl: ""
+
+# --- Redis ---
+redis:
+  internal:
+    enabled: true
+    image: redis:8-alpine
+    storage:
+      size: 2Gi
+      storageClass: ""
+    # Memory cap (Top 10 #4 in the engineering review) — see redis-statefulset.yaml's own comment
+    # on --maxmemory-policy for why noeviction (not an eviction policy) is correct here, not just
+    # the default. 256mb comfortably covers a single-streamer install.
+    maxmemory: 256mb
+  externalUrl: ""
+
+# --- Ollama (AI persona service backend) ---
+# Point at an existing Ollama (or any OpenAI-compatible endpoint per
+# packages/ai's AI_PROVIDER/AI_BASE_URL) — this chart does not deploy Ollama.
+ollama:
+  url: http://ollama:11434
+
+# -- Self-hosted speech-to-text for live captions (OpenAI transcription API). Empty url = off;
+# the audio never goes to the AI chat endpoint unless it is named here.
+speech:
+  url: ""
+  model: localai/whisper-1
+  # Existing Secret holding the key sent to url (STT_API_KEY). Empty name = no key.
+  apiKeySecret:
+    name: ""
+    key: api-key
+
+# -- Models for chat and caption translation. model is the default, models the other choices the
+# dashboard may offer (comma-separated). Keep them local: chat and speech go to them.
+translation:
+  model: localai/qwen4:35b-a3b
+  models: ""
+
+# --- Feature flags (Flipt) ---
+# Read by the ai service. Leave url blank to run without Flipt (every flag keeps
+# its default behaviour).
+flipt:
+  url: ""
+  environment: production
+  namespace: croft
+  updateInterval: 30
+  # Existing Secret holding the evaluate-only client token.
+  tokenSecret:
+    name: ""
+    key: production
+
+# --- Secrets ---
+# By default this chart creates a Secret from the values below (secrets.yaml).
+# Set externalSecrets.enabled to source everything from an ExternalSecret
+# against OpenBao/Vault instead — see the externalSecrets block.
+auth:
+  # Leave blank to have the chart error rather than deploy with empty secrets —
+  # every value here backs a service that refuses to boot without it.
+  secretsKey: ""
+  serviceToken: ""
+  coreWsToken: ""
+  overlaysToken: ""
+  dashboardSessionSecret: ""
+  postgresPassword: ""
+  # Optional OIDC single sign-on (works with any standards-compliant provider — Keycloak,
+  # Authentik, Auth0, Okta, Zitadel, etc.). Leave realmUrl blank to disable.
+  oidc:
+    realmUrl: ""
+    clientId: ""
+    clientSecret: ""
+
+externalSecrets:
+  enabled: false
+  # Name of the ClusterSecretStore/SecretStore (external-secrets.io) pointing
+  # at OpenBao/Vault.
+  secretStoreRef:
+    name: openbao-backend
+    kind: ClusterSecretStore
+  refreshInterval: 1h
+  # Path in the KV backend holding all of the auth.* keys above, as a single
+  # JSON/KV secret (SECRETS_KEY, SERVICE_TOKEN, CORE_WS_TOKEN, OVERLAYS_TOKEN,
+  # DASHBOARD_SESSION_SECRET, POSTGRES_PASSWORD, CLIENT_SECRET, and
+  # DATABASE_URL/REDIS_URL when using external Postgres/Redis).
+  remoteRefKey: croft/production
+
+# --- Persistence ---
+persistence:
+  storageClass: ""
+  overlayUser:
+    size: 1Gi
+  sfx:
+    size: 2Gi
+  plugins:
+    size: 512Mi
+  userIntegrations:
+    size: 512Mi
+  clips:
+    size: 5Gi
+
+# --- Per-service config ---
+# port/dockerfile are fixed by the app, not meant to be overridden; the
+# knobs that vary per install are replicaCount and resources.
+# PodDisruptionBudgets (pdb.enabled, per service — see templates/pdb.yaml):
+# every service below except dashboard is single-replica BY DESIGN (not just
+# by default — replicaCount and hpa.{core,tts}.maxReplicas are all
+# render-time-guarded at 1, see guardSingleReplica in _helpers.tpl), so its
+# PDB uses minAvailable: 1. That means `kubectl drain` on the node hosting
+# one of these pods will refuse to proceed until the PDB is deleted/disabled
+# or the pod is otherwise moved — this is intentional, see the comment block
+# at the top of templates/pdb.yaml and README.md's "Limitations" section
+# for the full reasoning. pdb.enabled defaults to true for every service;
+# set it false only if you want kubectl drain to silently evict that
+# service's pod instead of stalling on it.
+services:
+  core:
+    port: 4000
+    replicaCount: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 1000m, memory: 512Mi }
+    pdb:
+      enabled: true
+  twitch:
+    port: 4001
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
+  youtube:
+    port: 4002
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
+  tiktok:
+    port: 4003
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
+  kick:
+    port: 4009
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
+  integrations:
+    port: 4004
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+    # OSC listener — loopback-only in docker-compose by design (see
+    # docker-compose.yml); only expose this as a ClusterIP-internal port,
+    # never through the ingress.
+    oscUdpPort: 9000
+    pdb:
+      enabled: true
+  tts:
+    port: 4005
+    replicaCount: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 1000m, memory: 512Mi }
+    pdb:
+      enabled: true
+  ai:
+    port: 4006
+    replicaCount: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 1000m, memory: 1Gi }
+    pdb:
+      enabled: true
+  overlays:
+    port: 4007
+    replicaCount: 1
+    resources:
+      requests: { cpu: 50m, memory: 96Mi }
+      limits: { cpu: 500m, memory: 256Mi }
+    pdb:
+      enabled: true
+  dashboard:
+    port: 3000
+    replicaCount: 1
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { cpu: 1000m, memory: 512Mi }
+    # dashboard is stateless (no Redis pub/sub subscription, no in-process
+    # accumulator), so its PDB uses maxUnavailable: 1 rather than
+    # minAvailable: 1 — see templates/pdb.yaml for why that distinction
+    # matters if this is ever scaled past one replica.
+    pdb:
+      enabled: true
+
+# --- Horizontal Pod Autoscaling (CPU) ---
+hpa:
+  core:
+    enabled: true
+    minReplicas: 1
+    # core is the sole business-logic service and still dispatches outbound
+    # commands (loyalty awards, action steps, overlay broadcasts) over a Redis
+    # PUBLISH/PSUBSCRIBE fan-out with no load-balancing. Even though event
+    # ingestion now uses Redis Streams with consumer groups
+    # (docs/develop/redis-streams.md), scaling core past one replica still
+    # duplicates every command and breaks single-tenant invariants (scheduler
+    # locks serialize Postgres-side, but the command fan-out plays once per
+    # pod). See the engineering review of 2026-08-07 H1/H2. The template
+    # (core-hpa.yaml) hard-fails the render if you do.
+    maxReplicas: 1
+    targetCPUUtilizationPercentage: 75
+  tts:
+    # tts has a process-local audio queue, a shared sfx PVC, and subscribes to
+    # the same broadcast Redis pub/sub command channel as everything else —
+    # no consumer groups, so every replica plays every command. Scaling up
+    # during a raid/command burst means the same audio plays once per
+    # replica. DO NOT enable this or raise maxReplicas above 1 until tts
+    # moves off process-local queueing — the template (tts-hpa.yaml) hard-
+    # fails the render if you do. See the engineering review of 2026-08-07 H1.
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 1
+    targetCPUUtilizationPercentage: 75
+
+# --- DB migration Job (opt-in) ---
+# Runs `node dist/migrate.js` from packages/db (drizzle-orm's migrator, applying
+# anything under packages/db/drizzle/) as a pre-upgrade Helm hook, using
+# the core service's image since it already bundles packages/db. Off by default —
+# core applies pending migrations when it starts anyway. When enabled, the hook blocks the rest of the release from rolling out
+# until it exits 0, and Helm deletes the completed/failed Job before the next install
+# or upgrade so re-running never collides with a stale Job name.
+migrationJob:
+  enabled: false
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+  # Seconds Kubernetes waits after a failed attempt before retrying, and how many
+  # attempts before the Job (and the release) is marked failed.
+  backoffLimit: 2
+
+# --- Alerting (opt-in, M9 in the engineering review of 2026-08-07) ---
+# This chart never bundles Prometheus/Grafana itself (BYO backend, see docs/operate/observability.md) —
+# these rules only render if you're both running Prometheus Operator AND set enabled: true, since
+# the PrometheusRule CRD doesn't exist otherwise and the release would fail to install. The same
+# rules in plain (non-CRD) Prometheus rule-file format live at docs/operate/alerts.prometheus.yml for
+# anyone running Prometheus directly (rule_files:) or a non-Kubernetes deployment.
+prometheusRule:
+  enabled: false
+  # Matches whatever label your Prometheus Operator's own `ruleSelector`/`ruleNamespaceSelector`
+  # expects — kube-prometheus-stack's default is `release: <helm-release-name>`, which won't match
+  # this chart's own release name unless you set it explicitly here.
+  additionalLabels: {}
+    # release: kube-prometheus-stack

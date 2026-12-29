@@ -1,6 +1,6 @@
 # Setup guide
 
-End-to-end guide for standing up a self-hosted streamtool install: local
+End-to-end guide for standing up a self-hosted Croft install: local
 development, a production-shaped Docker Compose stack, and a Kubernetes/Helm
 deployment — plus how to connect Twitch, YouTube, TikTok, and the
 integrations. See the root [README](../../README.md) for the architecture
@@ -96,12 +96,19 @@ boot without the ones it needs.
 
 ## 2. Run it — Docker Compose
 
-Every service builds from source via `build:` in `docker-compose.yml` —
-there's no dependency on a prebuilt/pushed image, so a plain `docker compose
-up --build` (or the `make` targets below) works for anyone who clones the
-repo, with no registry access required.
+**To use it**, with the released images:
 
-**Local development** (hot reload, source mounted into the containers):
+```bash
+make up
+```
+
+This downloads the newest release, now and each time you run it again. To stay on
+one version, set `CROFT_VERSION=v0.14.0` (any
+[release](https://github.com/Crash-Testers-Anonymous/Croft/releases)) in `.env`
+and check out the same tag with `git checkout`. The first images are for
+`linux/amd64` only; on another processor use `make up-build`.
+
+**To change it** (hot reload, source mounted into the containers):
 
 ```bash
 make dev
@@ -114,13 +121,14 @@ run `tsx watch` against your local `packages/*` instead of the compiled
 have no such override: they run their normal build, so rebuild them after a
 change.
 
-**Production-shaped stack** (compiled `dist/`, no source mounts):
+**To run your own changes** like the released images (compiled `dist/`, no source
+mounts):
 
 ```bash
-make up
+make up-build
 ```
 
-Both bring up `postgres`, `redis`, and all eleven app services
+All of them bring up `postgres`, `redis`, and all eleven app services
 (`core`, `twitch`, `youtube`, `tiktok`, `kick`, `integrations`, `tts`, `ai`,
 `overlays`, `public-api`, `dashboard`), plus `alloy`, a telemetry collector that
 idles unless you set `OTEL_ENABLED=true` (see [observability.md](../operate/observability.md)).
@@ -154,7 +162,7 @@ there is no password form then, and the first OIDC login becomes the owner.
 
 ## 4. Connect Twitch
 
-Twitch requires **your own** Twitch Developer application — streamtool never
+Twitch requires **your own** Twitch Developer application — Croft never
 ships a shared OAuth client, so every install draws against its own rate
 limits.
 
@@ -457,48 +465,29 @@ own model server; point it at whatever you already run.
 
 Two charts, in `helm/`:
 
-- **`helm/streamtool`** — the main stack (core, connectors, TTS, AI,
+- **`helm/croft`** — the main stack (core, connectors, TTS, AI,
   overlays, dashboard, in-chart Postgres/Redis).
-- **`helm/streamtool-public-api`** — the one internet-facing service,
+- **`helm/croft-public-api`** — the one internet-facing service,
   deployable standalone on a separate host/cluster from the rest.
-
-### Push images to your own registry
-
-The chart needs a registry you control (`image.registry`, no default):
-
-```bash
-# From the repo root, build + push each service (repeat per package,
-# or script it — image names default to streamtool-<service>)
-docker build -f packages/core/Dockerfile -t <your-registry>/streamtool-core:latest .
-docker push <your-registry>/streamtool-core:latest
-# ...repeat for twitch, youtube, tiktok, kick, integrations, tts, ai, overlays,
-# public-api, dashboard
-```
-
-The CI pipeline (`.github/workflows/ci.yml`) does this for the maintainer's own
-deployment. It builds only the images whose code changed, so not every image has
-every version tag.
 
 ### Deploy
 
 ```bash
-helm install streamtool ./helm/streamtool \
-  --namespace streamtool --create-namespace \
-  --set image.registry=<your-registry> \
-  --set image.tag=latest \
+helm install croft oci://ghcr.io/crash-testers-anonymous/charts/croft \
+  --namespace croft --create-namespace \
   --set auth.secretsKey=<openssl rand -base64 32> \
   --set auth.serviceToken=<openssl rand -base64 32> \
   --set auth.coreWsToken=<openssl rand -base64 32> \
   --set auth.dashboardSessionSecret=<openssl rand -base64 32> \
   --set auth.overlaysToken=<openssl rand -hex 32> \
   --set auth.postgresPassword=<openssl rand -hex 24> \
-  --set ingress.host=streamtool.yourdomain.com
+  --set ingress.host=croft.yourdomain.com
 ```
 
 For anything beyond a quick test, put those secrets in a values file (or
 wire up `externalSecrets.enabled` against your own secret store — the chart
 supports OpenBao/External Secrets Operator out of the box) rather than
-passing them on the command line. Full option list: `helm/streamtool/README.md`.
+passing them on the command line. Full option list: `helm/croft/README.md`.
 
 Two things worth knowing before you deploy:
 
@@ -513,7 +502,7 @@ Two things worth knowing before you deploy:
   `postgres.externalDatabaseUrl` / `redis.externalUrl` at something you
   manage (e.g. CloudNativePG).
 
-`helm install ./helm/streamtool-public-api` separately if you're running the
+Install `oci://ghcr.io/crash-testers-anonymous/charts/croft-public-api` separately if you're running the
 viewer-facing API on its own host — see that chart's README for its values
 (`core.url`/`core.serviceToken` point it back at the main stack's `core`
 service).

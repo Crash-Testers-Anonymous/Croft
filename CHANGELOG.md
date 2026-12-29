@@ -1,3 +1,5 @@
+Newer versions: [GitHub releases](https://github.com/Crash-Testers-Anonymous/Croft/releases).
+
 ### Version 0.13.1
 
 - Merge pull request #85 from Crash-Testers-Anonymous/fix/STREAM-118-behaviour

@@ -92,8 +92,8 @@ via `subscribeToEvents(subscriber, ...)`. On every message it:
 Every triggered action, loyalty award, and scheduled trigger in the product
 runs inside that one subscriber. That fact is already load-bearing
 elsewhere in the repo — it isn't just a core-specific guard, it's a
-chart-wide one. `helm/streamtool/templates/_helpers.tpl`'s
-`streamtool.guardSingleReplica` helper fails the render for *any* service
+chart-wide one. `helm/croft/templates/_helpers.tpl`'s
+`croft.guardSingleReplica` helper fails the render for *any* service
 whose `replicaCount`/`maxReplicas` is raised above 1, with the comment:
 *"Every service in this chart except dashboard subscribes to the shared
 Redis pub/sub fan-out (PUBLISH/PSUBSCRIBE, no consumer groups) ... running a
@@ -109,7 +109,7 @@ service with autoscaling wired up at all), with the comment:
 > triggered action, loyalty award, and scheduled trigger fires once per
 > pod — silently, with no error."
 
-And `helm/streamtool/values.yaml:178-187` echoes it: *"DO NOT raise this
+And `helm/croft/values.yaml:178-187` echoes it: *"DO NOT raise this
 above 1 until core moves to Redis Streams with consumer groups."* The same
 guard exists for `tts` (`values.yaml:188-199`, `tts-hpa.yaml`) against
 `streamtool:commands`, for the same reason (broadcast delivery, no
@@ -255,7 +255,7 @@ broadcast to every connected dashboard client, which is pub/sub's actual
 semantics, just replayable from an offset on reconnect instead of losing
 whatever happened while the WS was down). Remove the `PUBLISH` call from
 `publishEvent`. At this point `hpa.core.maxReplicas` in
-`helm/streamtool/values.yaml` and the `fail` guard in `core-hpa.yaml` can
+`helm/croft/values.yaml` and the `fail` guard in `core-hpa.yaml` can
 be relaxed — each `core` pod registers as its own consumer name within the
 `core-consumers` group, and Redis Streams partitions delivery across them.
 
@@ -272,7 +272,7 @@ else) for a durability property (per-consumer PEL/redelivery) that costs
 nothing extra to give overlays/ai/tts too. `publishEvent`'s `PUBLISH` call
 is gone, per plan.
 **Deliberately NOT done as part of this pass:** `hpa.core.maxReplicas`'s
-guard in `helm/streamtool/values.yaml`/`core-hpa.yaml` is left in place.
+guard in `helm/croft/values.yaml`/`core-hpa.yaml` is left in place.
 Streams consumer groups do solve the specific problem that guard exists
 for (duplicate action/trigger dispatch across replicas), but relaxing a
 production safety rail is a separate decision from finishing the transport
@@ -293,7 +293,7 @@ losing one message is self-healing).
   `EVENTS_DLQ_MAXLEN` in `redis-bus.ts`). The number is based on the worst-case downtime to tolerate
   without dropping history, not on steady-state volume; approximate trimming (`~`) keeps this cheap.
 - Redis persistence matters here — a stream is only as durable as the Redis instance it lives on. Both
-  `docker-compose.yml` and `helm/streamtool/templates/redis-statefulset.yaml` run Redis with
+  `docker-compose.yml` and `helm/croft/templates/redis-statefulset.yaml` run Redis with
   `--appendonly yes --appendfsync everysec`, so a crash loses about the last second at most. They also set
   a memory cap with `noeviction`: a full Redis refuses writes instead of dropping events that wait. With
   your own Redis (`redis.externalUrl`), set the same.

@@ -1,5 +1,4 @@
-// Feature flags from Flipt (flipt.myhosted.site), the estate standard (wiki: "Feature flags: how apps read
-// Flipt"). Flags are evaluated in-process by Flipt's client SDK from a snapshot it refreshes in the
+// Feature flags from Flipt. Flags are evaluated in-process by Flipt's client SDK from a snapshot it refreshes in the
 // background, so a flag switched in Flipt takes effect within FLIPT_UPDATE_INTERVAL seconds, without a
 // redeploy. Flipt is never needed to start or serve: every read names the value to use when the flag
 // cannot be evaluated (no snapshot yet, no such flag), and that value is always the behaviour without the

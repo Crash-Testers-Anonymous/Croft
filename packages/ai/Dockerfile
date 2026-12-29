@@ -27,7 +27,9 @@ RUN npm run build --workspace @streamtool/shared \
 # monorepo dependency tree from disk and re-adds `midi` right back in,
 # which then fails to rebuild its native addon (no python3/make/g++/alsa
 # toolchain in this image, nor should there be — this service doesn't use midi).
+# sentry is its command line tool: not used here, and not open source.
 RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/ai \
+ && rm -rf node_modules/sentry \
  && mkdir -p packages/ai/node_modules
 
 FROM node:26.15.1-alpine3.24 AS runtime

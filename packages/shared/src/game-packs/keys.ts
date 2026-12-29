@@ -39,7 +39,7 @@ export const CELESTE_PACK: GamePack = {
   ...base,
   id: 'celeste',
   name: 'Celeste',
-  note: 'Uses the standard keyboard keys (C jump, X dash, Z grab). Needs the key press helper in the StreamTool Overlay desktop app.',
+  note: 'Uses the standard keyboard keys (C jump, X dash, Z grab). Needs the key press helper in the Croft Overlay desktop app.',
   effects: [
     keys('jump', 'Jump', 'One jump, now.', 'bad', [{ key: 'c', holdMs: 200 }], 0, 50),
     keys('dash', 'Dash', 'One dash, now.', 'bad', [{ key: 'x', holdMs: 100 }], 0, 100),
@@ -69,7 +69,7 @@ export const STARDEW_PACK: GamePack = {
   ...base,
   id: 'stardew-valley',
   name: 'Stardew Valley',
-  note: 'Uses the standard keyboard keys, for single player. Needs the key press helper in the StreamTool Overlay desktop app.',
+  note: 'Uses the standard keyboard keys, for single player. Needs the key press helper in the Croft Overlay desktop app.',
   effects: [
     keys(
       'open_map',

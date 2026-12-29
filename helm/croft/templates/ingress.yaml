@@ -1,0 +1,57 @@
+{{/*
+Only the dashboard is meant to be browser-reachable by default (see
+docker-compose.yml's port-binding comment) — everything else is an internal
+service reached over the cluster network. Set ingress.overlaysHost to also
+publish the overlays service, e.g. for loading it as an OBS browser source from
+a machine that isn't on the cluster network. It needs a host name of its own:
+overlay pages load files from the root, and both have a /now-playing.
+*/}}
+{{- if hasKey .Values.ingress "exposeOverlays" }}
+{{- fail "ingress.exposeOverlays is gone. Set ingress.overlaysHost to a host name for the overlays instead, or remove the key." }}
+{{- end }}
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-ingress
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: {{ include "croft.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  annotations:
+    {{- toYaml .Values.ingress.annotations | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host }}
+        {{- with .Values.ingress.overlaysHost }}
+        - {{ . }}
+        {{- end }}
+      secretName: {{ .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "croft.fullname" (merge (dict "service" "dashboard") .) }}
+                port:
+                  number: {{ .Values.services.dashboard.port }}
+    {{- if .Values.ingress.overlaysHost }}
+    - host: {{ .Values.ingress.overlaysHost }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "croft.fullname" (merge (dict "service" "overlays") (deepCopy .)) }}
+                port:
+                  number: {{ .Values.services.overlays.port }}
+    {{- end }}
+{{- end }}

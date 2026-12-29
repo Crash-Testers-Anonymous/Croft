@@ -16,7 +16,7 @@ export function openSettingsWindow(): BrowserWindow {
   settingsWindow = new BrowserWindow({
     width: 520,
     height: 680,
-    title: 'StreamTool Overlay Settings',
+    title: 'Croft Overlay Settings',
     webPreferences: {
       preload: PRELOAD_PATH,
       contextIsolation: true,
