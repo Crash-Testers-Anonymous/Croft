@@ -34,6 +34,8 @@ ingress:
 postgres:
   internal:
     enabled: true
+    # A newer major version does not read the data of an older one: see "Moving an older database
+    # to a new major version" in the runbooks before you change it.
     image: postgres:19-alpine
     storage:
       size: 8Gi

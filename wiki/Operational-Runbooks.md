@@ -266,6 +266,28 @@ docker compose exec -T postgres psql -U streamtool streamtool < croft.sql
 docker compose up -d
 ```
 
+With the chart's own Postgres, the volume is the `<release>-postgres` PVC. Make
+the dump **before** you upgrade to a chart version with a newer major version,
+while the old one still runs:
+
+```bash
+kubectl exec -n streamtool <release>-postgres-0 -- pg_dump -U streamtool streamtool > croft.sql
+
+# Look at croft.sql first: these lines delete the old data.
+kubectl scale -n streamtool statefulset/<release>-postgres --replicas=0
+kubectl delete -n streamtool pvc/<release>-postgres
+
+helm upgrade <release> helm/streamtool -n streamtool -f <your values>
+kubectl exec -i -n streamtool <release>-postgres-0 -- psql -U streamtool streamtool < croft.sql
+```
+
+`core` may have made empty tables in the new database by then, and the load
+fails on them. In that case scale `core` down, drop and create the database, and
+load again. If the old version is already gone, set
+`postgres.internal.image` back to it for the dump (for version 17 and older the
+chart version from before the change, which mounts the volume where they expect
+it).
+
 ## Platform reconnect failures
 
 **Twitch/YouTube — refresh token revoked or expired:** both platforms'
