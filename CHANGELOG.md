@@ -1,3 +1,8 @@
+### Version 0.12.2
+
+- Merge pull request #80 from Crash-Testers-Anonymous/fix/STREAM-105-bot-mod-check
+- fix(twitch): connecting a bot no longer stops chat (STREAM-105)
+
 ### Version 0.12.1
 
 - Merge pull request #79 from Crash-Testers-Anonymous/fix/STREAM-105-twitch-bot-connect
