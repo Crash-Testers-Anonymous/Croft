@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   ci:
-    uses: Crash-Testers-Anonymous/actions/.github/workflows/container-ci.yml@v2.6.1
+    uses: Crash-Testers-Anonymous/actions/.github/workflows/container-ci.yml@v2.7.0
     with:
       language: node
       harbor-project: library
@@ -20,18 +20,27 @@ jobs:
         {"postgres": {"image": "postgres:16.15-alpine3.24",
                       "env": {"POSTGRES_USER": "e2e", "POSTGRES_PASSWORD": "e2e", "POSTGRES_DB": "e2e"}},
          "valkey": {"image": "valkey/valkey:9.1.2-alpine"}}
+      # Only the images whose own package or one of these changed are built. In a rollout, bump
+      # just those: the others have no image with the new tag.
+      shared-paths: |
+        .dockerignore
+        package.json
+        package-lock.json
+        packages/db
+        packages/shared
+        tsconfig.json
       images: >-
-        [{"name": "streamtool-core", "file": "packages/core/Dockerfile"},
-         {"name": "streamtool-twitch", "file": "packages/twitch/Dockerfile"},
-         {"name": "streamtool-youtube", "file": "packages/youtube/Dockerfile"},
-         {"name": "streamtool-tiktok", "file": "packages/tiktok/Dockerfile"},
-         {"name": "streamtool-integrations", "file": "packages/integrations/Dockerfile"},
-         {"name": "streamtool-kick", "file": "packages/kick/Dockerfile"},
-         {"name": "streamtool-tts", "file": "packages/tts/Dockerfile"},
-         {"name": "streamtool-ai", "file": "packages/ai/Dockerfile"},
-         {"name": "streamtool-overlays", "file": "packages/overlays/Dockerfile"},
-         {"name": "streamtool-public-api", "file": "packages/public-api/Dockerfile"},
-         {"name": "streamtool-dashboard", "file": "packages/dashboard/Dockerfile"}]
+        [{"name": "streamtool-core", "file": "packages/core/Dockerfile", "paths": ["packages/core"]},
+         {"name": "streamtool-twitch", "file": "packages/twitch/Dockerfile", "paths": ["packages/twitch"]},
+         {"name": "streamtool-youtube", "file": "packages/youtube/Dockerfile", "paths": ["packages/youtube"]},
+         {"name": "streamtool-tiktok", "file": "packages/tiktok/Dockerfile", "paths": ["packages/tiktok"]},
+         {"name": "streamtool-integrations", "file": "packages/integrations/Dockerfile", "paths": ["packages/integrations"]},
+         {"name": "streamtool-kick", "file": "packages/kick/Dockerfile", "paths": ["packages/kick"]},
+         {"name": "streamtool-tts", "file": "packages/tts/Dockerfile", "paths": ["packages/tts"]},
+         {"name": "streamtool-ai", "file": "packages/ai/Dockerfile", "paths": ["packages/ai"]},
+         {"name": "streamtool-overlays", "file": "packages/overlays/Dockerfile", "paths": ["packages/overlays"]},
+         {"name": "streamtool-public-api", "file": "packages/public-api/Dockerfile", "paths": ["packages/public-api"]},
+         {"name": "streamtool-dashboard", "file": "packages/dashboard/Dockerfile", "paths": ["packages/dashboard"]}]
     permissions: {contents: write, id-token: write, packages: read}
   # Windows, macOS and Linux installers of the desktop overlay app, attached to each release.
   desktop:
