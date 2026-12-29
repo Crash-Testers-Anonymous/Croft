@@ -1,6 +1,6 @@
 /**
  * The connection for games without a console: mods, and the key press helper of the desktop app
- * (docs/GAME-MOD-PROTOCOL.md). They connect to us at /overlays/game-link, because this service is
+ * (docs/develop/game-mod-protocol.md). They connect to us at /overlays/game-link, because this service is
  * the one a gaming PC can already reach. This is only a relay: core decides everything, sends an
  * operation over Redis, and gets the answer back through runGameOp().
  *

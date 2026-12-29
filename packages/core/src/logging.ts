@@ -8,7 +8,7 @@
  * Both writers are opt-in, gated by repo.ts's getLoggingSettings (backed by
  * the Dashboard's Settings page — see chatLoggingEnabled/eventLoggingEnabled
  * in the `integrations` row named 'dashboard-settings'). Each kind of write is a
- * part of its own (docs/redis-streams-migration.md section 4), so a failure here is
+ * part of its own (docs/develop/redis-streams.md section 4), so a failure here is
  * tried again and does not touch action-trigger processing.
  */
 import type { Database } from '@streamtool/db';

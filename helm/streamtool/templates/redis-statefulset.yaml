@@ -27,7 +27,7 @@ spec:
         - name: redis
           image: {{ .Values.redis.internal.image }}
           # appendonly/appendfsync: AOF durability, added alongside the Redis Streams dual-write
-          # (docs/redis-streams-migration.md Phase 1) — without it, a Redis pod crash between RDB
+          # (docs/develop/redis-streams.md Phase 1) — without it, a Redis pod crash between RDB
           # snapshots can still lose recent XADDs (and PUBLISHes, though those were already
           # best-effort). `everysec` is the standard durability/throughput tradeoff: fsyncs once a
           # second instead of on every write, so worst case is up to ~1s of lost writes on a

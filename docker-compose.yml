@@ -16,7 +16,7 @@ x-common-env: &common-env
   # (including the code.execute action step) from ever running open on a reachable port again.
   SERVICE_TOKEN: ${SERVICE_TOKEN:?SERVICE_TOKEN must be set — see .env.example}
 
-  # --- Observability (see docs/observability.md) --------------------------------------------
+  # --- Observability (see docs/operate/observability.md) --------------------------------------------
   # Layered log level (debug/info/warn/error) — see packages/shared/src/logger.ts.
   LOG_LEVEL: ${LOG_LEVEL:-info}
   # OTel traces/metrics/logs — strictly opt-in (packages/shared/src/otel.ts). Every var below is
@@ -67,7 +67,7 @@ services:
     image: redis:8-alpine
     restart: unless-stopped
     # appendonly/appendfsync: AOF durability, added alongside the Redis Streams dual-write
-    # (docs/redis-streams-migration.md Phase 1) — without it, a Redis crash between RDB
+    # (docs/develop/redis-streams.md Phase 1) — without it, a Redis crash between RDB
     # snapshots can still lose recent XADDs (and PUBLISHes, though those were already
     # best-effort). `everysec` is the standard durability/throughput tradeoff: fsyncs once a
     # second instead of on every write, so worst case is up to ~1s of lost writes on a crash,
@@ -165,7 +165,7 @@ services:
       # — see packages/core/src/write-batcher.ts)
       CORE_WRITE_BATCH_INTERVAL_MS: ${CORE_WRITE_BATCH_INTERVAL_MS:-500}
       CORE_WRITE_BATCH_MAX_SIZE: ${CORE_WRITE_BATCH_MAX_SIZE:-200}
-      # How old an event may be when its action is tried again (docs/SETUP.md section 19).
+      # How old an event may be when its action is tried again (docs/install/setup-guide.md section 19).
       CORE_ACTION_MAX_AGE_MS: ${CORE_ACTION_MAX_AGE_MS:-60000}
       CORE_SUPPORT_MAX_AGE_MS: ${CORE_SUPPORT_MAX_AGE_MS:-600000}
       # Raid out, panic button and temporary VIP ask the twitch service to act on Twitch.
@@ -218,7 +218,7 @@ services:
       <<: *common-env
       PORT: 4002
       OTEL_SERVICE_NAME: youtube
-      # AdaptivePoller's floor/ceiling (packages/youtube/src/quota.ts) — see docs/SETUP.md §5's
+      # AdaptivePoller's floor/ceiling (packages/youtube/src/quota.ts) — see docs/install/setup-guide.md §5's
       # quota math for why the default floor can exceed a fresh Google Cloud project's default
       # daily quota even for a single channel.
       YOUTUBE_POLL_INTERVAL_MS: ${YOUTUBE_POLL_INTERVAL_MS:-5000}
@@ -320,7 +320,7 @@ services:
       # integration dropped in here survives an image upgrade instead of requiring a fork of
       # integrations/index.ts. Kept separate from core's plugins/ since action-step plugins and
       # integration modules are different enough extension points that sharing one directory would
-      # just be confusing. See docs/PLUGINS.md.
+      # just be confusing. See docs/develop/plugin-files.md.
       - ./user-integrations:/repo/user-integrations
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:4004/ready || exit 1"]

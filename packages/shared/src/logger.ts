@@ -40,7 +40,7 @@ const LEVEL_SEVERITY: Record<LogLevel, number> = {
  *
  * Falls back to `debug` when `NODE_ENV=development` (so local dev sees everything by default),
  * `info` otherwise — matching the review's "debug in dev, info in prod" guidance from
- * docs/observability.md.
+ * docs/operate/observability.md.
  */
 function resolveMinLevel(): LogLevel {
   const raw = process.env.LOG_LEVEL?.toLowerCase().trim();

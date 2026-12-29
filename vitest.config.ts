@@ -7,6 +7,7 @@ export default defineConfig({
       'packages/*/src/**/*.test.ts',
       'packages/dashboard/lib/**/*.test.ts',
       'packages/dashboard/app/**/*.test.ts',
+      'scripts/**/*.test.ts',
     ],
     environment: 'node',
     globalSetup: './vitest.global-setup.ts',

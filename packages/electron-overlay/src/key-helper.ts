@@ -1,5 +1,5 @@
 /**
- * Key press helper for game effects (docs/GAME-MOD-PROTOCOL.md): connects to Croft and presses keys
+ * Key press helper for game effects (docs/develop/game-mod-protocol.md): connects to Croft and presses keys
  * for games without a console or a mod.
  *
  * It trusts nothing it receives. Only keys on the fixed list below that the streamer also ticked are

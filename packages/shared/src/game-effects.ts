@@ -1,5 +1,5 @@
 /**
- * Game effects (docs/GAME-EFFECTS.md): the shape of an effect, and turning an effect's command
+ * Game effects (docs/features/game-effects.md): the shape of an effect, and turning an effect's command
  * templates into real commands. Shared by core (which builds every command), the connectors and the
  * dashboard. Nothing here touches the network or the database.
  *

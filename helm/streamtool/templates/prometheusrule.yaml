@@ -5,7 +5,7 @@ unconditionally would break `helm install` on any cluster that doesn't run Prome
 which this chart has no way to detect at template time. Set prometheusRule.enabled: true once
 you've confirmed `kubectl get crd prometheusrules.monitoring.coreos.com` exists.
 
-The `groups:` content here is kept identical to docs/alerts.prometheus.yml (the plain
+The `groups:` content here is kept identical to docs/operate/alerts.prometheus.yml (the plain
 Prometheus-native rule-file version, for anyone not on Prometheus Operator) — if you change one,
 change the other. Not templated from a shared source on purpose: Helm has no clean way to embed a
 YAML file's content as a Go-template partial without either a build step or reading it via

@@ -1,7 +1,7 @@
 /**
  * Queue-specific Redis usage stays local (TTS_QUEUE_CHANNEL publish, QueueSummary shape) —
  * only the generic createRedisClients/publishCommand moved to @streamtool/shared as part of
- * docs/redis-streams-migration.md's Phase 0 (this file used to duplicate them locally, per the
+ * docs/develop/redis-streams.md's Phase 0 (this file used to duplicate them locally, per the
  * note that used to live here about core not being a dependency of this service).
  */
 import {

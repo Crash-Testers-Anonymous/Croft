@@ -112,7 +112,7 @@ async function main() {
     maxDeliveries: intEnv('AI_EVENTS_MAX_DELIVERIES', 5),
     async onEvent(event, parts) {
       if (!engine) return;
-      // docs/redis-streams-migration.md section 4: an answer is never given twice.
+      // docs/develop/redis-streams.md section 4: an answer is never given twice.
       await parts.once(
         'personas',
         (begin) => handleStreamEvent(deps, event, SESSION_ID, flags, begin),
