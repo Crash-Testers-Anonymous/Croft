@@ -5,6 +5,8 @@
  * Postgres container instead of a mock, and vitest.integration.config.ts for how this suite is
  * invoked separately from the default `npx vitest run`.
  */
+
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -46,6 +48,13 @@ describe('runMigrations (real Postgres via Testcontainers)', () => {
     expect(tableNames).toEqual(
       expect.arrayContaining(['users', 'actions', 'triggers', 'events', 'counters', 'variables']),
     );
+  });
+
+  it('leaves no command it seeds without a description', async () => {
+    const { rows } = await testDb.db.execute(
+      sql`select name from actions where coalesce(description, '') = '' order by name`,
+    );
+    expect(rows).toEqual([]);
   });
 
   it('is idempotent — a second call against an already-migrated database is a safe no-op', async () => {

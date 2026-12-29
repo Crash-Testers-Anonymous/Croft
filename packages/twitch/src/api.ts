@@ -96,6 +96,18 @@ export async function getUserCreationDate(api: ApiClient, userId: string): Promi
 
 // --- Channel info / commercial / clips (broadcaster-scoped) ---
 
+/** The id of the game with this name, or the names Twitch finds close to it. */
+export async function findGame(
+  api: ApiClient,
+  name: string,
+): Promise<{ id: string } | { close: string[] }> {
+  const exact = await api.games.getGameByName(name);
+  if (exact) return { id: exact.id };
+  const { data } = await api.search.searchCategories(name, { limit: 20 });
+  const same = data.find((game) => game.name.toLowerCase() === name.toLowerCase());
+  return same ? { id: same.id } : { close: data.slice(0, 5).map((game) => game.name) };
+}
+
 export async function updateChannelInfo(
   api: ApiClient,
   broadcasterId: string,

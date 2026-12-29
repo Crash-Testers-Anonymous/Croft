@@ -89,6 +89,13 @@ export default async function StreamPage() {
               prefix={prefix}
               suffix={suffix}
             />
+            {accounts.some((a) => a.platform === 'twitch' && a.connectedAt) ? (
+              <div className="field">
+                <label htmlFor="game">Twitch game</label>
+                <input id="game" name="game" maxLength={100} placeholder="Just Chatting" />
+                <div className="hint">The name as Twitch writes it. Empty: stays as it is.</div>
+              </div>
+            ) : null}
             {hasYoutube ? (
               <>
                 <input type="hidden" name="youtube" value="1" />

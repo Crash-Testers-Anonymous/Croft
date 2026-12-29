@@ -83,6 +83,7 @@ export const testFireSchema = z.object({
 
 export const updateStreamTitleSchema = z.object({
   title: z.string().trim().min(1, 'title is required').max(140),
+  game: z.string().trim().max(100).optional(),
   verticalTitle: z
     .string()
     .trim()

@@ -10,8 +10,8 @@ import { pushStreamTitle, refreshYoutube } from '../stream-title.js';
 import { updateStreamTitleSchema, validate } from '../validation.js';
 
 export function registerStreamRoutes(app: Express, deps: ExecutorDeps): void {
-  // Sets the title on every connected platform (see stream-title.ts). Title-only: category/game is
-  // a platform-specific ID with no shared lookup yet.
+  // Sets the title on every connected platform (see stream-title.ts), and the
+  // game on Twitch, which looks its name up.
   app.post(
     '/stream/title',
     validate(updateStreamTitleSchema),

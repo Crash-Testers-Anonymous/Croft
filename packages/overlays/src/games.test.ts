@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   getGameImage,
   getGameOverlayState,
+  hasShape,
   pixelate,
   REVEAL_WIDTHS,
   revealStage,
@@ -70,7 +71,19 @@ describe('pictures', () => {
     const out = await sharp(await silhouette(source))
       .raw()
       .toBuffer();
-    expect([...out]).toEqual([18, 8, 30, 255, 18, 8, 30, 0]);
+    expect([...out]).toEqual([15, 23, 42, 255, 15, 23, 42, 0]);
+  });
+
+  it('knows an emote with a shape from a full square', async () => {
+    const square = (clear: number) =>
+      sharp(
+        Buffer.from(Array.from({ length: 100 }, (_, i) => [9, 9, 9, i < clear ? 0 : 255]).flat()),
+        { raw: { width: 10, height: 10, channels: 4 } },
+      )
+        .png()
+        .toBuffer();
+    expect(await hasShape(await square(40))).toBe(true);
+    expect(await hasShape(await square(0))).toBe(false);
   });
 
   it('brings an emote into focus only as time passes', () => {

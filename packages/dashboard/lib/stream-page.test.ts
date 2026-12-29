@@ -37,6 +37,14 @@ describe('parseTitleForm', () => {
   });
 });
 
+it('sends a Twitch game only when one was typed', () => {
+  expect(parseTitleForm(form({ title: 'Hi', game: ' Tetris ' }))).toEqual({
+    title: 'Hi',
+    game: 'Tetris',
+  });
+  expect(parseTitleForm(form({ title: 'Hi', game: ' ' }))).toEqual({ title: 'Hi' });
+});
+
 it('sends a vertical title only when one was typed', () => {
   const values = { title: 'Hi', youtube: '1', verticalTitle: ' Tall ' };
   expect(parseTitleForm(form(values)).verticalTitle).toBe('Tall');
