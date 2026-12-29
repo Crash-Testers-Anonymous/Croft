@@ -117,20 +117,24 @@ node listen.mjs
 
 ## 2. Trigger an existing action on demand
 
-`DoAction` runs an action synchronously, server-side, against a synthetic
-triggering event — useful for a custom control panel button, a Discord
+`DoAction` runs an action, server-side, against a synthetic triggering event,
+and answers when it has finished (at once if the action waits in a queue).
+Allow more than the 5 seconds of `send` above if yours has long `delay`
+steps. This is useful for a custom control panel button, a Discord
 slash command handler, or a scheduled job outside this repo that should
 still reuse an action you built in the Dashboard's Actions editor rather
 than reimplementing its logic.
 
 ```js
-// trigger.mjs — same connect/auth boilerplate as above, then:
+// trigger.mjs — same connect/auth boilerplate as above, then inside the
+// 'open' handler, after 'authenticated':
 const result = await send({
   request: 'DoAction',
-  action: { id: '<action id from GET /actions>' },
+  action: { id: 12 }, // the action's id from GET /actions
   args: { note: 'triggered from my external script' }, // becomes the synthetic event's `data`
 });
 console.log(result); // { status: 'ok', id: '...' }
+ws.close();
 ```
 
 Look up an action's id first via `core`'s REST API

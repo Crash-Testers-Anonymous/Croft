@@ -13,8 +13,8 @@ is the same bearer credential every internal service trusts for
 everything.
 
 There's no plugin interface for extending the bundled `dashboard` app
-itself today (the three plugin types are `platform`/`integration`/
-`action-step` — see [Plugins and SDK](Plugins-and-SDK)) — a custom
+itself today (the plugin types are `platform`/`integration`/
+`action-step`/`feature` — see [Plugins and SDK](Plugins-and-SDK)) — a custom
 dashboard means a separate app like this one, not a page dropped into
 `packages/dashboard`.
 
@@ -41,6 +41,7 @@ outside that trust boundary. Two safe shapes:
 for anything real):
 
 ```js
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 
 const CORE_URL = process.env.CORE_URL ?? 'http://localhost:4000';
@@ -70,6 +71,13 @@ const server = createServer(async (req, res) => {
   const testFireMatch = req.method === 'POST' && req.url.match(/^\/actions\/([\w-]+)\/test-fire$/);
 
   try {
+    // The page from step 2. Served from here, so the browser sees one origin.
+    if (key === 'GET /') {
+      const page = await readFile(new URL('./index.html', import.meta.url));
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page);
+      return;
+    }
+
     let upstream;
     if (testFireMatch) {
       upstream = await coreFetch(`/actions/${testFireMatch[1]}/test-fire`, {
@@ -102,7 +110,9 @@ CORE_URL=http://localhost:4000 SERVICE_TOKEN=<your SERVICE_TOKEN> node server.mj
 
 ## 2. The page
 
-Talks only to the proxy above — never to `core` directly:
+Save it as `index.html` next to `server.mjs` and open
+`http://localhost:8090/`. It talks only to the proxy above — never to `core`
+directly:
 
 ```html
 <!doctype html>
@@ -116,7 +126,7 @@ Talks only to the proxy above — never to `core` directly:
   <ol id="leaderboard"></ol>
 
   <script>
-    const PROXY = 'http://localhost:8090';
+    const PROXY = ''; // same origin: the proxy serves this page
 
     async function loadActions() {
       const res = await fetch(`${PROXY}/actions`);

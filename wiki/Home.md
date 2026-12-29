@@ -2,8 +2,9 @@
 
 Self-hosted stream overlay + moderation bot. Replaces Streamer.bot's role,
 but self-hosted (not Windows-only, not tied to the streaming PC), and every
-platform connection (Twitch, YouTube, TikTok) authenticates with **your
-own** API credentials — no shared OAuth client, no shared quota.
+platform connection (Twitch, YouTube, Kick) authenticates with **your
+own** API credentials — no shared OAuth client, no shared quota. TikTok
+needs only a username.
 
 This wiki is the full reference: setup, platform/integration configuration,
 and developer documentation (event schema, WebSocket protocol, REST APIs,
@@ -32,16 +33,21 @@ plugin SDK) for anyone building against the stack.
 
 ## Features
 
-- **[Integrations](Integrations)** — Discord, OBS, VTube Studio, OSC, MIDI,
-  LiveProfessor, X32, Ko-fi, Patreon, PayPal, StreamElements, Throne,
-  Pulsoid, and generic WS/HTTP connectors.
+- **[Integrations](Integrations)** — Discord, Bluesky, Mastodon, OBS,
+  VTube Studio, T.I.T.S., Voicemod, OSC, MIDI, LiveProfessor, X32, Home
+  Assistant, Minecraft and other RCON game servers, Crowd Control, Ko-fi,
+  Patreon, PayPal, StreamElements, Throne, DonorDrive, Pulsoid, and generic
+  WS/HTTP connectors.
 - **[Actions and Triggers](Actions-and-Triggers)** — the event → condition →
-  action-step pipeline that runs everything.
+  action-step pipeline that runs everything, plus timers and variables.
 - **[Action Steps Reference](Action-Steps-Reference)** — every built-in
   action step and its params.
 - **[Built-in Chat Commands](Built-in-Chat-Commands)** — every `!command` a
   fresh install auto-seeds (points, games, uptime, followage/accountage,
   redeem, song requests, mod alerts/permit-link), and their caveats.
+- **[Auto-Moderation](Auto-Moderation)** — the rule engine, warnings, and
+  AI-assisted moderation.
+- **[Game Queue](Game-Queue)** — a viewer line for playing with you.
 - **[Rewards and Loyalty](Rewards-and-Loyalty)** — points, the redemption
   store, song requests, channel-point integration.
 - **[Overlays](Overlays)** — browser-source overlays, `streamtool.js`,
@@ -49,6 +55,27 @@ plugin SDK) for anyone building against the stack.
 - **[TTS and SFX](TTS-and-SFX)** — text-to-speech and sound-effect queue.
 - **[AI Personas](AI-Personas)** — Ollama/OpenAI-compatible persona chat,
   commentary, moderation-assist.
+
+These dashboard pages are described in `docs/` in the repository
+(`docs/SETUP.md` unless another file is named):
+
+- **Stream title & posts** — one title for every platform, YouTube
+  scheduling, go-live posts.
+- **Run History** — what each action did, with random steps and queues.
+- **Alerts**, **Stream screens**, **Subathon**, **Goals**,
+  **Highlight & Q&A**, **Chat Badges**, **Screen Toys**, **Captions**
+  (with chat translation), **Room Lights**, **Now Playing**.
+- **Pokeball**, **Catching Game**, **Drop Game**, **Stream Avatars**,
+  **Points Games**, **Prize Wheel**.
+- **Game Effects** — viewers pay to change the game you play, see
+  `docs/GAME-EFFECTS.md`.
+- **Check-in & Ranks** — check-ins, lurking, viewer ranks, walk-ons.
+- **Raid Out**, **Ad Breaks**, **Panic Button**, **Temporary VIP** — Twitch
+  tools.
+
+The dashboard also has **Counters**, **Bingo**, **Raffles**, **Polls**,
+**Raffle / Poll History**, **Clips (BRB)**, **Chat Log** and
+**Analytics / Recap**.
 
 ## Building on top of it
 
@@ -93,4 +120,4 @@ Five complete, runnable walkthroughs covering every extension point above:
 ---
 
 Full project plan and phase breakdown lives in Vikunja (project "Stream
-Overlay and Bot"). Source: [git.example.com/zoe/streamerbots](https://git.example.com/zoe/streamerbots).
+Overlay and Bot"). Source: [Crash-Testers-Anonymous/Croft](https://github.com/Crash-Testers-Anonymous/Croft).

@@ -21,15 +21,14 @@ Two charts, in `helm/`:
 # image names default to streamtool-<service> via the chart's _helpers.tpl)
 docker build -f packages/core/Dockerfile -t <your-registry>/streamtool-core:latest .
 docker push <your-registry>/streamtool-core:latest
-# ...repeat for twitch, youtube, tiktok, integrations, tts, ai, overlays,
-# public-api, dashboard
+# ...repeat for twitch, youtube, tiktok, kick, integrations, tts, ai,
+# overlays, public-api, dashboard
 ```
 
-The maintainer's own CI pipeline (`.woodpecker.yml`) does this
-automatically against `git.example.com` on every push to `main` — see that
-file, and `helm-charts/charts/woodpecker/templates/config-service.yaml` in
-the sibling `helm-charts` repo for the Woodpecker template it uses, if
-you're standing up something similar for your own CI.
+The maintainer's own CI pipeline (`.github/workflows/ci.yml`) builds and
+pushes the images with a shared GitHub Actions workflow. It builds only the
+images whose own package, or a shared path such as `packages/shared` or
+`packages/db`, changed — so not every image has every tag.
 
 ## 2. Deploy
 
@@ -42,8 +41,19 @@ helm install streamtool ./helm/streamtool \
   --set auth.serviceToken=$(openssl rand -base64 32) \
   --set auth.coreWsToken=$(openssl rand -base64 32) \
   --set auth.dashboardSessionSecret=$(openssl rand -base64 32) \
+  --set auth.overlaysToken=$(openssl rand -hex 32) \
+  --set auth.postgresPassword=$(openssl rand -hex 32) \
   --set ingress.host=streamtool.yourdomain.com
 ```
+
+Use hex, not base64, for the Postgres password: the chart puts it into a
+connection URL as it is. The chart installs into its own `namespace` value
+(default `streamtool`), so set that too if you use another namespace.
+
+The dashboard needs a few variables the chart does not set yet, or it cannot
+reach `overlays`, `tts` and `tiktok` and shows the wrong OAuth redirect
+URIs. Add them after the install — see
+[Known gaps](Helm-Values-Reference#known-gaps).
 
 For anything beyond a quick test, put those secrets in a values file (or
 wire up `externalSecrets.enabled` against your own secret store — the chart
@@ -51,39 +61,43 @@ supports OpenBao/External Secrets Operator out of the box) rather than
 passing them on the command line. See
 [Helm Values Reference](Helm-Values-Reference) for every value both charts
 accept, which ones are actually enforced as mandatory, and what each one
-does — including a couple of gaps (like `DASHBOARD_PUBLIC_URL` not being
-templated yet) worth knowing before you deploy.
+does.
 
-## 3. Run migrations
+## 3. Migrations
 
-Same as Compose — no service runs migrations automatically on boot:
+Same as Compose — `core` applies the migrations every time it starts, and
+the other services that use the database wait for that (up to 4 minutes; the
+startup probe allows 5). There is nothing to run on a normal install or
+upgrade. To run them by hand:
 
 ```bash
-kubectl exec -n streamtool deploy/streamtool-core -- npm run migrate --workspace @streamtool/db
+kubectl exec -n streamtool deploy/streamtool-core -- \
+  sh -c 'cd /repo/packages/db && node dist/migrate.js'
 ```
 
-(Or run it as a one-off Job/exec against any pod that has `@streamtool/db`
-and `DATABASE_URL` — `core` is the obvious one since it's always present.)
-Migration metadata is committed under `packages/db/drizzle/meta/`, so this
-works from a fresh image with no local `npm run db:generate` step first.
+`migrationJob.enabled: true` runs them in a Helm hook before each upgrade
+instead, so a failed migration stops the rollout. Leave it off for the first
+install: the hook runs before the chart's Secret and Postgres exist.
 
 ## Things worth knowing before you deploy
 
-- **`core` cannot run more than one replica.** Its scheduler loops have no
-  leader election, so more than one pod means every scheduled trigger fires
-  once per pod — see [Architecture](Architecture). Event dispatch itself
-  runs over a Redis Streams consumer group now (not plain pub/sub), which
-  would technically support sharing work across replicas, but
-  `hpa.core.maxReplicas` is still capped at 1 (the `core-hpa` template
-  refuses to render above that) as a deliberate safety rail that hasn't
-  been revisited since the Streams migration — don't assume raising it is
-  safe just because the pub/sub-specific blocker is gone.
+- **Every service runs exactly one replica.** The chart refuses to render
+  with more for all of them except `dashboard`. Commands to the connectors
+  go over plain Redis pub/sub, so each extra pod would act on every command
+  again, and `core` keeps queues and WebSocket clients in one pod's memory —
+  see [Architecture](Architecture). Keep `dashboard` at 1 too: each pod makes
+  its own session key, so a login on one pod is not valid on another.
+- **`kubectl drain` stops at these pods.** Each has a PodDisruptionBudget
+  that blocks eviction of its only pod. Delete the pod yourself, or set
+  `services.<name>.pdb.enabled: false`.
 - **Postgres and Redis ship as in-chart StatefulSets, not via an operator.**
   Reasonable for a single self-hosted install, but it's a single point of
   failure with no automated failover/backup story built in. For anything
   beyond that, set `postgres.internal.enabled` / `redis.internal.enabled`
   to `false` and point `postgres.externalDatabaseUrl` / `redis.externalUrl`
   at something you manage (e.g. CloudNativePG).
+- **Kick webhooks need their own route.** The Ingress sends everything to the
+  dashboard; see [Connecting Kick](Connecting-Kick).
 - **`public-api` is the one service meant to be internet-facing.** Running
   it alongside everything else via Compose is a local-dev convenience; the
   standalone `helm/streamtool-public-api` chart is meant for a real
