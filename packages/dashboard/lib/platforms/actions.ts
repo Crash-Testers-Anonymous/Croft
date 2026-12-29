@@ -12,23 +12,13 @@ async function upsertAccount(
   role: 'streamer' | 'bot',
   values: Partial<typeof schema.platformAccounts.$inferInsert>,
 ) {
-  const [existing] = await db()
-    .select({ id: schema.platformAccounts.id })
-    .from(schema.platformAccounts)
-    .where(
-      and(eq(schema.platformAccounts.platform, platform), eq(schema.platformAccounts.role, role)),
-    );
-
-  if (existing) {
-    await db()
-      .update(schema.platformAccounts)
-      .set({ ...values, updatedAt: new Date() })
-      .where(eq(schema.platformAccounts.id, existing.id));
-  } else {
-    await db()
-      .insert(schema.platformAccounts)
-      .values({ platform, role, ...values });
-  }
+  await db()
+    .insert(schema.platformAccounts)
+    .values({ platform, role, ...values })
+    .onConflictDoUpdate({
+      target: [schema.platformAccounts.platform, schema.platformAccounts.role],
+      set: { ...values, updatedAt: new Date() },
+    });
 }
 
 export async function saveOAuthApp(
