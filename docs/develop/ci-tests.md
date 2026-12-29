@@ -12,8 +12,8 @@ the job:
 5. `npm audit` of the production dependencies, high severity and above.
 6. Playwright against a real Dashboard, see `playwright.config.ts` and `e2e/smoke.spec.ts`.
 
-The integration tests (`npm run test:integration`) are not part of CI: they start their own Postgres
-containers and need a Docker daemon.
+The database tests (`npm run test:integration`) run as their own job, in three parallel parts. Each test file
+starts its own Postgres with Testcontainers, so running them yourself needs Docker.
 
 ## Images and releases
 
