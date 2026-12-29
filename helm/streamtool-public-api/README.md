@@ -41,7 +41,7 @@ Standalone viewer-facing points/leaderboard/song-request API — deployable on a
 | hpa.targetCPUUtilizationPercentage | int | `75` |  |
 | image.pullPolicy | string | `"IfNotPresent"` |  |
 | image.pullSecrets | list | `[]` |  |
-| image.registry | string | `"hub.myhosted.site/library"` |  |
+| image.registry | string | `""` |  |
 | image.repository | string | `"streamtool-public-api"` |  |
 | image.tag | string | `""` |  |
 | ingress.annotations."cert-manager.io/cluster-issuer" | string | `"letsencrypt-prod"` |  |

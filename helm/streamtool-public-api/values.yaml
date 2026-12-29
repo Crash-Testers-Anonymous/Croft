@@ -11,7 +11,8 @@ namespace: streamtool-public-api
 replicaCount: 1
 
 image:
-  registry: hub.myhosted.site/library
+  # Required: the registry you push the image to, for example ghcr.io/you.
+  registry: ""
   repository: streamtool-public-api
   tag: ""
   pullPolicy: IfNotPresent

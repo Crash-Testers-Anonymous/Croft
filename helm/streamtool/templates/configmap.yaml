@@ -1,8 +1,7 @@
 {{/*
 Non-secret config shared across services. Currently just a placeholder for
-future non-secret toggles — chat logging and Ollama URL are wired directly
-as env vars in each deployment since they're only needed by a subset of
-services, but this keeps a single place to add repo-wide config without
+future non-secret toggles — the Ollama URL is wired directly as an env var
+since only one service needs it, but this keeps a single place to add repo-wide config without
 touching every deployment template.
 */}}
 apiVersion: v1
@@ -16,4 +15,3 @@ metadata:
     app.kubernetes.io/managed-by: {{ .Release.Service }}
 data:
   NODE_ENV: production
-  CHAT_LOGGING_ENABLED: {{ .Values.chatLogging.enabled | quote }}

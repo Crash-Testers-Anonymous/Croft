@@ -67,7 +67,7 @@ spec:
       {{- end }}
       containers:
         - name: public-api
-          image: {{ printf "%s/%s:%s" .Values.image.registry .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+          image: {{ printf "%s/%s:%s" (required "image.registry is required: build and push the image to a registry of your own" .Values.image.registry) .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: http
