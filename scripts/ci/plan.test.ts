@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { changedServices, forBothArchs, nextVersion } from './plan.mjs';
+import { changedServices, forBothArchs, nextVersion, releasedServices } from './plan.mjs';
 
 const services = ['core', 'dashboard', 'tts'];
 const next = (commits: string[], files: string[], previous = 'v0.13.1') =>
@@ -11,6 +11,14 @@ it('builds what changed: its own package, or something all images share', () => 
   expect(changedServices(services, ['packages/ttsx/a.ts', 'README.md'])).toEqual([]);
   expect(changedServices(services, ['docs/faq.md'])).toEqual(['dashboard']);
   expect(changedServices(services, ['packages/shared/src/a.ts'])).toEqual(services);
+});
+
+it('always builds the dashboard for a release, since it shows the version', () => {
+  expect(releasedServices(services, ['tts'], () => true)).toEqual(['dashboard', 'tts']);
+  expect(releasedServices(services, [], (s: string) => s !== 'core')).toEqual([
+    'core',
+    'dashboard',
+  ]);
 });
 
 it('takes the version from the commits', () => {

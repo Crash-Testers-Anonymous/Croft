@@ -152,6 +152,8 @@ jobs:
           # The release job joins both kinds into one image and gives it its version, once
           # everything else passed.
           tags: ${{ env.IMAGE }}
+          # Only the dashboard shows it.
+          build-args: ${{ matrix.service == 'dashboard' && format('CROFT_VERSION={0}', needs.plan.outputs.version) || '' }}
           sbom: ${{ env.PUSH }}
           provenance: ${{ env.PUSH == 'true' && 'mode=max' || 'false' }}
           labels: |

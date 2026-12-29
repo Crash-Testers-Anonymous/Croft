@@ -4,6 +4,7 @@ import { Sidebar } from '@/components/Sidebar';
 import { getCurrentUserRole } from '@/lib/authz';
 import { getNavGroups, getOnAirStatus } from '@/lib/nav-data';
 import { getSession } from '@/lib/session';
+import { RELEASES_URL, versionStatus } from '@/lib/version';
 
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
   const [session, current, groups, onAir] = await Promise.all([
@@ -37,6 +38,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     );
   }
 
+  const version = versionStatus();
   const navGroups =
     current.role === 'owner'
       ? [
@@ -58,6 +60,11 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         username={session.username ?? 'you'}
         role={current.role}
         onAir={onAir}
+        version={{
+          current: version.current,
+          update: current.role === 'owner' ? version.update : null,
+          url: `${RELEASES_URL}/tag/${version.update}`,
+        }}
       />
       <main>{children}</main>
     </div>
