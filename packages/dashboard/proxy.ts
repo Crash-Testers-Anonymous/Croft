@@ -28,15 +28,27 @@ function buildCsp(nonce: string) {
   ].join('; ');
 }
 
-function applySecurityHeaders(headers: Headers, nonce: string, microphone = false) {
-  headers.set('Content-Security-Policy', buildCsp(nonce));
+/** The docs website (docs/, built into public/docs) is plain files: no nonce, no inline script. */
+const DOCS_CSP = [
+  "default-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+function applySecurityHeaders(headers: Headers, nonce: string, path = '') {
+  headers.set('Content-Security-Policy', path.startsWith('/docs/') ? DOCS_CSP : buildCsp(nonce));
   headers.set('X-Frame-Options', 'DENY');
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set(
     'Permissions-Policy',
     // Only the captions page listens, and only for our own origin.
-    `camera=(), microphone=${microphone ? '(self)' : '()'}, geolocation=(), payment=(), usb=(), interest-cohort=()`,
+    `camera=(), microphone=${path === '/captions' ? '(self)' : '()'}, geolocation=(), payment=(), usb=(), interest-cohort=()`,
   );
 }
 
@@ -77,7 +89,7 @@ export async function proxy(req: NextRequest) {
     return redirectRes;
   }
 
-  applySecurityHeaders(res.headers, nonce, req.nextUrl.pathname === '/captions');
+  applySecurityHeaders(res.headers, nonce, req.nextUrl.pathname);
   return res;
 }
 

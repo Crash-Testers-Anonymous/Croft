@@ -1,4 +1,4 @@
-# streamtool wiki
+# Croft
 
 Self-hosted stream overlay + moderation bot. Replaces Streamer.bot's role,
 but self-hosted (not Windows-only, not tied to the streaming PC), and every
@@ -6,7 +6,7 @@ platform connection (Twitch, YouTube, Kick) authenticates with **your
 own** API credentials — no shared OAuth client, no shared quota. TikTok
 needs only a username.
 
-This wiki is the full reference: setup, platform/integration configuration,
+These pages are the full reference: setup, platform/integration configuration,
 and developer documentation (event schema, WebSocket protocol, REST APIs,
 plugin SDK) for anyone building against the stack.
 
@@ -84,6 +84,9 @@ The dashboard also has **Counters**, **Bingo**, **Raffles**, **Polls**,
   step).
 - **[WebSocket API](develop/websocket-api.md)** — core's Streamer.bot v0.2-compatible
   WS server, and the overlays WS protocol.
+- **[API explorer](develop/api.md)** — every HTTP route with its parameters, made
+  from the code; as a file for Postman and similar tools:
+  [openapi.json](develop/openapi.json).
 - **[REST API Reference](develop/rest-api.md)** — every service's HTTP API,
   grouped by service, with the shared auth model.
 

@@ -77,7 +77,7 @@
           "ai"
         ],
         "operationId": "ai-get--health",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -345,7 +345,7 @@
           "ai"
         ],
         "operationId": "ai-get--ready",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -367,7 +367,7 @@
           "core"
         ],
         "operationId": "core-get--action-history-settings",
-        "summary": "body: { keepDays }",
+        "summary": "",
         "description": "`body: { keepDays }`",
         "security": [
           {
@@ -386,7 +386,7 @@
           "core"
         ],
         "operationId": "core-put--action-history-settings",
-        "summary": "body: { keepDays }",
+        "summary": "",
         "description": "`body: { keepDays }`",
         "security": [
           {
@@ -961,7 +961,7 @@
           "core"
         ],
         "operationId": "core-put--actions-id-timer-rule",
-        "summary": "body: { onlyWhenLive, minChatLines }",
+        "summary": "",
         "description": "`body: { onlyWhenLive, minChatLines }`",
         "security": [
           {
@@ -1047,7 +1047,7 @@
           "core"
         ],
         "operationId": "core-put--actions-id-trigger",
-        "summary": "body: { triggerType?, conditionTree?, cooldownMs?, cooldownScope?, channelPointCost?, intervalMs?, cronExpr? }",
+        "summary": "",
         "description": "`body: { triggerType?, conditionTree?, cooldownMs?, cooldownScope?, channelPointCost?, intervalMs?, cronExpr? }` — `triggerType` is `event` or `timer`; rejects regex condition clauses that look catastrophically backtracking",
         "security": [
           {
@@ -1274,7 +1274,7 @@
           "core"
         ],
         "operationId": "core-post--chat-badges-grants",
-        "summary": "body: { badge, platform, username }",
+        "summary": "",
         "description": "`body: { badge, platform, username }`",
         "security": [
           {
@@ -1327,7 +1327,7 @@
           "core"
         ],
         "operationId": "core-delete--chat-badges-grants",
-        "summary": "body: { badge, platform, username }",
+        "summary": "",
         "description": "`body: { badge, platform, username }`",
         "security": [
           {
@@ -1447,7 +1447,7 @@
           "core"
         ],
         "operationId": "core-post--chat-features-commands-command-",
-        "summary": "body: { enabled }",
+        "summary": "",
         "description": "`body: { enabled }`",
         "security": [
           {
@@ -1596,7 +1596,7 @@
           "core"
         ],
         "operationId": "core-post--counters",
-        "summary": "body: { name, resetOnGameChange? }",
+        "summary": "",
         "description": "`body: { name, resetOnGameChange? }`",
         "security": [
           {
@@ -1677,7 +1677,7 @@
           "core"
         ],
         "operationId": "core-post--counters-id-adjust",
-        "summary": "body.delta (non-zero)",
+        "summary": "",
         "description": "`body.delta` (non-zero)",
         "security": [
           {
@@ -1815,7 +1815,7 @@
           "core"
         ],
         "operationId": "core-post--game-effects-ask",
-        "summary": "body: { platform, userId, username, displayName?, effectId, choice?, requestKey }",
+        "summary": "",
         "description": "`body: { platform, userId, username, displayName?, effectId, choice?, requestKey }`",
         "security": [
           {
@@ -2180,7 +2180,7 @@
           "core"
         ],
         "operationId": "core-post--game-effects-games",
-        "summary": "body: { packId, name?, connectorRef?, playerName? }",
+        "summary": "",
         "description": "`body: { packId, name?, connectorRef?, playerName? }`",
         "security": [
           {
@@ -2748,7 +2748,7 @@
           "core"
         ],
         "operationId": "core-post--game-effects-guests",
-        "summary": "body: { login, playerName?, regular? }",
+        "summary": "",
         "description": "`body: { login, playerName?, regular? }`",
         "security": [
           {
@@ -2807,7 +2807,7 @@
           "core"
         ],
         "operationId": "core-put--game-effects-guests-id-",
-        "summary": "body: { playerName?, regular? }",
+        "summary": "",
         "description": "`body: { playerName?, regular? }`",
         "security": [
           {
@@ -2867,7 +2867,7 @@
           "core"
         ],
         "operationId": "core-post--game-effects-guests-id-end",
-        "summary": "body: { forget }",
+        "summary": "",
         "description": "`body: { forget }`",
         "security": [
           {
@@ -2919,7 +2919,7 @@
           "core"
         ],
         "operationId": "core-post--game-effects-guests-id-invite",
-        "summary": "body: { hours } (1 to 168)",
+        "summary": "",
         "description": "`body: { hours }` (1 to 168)",
         "security": [
           {
@@ -3099,7 +3099,7 @@
           "core"
         ],
         "operationId": "core-post--game-effects-pause",
-        "summary": "body: { paused }",
+        "summary": "",
         "description": "`body: { paused }`",
         "security": [
           {
@@ -3308,7 +3308,7 @@
           "core"
         ],
         "operationId": "core-put--games-game-",
-        "summary": "body: { enabled?, values?, emotes? }",
+        "summary": "",
         "description": "`body: { enabled?, values?, emotes? }`",
         "security": [
           {
@@ -3467,7 +3467,7 @@
           "core"
         ],
         "operationId": "core-get--health",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -3581,7 +3581,7 @@
           "core"
         ],
         "operationId": "core-get--loyalty-leaderboard",
-        "summary": "?limit= (default 10)",
+        "summary": "",
         "description": "`?limit=` (default 10)",
         "security": [
           {
@@ -3650,7 +3650,7 @@
           "core"
         ],
         "operationId": "core-post--loyalty-platform-userId-adjust",
-        "summary": "body.delta (non-zero), optional body.username",
+        "summary": "",
         "description": "`body.delta` (non-zero), optional `body.username`",
         "security": [
           {
@@ -3713,7 +3713,7 @@
           "core"
         ],
         "operationId": "core-get--loyalty-platform-userId-history",
-        "summary": "?limit= (default 25), reads the ledger",
+        "summary": "",
         "description": "`?limit=` (default 25), reads the ledger",
         "security": [
           {
@@ -3827,7 +3827,7 @@
           "core"
         ],
         "operationId": "core-post--panic-remove",
-        "summary": "body: { ids, action? }",
+        "summary": "",
         "description": "`body: { ids, action? }` — `timeout` (default) or `ban`",
         "security": [
           {
@@ -3862,7 +3862,7 @@
           "core"
         ],
         "operationId": "core-post--panic-undo",
-        "summary": "body: { force? }",
+        "summary": "",
         "description": "`body: { force? }`",
         "security": [
           {
@@ -3949,7 +3949,7 @@
           "core"
         ],
         "operationId": "core-post--polls",
-        "summary": "body: { question?, options?, subMultiplier?, durationSeconds? }",
+        "summary": "",
         "description": "`body: { question?, options?, subMultiplier?, durationSeconds? }`",
         "security": [
           {
@@ -4037,7 +4037,7 @@
           "core"
         ],
         "operationId": "core-get--polls-open",
-        "summary": "{ poll, votes }",
+        "summary": "",
         "description": "`{ poll, votes }`",
         "security": [
           {
@@ -4304,7 +4304,7 @@
           "core"
         ],
         "operationId": "core-post--queue-config",
-        "summary": "body: { maxSize }",
+        "summary": "",
         "description": "`body: { maxSize }`",
         "security": [
           {
@@ -4375,7 +4375,7 @@
           "core"
         ],
         "operationId": "core-post--queue-remove",
-        "summary": "body: { username }",
+        "summary": "",
         "description": "`body: { username }`",
         "security": [
           {
@@ -4419,7 +4419,7 @@
           "core"
         ],
         "operationId": "core-post--raffles",
-        "summary": "body: { name?, winnerCount?, subMultiplier?, entryCost?, durationSeconds? }",
+        "summary": "",
         "description": "`body: { name?, winnerCount?, subMultiplier?, entryCost?, durationSeconds? }`",
         "security": [
           {
@@ -4518,7 +4518,7 @@
           "core"
         ],
         "operationId": "core-get--raffles-open",
-        "summary": "{ raffle, entries }, raffle is null if none is open",
+        "summary": "",
         "description": "`{ raffle, entries }`, `raffle` is `null` if none is open",
         "security": [
           {
@@ -4672,7 +4672,7 @@
           "core"
         ],
         "operationId": "core-post--raid-out-raid",
-        "summary": "body: { login }",
+        "summary": "",
         "description": "`body: { login }`",
         "security": [
           {
@@ -4742,7 +4742,7 @@
           "core"
         ],
         "operationId": "core-get--ready",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -4790,7 +4790,7 @@
           "core"
         ],
         "operationId": "core-post--screen-games-blocks",
-        "summary": "body: { platform, viewer }",
+        "summary": "",
         "description": "`body: { platform, viewer }`",
         "security": [
           {
@@ -5052,7 +5052,7 @@
           "core"
         ],
         "operationId": "core-post--songqueue",
-        "summary": "body: { platform, userId, username, query }, cooldown-gated (429)",
+        "summary": "",
         "description": "`body: { platform, userId, username, query }`, cooldown-gated (429)",
         "security": [
           {
@@ -5137,7 +5137,7 @@
           "core"
         ],
         "operationId": "core-post--store-itemId-redeem",
-        "summary": "body: { platform, userId, username }",
+        "summary": "",
         "description": "`body: { platform, userId, username }`",
         "security": [
           {
@@ -5322,7 +5322,7 @@
           "core"
         ],
         "operationId": "core-post--temp-vips-id-extend",
-        "summary": "body: { minutes }",
+        "summary": "",
         "description": "`body: { minutes }`",
         "security": [
           {
@@ -5593,7 +5593,7 @@
           "core"
         ],
         "operationId": "core-put--variables-scope-key-",
-        "summary": "body: { value, userId? }",
+        "summary": "",
         "description": "`body: { value, userId? }`",
         "security": [
           {
@@ -5984,7 +5984,7 @@
           "integrations"
         ],
         "operationId": "integrations-get--health",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -6006,7 +6006,7 @@
           "integrations"
         ],
         "operationId": "integrations-get--integrations",
-        "summary": "list every loaded integration, built-in or your own, + enabled state, plus each one's connected status and (if",
+        "summary": "list every loaded integration, built-in or your own, + enabled state, plus each one's connected stat",
         "description": "list every loaded integration, built-in or your own, + enabled state, plus each one's `connected` status and (if applicable) a `lastError` string — the same data the Dashboard's Integrations page shows as a connection-error hint",
         "security": [
           {
@@ -6032,7 +6032,7 @@
           "integrations"
         ],
         "operationId": "integrations-put--integrations-name-config",
-        "summary": "body: { enabled?, config? }",
+        "summary": "",
         "description": "`body: { enabled?, config? }` — merged into the saved config (encrypted fields per its `secretFields`), picked up within about 15 seconds",
         "security": [
           {
@@ -6076,7 +6076,7 @@
           "integrations"
         ],
         "operationId": "integrations-get--ready",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -6098,7 +6098,7 @@
           "kick"
         ],
         "operationId": "kick-get--health",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -6120,7 +6120,7 @@
           "kick"
         ],
         "operationId": "kick-get--ready",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -6429,7 +6429,7 @@
           "overlays"
         ],
         "operationId": "overlays-get--overlays-ad-break-state",
-        "summary": "{ ad }, null if none is running",
+        "summary": "",
         "description": "`{ ad }`, `null` if none is running",
         "security": [],
         "parameters": [],
@@ -7899,7 +7899,7 @@
           "overlays"
         ],
         "operationId": "overlays-get--overlays-supporters",
-        "summary": "?scope=all-time or this stream, optional ?kinds=",
+        "summary": "",
         "description": "`?scope=all-time` or this stream, optional `?kinds=`",
         "security": [],
         "parameters": [],
@@ -8304,7 +8304,7 @@
           "overlays"
         ],
         "operationId": "overlays-get--overlays-viewer-podium-state",
-        "summary": "?month=previous, ?basis=hours",
+        "summary": "",
         "description": "`?month=previous`, `?basis=hours`",
         "security": [],
         "parameters": [],
@@ -8794,7 +8794,7 @@
           "public-api"
         ],
         "operationId": "public-api-get--health",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -8912,7 +8912,7 @@
           "public-api"
         ],
         "operationId": "public-api-get--ready",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -8934,7 +8934,7 @@
           "public-api"
         ],
         "operationId": "public-api-get--songqueue",
-        "summary": "{id, query, status, createdAt, requestedBy}[]",
+        "summary": "",
         "description": "`{id, query, status, createdAt, requestedBy}[]`",
         "security": [],
         "parameters": [],
@@ -9072,7 +9072,7 @@
           "tts"
         ],
         "operationId": "tts-get--health",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -9216,7 +9216,7 @@
           "tts"
         ],
         "operationId": "tts-get--ready",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -9516,7 +9516,7 @@
           "twitch"
         ],
         "operationId": "twitch-get--clips",
-        "summary": "Twitch's own clips for this broadcaster (default 20, at most 100), for the clips overlay (see [Overlays](../fe",
+        "summary": "Twitch's own clips for this broadcaster (default 20, at most 100), for the clips overlay (see [Overl",
         "description": "Twitch's own clips for this broadcaster (default 20, at most 100), for the `clips` overlay (see [Overlays](../features/overlays.md))",
         "security": [
           {
@@ -9542,7 +9542,7 @@
           "twitch"
         ],
         "operationId": "twitch-get--health",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -9564,7 +9564,7 @@
           "twitch"
         ],
         "operationId": "twitch-get--ready",
-        "summary": "public",
+        "summary": "",
         "description": "public",
         "security": [],
         "parameters": [],
@@ -9640,7 +9640,7 @@
           "twitch"
         ],
         "operationId": "twitch-put--rewards-id-",
-        "summary": "body: { title?, cost?, prompt?, enabled?, backgroundColor?, linkedActionId? }",
+        "summary": "",
         "description": "`body: { title?, cost?, prompt?, enabled?, backgroundColor?, linkedActionId? }`",
         "security": [
           {
@@ -9711,7 +9711,7 @@
           "twitch"
         ],
         "operationId": "twitch-post--rewards-id-redemptions-redemptionId-",
-        "summary": "body.status: fulfilled fulfills the redemption, anything else refunds it",
+        "summary": "",
         "description": "`body.status`: `fulfilled` fulfills the redemption, anything else refunds it",
         "security": [
           {
@@ -9798,7 +9798,7 @@
           "twitch"
         ],
         "operationId": "twitch-get--users-id-avatar",
-        "summary": "{ url } of a profile picture",
+        "summary": "",
         "description": "`{ url }` of a profile picture",
         "security": [
           {

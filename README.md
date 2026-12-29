@@ -11,6 +11,18 @@ Overlay and Bot"). This README covers running it locally; see
 secrets, connecting Twitch/YouTube/TikTok, configuring integrations, and
 deploying via Docker Compose or Kubernetes/Helm.
 
+
+## Documentation
+
+Everything is in [docs/](docs/README.md), as Markdown you can read here on
+GitHub. The same pages are a website with search and an API explorer: open
+**Docs** in the dashboard's menu, or run `make docs` (without Docker:
+`npm ci`, then `npm run docs`) and go to <http://localhost:5173>.
+
+After a change to an HTTP route, describe it in
+[docs/develop/rest-api.md](docs/develop/rest-api.md) and run `npm run docs:api`;
+the tests fail until both match the code.
+
 ## Why BYO OAuth credentials matters
 
 YouTube's Data API v3 has a shared daily quota per OAuth client. Tools that
