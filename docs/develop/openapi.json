@@ -6474,6 +6474,52 @@
         }
       }
     },
+    "/overlays/now-playing/track": {
+      "servers": [
+        {
+          "url": "http://overlays:4007"
+        }
+      ],
+      "get": {
+        "tags": [
+          "overlays"
+        ],
+        "operationId": "overlays-get--now-playing-track",
+        "summary": "the current song and its cover",
+        "description": "the current song and its cover",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "operationId": "overlays-post--now-playing-track",
+        "summary": "OVERLAYS_TOKEN or the player token from the Now Playing page",
+        "description": "`OVERLAYS_TOKEN` or the player token from the Now Playing page — `body: { title, artist?, album?, cover_url?, duration?, progress? }`, or `{ playing: false }`",
+        "security": [],
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
     "/overlays/overlays": {
       "servers": [
         {

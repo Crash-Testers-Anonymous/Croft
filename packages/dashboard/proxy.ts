@@ -1,5 +1,6 @@
 import { getIronSession } from 'iron-session';
 import { type NextRequest, NextResponse } from 'next/server';
+import { OUTSIDE_HEADER, passOnTo } from '@/lib/pass-on';
 import { resolveSessionPassword } from '@/lib/session-secret';
 
 const PUBLIC_PATHS = ['/login', '/api/auth', '/api/health'];
@@ -53,6 +54,14 @@ function applySecurityHeaders(headers: Headers, nonce: string, path = '') {
 }
 
 export async function proxy(req: NextRequest) {
+  // First, and without a login: OBS and viewers have none. The services check for themselves.
+  const service = passOnTo(req.nextUrl);
+  if (service) {
+    const headers = new Headers(req.headers);
+    headers.set(OUTSIDE_HEADER, '1');
+    return NextResponse.rewrite(service, { request: { headers } });
+  }
+
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
 
   const requestHeaders = new Headers(req.headers);

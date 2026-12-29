@@ -77,28 +77,9 @@ export const overlaysApi = {
 };
 
 /**
- * The browser-facing base URL for an overlay's OBS Browser Source link / "Preview" click — must
- * be something the operator's own browser can actually reach, unlike OVERLAYS_URL above (which
- * is correct for requestOnce()'s server-to-server fetches, but is the *internal* Docker/k8s
- * service hostname — e.g. `http://overlays:4007` — that only resolves inside the cluster
- * network, never from a browser).
- *
- * Two things had to be right here, and the previous version got both wrong:
- *  - `process.env.OVERLAYS_PUBLIC_URL ?? OVERLAYS_URL` used `??`, which only falls through on
- *    null/undefined — but docker-compose's `${OVERLAYS_PUBLIC_URL:-}` interpolation sets the
- *    container's env var to a defined EMPTY STRING when the operator's .env leaves it blank
- *    (the documented, common, "leave blank for local dev" case), not to nothing at all. So this
- *    silently always evaluated to `''`, producing a bare relative path like `/overlays/chat-box`
- *    — which a browser resolves against whatever origin it's currently on (the dashboard,
- *    localhost:3000), landing on a real 404 rather than the overlays service, localhost:4007.
- *  - Even with that fixed, falling back to OVERLAYS_URL itself is still wrong for the common
- *    local Docker Compose case for the same "internal hostname" reason above. The overlays port
- *    IS published to the host (`127.0.0.1:${OVERLAYS_PORT}:${OVERLAYS_PORT}` in
- *    docker-compose.yml), so swapping OVERLAYS_URL's *hostname* for `localhost` while keeping
- *    its port/protocol produces a link the browser can actually load without requiring the
- *    operator to set OVERLAYS_PUBLIC_URL just to get local testing working. A real
- *    non-localhost/Helm deployment should still set OVERLAYS_PUBLIC_URL explicitly — this
- *    fallback only carries the common local-dev path.
+ * The browser-facing address of an overlay, for OBS and "Preview": the dashboard's own, which passes
+ * it on (pass-on.ts). OVERLAYS_PUBLIC_URL names another one, for overlays on a host of their own.
+ * Both may be set to an empty string by Compose, which counts as not set.
  */
 // Every browser-source URL shown to the streamer must carry OVERLAYS_TOKEN as a query param —
 // ws-server.ts's WS upgrade handler destroys the socket on a token mismatch (and http.ts refuses
@@ -106,17 +87,11 @@ export const overlaysApi = {
 // dropped instantly. Centralized here so every call site gets it automatically instead of each
 // one having to remember to append it.
 export function overlayPublicUrl(path: string, extraParams?: Record<string, string>) {
-  const configured = process.env.OVERLAYS_PUBLIC_URL?.trim();
-  const base = (() => {
-    if (configured) return `${configured}${path}`;
-    try {
-      const local = new URL(OVERLAYS_URL);
-      local.hostname = 'localhost';
-      return `${local.origin}${path}`;
-    } catch {
-      return `${OVERLAYS_URL}${path}`;
-    }
-  })();
+  const host =
+    process.env.OVERLAYS_PUBLIC_URL?.trim() ||
+    process.env.DASHBOARD_PUBLIC_URL?.trim() ||
+    `http://localhost:${process.env.PORT || 3000}`;
+  const base = host.replace(/\/+$/, '') + path;
 
   const params = new URLSearchParams(extraParams);
   if (OVERLAYS_TOKEN) params.set('token', OVERLAYS_TOKEN);

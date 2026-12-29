@@ -102,7 +102,8 @@ you're running a service directly outside Compose.
 | `DASHBOARD_LOGIN_RATE_LIMIT_WINDOW_MS` / `_MAX` / `_MAX_PER_USER` | `600000` / `10` / `20` | Local-login brute-force throttle tuning — per-username bucket is always active, per-IP only meaningful with `DASHBOARD_TRUST_PROXY=true` |
 | `REALM_URL` / `CLIENT_ID` / `CLIENT_SECRET` | unset | Optional generic OIDC SSO (any standards-compliant provider — Keycloak, Authentik, Auth0, Okta, Zitadel, etc.), additive to local + platform OAuth login — leave all three blank to disable entirely. Login page shows as "Single Sign-On." |
 | `LOCAL_LOGIN_ENABLED` | `true` | `false` makes the install SSO-only: no password form, no first-owner form (the first SSO login becomes owner), no new local accounts. Set it before you expose a fresh install to the internet. |
-| `OVERLAYS_PUBLIC_URL` | unset | Public origin of the `overlays` service, for the browser-source URLs the dashboard shows. Blank means `http://localhost:4007`, which only works on the machine that runs Compose. |
+| `OVERLAYS_PUBLIC_URL` | unset | Only for overlays on an address of their own. Blank: the links the dashboard shows use `DASHBOARD_PUBLIC_URL`, or `http://localhost:3000` without it, and the dashboard passes them on |
+| `PUBLIC_API_URL` | unset; Compose: `http://public-api:4008` | Where the dashboard passes the viewers' pages on to (`/leaderboard`, `/store`, `/guest`, ...). Blank: it does not answer for them |
 
 The dashboard finds the other services through `OVERLAYS_URL`, `TTS_URL`,
 `TIKTOK_URL`, `INTEGRATIONS_URL`, `AI_URL` and `CORE_URL`. Compose sets them

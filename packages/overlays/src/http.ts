@@ -44,6 +44,7 @@ import { getGameEffectsSnapshot } from './game-effects.js';
 import { registerGameOverlayRoutes } from './games.js';
 import { createNowPlaying, type NowPlaying } from './now-playing.js';
 import { registerNowPlayingRoutes } from './now-playing-routes.js';
+import { outsideNeedsToken } from './outside.js';
 import {
   getBallSprite,
   getParty,
@@ -254,6 +255,7 @@ export function createHttpApp(
   // gets X-Content-Type-Options/X-Frame-Options/Referrer-Policy and X-Powered-By removed — see
   // securityHeaders' own doc comment in @streamtool/shared for the full reasoning per service.
   app.use(securityHeaders());
+  app.use(outsideNeedsToken);
   app.use(express.json());
 
   app.get('/health', (_req, res) =>

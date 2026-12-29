@@ -44,7 +44,8 @@ empty/guessable secret.
 | `image.pullSecrets` | `[]` | Needed if `image.registry` requires auth |
 | `namespace` | `croft` | Every resource goes into this namespace, whatever `--namespace` you give Helm |
 | `ingress.enabled` / `.className` / `.host` / `.annotations` / `.tls.*` | Traefik on k3s, `croft.example.com`, cert-manager issuer `letsencrypt-prod` | `ingress.host` almost always needs changing |
-| `ingress.overlaysHost` | `""` | Publishes the overlays service on a host name of its own, for OBS on a computer outside the cluster. Give it a DNS record; with TLS on, the certificate covers it too |
+| `ingress.overlaysHost` | `""` | Not needed: the overlays answer on `ingress.host` too. Set it to give them a host name of their own as well. Give it a DNS record; with TLS on, the certificate covers it too |
+| `publicApiUrl` | `""` | Address of the `croft-public-api` service inside the cluster. The viewers' pages then answer on `ingress.host` too |
 | `postgres.internal.enabled` | `true` | Set `false` + fill `postgres.externalDatabaseUrl` to use a managed/external Postgres instead of the in-chart StatefulSet |
 | `postgres.internal.image` | `postgres:19-alpine` | |
 | `postgres.internal.storage.size` / `.storageClass` | `8Gi` / cluster default | |

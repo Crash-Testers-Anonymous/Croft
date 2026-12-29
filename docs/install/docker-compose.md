@@ -93,7 +93,9 @@ services wait until that is done. To run them by hand:
 make db-migrate
 ```
 
-Dashboard is at `http://localhost:3000`. Everything else binds to
+The dashboard is at `http://localhost:3000`, and so are the overlays and the viewers' pages: it
+passes them on, so one address (or one name in your reverse proxy, WebSockets included) is
+enough. Everything else binds to
 `127.0.0.1` only (not reachable from your LAN) except `dashboard` and
 `public-api`, which are meant to be reachable — see the port-binding
 comments in `docker-compose.yml` if you need to change that. `postgres` and
