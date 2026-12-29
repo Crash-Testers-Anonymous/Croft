@@ -1,5 +1,5 @@
-# Prometheus alerting rules for streamtool (M9 in docs/ENGINEERING-REVIEW-2026-08-07.md — "the
-# right metrics exist [DLQ depth, consumer lag, backlog] but nothing alerts on them").
+# Prometheus alerting rules for streamtool: dead-lettered events, consumer groups that fall behind
+# or get stuck, and core's event backlog.
 #
 # streamtool never scrapes as a Prometheus target directly — metrics go out via OTLP to whatever
 # collector you point OTEL_EXPORTER_OTLP_ENDPOINT at (see docs/observability.md), which then
@@ -10,12 +10,12 @@
 #   - Plain Prometheus: add this file's path to `rule_files:` in prometheus.yml, or copy the
 #     `groups:` block into an existing rules file.
 #   - Kubernetes + Prometheus Operator: set `prometheusRule.enabled: true` in this chart's
-#     values.yaml instead — helm/streamtool/templates/prometheusrule.yaml wraps this exact same
-#     `groups:` content in a PrometheusRule CRD (kept as a single source of truth; if you edit the
+#     values.yaml instead — helm/streamtool/templates/prometheusrule.yaml has its own copy of the
+#     same alerts in a PrometheusRule CRD (some descriptions are shorter there; if you edit the
 #     alerts below, update the Helm template's copy too).
 #
-# NOT covered here: "readiness failures" (the review's third M9 example). There's no metric for
-# it in this codebase today — /health and /ready are plain HTTP endpoints checked by k8s
+# NOT covered here: readiness failures. There's no metric for
+# it in this codebase — /health and /ready are plain HTTP endpoints checked by k8s
 # probes/docker healthchecks, not something OTLP emits on its own. On Kubernetes with
 # kube-state-metrics installed (a common kube-prometheus-stack companion), alert on
 # `kube_pod_status_ready` for this namespace instead — see the commented-out example at the
@@ -43,7 +43,7 @@ groups:
 
       - alert: StreamtoolConsumerGroupLagGrowing
         # streamtool_events_consumer_lag, labeled `group` (e.g. core-consumers, ai-consumers,
-        # overlays-consumers) — XINFO GROUPS' own `lag` field: entries not yet delivered to that
+        # overlays-consumers, integrations-consumers) — XINFO GROUPS' own `lag` field: entries not yet delivered to that
         # group. Sustained nonzero means that group's consumer(s) can't keep up with inbound
         # events, which is different from DLQ depth (an event stuck failing repeatedly) — this is
         # events just piling up unread.
@@ -56,7 +56,7 @@ groups:
           description: >-
             {{ $value }} entries not yet delivered to {{ $labels.group }} for 15m+. Check that
             service's own logs for repeated handler errors or a crash-loop — a single consumer
-            group backing up usually means that GROUP's service (core/ai/overlays) is down or
+            group backing up usually means that GROUP's service (core/overlays/ai/tts/integrations) is down or
             stuck, not a Redis-wide problem (other groups are unaffected, by design — see
             redis-bus.ts's own module comment on independent per-group delivery).
 
@@ -65,6 +65,8 @@ groups:
         # not yet XACKed. Briefly nonzero during normal processing is expected; SUSTAINED nonzero
         # for one group specifically suggests a stuck/crashed consumer that reclaimStale's
         # claimIdleMs (default 30s) hasn't caught up with yet, or is failing to reclaim.
+        # overlays-support is the exception: it retries up to 100 times (about 50 minutes), so
+        # during a long Postgres outage it can fire while that group is only waiting.
         expr: streamtool_events_consumer_pending > 0
         for: 30m
         labels:
@@ -79,9 +81,12 @@ groups:
       - alert: StreamtoolCoreEventBacklogHigh
         # streamtool_core_event_backlog: packages/shared/src/metrics.ts, fed by core's
         # ConcurrencyLimiter.pending — how many events are queued waiting for a limiter slot.
-        # core/src/index.ts already logs a warning every EVENT_BACKLOG_WARN_THRESHOLD (200); this
+        # core/src/inbound.ts already logs a warning every EVENT_BACKLOG_WARN_THRESHOLD (200); this
         # mirrors that same threshold as a real alert instead of a log line an operator has to be
-        # watching for.
+        # watching for. The stream reader pauses at 128 unfinished events
+        # (CORE_EVENTS_MAX_IN_FLIGHT), so with the defaults the backlog stays below 200 and
+        # StreamtoolConsumerGroupLagGrowing is the alert that fires; lower the 200 to match if you
+        # want this one as an early warning.
         expr: streamtool_core_event_backlog > 200
         for: 5m
         labels:

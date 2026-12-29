@@ -1,7 +1,7 @@
 # Connecting a game or mod to game effects
 
 A mod connects to Croft over a WebSocket, says which effects it has, and carries them out when a
-viewer paid. [examples/game-mod.mjs](examples/game-mod.mjs) is a complete client in 60 lines.
+viewer paid. [examples/game-mod.mjs](examples/game-mod.mjs) is a complete client in 70 lines.
 
 Do not build this for online games with anti-cheat.
 
@@ -37,9 +37,11 @@ The first message, within 5 seconds:
 }
 ```
 
-- `key`: small letters, numbers and `_`, at most 32. `kind`: `good`, `bad` or `neutral`.
+- `key`: small letters, numbers and `_`, at most 32, starting with a letter. `name` is at most 60
+  characters, `description` 200. `kind`: `good`, `bad` or `neutral`.
 - `seconds`: 0 for something that happens at once, up to 3600 for something with a length.
-- `params` is optional: values a viewer may pick, at most 5. Options are single words.
+- `params` is optional: values a viewer may pick, at most 5, of the type `choice` or `int`. A choice has at
+  most 50 options, with only letters, numbers and `_ . : -`. Every value needs a `default`.
 - At most 100 effects. A wrong one is left out, the others stay.
 
 Croft answers `{"type":"welcome","protocol":1,"game":"..."}`. The streamer then presses "Get effects from
@@ -47,7 +49,7 @@ the mod"; new effects start switched off until they have a price.
 
 ## Messages from Croft
 
-Answer each one within 8 seconds, with its `id`:
+Answer each one within 10 seconds, with its `id`:
 
 ```json
 { "type": "result", "id": "...", "ok": true }
@@ -55,7 +57,8 @@ Answer each one within 8 seconds, with its `id`:
 ```
 
 `ok: true` means it really happened in the game. With `ok: false` the viewer gets their payment back and
-sees `error`. Say `touched: true` when part of it did happen, then Croft sends a `stop`.
+sees `error` (at most 200 characters). Say `touched: true` when part of it did happen, then Croft sends a
+`stop` for an effect with a length. No answer in time counts as `ok: false` with `touched: true`.
 
 | Message | What to do |
 |---|---|
@@ -74,6 +77,8 @@ not stay on. Names and messages of viewers are never sent to a mod.
 | 4001 | no hello, or the token does not work (any more) |
 | 4002 | not JSON |
 | 4003 | another protocol version |
+| 1001 | Croft is restarting |
+| 1011 | something went wrong at Croft's side |
 
 Reconnect after a few seconds, except with 4000 and 4001. Croft sends WebSocket pings every 20 seconds.
 

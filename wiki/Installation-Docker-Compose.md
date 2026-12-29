@@ -9,7 +9,7 @@
 
 ```bash
 git clone <your fork/clone of the repo>
-cd streamerbots
+cd Croft
 cp .env.example .env
 ```
 
@@ -30,15 +30,21 @@ openssl rand -base64 32   # -> CORE_WS_TOKEN
 
 # Encrypts the dashboard's session cookie
 openssl rand -base64 32   # -> DASHBOARD_SESSION_SECRET
+
+# Token overlay browser sources and overlay write routes require
+# (hex, because it goes into the overlay URLs)
+openssl rand -hex 32      # -> OVERLAYS_TOKEN
+
+# Signs the viewer session cookie of public-api
+openssl rand -base64 32   # -> PUBLIC_API_SESSION_SECRET
 ```
 
 Paste each into `.env`. Everything else in `.env.example` is optional or has
 a working default — leave it blank until you need it. See
 [Environment Variables](Environment-Variables) for the full list.
 
-`NODE_ENV=production` (the default) refuses to boot any service until
-`SECRETS_KEY`, `SERVICE_TOKEN`, and `CORE_WS_TOKEN` are all set. Set
-`NODE_ENV=development` if you want to defer that during early local hacking.
+All six are required: `docker compose` stops with an error while one of them
+is blank, also with `NODE_ENV=development`.
 
 ## 2. Run it
 
@@ -54,9 +60,11 @@ make dev
 ```
 
 This runs `docker-compose.yml` + `docker-compose.dev.yml`, which overrides
-each app service to build only through the Dockerfile's `build` stage and
+the app services to build only through the Dockerfile's `build` stage and
 run `tsx watch` against your local `packages/*` instead of the compiled
-`dist/`. Edit source, the running service picks it up.
+`dist/`. Edit source, the running service picks it up. `kick` and
+`dashboard` have no override and run their compiled build. `make dev` stays
+in the foreground; `make dev-down` removes the containers.
 
 **Production-shaped stack** (compiled `dist/`, no source mounts):
 
@@ -64,40 +72,50 @@ run `tsx watch` against your local `packages/*` instead of the compiled
 make up
 ```
 
-Both bring up `postgres`, `redis`, and all eleven app services (`core`,
-`twitch`, `youtube`, `tiktok`, `kick`, `integrations`, `tts`, `ai`,
-`overlays`, `public-api`, `dashboard`).
+Both bring up `postgres`, `redis`, `alloy` (a telemetry collector, idle
+unless you turn on [observability](Environment-Variables#observability)),
+and all eleven app services (`core`, `twitch`, `youtube`, `tiktok`, `kick`,
+`integrations`, `tts`, `ai`, `overlays`, `public-api`, `dashboard`).
 
-Migrations are **not** run automatically on container boot — run them once
-after Postgres is up:
+`core` applies the database migrations every time it starts, and the other
+services wait until that is done. To run them by hand:
 
 ```bash
-make up
 make db-migrate
 ```
 
 Dashboard is at `http://localhost:3000`. Everything else binds to
 `127.0.0.1` only (not reachable from your LAN) except `dashboard` and
 `public-api`, which are meant to be reachable — see the port-binding
-comments in `docker-compose.yml` if you need to change that.
+comments in `docker-compose.yml` if you need to change that. `postgres` and
+`redis` publish no port at all.
 
 ```bash
 make logs   # tail all services
 make ps     # status
-make down   # stop (add -v via `make clean` to also drop volumes)
+make down   # stop
+make clean  # stop, delete ALL data volumes, and delete dist/ and node_modules/
 ```
 
 ## 3. First-run: create your admin login
 
 Visit `http://localhost:3000`. With no accounts yet, the first visit creates
 the initial login as the sole **owner** — the only role that can manage
-other users (see below). Optional SSO — Twitch, YouTube (both reuse whatever
-OAuth app you configure on the Platforms page — see
+other users (see below). Passwords need at least 8 characters. Optional SSO —
+Twitch, YouTube (both reuse whatever OAuth app you configure on the Platforms
+page, and need their own redirect URI there — see
 [Connecting Twitch](Connecting-Twitch)/[Connecting YouTube](Connecting-YouTube)),
 and generic OIDC SSO (`REALM_URL`/`CLIENT_ID`/
 `CLIENT_SECRET` in `.env` — works with any standards-compliant OIDC
-provider: Keycloak, Authentik, Auth0, Okta, Zitadel, etc.) — layers on top
-of local auth, it doesn't replace it.
+provider: Keycloak, Authentik, Auth0, Okta, Zitadel, etc.; register
+`<your dashboard origin>/api/auth/oidc/callback` as its redirect URI) —
+layers on top of local auth, it doesn't replace it.
+
+For an OIDC-only install, set `LOCAL_LOGIN_ENABLED=false` on the dashboard:
+no password form, and the first SSO login becomes the owner.
+`docker-compose.yml` does not pass this variable on, so add it to the
+`environment` of the `dashboard` service; setting it in `.env` alone does
+nothing.
 
 ### Adding mods/editors — the Users page
 
@@ -108,6 +126,7 @@ sidebar automatically for the owner) lets you:
 - Promote/demote any non-owner account's role (there's exactly one owner per
   install, enforced at the database level — you can't create or promote a
   second one).
+- Remove any non-owner account.
 - Toggle whether a never-seen Twitch/YouTube identity is allowed to
   auto-create a new account by signing in (default **on**). OIDC SSO has no
   such toggle — it's assumed to be a trusted IdP you already control access
@@ -118,10 +137,11 @@ Roles, most→least privileged:
 | Role | Access |
 |---|---|
 | `owner` | Everything, including the Users page itself. Exactly one per install. |
-| `editor` | Full configuration access — Actions, Integrations, Overlays, TTS/SFX, AI Personas, Platforms, Plugins, Variables. No Users or Settings pages. |
-| `mod` | Day-to-day chat ops only — Commands, Rewards Store, Loyalty, Counters. Everything else is read-only. |
-| `viewer` | Read-only across the board. |
+| `editor` | Everything except the Users and Settings pages. Raw OBS requests in an action can only be added by the owner. |
+| `mod` | Day-to-day chat ops only — Commands, Rewards Store, Loyalty, Counters, Auto-Moderation, Game Queue, Check-in & Ranks, Highlight & Q&A, Chat Badges, Screen Toys; starting and stopping the Subathon, Raid Out, Panic Button, Temporary VIP; pausing Game Effects. Other pages are read-only or not open to them. |
+| `viewer` | Read-only. Run History and some configuration pages (Overlays, Alerts, Captions, ...) are not open to them. |
 | `noaccess` | Signed in, but sees a "pending approval" screen instead of the dashboard. This is the default for any account auto-created by a new Twitch/YouTube/OIDC login — an owner has to promote it on the Users page before that person can do anything. |
 
 Next: [Connecting Twitch](Connecting-Twitch), [Connecting YouTube](Connecting-YouTube),
-[Connecting TikTok](Connecting-TikTok), or [Integrations](Integrations).
+[Connecting Kick](Connecting-Kick), [Connecting TikTok](Connecting-TikTok),
+or [Integrations](Integrations).

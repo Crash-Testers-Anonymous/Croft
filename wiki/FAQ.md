@@ -3,46 +3,57 @@
 ## Setup
 
 **A service refuses to start, complaining about a missing env var.**
-`NODE_ENV=production` enforces `SECRETS_KEY`/`SERVICE_TOKEN`/
-`CORE_WS_TOKEN` at boot (see `packages/shared/src/http-auth.ts`). Either set
-them or switch to `NODE_ENV=development` for local work.
+`docker-compose.yml` needs `SECRETS_KEY`, `SERVICE_TOKEN`, `CORE_WS_TOKEN`,
+`OVERLAYS_TOKEN`, `PUBLIC_API_SESSION_SECRET` and
+`DASHBOARD_SESSION_SECRET`, whatever `NODE_ENV` is — Compose stops before it
+starts anything if one is blank. Outside Compose, `NODE_ENV=production` makes
+the services themselves refuse to start without their token (see
+`packages/shared/src/http-auth.ts`); `NODE_ENV=development` only warns.
 
 **OAuth redirect URI mismatch (Twitch or YouTube).** The URI shown on the
-dashboard's Platforms page is derived from `DASHBOARD_PUBLIC_URL` — set that
+dashboard's Platforms page is derived from `DASHBOARD_PUBLIC_URL` (when it
+is blank, from the address you opened the dashboard with) — set that
 in `.env` to your real dashboard origin *before* registering the app, or
-the redirect URI you register won't match what's sent. Check
-`docker compose logs -f dashboard`.
+the redirect URI you register won't match what's sent. Twitch and YouTube
+show two URIs each, one to connect accounts and one for the login button:
+register both. Check `docker compose logs -f dashboard`.
+
+**Everyone is signed out after a dashboard restart.** Intended: the session
+key changes every time the dashboard container starts, so sign in again.
 
 **YouTube quota errors.** Each Google Cloud project has its own daily
-quota; if you're hitting limits, move the bot account to a separate project
+quota; if you're hitting limits, raise `YOUTUBE_POLL_INTERVAL_MS`, ask
+Google for more quota, or move the bot account to a separate project
 — see [Connecting YouTube](Connecting-YouTube).
 
-**`docker compose build` fails on `midi` / node-gyp.** Only relevant if
-you're building outside the provided Dockerfiles — `packages/integrations`
-needs `python3 make g++ alsa-lib-dev` present to compile the `midi` native
-addon; the Dockerfile already installs these.
+**`integrations` fails with `ERR_DLOPEN_FAILED` / `libasound.so.2`.** Only
+relevant if you're running outside the provided Dockerfiles — the MIDI
+library (`@julusian/midi`) ships prebuilt but needs the ALSA library
+(`alsa-lib` on Alpine) at runtime; the Dockerfile already installs it.
 
-**Migrations never ran.** No service runs them automatically on boot — see
-[Installation: Docker Compose](Installation-Docker-Compose#3-first-run-create-your-admin-login)
-or [Installation: Kubernetes](Installation-Kubernetes), `make db-migrate`.
+**Services wait at startup, or the database has no tables.** `core` applies
+the migrations when it starts, and every other service that uses the
+database waits for that. If they keep waiting, look at `core` first
+(`docker compose logs core`). `make db-migrate` runs the migrations by hand
+— see [Installation: Docker Compose](Installation-Docker-Compose#2-run-it)
+or [Installation: Kubernetes](Installation-Kubernetes#3-migrations).
 
 ## Runtime
 
 **How do I check if a service is healthy?** Every service exposes
-`GET /health` (no auth required) — `docker compose ps` shows health status,
-or curl `http://localhost:<port>/health` directly (ports in
-[Environment Variables](Environment-Variables)).
+`GET /health` (no auth required; the dashboard's is `/api/health`), and all
+but the dashboard have `GET /ready`, which also checks what the service
+depends on. `docker compose ps` shows the `/ready` result (the dashboard
+has no healthcheck there), or curl `http://localhost:<port>/health`
+directly (ports in [Environment Variables](Environment-Variables)).
 
-**`core` seems to miss events / act twice.** `core` cannot run more than
-one replica — its scheduler has no leader election, so more than one pod
-means every scheduled trigger fires once per pod (see
-[Architecture](Architecture) and [Installation: Kubernetes](Installation-Kubernetes)).
-Event dispatch itself now runs over a Redis Streams consumer group (not
-plain pub/sub), which *would* support multiple `core` pods sharing the
-work — but the replica cap is still enforced (`hpa.core.maxReplicas`) as a
-deliberate, not-yet-revisited safety rail. If you're running a custom
-deployment that scaled `core` beyond 1 anyway, the scheduler leader-election
-gap is the part still guaranteed to double-fire.
+**`core` seems to miss events.** Check that only one `core` runs. Events
+arrive over a Redis Streams consumer group, so two `core` pods share them:
+each event reaches one pod, and a WebSocket client only gets the events of
+the pod it is connected to. Action queues and other state are also kept in
+one pod's memory. The Helm chart refuses to render with more than one
+`core` (`services.core.replicaCount`, `hpa.core.maxReplicas`) — see
+[Architecture](Architecture) and [Installation: Kubernetes](Installation-Kubernetes).
 
 **My WebSocket client won't authenticate against `core`.** Send `Auth` as
 your very first message, with the exact `CORE_WS_TOKEN` value as `token` —
@@ -65,9 +76,11 @@ Discovery is wired in now (`core` scans `PLUGINS_DIR` at boot) — check, in
 order: (1) is `manifest.checksum` present and correct (a missing/mismatched
 checksum is refused, silently as far as the Dashboard's concerned — check
 `core`'s logs for `REFUSING to load`)? (2) is `type` actually
-`"action-step"` — `platform`/`integration`/`feature` manifests are recorded
-into the `plugins` table but never activated, by design, today. (3) did
-you restart `core` after adding/editing it — there's no hot reload. See
+`"action-step"` — `core` records `platform`/`integration`/`feature`
+manifests into the `plugins` table but never activates them. A custom
+integration belongs in `user-integrations/`, which the `integrations`
+service loads. (3) did you restart `core` (or `integrations`) after
+adding/editing it — there's no hot reload. See
 [Plugins and SDK](Plugins-and-SDK) and
 [Example: Custom Plugin](Example-Custom-Plugin) for the full walkthrough.
 

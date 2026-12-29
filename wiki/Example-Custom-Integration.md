@@ -10,7 +10,7 @@ module code** — only where the file lives, and whether you touch this
 repo, differs:
 
 - **Path A: plugin (recommended for your own install)** — drop it in the
-  `plugins/` volume, checksum it, restart the `integrations` service. No
+  `user-integrations/` volume, checksum it, restart the `integrations` service. No
   repo changes, survives every upgrade untouched. This is the path most
   streamers want.
 - **Path B: vendor it in** — add it as a first-party file under
@@ -30,23 +30,25 @@ or plugin — implements is `IntegrationModule` (`packages/integrations/src/type
 ```ts
 export interface IntegrationDeps {
   db: Database;
-  config: Record<string, unknown>;   // this integration's config row, secrets already decrypted
+  config: Record<string, unknown>;   // this integration's config row, secrets already decrypted;
+                                     // the same object is updated in place when it changes
   publish: PublishEvent;             // (event) => Promise<void> — publishes a StreamEvent
   redis: Redis;                      // shared connection, e.g. for webhook dedupe
 }
 
 export interface RunningIntegration {
   name: string;
-  enable(): Promise<void>;
+  enable(config): Promise<void>;     // the same object as deps.config
   disable(): Promise<void>;
   isConnected(): boolean;
   registerRoutes?(router: Router): void;                 // mounted under /integrations/<name>/
   handleCommand?(type: string, payload): Promise<ActionStepResult>; // for OutboundCommands
+  lastError?(): string | null;       // why isConnected() is false, shown on the Dashboard
 }
 
 export interface IntegrationModule {
   name: string;                        // matches the DB row + route mount point
-  configSchema?: Record<string, unknown>;   // renders the Dashboard's config form
+  configSchema?: Record<string, unknown>;   // returned by GET /integrations; informational
   commandTypes?: string[];             // OutboundCommand types this integration handles
   secretFields?: string[];             // config keys encrypted at rest
   create(deps: IntegrationDeps): RunningIntegration;
@@ -74,6 +76,7 @@ interface AwesomeAlertsPayload {
   type: 'donation' | 'follow';
   from: string;
   amount?: string;
+  currency?: string;
   message?: string;
 }
 
@@ -114,11 +117,16 @@ function create(deps: IntegrationDeps): RunningIntegration {
             platform: 'awesomealerts',
             type: payload.type === 'donation' ? 'donation' : 'follow',
             source: {
-              userId: syntheticUserId('awesomealerts', payload.from),
+              userId: syntheticUserId(payload.from),
               username: payload.from,
               displayName: payload.from,
             },
-            data: { amount: payload.amount, message: payload.message },
+            data: {
+              messageId: payload.id,
+              amount: payload.amount ? Number(payload.amount) : undefined,
+              currency: payload.currency,
+              message: payload.message,
+            },
             raw: payload,
           });
 
@@ -157,6 +165,8 @@ frozen API):
   stack** — never call another service directly. See [Architecture](Architecture)
   for the full `StreamEvent` shape and why `raw` matters (kept for
   debugging, always stripped before reaching a browser).
+- A webhook route stays mounted while the integration is disabled. Check
+  `connected` in the handler if it shouldn't accept anything then.
 - Webhook routes are mounted under `/integrations/<name>/`, and — per
   [REST API Reference](REST-API-Reference) — are the one carve-out from the
   shared `SERVICE_TOKEN` middleware, since an external service can't attach
@@ -166,7 +176,7 @@ frozen API):
 
 ## Path A: ship it as a plugin (no repo changes)
 
-This is the on-disk discovery path `packages/integrations/src/plugins.ts`
+This is the on-disk discovery path `packages/integrations/src/user-integrations.ts`
 loads at startup — the same `discoverPlugins()`/checksum/`import()`
 pipeline `core` uses for `action-step` plugins
 ([Example: Custom Plugin](Example-Custom-Plugin)), just for `type:
@@ -175,13 +185,14 @@ pipeline `core` uses for `action-step` plugins
 ### A1. Compile the module to a plain JS entry file
 
 Entry files are `import()`ed at runtime — no bundler required if you write
-it directly as CommonJS-style `module.exports` (Node's ESM loader still
-accepts this for a plain `.js` file), or compile your own TypeScript first.
+it directly as an ES module with a default export, or compile your own
+TypeScript first. (`module.exports` in a `.js` file fails to load: the image's
+root `package.json` has `"type": "module"`.)
 
-`plugins/awesomealerts/index.js`:
+`user-integrations/awesomealerts/index.js`:
 
 ```js
-const { createHmac, timingSafeEqual } = require('node:crypto');
+import { createHash, timingSafeEqual } from 'node:crypto';
 
 function secretsMatch(provided, expected) {
   if (!provided || !expected) return false;
@@ -190,7 +201,11 @@ function secretsMatch(provided, expected) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-module.exports = {
+// A stable id for a sender who only has a display name.
+const anonId = (name) =>
+  `anon:${createHash('sha256').update(name).digest('hex').slice(0, 16)}`;
+
+export default {
   name: 'awesomealerts',
   configSchema: {
     type: 'object',
@@ -213,21 +228,36 @@ module.exports = {
         return connected;
       },
       registerRoutes(router) {
-        router.post('/webhook', async (req, res) => {
-          const signature = req.header('x-awesomealerts-secret');
-          if (!secretsMatch(signature, config.webhookSecret)) {
-            res.status(401).json({ error: 'invalid signature' });
-            return;
+        router.post('/webhook', async (req, res, next) => {
+          try {
+            const signature = req.header('x-awesomealerts-secret');
+            if (!secretsMatch(signature, config.webhookSecret)) {
+              res.status(401).json({ error: 'invalid signature' });
+              return;
+            }
+            const payload = req.body;
+            // Senders retry: handle each delivery id once in 24 hours.
+            const seen = `integrations:awesomealerts:seen:${payload.id}`;
+            if (!(await deps.redis.set(seen, '1', 'EX', 86400, 'NX'))) {
+              res.status(200).json({ ok: true, duplicate: true });
+              return;
+            }
+            await deps.publish({
+              platform: 'awesomealerts',
+              type: payload.type === 'donation' ? 'donation' : 'follow',
+              source: { userId: anonId(payload.from), username: payload.from, displayName: payload.from },
+              data: {
+                messageId: payload.id,
+                amount: payload.amount ? Number(payload.amount) : undefined,
+                currency: payload.currency,
+                message: payload.message,
+              },
+              raw: payload,
+            });
+            res.status(200).json({ ok: true });
+          } catch (err) {
+            next(err); // an unhandled rejection would stop the whole service
           }
-          const payload = req.body;
-          await deps.publish({
-            platform: 'awesomealerts',
-            type: payload.type === 'donation' ? 'donation' : 'follow',
-            source: { userId: `awesomealerts:${payload.from}`, username: payload.from, displayName: payload.from },
-            data: { amount: payload.amount, message: payload.message },
-            raw: payload,
-          });
-          res.status(200).json({ ok: true });
         });
       },
     };
@@ -239,11 +269,12 @@ module.exports = {
 from this repo's own internal modules — a plugin can't `import` from
 `packages/integrations/src/*` since it isn't part of the workspace build;
 reimplement small helpers like `secretsMatch` inline, or depend on your own
-npm packages from the plugin's own `package.json` if you set one up.)
+npm packages from the plugin's own `package.json` if you set one up. A
+`package.json` of its own needs `"type": "module"` too.)
 
 ### A2. Write the manifest
 
-`plugins/awesomealerts/manifest.json`:
+`user-integrations/awesomealerts/manifest.json`:
 
 ```json
 {
@@ -263,7 +294,7 @@ npm packages from the plugin's own `package.json` if you set one up.)
 Required fields: `name`, `type`, `version`, `entry` — `entry` is resolved
 relative to this manifest's own directory and can't escape it (no `../`).
 `checksum` is required for any `integration` (or `action-step`) plugin —
-omit it and `loadIntegrationPlugins()` refuses to load the entry (logged,
+omit it and `loadUserIntegrations()` refuses to load the entry (logged,
 not fatal to any other plugin).
 
 ### A3. Compute and fill in the checksum
@@ -275,9 +306,9 @@ unsandboxed Node privilege inside the `integrations` process — only load
 plugins you wrote or trust).
 
 ```bash
-npx tsx packages/core/scripts/checksum-plugin.ts plugins/awesomealerts/index.js
+npx tsx packages/core/scripts/checksum-plugin.ts user-integrations/awesomealerts/index.js
 # or, without the repo's tsx setup:
-sha256sum plugins/awesomealerts/index.js
+sha256sum user-integrations/awesomealerts/index.js
 ```
 
 Paste the resulting hex string into `manifest.json`'s `checksum` field.
@@ -286,27 +317,26 @@ checksum after an edit is refused, not warned-and-loaded.
 
 ### A4. Deploy
 
-- **Docker Compose**: `./plugins` is mounted into the `integrations`
-  service the same way it's mounted into `core`. Drop
-  `plugins/awesomealerts/` in there and restart it
+- **Docker Compose**: `./user-integrations` is mounted into the
+  `integrations` service (not `./plugins`, that one is `core`'s). Drop
+  `user-integrations/awesomealerts/` in there and restart it
   (`docker compose restart integrations`).
-- **Kubernetes/Helm**: the chart's `plugins-pvc` is mounted at
-  `/repo/plugins` inside the `integrations` pod too (same claim `core`
-  uses) — copy your plugin directory onto that volume and restart the
-  `integrations` deployment.
-- Override the scan directory with `PLUGINS_DIR` if you're not using the
-  default mount path (`<cwd>/plugins`).
+- **Kubernetes/Helm**: the chart's `user-integrations` PVC is mounted at
+  `/repo/user-integrations` inside the `integrations` pod — copy your plugin
+  directory onto that volume and restart the `integrations` deployment.
+- Override the scan directory with `USER_INTEGRATIONS_DIR` if you're not using
+  the default mount path (`<cwd>/user-integrations`).
 
 ### A5. Verify it loaded
 
-- The `integrations` service's startup logs should show `loaded
-  integration plugin` with `pluginName: "awesomealerts"`. A checksum
-  mismatch/missing logs `REFUSING to load integration plugin
+- The `integrations` service's startup logs should show `loaded user
+  integration` with `integrationName: "awesomealerts"`. A checksum
+  mismatch/missing logs `REFUSING to load user integration
   "awesomealerts"` instead — check that first if it's not showing up.
 - `GET /integrations` (behind `SERVICE_TOKEN`) should list `awesomealerts`
   alongside every built-in.
-- The Dashboard's Integrations page should offer it exactly like a
-  built-in — add it, paste the `webhookSecret`, enable it.
+- The Dashboard's Integrations page does not show it: that page only has cards
+  for the built-ins. Configure it through the REST API, see step 3.
 - **Name collisions are refused, not silently shadowed.** If your plugin's
   `name` matches a built-in or another loaded plugin, it's skipped with a
   loud startup error rather than replacing (or being replaced by) the
@@ -330,8 +360,7 @@ TypeScript module from step 1 above.
 
 ### B2. Register it
 
-`packages/integrations/src/integrations/index.ts` is the only other file
-that changes:
+In `packages/integrations/src/integrations/index.ts`:
 
 ```ts
 import { awesomeAlertsModule } from './awesomealerts.js';
@@ -343,11 +372,26 @@ export const MODULES: IntegrationModule[] = [
 ```
 
 `packages/integrations/src/registry.ts`'s `loadIntegrations()` merges
-`MODULES` with anything found by `loadIntegrationPlugins()` (Path A above)
+`MODULES` with anything found by `loadUserIntegrations()` (Path A above)
 and iterates the combined list generically — decrypts config per
 `secretFields`, calls `create()`, then `enable()` if the Dashboard has it
-toggled on. Nothing else needs to know this integration exists, and a
-built-in always wins a name collision against a same-named plugin.
+toggled on. A built-in always wins a name collision against a same-named
+plugin.
+
+Two more places have to know the name:
+
+- `packages/shared/src/types.ts`: add `'awesomealerts'` to the `Platform` type,
+  or the module doesn't compile.
+- `packages/dashboard/lib/integrations-schema.ts`: add an entry to
+  `INTEGRATION_TYPES`, which gives it a card on the Integrations page:
+
+```ts
+{
+  name: 'awesomealerts',
+  label: 'AwesomeAlerts',
+  fields: [{ key: 'webhookSecret', label: 'Webhook Secret', type: 'password', secret: true }],
+},
+```
 
 ---
 
@@ -355,8 +399,18 @@ built-in always wins a name collision against a same-named plugin.
 
 1. Restart the `integrations` service so the new module is registered
    (already covered in A4 for the plugin path).
-2. On the Dashboard's Integrations page, add `awesomealerts`, paste a
-   `webhookSecret`, and enable it.
+2. Set a `webhookSecret` and switch it on. Vendored in: on its card on the
+   Dashboard's Integrations page. As a plugin: through the REST API (the
+   secret is encrypted before it is saved because it is in `secretFields`).
+   It is applied within about 15 seconds:
+
+   ```bash
+   curl -X PUT http://localhost:4004/integrations/awesomealerts/config \
+     -H "authorization: Bearer $SERVICE_TOKEN" \
+     -H 'content-type: application/json' \
+     -d '{"enabled":true,"config":{"webhookSecret":"<your webhookSecret>"}}'
+   ```
+
 3. Point the fictional AwesomeAlerts service's webhook URL at
    `<integrations origin>/integrations/awesomealerts/webhook`.
 4. Fire a test delivery (or `curl`):
@@ -365,7 +419,7 @@ built-in always wins a name collision against a same-named plugin.
    curl -X POST http://localhost:4004/integrations/awesomealerts/webhook \
      -H 'content-type: application/json' \
      -H 'x-awesomealerts-secret: <your webhookSecret>' \
-     -d '{"id":"evt_1","type":"donation","from":"someviewer","amount":"5.00"}'
+     -d '{"id":"evt_1","type":"donation","from":"someviewer","amount":"5.00","currency":"USD"}'
    ```
 
 5. Confirm the event landed — either watch `core`'s logs (it subscribes to
@@ -376,8 +430,7 @@ built-in always wins a name collision against a same-named plugin.
 ## Handling outbound commands (optional)
 
 If your integration should react to something `core` triggers (like `obs`
-reacting to `obs.command`), add `commandTypes` and `handleCommand` — works
-identically whether the module is a plugin or vendored in:
+reacting to `obs.command`), add `commandTypes` and `handleCommand`:
 
 ```ts
 export const awesomeAlertsModule: IntegrationModule = {
@@ -399,4 +452,10 @@ export const awesomeAlertsModule: IntegrationModule = {
 
 `packages/integrations/src/commands.ts` routes an `OutboundCommand` by
 matching its `type` against every loaded module's `commandTypes` — built-in
-or plugin, no per-integration wiring needed there either.
+or plugin, no per-integration wiring needed there either. Don't use a type a
+built-in already handles: the module loaded last gets it.
+
+`core` only sends the types it has an action step for. For a new one, add it to
+`DISPATCH_STEPS` in `packages/core/src/plugins/dispatch.ts` with
+`target: 'integrations'`. That is a change to this repo, so a plugin on its own
+can't add one.

@@ -9,33 +9,41 @@ Every viewer has a per-platform loyalty balance (`loyaltyPoints` table,
 unique on `platform` + `userId`). Balances change via:
 
 - `points.add` / `points.subtract` action steps (see
-  [Action Steps Reference](Action-Steps-Reference)) — typically wired to
-  watchtime ticks, chat activity, or manual triggers
+  [Action Steps Reference](Action-Steps-Reference)) — for example on a sub or
+  a cheer. A subtraction stops at 0
+- Watch time (below), chat games, points games, screen games and check-in
+  bonuses
+- `!give`, which moves points between two viewers on the same platform
 - Redemption store purchases (below), which subtract cost automatically
 - `core`'s REST API — `POST /loyalty/:platform/:userId/adjust` for direct
   admin adjustment
 - `public-api`'s viewer-facing endpoints (see
   [REST API Reference](REST-API-Reference))
 
-Every change is recorded in a separate audit-trail table (`loyaltyLedger`,
-one row per `points.add`/`points.subtract`/`redeem`/`songrequest`) —
-`loyaltyPoints.balance` stays a fast running total, the ledger is what
-backs the viewer-facing history endpoint.
+Every change except watch time is recorded in a separate audit-trail table
+(`loyaltyLedger`, with a reason such as `adjust`, `redeem`, `songrequest`,
+`gift-sent` or `checkin`) — `loyaltyPoints.balance` stays a fast running
+total, the ledger is what backs the viewer-facing history endpoint. The name
+shown for points in chat ("points" by default) is set on the Settings page.
 
 ### Watch-time accrual
 
 Currently-active viewers earn points once a minute automatically, no
 action step needed — the accrual rate is configurable **per platform**
-(Settings page), defaulting to 1 point/minute for any platform not
-explicitly set. Twitch and TikTok have reliable per-viewer presence data
-(`viewer.join`/`viewer.leave`); **YouTube does not** — there's no public
-API for per-viewer presence, so YouTube's rate has no effect unless/until
-a connector starts reporting real viewer activity for it. Not a bug,
-a real limitation of YouTube's public API surface.
+(Settings page, for Twitch, YouTube and TikTok), defaulting to 1 point/minute
+for any platform not explicitly set; Kick always uses the default. `0` switches
+accrual off for a platform. Who counts as active:
+
+- **Twitch**: everyone in the chatter list, read once a minute while live. The
+  account has to be a moderator and have the `moderator:read:chatters` scope.
+- **TikTok**: from joining until 5 minutes without any activity, because TikTok
+  never says that a viewer left.
+- **YouTube and Kick**: neither has a viewer list, so a viewer counts while
+  live from a chat message until 5 minutes without a new one.
 
 ## Redemption store
 
-Configured on the dashboard's **Rewards** page (`/rewards`). Each store
+Configured on the dashboard's **Rewards Store** page (`/rewards`). Each store
 item (`redemptionStoreItems`) has:
 
 - `cost` — points required
@@ -48,35 +56,38 @@ A viewer redeems via the `points.redeem` action step, the `!redeem [item]`
 chat command (`redeem.command` — see
 [Built-in Chat Commands](Built-in-Chat-Commands)), or `public-api`'s
 `POST /store/:itemId/redeem`. Every redemption is logged in
-`redemptionLog` with a `pending`/`fulfilled`/`rejected` status.
+`redemptionLog` with a `pending`/`fulfilled`/`rejected` status. Rejecting one
+only changes that status; it does not give the points back.
 
 ## Song requests
 
-Two front doors onto the same underlying queue (`addSongRequest`/
+Two front doors onto the same request list (`addSongRequest`/
 `listSongQueue` in `core`'s repo layer):
 
 - **`!songrequest <YouTube URL>`** chat command (`song.request` action
   step) — always free (cost `0`), no cooldown of its own beyond whatever
   cooldown you set on the trigger itself.
 - **`core`'s `/songqueue` REST endpoints** (consumed by `public-api` for a
-  viewer-facing, non-chat front end) — a request here costs
+  viewer-facing, non-chat front end) — a request here is only added to the
+  list, it is not played by itself. It costs
   `SONG_REQUEST_COST` points (`0` by default) and is rate-limited by
   `SONG_REQUEST_COOLDOWN_MS`, using the same cooldown-acquire mechanism as
   triggers.
 
-Either way, playback goes through the `media.play` action step (`tts`
-service, fetches via `yt-dlp`) — see
+A chat request plays through the same `media.play` command as the action step
+(`tts` service, fetches via `yt-dlp`) — see
 [Action Steps Reference](Action-Steps-Reference) for why that step also
 fires an overlay trigger alongside the audio queue. Mods can skip whatever's
-playing with `!skipsong` (`song.skip` → `queue.skip`).
+playing with `!skipsong` (`song.skip` → `queue.skip`), once you have added that
+command — see [Built-in Chat Commands](Built-in-Chat-Commands). Requests are not
+marked as played, so the list and the position the bot names keep growing.
 
 ## Channel points (Twitch)
 
 Twitch channel-point redemptions arrive as `redeem` `StreamEvent`s from the
-`twitch` connector and can be tied to a trigger via `channelPointCost` on
-the trigger row — see [Actions and Triggers](Actions-and-Triggers). This is
-separate from the redemption store above (Twitch's own reward catalog,
-managed via `twitch`'s `/rewards` REST endpoints — see
-[REST API Reference](REST-API-Reference)) versus streamtool's own
-cross-platform points store (works the same across Twitch, YouTube, and
-TikTok viewers).
+`twitch` connector. A trigger picks one by its title (`rewardTitle`) — see
+[Actions and Triggers](Actions-and-Triggers). This is separate from the
+redemption store above (Twitch's own reward catalog, managed via `twitch`'s
+`/rewards` REST endpoints — see [REST API Reference](REST-API-Reference))
+versus streamtool's own cross-platform points store (works the same across
+Twitch, YouTube, TikTok and Kick viewers; balances are kept per platform).
