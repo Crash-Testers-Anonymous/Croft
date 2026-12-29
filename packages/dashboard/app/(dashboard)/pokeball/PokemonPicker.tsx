@@ -8,36 +8,44 @@ interface Pokemon {
   name: string;
 }
 
+export interface PartySlot {
+  ball: string;
+  pokemon: Pokemon | null;
+}
+
+const BALLS = [
+  ['poke', 'Poké Ball'],
+  ['great', 'Great Ball'],
+  ['ultra', 'Ultra Ball'],
+  ['master', 'Master Ball'],
+];
+
 const PAGE = 60;
 
-export function PokemonPicker({
-  species,
-  party,
-}: {
-  species: Pokemon[];
-  party: (Pokemon | null)[];
-}) {
+export function PokemonPicker({ species, party }: { species: Pokemon[]; party: PartySlot[] }) {
   const [slot, setSlot] = useState(1);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const activeId = party[slot - 1]?.id ?? null;
+  const activeId = party[slot - 1]?.pokemon?.id ?? null;
   const term = search.trim().toLowerCase();
   const matches = term
     ? species.filter((s) => s.name.toLowerCase().includes(term) || String(s.id) === term)
     : species;
 
-  function pick(id: number | null) {
+  function change(what: Parameters<typeof setPartySlot>[1]) {
     setError(null);
     startTransition(async () => {
       try {
-        await setPartySlot(slot, id);
+        await setPartySlot(slot, what);
       } catch {
-        setError("Couldn't change the Pokemon. Check your role and that overlays is running.");
+        setError("Couldn't save that. Check your role and that overlays is running.");
       }
     });
   }
+
+  const pick = (pokemonId: number | null) => change({ pokemonId });
 
   return (
     <form
@@ -49,9 +57,10 @@ export function PokemonPicker({
       }}
     >
       <fieldset className="pokemon-party">
-        <legend>Ball to change</legend>
+        <legend>Place to change</legend>
         {[1, 2, 3, 4, 5, 6].map((n) => {
-          const inside = party[n - 1];
+          const inside = party[n - 1]?.pokemon;
+          const ball = party[n - 1]?.ball ?? 'poke';
           return (
             <button
               key={n}
@@ -64,7 +73,7 @@ export function PokemonPicker({
                 // biome-ignore lint/performance/noImgElement: tiny pixel sprite, no optimizer wanted
                 <img src={`/api/pokemon-sprite/${inside.id}`} alt="" width={96} height={96} />
               ) : (
-                <span className="pokemon-empty" aria-hidden="true" />
+                <span className={`pokemon-empty ball-${ball}`} aria-hidden="true" />
               )}
               <span>
                 {n}. {inside ? inside.name : 'Empty'}
@@ -72,6 +81,22 @@ export function PokemonPicker({
             </button>
           );
         })}
+      </fieldset>
+      <fieldset className="pokemon-balls">
+        <legend>Ball for place {slot}</legend>
+        {BALLS.map(([ball, label]) => (
+          <button
+            key={ball}
+            type="button"
+            className="btn"
+            aria-pressed={party[slot - 1]?.ball === ball}
+            disabled={pending}
+            onClick={() => change({ ball })}
+          >
+            <span className={`pokemon-ball ball-${ball}`} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
       </fieldset>
       <div className="pokemon-toolbar">
         <input
@@ -87,7 +112,7 @@ export function PokemonPicker({
           disabled={activeId === null || pending}
           onClick={() => pick(null)}
         >
-          Empty ball {slot}
+          Empty place {slot}
         </button>
       </div>
       {error ? (

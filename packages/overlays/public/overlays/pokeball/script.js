@@ -2,7 +2,8 @@
  * A party of six balls (set on the dashboard's Pokeball page). Changing one recalls its old
  * Pokemon, wobbles the ball and releases the new one; the others stay as they are. Empty = the
  * closed ball waits on screen.
- *   { type: 'pokeball.party', data: { party: [{ id, name } | null, x6] } }
+ *   { type: 'pokeball.party', data: { party: [{ ball, pokemon: { id, name } | null }, x6] } }
+ * ball is poke, great, ultra or master; its colours are in style.css.
  */
 (() => {
   const SIZE = 6;
@@ -50,8 +51,9 @@
       busy = false;
     }
 
-    return (pokemon) => {
-      wanted = pokemon ?? null;
+    return (slot) => {
+      stage.dataset.ball = slot?.ball ?? 'poke';
+      wanted = slot?.pokemon ?? null;
       animate();
     };
   }
