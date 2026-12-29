@@ -160,9 +160,15 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
     // The streamer is always a mod of their own channel; a separate bot account's mod
     // status has to be checked — claiming isAlwaysMod incorrectly would make Twurple skip
     // the standard rate limit and get the bot flagged/throttled by Twitch, which is exactly
-    // what this connector is supposed to prevent.
+    // what this connector is supposed to prevent. A refused check must not stop chat: it only
+    // means the standard rate limit stays on.
     const isAlwaysMod = auth.botUserId
-      ? await apiClient.moderation.checkUserMod(auth.streamerUserId, auth.botUserId)
+      ? await apiClient.moderation
+          .checkUserMod(auth.streamerUserId, auth.botUserId)
+          .catch((error) => {
+            log.warn('could not check whether the bot is a moderator', { error });
+            return false;
+          })
       : true;
 
     this.chat = new TwitchChatClient({
