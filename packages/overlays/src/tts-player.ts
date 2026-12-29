@@ -20,13 +20,27 @@ export interface PlayerItem {
   id: string;
   /** "<audio|sfx-files>/<filename>", relative to /overlays/tts-player/media/. */
   media: string;
+  /** What is being said. Not for songs and sound effects. */
+  text?: string;
 }
 
-/** Reduces tts's NowPlaying to what the player needs — never the payload (chat text, user ids). */
+/** Reduces tts's NowPlaying to what the player needs: of the payload only the words that are heard
+ * anyway, never who wrote them. */
 export function toPlayerItem(current: unknown): PlayerItem | null {
-  const now = current as { item?: { id?: unknown }; audioUrl?: unknown } | null | undefined;
+  const now = current as
+    | {
+        item?: { id?: unknown; type?: unknown; payload?: { text?: unknown } };
+        audioUrl?: unknown;
+      }
+    | null
+    | undefined;
   if (typeof now?.item?.id !== 'string' || typeof now.audioUrl !== 'string') return null;
-  return { id: now.item.id, media: now.audioUrl.replace(/^\//, '') };
+  const said = now.item.type === 'tts' ? now.item.payload?.text : undefined;
+  return {
+    id: now.item.id,
+    media: now.audioUrl.replace(/^\//, ''),
+    ...(typeof said === 'string' && said ? { text: said } : {}),
+  };
 }
 
 export async function fetchCurrentItem(): Promise<PlayerItem | null> {

@@ -54,6 +54,10 @@ plays each queued item and acks it (`POST /queue/ack`), so the queue advances
 when playback ends; with no player, it advances 5 s after the item's duration
 (or after the limit above).
 
+The words are shown while they are spoken. Switch that off, or move them to the
+top, under Overlays → `tts-player` → settings (`showText`, `position`). The test
+button there shows a line and plays a short tone.
+
 In an ordinary browser tab, autoplay is blocked until you click the
 "Click to enable audio" button.
 

@@ -83,8 +83,6 @@ describe('getOnAirStatus', () => {
 
 describe('getNavGroups', () => {
   it('populates counts from db when all three queries succeed', async () => {
-    // db().select({...}).from(table) is called for actions (no .where) and integrations (no
-    // .where), and db().select({...}).from(table).where(...) for platformAccounts.
     let selectCall = 0;
     dbMock.mockImplementation(() => ({
       select: () => {
@@ -92,15 +90,13 @@ describe('getNavGroups', () => {
         const callIndex = selectCall;
         const results = [
           [{ id: 1 }, { id: 2 }, { id: 3 }], // actions: 3
-          [{ id: 1 }], // platformAccounts (streamer role): 1
+          [
+            { platform: 'twitch', role: 'streamer', connectedAt: new Date() },
+            { platform: 'twitch', role: 'bot', connectedAt: new Date() },
+          ],
           [{ enabled: true }, { enabled: false }, { enabled: true }], // integrations: 2/3
         ];
         const rows = results[(callIndex - 1) % results.length];
-        // Only the platformAccounts query (the 2nd select) chains .where() — the other two are
-        // awaited directly off .from().
-        if (callIndex === 2) {
-          return { from: () => ({ where: () => Promise.resolve(rows) }) };
-        }
         return { from: () => Promise.resolve(rows) };
       },
     }));
@@ -112,7 +108,7 @@ describe('getNavGroups', () => {
 
     const connections = groups.find((g) => g.label === 'Connections');
     const platformsItem = connections?.items.find((i) => i.href === '/platforms');
-    expect(platformsItem?.count).toBe('1/3');
+    expect(platformsItem?.count).toBe('1/4');
     const integrationsItem = connections?.items.find((i) => i.href === '/integrations');
     expect(integrationsItem?.count).toBe('2/3');
   });

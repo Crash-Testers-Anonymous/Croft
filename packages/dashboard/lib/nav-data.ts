@@ -3,6 +3,7 @@ import { desc, eq, isNull } from 'drizzle-orm';
 import { unstable_cache } from 'next/cache';
 import type { NavGroup } from '@/components/Sidebar';
 import { db } from '@/lib/db';
+import { connectedPlatforms, PLATFORM_COUNT } from './platform-count';
 
 // The sidebar (nav counts + on-air status) is fetched from the dashboard layout on every
 // navigation. Wrap the DB-backed lookups in a short-lived cache so hopping between pages
@@ -47,13 +48,17 @@ const getNavGroupsUncached = async (): Promise<NavGroup[]> => {
     const [actions, platforms, integrations] = await Promise.all([
       db().select({ id: schema.actions.id }).from(schema.actions),
       db()
-        .select({ id: schema.platformAccounts.id })
-        .from(schema.platformAccounts)
-        .where(eq(schema.platformAccounts.role, 'streamer')),
+        .select({
+          platform: schema.platformAccounts.platform,
+          role: schema.platformAccounts.role,
+          connectedAt: schema.platformAccounts.connectedAt,
+          username: schema.platformAccounts.username,
+        })
+        .from(schema.platformAccounts),
       db().select({ enabled: schema.integrations.enabled }).from(schema.integrations),
     ]);
     actionsCount = String(actions.length);
-    platformsCount = `${platforms.length}/3`;
+    platformsCount = `${connectedPlatforms(platforms)}/${PLATFORM_COUNT}`;
     integrationsCount = `${integrations.filter((i) => i.enabled).length}/${integrations.length}`;
   } catch {
     // core/db unreachable — nav renders without counts rather than failing the whole shell
