@@ -27,6 +27,11 @@ export const changedServices = (services, files) =>
     touches(files, [...SHARED, `packages/${name}`, ...(EXTRA[name] ?? [])]),
   );
 
+/** The images a release builds; the others keep the one they have. The dashboard is always built: it
+ * shows the version. */
+export const releasedServices = (services, changed, hasImage) =>
+  services.filter((s) => s === 'dashboard' || changed.includes(s) || !hasImage(s));
+
 /** The version after `previous`, from the subjects and bodies of the commits since (Conventional
  * Commits). null: nothing in there that people run. Before 1.0 a breaking change is a minor one. */
 export function nextVersion(previous, commits, files, services) {
@@ -84,7 +89,7 @@ function main() {
   const version = release ? nextVersion(previous, commits, files, services) : null;
   const changed = changedServices(services, files);
   let build = release && !version ? [] : changed;
-  if (version) build = services.filter((s) => changed.includes(s) || !published(s, previous));
+  if (version) build = releasedServices(services, changed, (s) => published(s, previous));
   const keep = version ? services.filter((s) => !build.includes(s)) : [];
 
   const out = { version: version ?? '', previous, build, keep };

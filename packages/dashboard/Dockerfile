@@ -43,6 +43,9 @@ RUN apk add --no-cache "busybox=${BUSYBOX_VERSION}" \
 WORKDIR /repo
 RUN addgroup -g 1001 -S nodejs && adduser -S streamtool -u 1001
 ENV NODE_ENV=production
+# The release this is, set by .github/workflows/ci.yml; empty in an own build.
+ARG CROFT_VERSION=
+ENV CROFT_VERSION=${CROFT_VERSION}
 EXPOSE 3000
 
 # next build --output standalone produces a self-contained server with its own

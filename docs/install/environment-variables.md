@@ -97,6 +97,7 @@ you're running a service directly outside Compose.
 | Variable | Default | Notes |
 |---|---|---|
 | `DASHBOARD_PUBLIC_URL` | unset | Public origin the dashboard is served from — used to build the OAuth redirect URIs shown on the Platforms page. Fine to leave blank for local dev; fill in before registering your Twitch/Google OAuth apps (see [Connecting Twitch](../connect/twitch.md)/[Connecting YouTube](../connect/youtube.md)) since the redirect URI must match exactly. |
+| `UPDATE_CHECK` | `true` | The dashboard's menu shows the version, and the owner also sees when a newer release is out. For that the dashboard asks GitHub for the latest release a few times a day. `false` switches it off |
 | `DASHBOARD_TRUST_PROXY` | `false` | Set `true` **only** when a reverse proxy you control always overwrites `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` (your own nginx/Caddy in front of Compose) — otherwise client-supplied headers are ignored, not trusted |
 | `DASHBOARD_LOGIN_RATE_LIMIT_WINDOW_MS` / `_MAX` / `_MAX_PER_USER` | `600000` / `10` / `20` | Local-login brute-force throttle tuning — per-username bucket is always active, per-IP only meaningful with `DASHBOARD_TRUST_PROXY=true` |
 | `REALM_URL` / `CLIENT_ID` / `CLIENT_SECRET` | unset | Optional generic OIDC SSO (any standards-compliant provider — Keycloak, Authentik, Auth0, Okta, Zitadel, etc.), additive to local + platform OAuth login — leave all three blank to disable entirely. Login page shows as "Single Sign-On." |

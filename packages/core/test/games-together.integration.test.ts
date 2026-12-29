@@ -2,7 +2,7 @@
 import { actionRuns, actions, events, triggers } from '@streamtool/db';
 import { STARTER_COMMANDS, type StreamEvent } from '@streamtool/shared';
 import { eq, inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../../db/test/testcontainer.js';
 import { deriveCommandInfo } from '../src/commands.js';
 import { RunStore } from '../src/engine/runs.js';
@@ -90,7 +90,10 @@ describe('both sets of games together (real Postgres)', () => {
     await setScreenSettings(t.db, 'avatars', { enabled: true });
     h.sent.length = 0;
     await handleInboundEvent(event, await repo.loadEnabledEventActions(t.db), deps);
-    expect(h.overlay('avatars').map((e) => e.type)).toEqual(['avatar.seen']);
+    // Newcomers walk in together, a moment after their event was handled.
+    await vi.waitFor(() =>
+      expect(h.overlay('avatars').map((e) => e.type)).toEqual(['avatar.seen']),
+    );
     expect(await t.db.select().from(actionRuns)).toEqual([]);
   });
 

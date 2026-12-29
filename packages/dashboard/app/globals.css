@@ -294,8 +294,20 @@ nav.groups {
   color: var(--text-faint);
 }
 
-.rail-footer {
+.rail-version {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: auto;
+  padding: 10px 8px 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.rail-version a {
+  color: var(--accent);
+  font-weight: 650;
+}
+.rail-footer {
   display: flex;
   align-items: center;
   gap: 9px;

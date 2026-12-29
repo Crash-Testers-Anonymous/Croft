@@ -110,11 +110,14 @@ export function Sidebar({
   username,
   role,
   onAir,
+  version,
 }: {
   groups: NavGroup[];
   username: string;
   role: string;
   onAir: { live: boolean; label: string; sub: string };
+  /** `update`: a newer release, for whoever can install it. */
+  version: { current: string; update: string | null; url: string };
 }) {
   const pathname = usePathname();
   const [theme, setTheme] = useState<'light' | 'dark' | null>(null);
@@ -197,6 +200,17 @@ export function Sidebar({
     </nav>
   );
 
+  const versionLine = (
+    <div className="rail-version">
+      Croft {version.current}
+      {version.update ? (
+        <a href={version.url} target="_blank" rel="noreferrer">
+          {version.update} is out
+        </a>
+      ) : null}
+    </div>
+  );
+
   const footer = (
     <div className="rail-footer">
       <div className="avatar">{username.slice(0, 2).toUpperCase()}</div>
@@ -257,6 +271,7 @@ export function Sidebar({
           </div>
         </div>
         {nav}
+        {versionLine}
         {footer}
       </aside>
 
@@ -324,6 +339,7 @@ export function Sidebar({
               </div>
             </div>
             {nav}
+            {versionLine}
             {footer}
           </aside>
         </>
