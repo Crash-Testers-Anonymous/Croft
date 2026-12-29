@@ -258,7 +258,7 @@ hpa:
     # commands (loyalty awards, action steps, overlay broadcasts) over a Redis
     # PUBLISH/PSUBSCRIBE fan-out with no load-balancing. Even though event
     # ingestion now uses Redis Streams with consumer groups
-    # (docs/redis-streams-migration.md), scaling core past one replica still
+    # (docs/develop/redis-streams.md), scaling core past one replica still
     # duplicates every command and breaks single-tenant invariants (scheduler
     # locks serialize Postgres-side, but the command fan-out plays once per
     # pod). See docs/ENGINEERING-REVIEW-2026-08-07.md H1/H2. The template
@@ -295,10 +295,10 @@ migrationJob:
   backoffLimit: 2
 
 # --- Alerting (opt-in, M9 in docs/ENGINEERING-REVIEW-2026-08-07.md) ---
-# This chart never bundles Prometheus/Grafana itself (BYO backend, see docs/observability.md) —
+# This chart never bundles Prometheus/Grafana itself (BYO backend, see docs/operate/observability.md) —
 # these rules only render if you're both running Prometheus Operator AND set enabled: true, since
 # the PrometheusRule CRD doesn't exist otherwise and the release would fail to install. The same
-# rules in plain (non-CRD) Prometheus rule-file format live at docs/alerts.prometheus.yml for
+# rules in plain (non-CRD) Prometheus rule-file format live at docs/operate/alerts.prometheus.yml for
 # anyone running Prometheus directly (rule_files:) or a non-Kubernetes deployment.
 prometheusRule:
   enabled: false

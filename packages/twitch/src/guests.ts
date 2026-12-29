@@ -1,5 +1,5 @@
 /**
- * Guest streamers' channels for game effects (docs/GAME-EFFECTS.md): reads their public chat, and
+ * Guest streamers' channels for game effects (docs/features/game-effects.md): reads their public chat, and
  * their subs and channel point redemptions when they signed in. Everything is published with
  * `channel`, which sends it to the guest stream, so nothing else in Croft reacts to it.
  *

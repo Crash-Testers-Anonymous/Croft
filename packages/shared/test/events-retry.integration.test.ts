@@ -1,4 +1,4 @@
-/** Failed, slow, cut-off and poison events on a real Valkey (docs/redis-streams-migration.md section 4). */
+/** Failed, slow, cut-off and poison events on a real Valkey (docs/develop/redis-streams.md section 4). */
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';

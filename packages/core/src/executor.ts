@@ -381,7 +381,7 @@ export async function runQueued(row: RunRow, deps: ExecutorDeps): Promise<void> 
  * cache and reads fresh from Postgres — see variable-cache.ts's top comment for why that scope
  * (and not a cross-event TTL cache) is the safe choice here.
  *
- * Each matching action is a part of its own (docs/redis-streams-migration.md section 4): one that
+ * Each matching action is a part of its own (docs/develop/redis-streams.md section 4): one that
  * could not start is tried again, one that stopped half way is not, and neither holds up the rest. */
 export async function handleInboundEvent(
   event: StreamEvent,

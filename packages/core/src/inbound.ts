@@ -1,6 +1,6 @@
 /**
  * Everything core does with one event of our own channels. Each part ends by itself, and what may
- * run twice is said per part: docs/redis-streams-migration.md section 4 has the table.
+ * run twice is said per part: docs/develop/redis-streams.md section 4 has the table.
  */
 import {
   createLogger,

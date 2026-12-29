@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 // components/faro-init.tsx) posts here instead of directly to FARO_COLLECTOR_URL. Two reasons
 // this indirection exists rather than pointing the SDK straight at the collector:
 //
-// 1. The collector sits behind HTTP Basic Auth (see docs/observability.md and the homelab
+// 1. The collector sits behind HTTP Basic Auth (see docs/operate/observability.md and the homelab
 //    grafana-stack chart's collectionIngress.auth). Basic Auth credentials must never be baked
 //    into client-side JS — anything under NEXT_PUBLIC_* ships to every browser tab and is
 //    trivially readable from the network tab / bundle. FARO_BASIC_AUTH_USER/PASSWORD below are

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * Smoke-level only, per docs/ci-e2e-testing.md's scoping decision — does every major Dashboard
+ * Smoke-level only, per docs/develop/ci-tests.md's scoping decision — does every major Dashboard
  * page render without a 500, and does the first-run owner setup → login round trip work. Not
  * interaction-flow coverage (creating actions, toggling integrations, etc.) — that's real, but
  * needs seeded test data and is a separate, higher-effort follow-up.

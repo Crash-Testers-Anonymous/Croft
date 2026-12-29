@@ -7,9 +7,21 @@ API credentials — no shared OAuth client, no shared quota.
 
 Full project plan and phase breakdown lives in Vikunja (project "Stream
 Overlay and Bot"). This README covers running it locally; see
-[docs/SETUP.md](docs/SETUP.md) for the full setup guide — generating
+[docs/install/setup-guide.md](docs/install/setup-guide.md) for the full setup guide — generating
 secrets, connecting Twitch/YouTube/TikTok, configuring integrations, and
 deploying via Docker Compose or Kubernetes/Helm.
+
+
+## Documentation
+
+Everything is in [docs/](docs/README.md), as Markdown you can read here on
+GitHub. The same pages are a website with search and an API explorer: open
+**Docs** in the dashboard's menu, or run `make docs` (without Docker:
+`npm ci`, then `npm run docs`) and go to <http://localhost:5173>.
+
+After a change to an HTTP route, describe it in
+[docs/develop/rest-api.md](docs/develop/rest-api.md) and run `npm run docs:api`;
+the tests fail until both match the code.
 
 ## Why BYO OAuth credentials matters
 
@@ -47,7 +59,7 @@ packages/
 ```
 
 Game effects (viewers change the game while you play) span several of these: see
-[docs/GAME-EFFECTS.md](docs/GAME-EFFECTS.md).
+[docs/features/game-effects.md](docs/features/game-effects.md).
 
 ## Local development
 
@@ -96,13 +108,13 @@ New features go in behind a flag (wiki: Flipt - feature flags).
 
 ## Overlays
 
-Overlay settings, uploaded files and how to add an overlay: [docs/OVERLAYS.md](docs/OVERLAYS.md).
-Alerts, emote effects and the shoutout card: [docs/SETUP.md](docs/SETUP.md#25-alerts-emote-effects-and-shoutout-card).
+Overlay settings, uploaded files and how to add an overlay: [docs/develop/overlay-settings.md](docs/develop/overlay-settings.md).
+Alerts, emote effects and the shoutout card: [docs/install/setup-guide.md](docs/install/setup-guide.md#25-alerts-emote-effects-and-shoutout-card).
 
 ## Twitch tools
 
 Raid out, ad break warnings, a hate raid panic button and temporary VIP:
-[docs/SETUP.md](docs/SETUP.md#24-raid-out-ad-breaks-panic-button-temporary-vip).
+[docs/install/setup-guide.md](docs/install/setup-guide.md#24-raid-out-ad-breaks-panic-button-temporary-vip).
 
 ## Plugins
 
@@ -143,6 +155,6 @@ connector/feature slot to load them into yet. See
 
 Any `action-step` or `integration` plugin manifest must declare a `checksum`
 field (SHA-256 of its entry file) or it is refused at load time — see
-[`docs/PLUGINS.md`](docs/PLUGINS.md) for why, how to compute one, a worked
+[`docs/develop/plugin-files.md`](docs/develop/plugin-files.md) for why, how to compute one, a worked
 example of writing an `integration` plugin, and what this check does and
 doesn't protect against.

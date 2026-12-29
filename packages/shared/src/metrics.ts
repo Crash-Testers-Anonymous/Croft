@@ -5,7 +5,7 @@
  * duration, action failures by step type, TTS queue depth/playback
  * failures, and connector connection state. HTTP/Postgres/Redis
  * count/latency/error-rate are covered by auto-instrumentation instead —
- * see docs/observability.md for the full mapping.
+ * see docs/operate/observability.md for the full mapping.
  *
  * Deliberately NOT gated behind `if (OTEL_ENABLED)` at any call site.
  * `metrics.getMeter(...)` (from `@opentelemetry/api`) returns a real Meter

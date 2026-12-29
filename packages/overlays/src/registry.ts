@@ -77,7 +77,7 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   ],
   'emote-wall': ['chat.message'],
   'tip-cup': ['cheer', 'subscribe', 'subscribe.gift', 'superchat', 'gift', 'donation'],
-  'game-effects': [], // driven by core's game effects engine (docs/GAME-EFFECTS.md)
+  'game-effects': [], // driven by core's game effects engine (docs/features/game-effects.md)
   // Kappagen, emote combos and confetti/fireworks/hearts (fx.start pushes from action steps).
   'emote-fx': ['chat.message', 'chat.command'],
   shoutout: [], // one card at a time, pushed by shoutout.ts
@@ -429,7 +429,7 @@ function gameOverlaySettings(showSeconds: number): SettingField[] {
 
 /**
  * Settings per overlay: declare them here and the dashboard's Overlays page draws the form. See
- * docs/OVERLAYS.md.
+ * docs/develop/overlay-settings.md.
  */
 export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
   // Points games.

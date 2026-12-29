@@ -2,7 +2,7 @@
 /**
  * Operator helper: prints the SHA-256 hex digest a plugin's manifest.json "checksum" field must
  * contain in order for discoverPlugins()/loadPlugins() to accept its entry file. See
- * docs/PLUGINS.md for why this exists.
+ * docs/develop/plugin-files.md for why this exists.
  *
  * Usage:
  *   npx tsx packages/core/scripts/checksum-plugin.ts <path/to/entry.js>

@@ -1,6 +1,6 @@
 /**
  * REST API of game effects: the dashboard page, the public menu (through public-api) and the guest
- * pages (also through public-api). See docs/GAME-EFFECTS.md.
+ * pages (also through public-api). See docs/features/game-effects.md.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { hasTwitchScope } from '@streamtool/db';

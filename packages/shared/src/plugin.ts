@@ -23,7 +23,7 @@ export interface PluginManifest {
    * gets code-loaded from disk (currently just "action-step" — see
    * packages/core/src/plugins/discovery.ts's LOADABLE_TYPES). This is a tamper/substitution
    * check, not a trust decision: it only proves the file an operator already chose to trust
-   * hasn't silently changed since they computed this value. See docs/PLUGINS.md.
+   * hasn't silently changed since they computed this value. See docs/develop/plugin-files.md.
    */
   checksum?: string;
 }

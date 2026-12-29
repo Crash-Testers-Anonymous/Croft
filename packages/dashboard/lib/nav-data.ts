@@ -140,7 +140,10 @@ const getNavGroupsUncached = async (): Promise<NavGroup[]> => {
     },
     {
       label: 'System',
-      items: [{ href: '/settings', label: 'Settings', icon: 'settings' }],
+      items: [
+        { href: '/settings', label: 'Settings', icon: 'settings' },
+        { href: '/docs/index.html', label: 'Docs', icon: 'chatlog', newTab: true },
+      ],
     },
   ];
 };

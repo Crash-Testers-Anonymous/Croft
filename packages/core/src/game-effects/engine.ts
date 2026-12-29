@@ -1,6 +1,6 @@
 /**
  * The game effects engine: takes requests, runs them one operation at a time, undoes timed effects
- * and gives back what did not work. docs/GAME-EFFECTS.md explains the rules.
+ * and gives back what did not work. docs/features/game-effects.md explains the rules.
  *
  * All state is in Postgres (game_effect_requests); this class only holds timers. tick() looks at the
  * open rows and moves each one a step, so a restart just continues with the next tick.

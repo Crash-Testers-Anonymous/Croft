@@ -1,7 +1,7 @@
 /**
  * The parts of one event's handling, so a failure in one is tried again without repeating the
  * others, and what must not happen twice never does. The rules, and which handler uses what, are in
- * docs/redis-streams-migration.md section 4. consumeEventsGroup (redis-bus.ts) runs them.
+ * docs/develop/redis-streams.md section 4. consumeEventsGroup (redis-bus.ts) runs them.
  */
 
 /** 'given-up': it goes to the dead-letter stream and never runs again. */

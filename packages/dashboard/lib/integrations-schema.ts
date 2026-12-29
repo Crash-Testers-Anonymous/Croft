@@ -93,7 +93,7 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
   {
     name: 'paypal',
     label: 'PayPal',
-    hint: "No secret to paste — verified by round-tripping each payload through PayPal itself. Set the IPN URL in PayPal to the address shown in docs/SETUP.md's Integrations section, then enable this card.",
+    hint: "No secret to paste — verified by round-tripping each payload through PayPal itself. Set the IPN URL in PayPal to the address shown in docs/install/setup-guide.md's Integrations section, then enable this card.",
     helpUrl: 'https://www.paypal.com/businessmanage/preferences/notifications',
     helpLabel: 'Turn on Instant Payment Notifications (IPN)',
     fields: [
