@@ -23,7 +23,7 @@ export default function GlobalError({
             </svg>
           </div>
           <div className="brand-name">
-            streamtool <span>/ panel</span>
+            croft <span>/ panel</span>
           </div>
         </div>
         <div className="callout danger">

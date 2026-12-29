@@ -84,7 +84,7 @@ Reconnect after a few seconds, except with 4000 and 4001. Croft sends WebSocket 
 
 ## The key press helper
 
-The desktop app (StreamTool Overlay) uses the same connection. Instead of `start` it gets:
+The desktop app (Croft Overlay) uses the same connection. Instead of `start` it gets:
 
 ```json
 { "type": "keys", "id": "...", "request": 12, "seconds": 0, "keys": [{ "key": "c", "holdMs": 200, "times": 1, "gapMs": 100 }] }

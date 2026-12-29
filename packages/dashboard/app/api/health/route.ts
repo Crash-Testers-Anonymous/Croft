@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-// Liveness probe target (see helm/streamtool/templates/dashboard-deployment.yaml). Must be
+// Liveness probe target (see helm/croft/templates/dashboard-deployment.yaml). Must be
 // excluded from the session-auth check in proxy.ts (see PUBLIC_PATHS there) — otherwise an
 // unauthenticated kubelet probe gets redirected to /login with a 307, which k8s treats as a
 // healthy 2xx/3xx response and keeps routing traffic to a dashboard that can't actually serve

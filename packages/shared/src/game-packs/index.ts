@@ -35,7 +35,7 @@ export const GAME_PACKS: GamePack[] = [
     id: 'own-keys',
     name: 'Another game with key presses',
     connector: 'keys',
-    note: 'Needs the key press helper in the StreamTool Overlay desktop app. Not for online games with anti-cheat.',
+    note: 'Needs the key press helper in the Croft Overlay desktop app. Not for online games with anti-cheat.',
   },
 ];
 

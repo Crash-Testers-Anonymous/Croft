@@ -1,0 +1,51 @@
+{{- if .Values.migrationJob.enabled }}
+{{- $ctx := merge (dict "service" "core") . -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  # No release-revision suffix — the hook-delete-policy below removes the previous
+  # Job before this one is created, so a fixed name is safe and keeps `helm history`
+  # / `kubectl get jobs` readable across upgrades.
+  name: {{ include "croft.fullname" $ctx }}-migrate
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "croft.labels" (merge (dict "service" "db-migrate") .) | nindent 4 }}
+  annotations:
+    # Runs before every upgrade, and before the DB-reading Deployments
+    # in this chart get their rollout triggered — so a pending migration never races
+    # a pod that already expects the new schema.
+    # Not on the first install: the Secret and the in-chart Postgres do not exist yet then, and core
+    # applies the migrations when it starts.
+    "helm.sh/hook": pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrationJob.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "croft.selectorLabels" (merge (dict "service" "db-migrate") .) | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: migrate
+          # Reuses core's image rather than shipping a dedicated migration image —
+          # core's image already bundles the built packages/db (dist/ + drizzle/)
+          # as a workspace dependency, and never runs the migrate script by default.
+          image: {{ include "croft.image" $ctx }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "dist/migrate.js"]
+          workingDir: /repo/packages/db
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "croft.secretName" . }}
+                  key: DATABASE_URL
+          resources:
+            {{- toYaml .Values.migrationJob.resources | nindent 12 }}
+{{- end }}

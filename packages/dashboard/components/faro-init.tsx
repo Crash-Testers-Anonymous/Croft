@@ -26,7 +26,7 @@ export function FaroInit() {
       initializeFaro({
         url: '/api/faro-collect',
         app: {
-          name: process.env.NEXT_PUBLIC_FARO_APP_NAME ?? 'streamtool-dashboard',
+          name: process.env.NEXT_PUBLIC_FARO_APP_NAME ?? 'croft-dashboard',
           version: process.env.NEXT_PUBLIC_FARO_APP_VERSION ?? 'dev',
           environment: process.env.NEXT_PUBLIC_FARO_ENVIRONMENT ?? 'development',
         },

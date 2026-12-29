@@ -4,7 +4,7 @@ import { FaroInit } from '../components/faro-init';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'streamtool',
+  title: 'Croft',
   description: 'Control panel for your stream bot',
 };
 

@@ -5,8 +5,8 @@ actually does at runtime — a companion to
 [Environment Variables](environment-variables.md) (which covers the Docker
 Compose `.env` side) and [Installation: Kubernetes](kubernetes.md)
 (which covers the deploy steps). Source of truth if this drifts:
-`helm/streamtool/values.yaml` + `helm/streamtool/templates/secrets.yaml` /
-`_helpers.tpl`, and the equivalent files under `helm/streamtool-public-api/`.
+`helm/croft/values.yaml` + `helm/croft/templates/secrets.yaml` /
+`_helpers.tpl`, and the equivalent files under `helm/croft-public-api/`.
 
 "Mandatory" here means the chart's template **enforces** it with Helm's
 `required` function — `helm install`/`upgrade` fails immediately with a
@@ -15,7 +15,7 @@ case the value comes from your secret store instead and the in-chart
 default is never checked — see [§ External Secrets](#external-secrets-alternative)
 below).
 
-## `helm/streamtool` (main stack)
+## `helm/croft` (main stack)
 
 ### Mandatory
 
@@ -37,12 +37,13 @@ empty/guessable secret.
 
 | Key | Default | What it's for |
 |---|---|---|
-| `image.registry` | `""` | **Required**: the registry you push the images to. See [Installation: Kubernetes](kubernetes.md). |
+| `nameOverride` | `""` | Set to `streamtool` for an install made when the chart had that name |
+| `image.registry` | `ghcr.io/crash-testers-anonymous` | Where the images are. Change it only for [your own](kubernetes.md#your-own-images) |
 | `image.tag` | `""` (falls back to `Chart.AppVersion`) | Pin a specific build instead of the chart's bundled version |
 | `image.pullPolicy` | `IfNotPresent` | Set `Always` if you're iterating on `:latest` |
 | `image.pullSecrets` | `[]` | Needed if `image.registry` requires auth |
-| `namespace` | `streamtool` | Every resource goes into this namespace, whatever `--namespace` you give Helm |
-| `ingress.enabled` / `.className` / `.host` / `.annotations` / `.tls.*` | Traefik on k3s, `streamtool.example.com`, cert-manager issuer `letsencrypt-prod` | `ingress.host` almost always needs changing |
+| `namespace` | `croft` | Every resource goes into this namespace, whatever `--namespace` you give Helm |
+| `ingress.enabled` / `.className` / `.host` / `.annotations` / `.tls.*` | Traefik on k3s, `croft.example.com`, cert-manager issuer `letsencrypt-prod` | `ingress.host` almost always needs changing |
 | `ingress.overlaysHost` | `""` | Publishes the overlays service on a host name of its own, for OBS on a computer outside the cluster. Give it a DNS record; with TLS on, the certificate covers it too |
 | `postgres.internal.enabled` | `true` | Set `false` + fill `postgres.externalDatabaseUrl` to use a managed/external Postgres instead of the in-chart StatefulSet |
 | `postgres.internal.image` | `postgres:19-alpine` | |
@@ -76,7 +77,7 @@ empty/guessable secret.
 
 ### What's actually wired into each service's env
 
-Every service gets a common set (`streamtool.commonEnv` in `_helpers.tpl`):
+Every service gets a common set (`croft.commonEnv` in `_helpers.tpl`):
 `NODE_ENV=production`, `PORT`, `SECRETS_KEY`, `SERVICE_TOKEN`,
 `DATABASE_URL`, `REDIS_URL`. On top of that:
 
@@ -96,7 +97,7 @@ Every service gets a common set (`streamtool.commonEnv` in `_helpers.tpl`):
 [Environment Variables § Observability](environment-variables.md#observability)
 and [Architecture § Observability](../develop/architecture.md#observability)) are
 templated into this chart today — confirmed against `_helpers.tpl`'s
-`streamtool.commonEnv` and every `templates/*-deployment.yaml`. Structured
+`croft.commonEnv` and every `templates/*-deployment.yaml`. Structured
 logging still works (it's always on, defaulting to `LOG_LEVEL=info`
 outside dev), but turning on OTel/Pyroscope/Faro on a Kubernetes
 deployment currently means patching the chart yourself (add the vars to
@@ -106,7 +107,7 @@ than setting a `values.yaml` key — this is a gap in the chart, not a
 limitation of the underlying feature (Docker Compose already wires all of
 it, see `docker-compose.yml`'s `x-common-env`).
 
-## `helm/streamtool-public-api` (standalone viewer-facing API)
+## `helm/croft-public-api` (standalone viewer-facing API)
 
 Independent chart, independent Secret, meant to run on a separate
 host/cluster from the main stack — see
@@ -124,8 +125,8 @@ host/cluster from the main stack — see
 | Key | Default | What it's for |
 |---|---|---|
 | `core.url` | `https://core.example.com` | **Must be set** to the main stack's real `core` URL, even though the chart doesn't `required`-enforce it — a placeholder default will simply fail every request |
-| `image.registry` / `.repository` / `.tag` / `.pullPolicy` / `.pullSecrets` | `""` (required), `streamtool-public-api`, `""`, `IfNotPresent`, `[]` | The registry you push the image to |
-| `namespace` | `streamtool-public-api` | Every resource goes into this namespace |
+| `image.registry` / `.repository` / `.tag` / `.pullPolicy` / `.pullSecrets` | `ghcr.io/crash-testers-anonymous`, `croft-public-api`, `""`, `IfNotPresent`, `[]` | The registry you push the image to |
+| `namespace` | `croft-public-api` | Every resource goes into this namespace |
 | `replicaCount` / `resources.*` / `service.port` | `1` / small / `4008` | |
 | `viewerAuth.twitchClientId` / `.twitchClientSecret` | `""` | A **separate**, viewer-scoped (identity-only) Twitch Developer app — not the streamer's broadcaster app from the main stack. Blank means Twitch viewer login doesn't work, everything else still does. |
 | `viewerAuth.twitchRedirectUri` | `https://viewer-api.example.com/auth/twitch/callback` | Must match what you register with the viewer Twitch app |

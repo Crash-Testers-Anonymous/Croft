@@ -1,7 +1,7 @@
 # Redis: single instance vs. high availability
 
 Redis ships as a single in-chart
-StatefulSet (`redis.internal.enabled`, `helm/streamtool/templates/redis-statefulset.yaml`).
+StatefulSet (`redis.internal.enabled`, `helm/croft/templates/redis-statefulset.yaml`).
 No Sentinel, no Cluster mode, no automated failover. This page documents
 that trade-off explicitly rather than leaving it implicit — read this
 before deciding whether the default is right for your deployment.
@@ -156,7 +156,7 @@ own durable transport, not just a bigger Redis topology.
   `redis.externalUrl` values
 - [Operational Runbooks](runbooks.md#redis-restore--recovery) —
   what to actually do when Redis goes down
-- `helm/streamtool/templates/redis-statefulset.yaml` — Redis's
+- `helm/croft/templates/redis-statefulset.yaml` — Redis's
   PodDisruptionBudget deliberately blocks `kubectl drain` from silently
   evicting the only Redis pod (the comments in `pdb.yaml` have the full
   reasoning)

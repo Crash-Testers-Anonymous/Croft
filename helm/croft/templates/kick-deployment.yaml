@@ -1,0 +1,38 @@
+{{- $ctx := merge (dict "service" "kick" "port" .Values.services.kick.port "readyPath" "/ready") . -}}
+{{- include "croft.guardSingleReplica" (dict "service" "kick" "replicas" .Values.services.kick.replicaCount) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "croft.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "croft.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.services.kick.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "croft.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "croft.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: kick
+          image: {{ include "croft.image" $ctx }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.services.kick.port }}
+          env:
+            {{- include "croft.commonEnv" $ctx | nindent 12 }}
+          {{- include "croft.probes" $ctx | nindent 10 }}
+          resources:
+            {{- toYaml .Values.services.kick.resources | nindent 12 }}
+
+---
+{{ include "croft.service" $ctx }}

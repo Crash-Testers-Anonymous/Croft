@@ -82,6 +82,7 @@ you're running a service directly outside Compose.
 | Variable | Default | Notes |
 |---|---|---|
 | `DATABASE_URL` | derived from `POSTGRES_*` below | Postgres connection string, read by every service except `public-api`. `.env.example` sets it too: change it there together with `POSTGRES_*`, or remove the line. |
+| `CROFT_VERSION` | newest release | Which [release](https://github.com/Crash-Testers-Anonymous/Croft/releases) `make up` runs, for example `v0.14.0` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `streamtool` / `streamtool` / `streamtool` | For the in-compose Postgres container, which only uses them when it creates an empty database — change the password before exposing this anywhere beyond local dev, but the default works out of the box |
 | `REDIS_URL` | `redis://redis:6379` | Event bus + cooldown/rate-limit state, read by every service except `dashboard` (which only shows it) and `public-api` |
 | `REDIS_MAXMEMORY` | `256mb` | Memory cap of the in-compose Redis. When it is full, Redis refuses new writes instead of dropping data. |
@@ -299,7 +300,7 @@ Auth server-side — so collector credentials never reach the browser.
 | Variable | Default | Notes |
 |---|---|---|
 | `NEXT_PUBLIC_FARO_ENABLED` | `false` | Build-time, client-side |
-| `NEXT_PUBLIC_FARO_APP_NAME` | `streamtool-dashboard` | Build-time, client-side |
+| `NEXT_PUBLIC_FARO_APP_NAME` | `croft-dashboard` | Build-time, client-side |
 | `NEXT_PUBLIC_FARO_APP_VERSION` | `dev` | Build-time, client-side |
 | `NEXT_PUBLIC_FARO_ENVIRONMENT` | `development` | Build-time, client-side |
 | `FARO_COLLECTOR_URL` | unset | Server-side only — `/api/faro-collect` proxy target. Blank makes the proxy a no-op even if `NEXT_PUBLIC_FARO_ENABLED=true`. |

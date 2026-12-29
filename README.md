@@ -1,4 +1,4 @@
-# streamtool
+# Croft
 
 Self-hosted stream overlay + moderation bot. Replaces Streamer.bot's role, but
 self-hosted (not Windows-only, not tied to the streaming PC), and every
@@ -11,7 +11,6 @@ Overlay and Bot"). This README covers running it locally; see
 secrets, connecting Twitch/YouTube/TikTok, configuring integrations, and
 deploying via Docker Compose or Kubernetes/Helm.
 
-
 ## Documentation
 
 Everything is in [docs/](docs/README.md), as Markdown you can read here on
@@ -22,6 +21,16 @@ go to <http://localhost:5173>.
 After a change to an HTTP route, describe it in
 [docs/develop/rest-api.md](docs/develop/rest-api.md) and run `npm run docs:api`;
 the tests fail until both match the code.
+
+## License
+
+Croft is free software under the [GNU AGPL, version 3](LICENSE). You can host it,
+change it and earn money with your stream. If you share a changed version, or run
+one for other people, you have to share its source under the same license.
+
+The license covers Croft's own code. Pokémon names, pictures and balls belong to
+Nintendo, Creatures and GAME FREAK; other names and logos to their owners. Croft
+is not connected to or endorsed by any of them.
 
 ## Why BYO OAuth credentials matters
 
@@ -61,17 +70,22 @@ packages/
 Game effects (viewers change the game while you play) span several of these: see
 [docs/features/game-effects.md](docs/features/game-effects.md).
 
+## Run it
+
+```bash
+cp .env.example .env    # then fill in the six required values, see below
+make up                 # downloads and starts the newest release
+```
+
+Every step, the values you need and how to connect your accounts:
+[docs/install/docker-compose.md](docs/install/docker-compose.md). On Kubernetes:
+[docs/install/kubernetes.md](docs/install/kubernetes.md).
+
 ## Local development
 
 ```bash
 cp .env.example .env   # fill in SECRETS_KEY at minimum: openssl rand -base64 32
 make dev                # full stack with hot reload
-```
-
-## Production-shaped stack
-
-```bash
-make up
 ```
 
 ## Database
@@ -104,7 +118,7 @@ In Helm, set these under `flipt:` in the chart values.
 |---|---|
 | `ops-ai-moderation-pause` | Kill switch: the AI persona moderation-assist stops checking chat messages (no `moderation.flag` events). Persona chat replies and commentary carry on. |
 
-New features go in behind a flag (wiki: Flipt - feature flags).
+New features go in behind a flag.
 
 ## Overlays
 

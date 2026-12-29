@@ -1,6 +1,6 @@
 # Connecting Twitch
 
-Twitch requires **your own** Twitch Developer application — streamtool
+Twitch requires **your own** Twitch Developer application — Croft
 never ships a shared OAuth client, so every install draws against its own
 rate limits, and no third party ever sees your credentials.
 

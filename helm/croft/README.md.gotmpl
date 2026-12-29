@@ -1,0 +1,59 @@
+{{ template "chart.header" . }}
+{{ template "chart.badgesSection" . }}
+{{ template "chart.description" . }}
+
+## Limitations
+
+- **No service in this chart can run more than one replica.** `core`,
+  `twitch`, `youtube`, `tiktok`, `integrations`, `tts`, `ai`, and `overlays`
+  all subscribe to the shared Redis `PUBLISH`/`PSUBSCRIBE` fan-out (no
+  consumer groups) and/or own some other single-instance de-dup
+  responsibility — `core`'s scheduler loops have no leader election, `tts`
+  has a process-local audio queue, `overlays` accumulates the tip-cup total
+  in-process. Every `services.<name>.replicaCount` defaults to (and every
+  `*-deployment.yaml` template fails the render above) 1; `hpa.core` and
+  `hpa.tts` are similarly capped, and `hpa.tts.enabled` defaults to `false`.
+  `core`'s scheduler additionally holds a Postgres advisory lock per tick as
+  defense in depth in case that guard is ever bypassed (manual `kubectl
+  scale`, non-Helm deployment, two local dev instances). `dashboard` and the
+  separately-installed `croft-public-api` chart are stateless and are
+  not subject to this limit.
+- **Postgres and Redis ship as in-chart StatefulSets, not via an operator.**
+  This is a reasonable default for a single self-hosted install, but it's a
+  single point of failure with no automated failover/backup story built in.
+  For a "thousands of streamers" scale target, point `postgres.internal.enabled`
+  / `redis.internal.enabled` at `false` and supply an externally-managed
+  database (e.g. CloudNativePG) instead — see `postgres.externalDatabaseUrl`
+  / `redis.externalUrl`.
+- **PodDisruptionBudgets will stall `kubectl drain` on nodes hosting these
+  single-replica pods.** Every `services.<name>.pdb.enabled` (default
+  `true`, including `postgres`/`redis`) ships a PDB. For everything except
+  `dashboard`, that PDB uses `minAvailable: 1` — and since `core`, `twitch`,
+  `youtube`, `tiktok`, `integrations`, `tts`, `ai`, and `overlays` (plus the
+  in-chart Postgres/Redis StatefulSets) are all single-replica **by design**,
+  not just by default (see the first bullet above), `minAvailable: 1` means
+  the Kubernetes eviction API will **refuse to evict the only pod of any of
+  these services** — running `kubectl drain` on a node hosting one of them
+  will hang rather than proceed. This is intentional: it converts what would
+  otherwise be a silent, unannounced outage (an operator draining a node for
+  routine maintenance accidentally killing the only copy of `core`'s
+  in-memory scheduler state, or the only Postgres instance) into a visible
+  stop sign that requires a deliberate decision. To actually drain a node
+  hosting one of these pods, an operator must either:
+  - `kubectl delete pdb <release>-<service>` (or `helm upgrade` with
+    `services.<service>.pdb.enabled=false`) to explicitly accept the
+    resulting downtime for that one service and let the drain proceed, or
+  - schedule a maintenance window, accept that the affected service(s) will
+    be briefly unavailable, and drain anyway using the same PDB-deletion
+    step above.
+  `dashboard` is the one exception: it's stateless, nothing hard-caps its
+  replica count, and its PDB uses `maxUnavailable: 1` instead, which
+  degrades correctly if it's ever scaled past one replica (unlike the
+  services above, which will keep blocking evictions even if manually scaled
+  up, since `guardSingleReplica` prevents that from happening via Helm in
+  the first place). Note that PDBs only govern *voluntary* disruption
+  (drains, evictions) — they do nothing for a node dying outright, an
+  OOM-kill, or a crash; those still just take the pod down immediately.
+
+{{ template "chart.requirementsSection" . }}
+{{ template "chart.valuesSection" . }}

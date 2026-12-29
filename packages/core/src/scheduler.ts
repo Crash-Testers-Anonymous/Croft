@@ -50,7 +50,7 @@ const RETENTION_PRUNE_LOCK_KEY = 727_100_03;
 
 /**
  * Defense in depth alongside the Helm replica guard (see hpa.core in
- * helm/streamtool/values.yaml, enforced by core-hpa.yaml): that guard fails
+ * helm/croft/values.yaml, enforced by core-hpa.yaml): that guard fails
  * the chart render if core's replica count would exceed 1, but it can't stop
  * a manual `kubectl scale`, a non-Helm deployment, or two local dev
  * instances pointed at the same database. A `pg_try_advisory_xact_lock` held

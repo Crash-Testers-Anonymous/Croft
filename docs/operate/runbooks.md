@@ -20,8 +20,8 @@ docker compose logs -f <service>   # watch it come back
 **Any single service (Kubernetes):**
 
 ```bash
-kubectl rollout restart deployment/streamtool-<service> -n streamtool
-kubectl rollout status deployment/streamtool-<service> -n streamtool
+kubectl rollout restart deployment/croft-<service> -n croft
+kubectl rollout status deployment/croft-<service> -n croft
 ```
 
 **What's safe to restart without side effects, and what isn't:**
@@ -68,7 +68,7 @@ To run them by hand:
 make db-migrate
 
 # Kubernetes
-kubectl exec -n streamtool deploy/streamtool-core -- node packages/db/dist/migrate.js
+kubectl exec -n croft deploy/croft-core -- node packages/db/dist/migrate.js
 ```
 
 On Kubernetes you can also set `migrationJob.enabled: true`: the migrations
@@ -79,7 +79,7 @@ upgrade.
 
 1. `core` logs the error, exits and tries again on each restart; the other
    services keep waiting. Check `docker compose logs core` /
-   `kubectl logs -n streamtool deploy/streamtool-core` for the statement that
+   `kubectl logs -n croft deploy/croft-core` for the statement that
    failed.
 2. All pending migrations run in one transaction, so a failure rolls back
    every one of them. Nothing half-applied stays behind.
@@ -91,7 +91,7 @@ upgrade.
    what's still pending, so this is safe to repeat.
 5. If you cannot fix it now, go back to the version you had: the database is
    still at its schema. See Helm rollback below, or
-   `docker compose down && git checkout <previous tag> && docker compose up -d --build`
+   `docker compose down && git checkout <previous tag>`, set `CROFT_VERSION=<previous tag>` in `.env`, then `docker compose up -d`
    for Compose.
 
 ## Credential rotation
@@ -130,7 +130,7 @@ migration path is:
 No versioning either — it's one value across the whole deployment. Rotate
 by generating a new one (`openssl rand -base64 32`), updating the env
 var/Helm value for every service simultaneously (and `core.serviceToken` of a
-separate `streamtool-public-api` release), and restarting all of
+separate `croft-public-api` release), and restarting all of
 them together. There's an unavoidable window where already-running old
 pods with the old token can't call already-restarted new pods with the new
 one — for Kubernetes, a full `kubectl rollout restart` across every
@@ -180,7 +180,7 @@ each was given up:
 docker compose exec redis redis-cli XREVRANGE streamtool:events:dlq + - COUNT 20
 
 # Kubernetes
-kubectl exec -n streamtool statefulset/streamtool-redis -- redis-cli XREVRANGE streamtool:events:dlq + - COUNT 20
+kubectl exec -n croft statefulset/croft-redis -- redis-cli XREVRANGE streamtool:events:dlq + - COUNT 20
 ```
 
 Nothing reads that stream again by itself. It keeps the newest 10,000 or so.
@@ -206,7 +206,7 @@ docker compose exec postgres pg_dump -U streamtool -Fc streamtool > streamtool-$
 **Take a backup (Kubernetes):**
 
 ```bash
-kubectl exec -n streamtool statefulset/streamtool-postgres -- \
+kubectl exec -n croft statefulset/croft-postgres -- \
   pg_dump -U streamtool -Fc streamtool > streamtool-$(date +%F).dump
 ```
 
@@ -217,7 +217,7 @@ kubectl exec -n streamtool statefulset/streamtool-postgres -- \
 docker compose exec -T postgres pg_restore -U streamtool -d streamtool --clean --if-exists < streamtool-2026-08-01.dump
 
 # Kubernetes
-kubectl exec -i -n streamtool statefulset/streamtool-postgres -- \
+kubectl exec -i -n croft statefulset/croft-postgres -- \
   pg_restore -U streamtool -d streamtool --clean --if-exists < streamtool-2026-08-01.dump
 ```
 
@@ -231,12 +231,12 @@ during the restore window.
 
 **What is not in Postgres:** files you uploaded are on volumes of their own,
 so back those up too: custom overlays, sound effects, clips, plugins and user
-integrations. In the Helm chart they are the PVCs `streamtool-overlay-user`,
-`streamtool-sfx`, `streamtool-clips`, `streamtool-plugins` and
-`streamtool-user-integrations`; in Compose the volumes `sfx-data` and
+integrations. In the Helm chart they are the PVCs `croft-overlay-user`,
+`croft-sfx`, `croft-clips`, `croft-plugins` and
+`croft-user-integrations`; in Compose the volumes `sfx-data` and
 `clips-data` and the folders `packages/overlays/user`, `plugins` and
-`user-integrations`. Everything else is in the single `streamtool-postgres`
-PVC (`helm/streamtool/templates/postgres-pvc.yaml`).
+`user-integrations`. Everything else is in the single `croft-postgres`
+PVC (`helm/croft/templates/postgres-pvc.yaml`).
 
 **Automating this yourself:** a
 `CronJob` running the `pg_dump` command above against an S3-compatible
@@ -271,15 +271,15 @@ the dump **before** you upgrade to a chart version with a newer major version,
 while the old one still runs:
 
 ```bash
-kubectl exec -n streamtool <release>-postgres-0 -- \
+kubectl exec -n croft <release>-postgres-0 -- \
   pg_dump --clean --if-exists -U streamtool streamtool > croft.sql
 
 # Look at croft.sql first: these lines delete the old data.
-kubectl scale -n streamtool statefulset/<release>-postgres --replicas=0
-kubectl delete -n streamtool pvc/<release>-postgres
+kubectl scale -n croft statefulset/<release>-postgres --replicas=0
+kubectl delete -n croft pvc/<release>-postgres
 
-helm upgrade <release> helm/streamtool -n streamtool -f <your values>
-kubectl exec -i -n streamtool <release>-postgres-0 -- psql -U streamtool streamtool < croft.sql
+helm upgrade <release> helm/croft -n croft -f <your values>
+kubectl exec -i -n croft <release>-postgres-0 -- psql -U streamtool streamtool < croft.sql
 ```
 
 If the new version is installed already and Postgres does not start, set
@@ -311,7 +311,7 @@ fresh one; changes are picked up within 30 seconds.
 
 **A platform is "connected" in the Dashboard but no events are arriving:**
 Check that service's logs first (`docker compose logs -f twitch` /
-`kubectl logs -n streamtool deploy/streamtool-twitch`). Then confirm the
+`kubectl logs -n croft deploy/croft-twitch`). Then confirm the
 connector process itself is healthy (`GET /ready` on its port; `/health` of
 `youtube` and `tiktok` also says whether they are connected — see
 [REST API Reference](../develop/rest-api.md)). If the connector is fine, look at
@@ -375,13 +375,13 @@ unless you're running them permanently once you're done, see [Environment Variab
 
 ```bash
 # See revision history for the release
-helm history streamtool -n streamtool
+helm history croft -n croft
 
 # Roll back to the previous revision
-helm rollback streamtool -n streamtool
+helm rollback croft -n croft
 
 # Roll back to a specific revision
-helm rollback streamtool <revision-number> -n streamtool
+helm rollback croft <revision-number> -n croft
 ```
 
 **Rolling back does not roll back the database schema.** The older version
@@ -393,9 +393,9 @@ older version uses. Drizzle doesn't generate `down` migrations, so then you
 either go forward again, restore a backup from before the upgrade, or
 hand-write the reverse SQL (`packages/db/drizzle/` has every migration).
 
-**`streamtool-public-api` rolls back independently** — it's a separate
+**`croft-public-api` rolls back independently** — it's a separate
 Helm release (see [Installation: Kubernetes](../install/kubernetes.md)),
-`helm rollback streamtool-public-api ...` if you deployed it standalone.
+`helm rollback croft-public-api ...` if you deployed it standalone.
 
 ## See also
 

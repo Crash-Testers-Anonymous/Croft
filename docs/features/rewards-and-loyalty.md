@@ -90,5 +90,5 @@ Twitch channel-point redemptions arrive as `redeem` `StreamEvent`s from the
 [Actions and Triggers](actions-and-triggers.md). This is separate from the
 redemption store above (Twitch's own reward catalog, managed via `twitch`'s
 `/rewards` REST endpoints — see [REST API Reference](../develop/rest-api.md))
-versus streamtool's own cross-platform points store (works the same across
+versus Croft's own cross-platform points store (works the same across
 Twitch, YouTube, TikTok and Kick viewers; balances are kept per platform).

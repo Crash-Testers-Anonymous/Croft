@@ -1,6 +1,0 @@
-apiVersion: v2
-name: streamtool
-description: Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas, overlays, and dashboard.
-type: application
-version: 0.2.0
-appVersion: "0.1.2"

@@ -296,7 +296,7 @@ lag, consumer pending and core's event backlog live in
 [`alerts.prometheus.yml`](alerts.prometheus.yml) — add its path to your
 Prometheus `rule_files:`, or if you're on Kubernetes with Prometheus
 Operator, set `prometheusRule.enabled: true` in this chart's `values.yaml`
-instead (`helm/streamtool/templates/prometheusrule.yaml` renders the
+instead (`helm/croft/templates/prometheusrule.yaml` renders the
 same alerts as a `PrometheusRule` CRD). See that file's own header
 comment for what it does and doesn't cover — notably, readiness-failure
 alerting isn't included by default since it depends on infrastructure
@@ -346,7 +346,7 @@ front of the collector must never be one of them.
 ```
 # Client-side (build-time — see packages/dashboard/Dockerfile's ARG block)
 NEXT_PUBLIC_FARO_ENABLED=true
-NEXT_PUBLIC_FARO_APP_NAME=streamtool-dashboard
+NEXT_PUBLIC_FARO_APP_NAME=croft-dashboard
 NEXT_PUBLIC_FARO_ENVIRONMENT=development
 
 # Server-side only — never sent to the browser
