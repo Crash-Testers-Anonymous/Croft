@@ -469,6 +469,8 @@ export const songRequests = pgTable(
     userId: varchar('user_id', { length: 255 }).notNull(),
     username: varchar('username', { length: 255 }).notNull(),
     query: text('query').notNull(),
+    /** Points paid for it, given back when it cannot be played. */
+    cost: integer('cost').default(0).notNull(),
     status: varchar('status', { length: 16 }).default('queued').notNull(), // 'queued'|'playing'|'played'|'rejected'
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },

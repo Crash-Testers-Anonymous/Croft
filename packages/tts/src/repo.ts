@@ -114,25 +114,6 @@ export async function saveIntegrationCredential(
 
 // --- Song requests ---
 
-/** Takes a song request off the list. Without an id: every one that still waits, because the queue
- * is in memory and starts empty. */
-export async function endSongRequest(
-  db: Database,
-  status: 'played' | 'rejected',
-  id?: unknown,
-): Promise<void> {
-  if (id !== undefined && !Number.isInteger(id)) return;
-  await db
-    .update(schema.songRequests)
-    .set({ status })
-    .where(
-      and(
-        eq(schema.songRequests.status, 'queued'),
-        id === undefined ? undefined : eq(schema.songRequests.id, id as number),
-      ),
-    );
-}
-
 // --- Voice profiles (per platform+userId) ---
 
 export async function getVoiceProfile(db: Database, platform: Platform, userId: string) {

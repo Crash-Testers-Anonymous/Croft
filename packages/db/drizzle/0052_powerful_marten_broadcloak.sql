@@ -1,0 +1,1 @@
+ALTER TABLE "song_requests" ADD COLUMN "cost" integer DEFAULT 0 NOT NULL;
