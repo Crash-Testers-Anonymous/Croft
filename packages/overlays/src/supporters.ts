@@ -1,5 +1,11 @@
 /** Recent, latest and top supporters for the event list, labels and stream screens. */
-import { type Database, isSessionStale, streamSessions, supportEvents } from '@streamtool/db';
+import {
+  type Database,
+  isSessionStale,
+  notHidden,
+  streamSessions,
+  supportEvents,
+} from '@streamtool/db';
 import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { blockedWords, isBlockedName } from './name-filter.js';
 import type { SupportKind } from './support.js';
@@ -89,6 +95,7 @@ export async function getSupporters(
   ]);
   const visible = and(
     eq(supportEvents.hidden, false),
+    notHidden(supportEvents),
     or(isNull(supportEvents.hiddenUntil), lt(supportEvents.hiddenUntil, new Date())),
   );
 

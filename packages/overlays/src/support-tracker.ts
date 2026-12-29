@@ -110,7 +110,7 @@ export async function refreshGoals(db: Database, reset?: GoalKind): Promise<Goal
 }
 
 /** The event list, labels and screens read the lists again when told. */
-function supportersChanged(): void {
+export function supportersChanged(): void {
   for (const overlay of SUPPORTER_OVERLAYS) pushToOverlay(overlay, 'supporters.update', {});
 }
 

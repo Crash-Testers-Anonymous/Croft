@@ -20,6 +20,7 @@ import {
   type Database,
   events,
   loyaltyPoints,
+  notHidden,
   streamSessions,
 } from '@streamtool/db';
 import { publicName } from '@streamtool/shared';
@@ -96,6 +97,12 @@ export interface CreditsSnapshot {
  * roll's recent-activity section — same financial+social set the tip-cup overlay and analytics
  * recap already treat as noteworthy, plus follow (SogeBot's own credits.ts includes follows in
  * its EventList feed). */
+const eventViewer = {
+  platform: events.platform,
+  userId: events.sourceUserId,
+  username: events.sourceUsername,
+};
+
 const SUPPORTER_EVENT_TYPES = [
   'follow',
   'subscribe',
@@ -138,6 +145,7 @@ export async function getCreditsSnapshot(db: Database): Promise<CreditsSnapshot>
       balance: loyaltyPoints.balance,
     })
     .from(loyaltyPoints)
+    .where(notHidden(loyaltyPoints))
     .orderBy(desc(loyaltyPoints.balance))
     .limit(config.topPointsCount);
 
@@ -158,7 +166,7 @@ export async function getCreditsSnapshot(db: Database): Promise<CreditsSnapshot>
         messageCount: sql<number>`count(*)`.mapWith(Number),
       })
       .from(chatMessages)
-      .where(eq(chatMessages.sessionId, session.id))
+      .where(and(eq(chatMessages.sessionId, session.id), notHidden(chatMessages)))
       .groupBy(chatMessages.username)
       .orderBy(desc(sql`count(*)`))
       .limit(config.topChattersCount);
@@ -176,6 +184,7 @@ export async function getCreditsSnapshot(db: Database): Promise<CreditsSnapshot>
         and(
           inArray(events.type, [...SUPPORTER_EVENT_TYPES]),
           gte(events.createdAt, session.startedAt),
+          notHidden(eventViewer),
         ),
       )
       .orderBy(desc(events.createdAt))

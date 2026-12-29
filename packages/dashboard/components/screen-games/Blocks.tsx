@@ -21,8 +21,9 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
       </div>
       <div className="form-card">
         <p className="hint">
-          Kept off all screen games. Bans and timeouts reported by a platform are added here, and
-          Auto-Moderation word rules apply to names and messages as well.
+          Kept off all screen games. Viewers taken off with Remove everywhere, and bans and timeouts
+          reported by a platform, are added here; Remove shows them again. Auto-Moderation word
+          rules apply to names and messages as well.
         </p>
         <ActionForm action={async (form) => setNotice(await blockViewerAction(form))}>
           <div className="field-row">

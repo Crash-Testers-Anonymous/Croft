@@ -38,7 +38,11 @@ it('plays it, and tells the player which request it is', async () => {
   const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
   expect(await request(url)).toBe(201);
   expect(published).toEqual([
-    { target: 'tts', type: 'media.play', payload: { url, songRequestId: 7 } },
+    {
+      target: 'tts',
+      type: 'media.play',
+      payload: { url, songRequestId: 7, from: expect.anything() },
+    },
   ]);
 });
 

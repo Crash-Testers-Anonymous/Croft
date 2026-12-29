@@ -1,4 +1,4 @@
-import { schema } from '@streamtool/db';
+import { notRemoved, schema } from '@streamtool/db';
 import { and, desc, gt, inArray } from 'drizzle-orm';
 import { core } from '@/lib/core';
 import { db } from '@/lib/db';
@@ -13,6 +13,7 @@ export interface HomeFeedData {
     id: number;
     type: string;
     platform: string;
+    sourceUserId: string | null;
     sourceUsername: string | null;
     data: unknown;
     createdAt: string;
@@ -57,6 +58,11 @@ export async function getHomeFeedData(): Promise<HomeFeedData> {
   const conditions = [
     visibleTypes ? inArray(schema.events.type, visibleTypes) : undefined,
     clearedAt ? gt(schema.events.createdAt, new Date(clearedAt)) : undefined,
+    notRemoved({
+      platform: schema.events.platform,
+      userId: schema.events.sourceUserId,
+      username: schema.events.sourceUsername,
+    }),
   ].filter((c): c is NonNullable<typeof c> => c !== undefined);
 
   const recentEvents =
@@ -77,6 +83,7 @@ export async function getHomeFeedData(): Promise<HomeFeedData> {
       id: e.id,
       type: e.type,
       platform: e.platform,
+      sourceUserId: e.sourceUserId,
       sourceUsername: e.sourceUsername,
       data: e.data,
       createdAt: e.createdAt.toISOString(),

@@ -162,6 +162,16 @@ export class PlaybackQueue {
     return true;
   }
 
+  /** Removes every item that matches, the one playing included. */
+  removeWhere(matches: (item: QueueItem) => boolean): void {
+    const waiting = this.pending.filter(matches);
+    // Waiting ones first: skipping the current one would start the next.
+    for (const item of waiting) this.remove(item.id);
+    for (const item of [this.resolving, this.current?.item]) {
+      if (item && matches(item)) this.remove(item.id);
+    }
+  }
+
   /** Skips whatever is currently playing (or about to play, if still resolving audio). No-op if idle. */
   skip(): void {
     if (this.current) {

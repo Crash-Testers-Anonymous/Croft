@@ -7,11 +7,20 @@ import { spawnRandom } from '../games/catch-game.js';
 import { dayIn } from '../games/drop-physics.js';
 import * as repo from '../repo.js';
 import { validate } from '../validation.js';
+import { removeViewer, restoreViewer } from '../viewer-removal.js';
 
 const blockSchema = z.object({
   platform: z.enum(['twitch', 'youtube', 'tiktok', 'kick']),
   viewer: z.string().trim().min(1).max(255),
 });
+
+const removeSchema = z
+  .object({
+    platform: z.string().trim().min(1).max(32),
+    userId: z.string().trim().max(255).default(''),
+    username: z.string().trim().max(255).default(''),
+  })
+  .refine((v) => v.userId || v.username, 'a user id or a username is required');
 
 const isGame = (v: string): v is ScreenGame => (SCREEN_GAMES as string[]).includes(v);
 
@@ -93,7 +102,16 @@ export function registerScreenGameRoutes(app: Express, deps: ExecutorDeps): void
     asyncHandler(async (req, res) => {
       const id = Number(req.params.id);
       if (!Number.isInteger(id)) return res.status(400).json({ error: 'id must be an integer' });
-      res.json({ removed: await repo.removeBlock(deps.db, id) });
+      res.json({ removed: await restoreViewer(deps, id) });
+    }),
+  );
+
+  app.post(
+    '/viewers/remove',
+    validate(removeSchema),
+    asyncHandler(async (req, res) => {
+      await removeViewer(deps, req.body);
+      res.json({ ok: true });
     }),
   );
 }

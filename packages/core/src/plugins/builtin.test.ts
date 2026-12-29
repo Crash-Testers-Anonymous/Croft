@@ -240,7 +240,10 @@ describe('song.request', () => {
     expect(commands).toContainEqual({
       target: 'tts',
       type: 'media.play',
-      payload: { url: 'https://www.youtube.com/watch?v=abc123' },
+      payload: {
+        url: 'https://www.youtube.com/watch?v=abc123',
+        from: { platform: 'twitch', userId: 'u1' },
+      },
     });
     expect(lastChatMessage()).toBe("Queued! You're #3 in the song queue.");
   });

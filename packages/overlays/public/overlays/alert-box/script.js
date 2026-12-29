@@ -166,15 +166,18 @@
   });
   streamtool.on('alert.pause', () => queue.pause());
   streamtool.on('alert.resume', () => queue.resume());
-  streamtool.on('alert.stop', () => {
+  function stop() {
     if (!queue.isShowing()) return;
     clearTimeout(dismissTimer);
     clearTimeout(hideTimer);
     hideBox();
-  });
+  }
+  streamtool.on('alert.stop', stop);
   streamtool.on('alert.clear', () => queue.clear());
   streamtool.on('alert.block_user', (event) => {
-    if (event.data?.userId) queue.block(event.data.userId);
+    if (!event.data?.userId) return;
+    queue.block(event.data.userId);
+    if (event.data.current && queue.isShowingOf(event.data.userId)) stop();
   });
   streamtool.on('alert.unblock_user', (event) => {
     if (event.data?.userId) queue.unblock(event.data.userId);

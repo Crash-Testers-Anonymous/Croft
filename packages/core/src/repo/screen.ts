@@ -197,11 +197,20 @@ export async function hideViewer(
   return { matched: 0, hidden: true };
 }
 
+/** Hide one known viewer from the dashboard, for good. */
+export async function hideByHand(
+  db: Database,
+  { platform, userId, username }: { platform: string; userId: string; username: string },
+): Promise<void> {
+  const name = username || userId;
+  await writeBlock(db, platform, { userId, username, name }, null, 'manual');
+}
+
 export async function listBlocks(db: Database) {
   return db.select().from(screenBlocks).orderBy(desc(screenBlocks.createdAt)).limit(200);
 }
 
-export async function removeBlock(db: Database, id: number): Promise<boolean> {
-  const rows = await db.delete(screenBlocks).where(eq(screenBlocks.id, id)).returning();
-  return rows.length > 0;
+export async function removeBlock(db: Database, id: number) {
+  const [row] = await db.delete(screenBlocks).where(eq(screenBlocks.id, id)).returning();
+  return row ?? null;
 }

@@ -5666,6 +5666,61 @@
         }
       }
     },
+    "/core/viewers/remove": {
+      "servers": [
+        {
+          "url": "http://core:4000"
+        }
+      ],
+      "post": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-post--viewers-remove",
+        "summary": "takes a viewer off everything Croft shows or says",
+        "description": "takes a viewer off everything Croft shows or says — `body: { platform, userId?, username? }`; undone by deleting their block",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "platform": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "userId": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "username": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "platform"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
     "/core/wheels": {
       "servers": [
         {

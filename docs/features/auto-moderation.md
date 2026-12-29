@@ -103,6 +103,22 @@ a persona whose system prompt is genuinely written as a moderation policy
 verdicts, since the same system prompt drives both its normal chat replies
 and its moderation judgment.
 
+## Remove a viewer from everything
+
+For spam that got through: **Remove everywhere**, next to each entry of the recent activity on the Overview
+page and on the Chat Log page (owner, editor or mod). It takes that viewer off:
+
+- all overlays: chat, alerts (also the one on screen), the event list, labels, captions, the highlight;
+- speech and song requests, waiting or playing;
+- the viewer queue, the open raffle and the Q&A list;
+- the credits, the recent activity and the chat log.
+
+What they send later stays off the alerts and those lists too. It does not ban them on the platform, and
+their support still counts for goals.
+
+To undo it, use **Hidden viewers** at the bottom of the Avatars page. Places in a queue or raffle do not come
+back. A message a moderator deletes on Twitch or YouTube disappears from the overlays by itself.
+
 ## What's deliberately NOT covered
 
 - **Per-rule word lists imported from a third-party blocklist** — every

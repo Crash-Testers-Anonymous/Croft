@@ -130,6 +130,18 @@ describe('alert queue', () => {
     expect(shown).toHaveLength(1);
   });
 
+  it('knows whose alert is on screen, and drops a held gift of a blocked user', () => {
+    queue.add(event('follow', {}, 'bad'));
+    expect(queue.isShowingOf('bad')).toBe(true);
+    expect(queue.isShowingOf('good')).toBe(false);
+    queue.add(event('subscribe.gift', {}, 'bad'));
+    queue.block('bad');
+    vi.advanceTimersByTime(5000);
+    drain();
+    expect(shown).toHaveLength(1);
+    expect(queue.isShowingOf('bad')).toBe(false);
+  });
+
   it('drops queued and later alerts from a blocked user, until unblocked', () => {
     queue.add(event('follow', {}, 'first'));
     queue.add(event('follow', {}, 'bad'));
