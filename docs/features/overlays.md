@@ -111,7 +111,7 @@ overrides it for one Browser Source, for example `?theme=neon` or
 | `goals` | `<kind>On`, `<kind>Label`, `<kind>Target`, `<kind>Start` for `follow`, `sub`, `bits` and `tip`; `jokeMode`, `jokeCloseAt`, `jokeStep`, `show` |
 | `event-list` | `layout` (`list`, `ticker`), `maxItems`, `showFollows`, `showSubs`, `showBits`, `showTips`, `showRaids` |
 | `labels` | `label` (`latest-follower`, `latest-sub`, `latest-gifter`, `latest-cheer`, `latest-tip`, `latest-raid`, `top-tipper`, `top-cheerer`, `top-gifter`), `title`, `scope` (`stream`, `all-time`) |
-| `screens` | `screen`, `startingTitle`, `brbTitle`, `endingTitle`, `showBackground`, `showChat`, `showEvents`, `socialLinks`, `rotateSeconds` |
+| `screens` | `screen`, `startingTitle`, `brbTitle`, `endingTitle`, `showBackground`, `background`, `showChat`, `showEvents`, `socialLinks`, `rotateSeconds` |
 | `catch` | `x`, `scale`, `sound` |
 | `drop` | `scale`, `best`, `sound` |
 | `avatars` | `scale`, `names` |

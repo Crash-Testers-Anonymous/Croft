@@ -27,23 +27,24 @@
   });
 
   // Own drawing: a round-headed blob. The colour comes from the id, the outfit is layered on top.
-  var COLORS = ['#38bdf8', '#fbbf24', '#6366f1', '#00e5ff', '#ffd23f', '#ff7a3d'];
+  var THEME = streamtool.theme;
+  var COLORS = [THEME.primary, THEME.accent, THEME.secondary, '#00e5ff', '#ffd23f', '#ff7a3d'];
   var OUTFITS = {
     default: '',
-    cap: '<path d="M26 30q22-30 44 0z" fill="#6366f1"/><rect x="60" y="25" width="28" height="7" rx="3" fill="#6366f1"/>',
+    cap: '<path style="fill:var(--croft-secondary)" d="M26 30q22-30 44 0z"/><rect style="fill:var(--croft-secondary)" x="60" y="25" width="28" height="7" rx="3"/>',
     glasses:
       '<g fill="none" stroke="#111" stroke-width="4"><circle cx="37" cy="48" r="10"/><circle cx="60" cy="48" r="10"/><path d="M47 48h3"/></g>',
     headphones:
-      '<path d="M20 50q0-42 28-42t28 42" fill="none" stroke="#222" stroke-width="6"/><rect x="12" y="42" width="14" height="24" rx="6" fill="#38bdf8"/><rect x="70" y="42" width="14" height="24" rx="6" fill="#38bdf8"/>',
+      '<path d="M20 50q0-42 28-42t28 42" fill="none" stroke="#222" stroke-width="6"/><rect style="fill:var(--croft-primary)" x="12" y="42" width="14" height="24" rx="6"/><rect style="fill:var(--croft-primary)" x="70" y="42" width="14" height="24" rx="6"/>',
     party:
-      '<path d="M34 24L50-14 66 24z" fill="#38bdf8"/><circle cx="50" cy="-14" r="6" fill="#fbbf24"/>',
+      '<path style="fill:var(--croft-primary)" d="M34 24L50-14 66 24z"/><circle style="fill:var(--croft-accent)" cx="50" cy="-14" r="6"/>',
     cape: '',
     wizard:
-      '<path d="M22 26L52-22 70 26z" fill="#6366f1"/><ellipse cx="47" cy="27" rx="34" ry="7" fill="#6366f1"/><circle cx="50" cy="4" r="4" fill="#ffd23f"/>',
+      '<path d="M22 26L52-22 70 26z" fill="#334155"/><ellipse cx="47" cy="27" rx="34" ry="7" fill="#334155"/><circle cx="50" cy="4" r="4" fill="#ffd23f"/>',
     crown:
       '<path d="M28 26V2l11 12L48-4l9 18L68 2v24z" fill="#ffd23f" stroke="#a87b00" stroke-width="2"/>',
   };
-  var CAPE = '<path d="M24 66Q0 100 6 110h84q6-10-18-44z" fill="#d1004f"/>';
+  var CAPE = '<path d="M24 66Q0 100 6 110h84q6-10-18-44z" fill="#dc2626"/>';
 
   function colorFor(id) {
     var hash = 0;
@@ -60,10 +61,10 @@
       (key === 'cape' ? CAPE : '') +
       `<rect x="30" y="92" width="12" height="18" rx="6" fill="${color}"/>` +
       `<rect x="54" y="92" width="12" height="18" rx="6" fill="${color}"/>` +
-      `<path d="M20 58q0-36 28-36t28 36v26q0 14-28 14T20 84z" fill="${color}" stroke="#0f172a" stroke-width="3"/>` +
+      `<path style="stroke:var(--croft-dark)" d="M20 58q0-36 28-36t28 36v26q0 14-28 14T20 84z" fill="${color}" stroke-width="3"/>` +
       '<circle cx="37" cy="48" r="6" fill="#fff"/><circle cx="60" cy="48" r="6" fill="#fff"/>' +
-      '<circle cx="38" cy="49" r="3" fill="#0f172a"/><circle cx="61" cy="49" r="3" fill="#0f172a"/>' +
-      '<path d="M38 66q10 10 20 0" fill="none" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/>' +
+      '<circle style="fill:var(--croft-dark)" cx="38" cy="49" r="3"/><circle style="fill:var(--croft-dark)" cx="61" cy="49" r="3"/>' +
+      '<path style="stroke:var(--croft-dark)" d="M38 66q10 10 20 0" fill="none" stroke-width="3" stroke-linecap="round"/>' +
       OUTFITS[key] +
       '</svg>'
     );

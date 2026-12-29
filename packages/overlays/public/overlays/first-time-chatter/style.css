@@ -8,7 +8,7 @@ body {
   /* Overridable via ?text=<hex> and ?bg=<hex>, same convention as alert-box's own
      --alert-text/--alert-bg — see script.js's applyQueryCustomization(). */
   --ftc-text: #fff;
-  --ftc-bg: rgba(20, 20, 30, 0.85);
+  --ftc-bg: color-mix(in srgb, var(--croft-dark) 85%, transparent);
   color: var(--ftc-text);
 }
 

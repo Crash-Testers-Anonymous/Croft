@@ -28,7 +28,7 @@ body {
 
 .now-playing {
   padding: 8px 12px;
-  background: rgba(20, 20, 30, 0.85);
+  background: color-mix(in srgb, var(--croft-dark) 85%, transparent);
   color: #fff;
   font-size: 14px;
 }

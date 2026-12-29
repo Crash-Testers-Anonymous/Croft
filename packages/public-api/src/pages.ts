@@ -3,7 +3,9 @@
  * own page. One look, no build step, no third-party files. Everything that comes from people goes
  * through esc() here and textContent in the browser.
  */
+
 import { randomBytes } from 'node:crypto';
+import { themeCss } from '@streamtool/shared/theme';
 import type { Response } from 'express';
 
 export function esc(value: unknown): string {
@@ -14,32 +16,33 @@ export function esc(value: unknown): string {
 }
 
 const STYLE = `
-:root{--pink:#38bdf8;--green:#fbbf24;--purple:#6366f1;--bg:#0f172a;--panel:#0f172a;--text:#fff;--muted:#c3b3df}
+${themeCss()}
+:root{--panel:color-mix(in srgb,var(--croft-dark) 88%,#fff);--text:#fff;--muted:#cbd5e1}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+body{margin:0;background:var(--croft-dark);color:var(--text);font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
 h1{font-size:30px;line-height:1.2;margin:0 0 4px}
 h2{font-size:20px;margin:0}
 p{margin:8px 0}
-a{color:var(--green)}
+a{color:var(--croft-accent)}
 .muted{color:var(--muted)}
 .bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:20px}
-.note{border:2px solid var(--pink);border-radius:12px;padding:12px 16px;margin:16px 0;background:var(--panel)}
-.note.good{border-color:var(--green)}
+.note{border:2px solid var(--croft-primary);border-radius:12px;padding:12px 16px;margin:16px 0;background:var(--panel)}
+.note.good{border-color:var(--croft-accent)}
 #effects{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;padding:0;margin:0;list-style:none}
-.effect,.panel{--tone:var(--purple);background:var(--panel);border:2px solid var(--tone);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px}
-.effect.good{--tone:var(--green)}.effect.bad{--tone:var(--pink)}
+.effect,.panel{--tone:var(--croft-secondary);background:var(--panel);border:2px solid var(--tone);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.effect.good{--tone:var(--croft-accent)}.effect.bad{--tone:var(--croft-primary)}
 .effect h2{color:var(--tone)}
 .effect p{margin:0}
 .effect .foot{margin-top:auto;display:flex;flex-direction:column;gap:8px}
 ul.prices{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
-ul.prices li{background:#2b1c42;border-radius:999px;padding:2px 10px;font-size:15px}
+ul.prices li{background:color-mix(in srgb,var(--croft-dark) 76%,#fff);border-radius:999px;padding:2px 10px;font-size:15px}
 select,button,.button{font:inherit;min-height:44px;border-radius:10px;padding:8px 16px}
-select{width:100%;background:#0f172a;color:var(--text);border:2px solid var(--purple)}
-button,.button{display:inline-block;border:0;background:var(--pink);color:#16010c;font-weight:800;cursor:pointer;text-decoration:none;text-align:center}
-button.quiet{background:transparent;border:2px solid var(--purple);color:var(--text)}
-button:disabled{background:#3a2a55;color:var(--muted);cursor:default}
-:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+select{width:100%;background:var(--croft-dark);color:var(--text);border:2px solid var(--croft-secondary)}
+button,.button{display:inline-block;border:0;background:var(--croft-primary);color:var(--croft-dark);font-weight:800;cursor:pointer;text-decoration:none;text-align:center}
+button.quiet{background:transparent;border:2px solid var(--croft-secondary);color:var(--text)}
+button:disabled{background:color-mix(in srgb,var(--croft-dark) 70%,#fff);color:var(--muted);cursor:default}
+:focus-visible{outline:3px solid var(--croft-accent);outline-offset:2px}
 .panel{max-width:620px;margin:0 auto}
 `;
 

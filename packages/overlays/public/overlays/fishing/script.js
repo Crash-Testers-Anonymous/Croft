@@ -2,7 +2,7 @@
   const BITE_MS = 2200;
   const $ = (id) => document.getElementById(id);
   const fish = (body, scale, extra = '') =>
-    `<g transform="translate(60 40) scale(${scale}) translate(-60 -40)"><path d="M20 40Q50 8 90 30L112 14v52L90 50Q50 72 20 40z" fill="${body}" stroke="#fff" stroke-width="2"/><circle cx="38" cy="34" r="5" fill="#0f172a"/>${extra}</g>`;
+    `<g transform="translate(60 40) scale(${scale}) translate(-60 -40)"><path d="M20 40Q50 8 90 30L112 14v52L90 50Q50 72 20 40z" fill="${body}" stroke="#fff" stroke-width="2"/><circle style="fill:var(--croft-dark)" cx="38" cy="34" r="5"/>${extra}</g>`;
   // Our own drawings for each thing on the server's catch table.
   const ART = {
     boot: '<path d="M42 8h28v40l26 10q8 4 6 14H42z" fill="#8a5a3c" stroke="#fff" stroke-width="2"/><path d="M42 64h60" stroke="#3d2415" stroke-width="6"/>',
@@ -16,7 +16,7 @@
     trout: fish(
       '#5fd0b0',
       0.9,
-      '<circle cx="60" cy="36" r="3" fill="#38bdf8"/><circle cx="74" cy="44" r="3" fill="#38bdf8"/>',
+      '<circle style="fill:var(--croft-primary)" cx="60" cy="36" r="3"/><circle style="fill:var(--croft-primary)" cx="74" cy="44" r="3"/>',
     ),
     salmon: fish('#ff7a8a', 1),
     pike: fish(
@@ -27,10 +27,10 @@
     koi: fish(
       '#ffd60a',
       1,
-      '<path d="M55 24q16 4 10 18-12-2-10-18zM78 42q10 6 2 14-8-6-2-14z" fill="#38bdf8"/>',
+      '<path style="fill:var(--croft-primary)" d="M55 24q16 4 10 18-12-2-10-18zM78 42q10 6 2 14-8-6-2-14z"/>',
     ),
     chest:
-      '<path d="M26 36q34-30 68 0z" fill="#6366f1" stroke="#fff" stroke-width="2"/><rect x="26" y="36" width="68" height="36" fill="#6366f1" stroke="#fff" stroke-width="2"/><rect x="52" y="34" width="16" height="18" fill="#ffd60a"/>',
+      '<path style="fill:var(--croft-secondary)" d="M26 36q34-30 68 0z" stroke="#fff" stroke-width="2"/><rect style="fill:var(--croft-secondary)" x="26" y="36" width="68" height="36" stroke="#fff" stroke-width="2"/><rect x="52" y="34" width="16" height="18" fill="#ffd60a"/>',
   };
 
   Games.plays((data) => {

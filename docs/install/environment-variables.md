@@ -82,6 +82,7 @@ you're running a service directly outside Compose.
 | Variable | Default | Notes |
 |---|---|---|
 | `DATABASE_URL` | derived from `POSTGRES_*` below | Postgres connection string, read by every service except `public-api`. `.env.example` sets it too: change it there together with `POSTGRES_*`, or remove the line. |
+| `THEME_PRIMARY` / `THEME_SECONDARY` / `THEME_ACCENT` / `THEME_DARK` / `THEME_BACKGROUND` | Croft's own look | Your colours and background, see [Your own look](../features/theme.md) |
 | `CROFT_VERSION` | newest release | Which [release](https://github.com/Crash-Testers-Anonymous/Croft/releases) `make up` runs, for example `v0.14.0` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `streamtool` / `streamtool` / `streamtool` | For the in-compose Postgres container, which only uses them when it creates an empty database — change the password before exposing this anywhere beyond local dev, but the default works out of the box |
 | `REDIS_URL` | `redis://redis:6379` | Event bus + cooldown/rate-limit state, read by every service except `dashboard` (which only shows it) and `public-api` |

@@ -3,7 +3,12 @@
   var list = document.getElementById('goals');
   var canvas = document.getElementById('confetti');
   var ctx = canvas.getContext('2d');
-  var COLOURS = ['#38bdf8', '#fbbf24', '#6366f1', '#ffffff'];
+  var COLOURS = [
+    streamtool.theme.primary,
+    streamtool.theme.accent,
+    streamtool.theme.secondary,
+    '#ffffff',
+  ];
 
   var goals = [];
   var show = null;

@@ -102,7 +102,7 @@ describe('chat overlay routes', () => {
         username: 'viewer',
         name: 'Regular',
         symbol: 'star',
-        colour: '#38bdf8',
+        colour: '#ff4fa3',
         image: null,
       },
     ]);

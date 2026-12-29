@@ -11,10 +11,10 @@ body {
   display: inline-block;
   margin: 24px;
   padding: 12px 28px;
-  border: 3px solid #38bdf8;
+  border: 3px solid var(--croft-primary);
   border-radius: 18px;
-  background: rgba(15, 23, 42, 0.88);
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.55);
+  background: color-mix(in srgb, var(--croft-dark) 88%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--croft-primary) 55%, transparent);
 }
 
 .label[hidden] {
@@ -26,7 +26,7 @@ body {
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #fbbf24;
+  color: var(--croft-accent);
 }
 
 .value {

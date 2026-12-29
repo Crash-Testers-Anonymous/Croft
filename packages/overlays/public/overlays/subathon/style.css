@@ -14,12 +14,12 @@ body {
   transform: translateX(-50%);
   min-width: 420px;
   padding: 16px 44px 18px;
-  border: 3px solid #38bdf8;
+  border: 3px solid var(--croft-primary);
   border-radius: 22px;
-  background: rgba(15, 23, 42, 0.88);
+  background: color-mix(in srgb, var(--croft-dark) 88%, transparent);
   box-shadow:
-    0 0 24px rgba(56, 189, 248, 0.6),
-    inset 0 0 24px rgba(99, 102, 241, 0.5);
+    0 0 24px color-mix(in srgb, var(--croft-primary) 60%, transparent),
+    inset 0 0 24px color-mix(in srgb, var(--croft-secondary) 50%, transparent);
   text-align: center;
 }
 
@@ -32,7 +32,7 @@ body {
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #fbbf24;
+  color: var(--croft-accent);
 }
 
 .clock {
@@ -40,13 +40,13 @@ body {
   font-weight: 800;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 18px rgba(56, 189, 248, 0.9);
+  text-shadow: 0 0 18px color-mix(in srgb, var(--croft-primary) 90%, transparent);
 }
 
 .status {
   font-size: 24px;
   font-weight: 600;
-  color: #6366f1;
+  color: color-mix(in srgb, var(--croft-secondary) 45%, #fff);
 }
 
 .status:empty {
@@ -61,9 +61,9 @@ body {
   white-space: nowrap;
   font-size: 36px;
   font-weight: 800;
-  color: #fbbf24;
+  color: var(--croft-accent);
   text-shadow:
-    0 0 10px rgba(251, 191, 36, 0.7),
+    0 0 10px color-mix(in srgb, var(--croft-accent) 70%, transparent),
     0 2px 4px #000;
   opacity: 0;
 }

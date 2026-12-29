@@ -16,7 +16,7 @@ canvas {
   display: block;
   width: min(720px, 80vmin);
   height: min(720px, 80vmin);
-  filter: drop-shadow(0 0 22px rgba(99, 102, 241, 0.8));
+  filter: drop-shadow(0 0 22px color-mix(in srgb, var(--croft-secondary) 80%, transparent));
 }
 
 .pointer {
@@ -25,9 +25,9 @@ canvas {
   left: 50%;
   transform: translateX(-50%);
   border: 24px solid transparent;
-  border-top: 48px solid var(--green);
+  border-top: 48px solid var(--accent);
   border-bottom: 0;
-  filter: drop-shadow(0 0 10px var(--green));
+  filter: drop-shadow(0 0 10px var(--accent));
 }
 
 .result {

@@ -8,7 +8,12 @@
   justify-content: center;
   height: 340px;
   border-radius: 16px;
-  background: radial-gradient(circle, #f4e9ff 0, #b98ae8 70%, #6366f1 100%);
+  background: radial-gradient(
+    circle,
+    #fff 0,
+    color-mix(in srgb, var(--croft-secondary) 45%, #fff) 70%,
+    var(--croft-secondary) 100%
+  );
 }
 
 img {

@@ -1105,7 +1105,7 @@ td.num {
   height: 15px;
 }
 
-/* Pokeball page picker, in the theme colours. */
+/* Pokeball page picker. */
 .pokemon-picker .pokemon-toolbar {
   display: flex;
   gap: 8px;
@@ -1133,9 +1133,9 @@ td.num {
 .pokemon-stream-ball {
   width: 30px;
   height: 30px;
-  border: 2px solid #0f172a;
+  border: 2px solid #1b1b23;
   border-radius: 50%;
-  background: linear-gradient(#38bdf8 44%, #0f172a 44% 56%, #fff 56%);
+  background: linear-gradient(#e3350d 44%, #1b1b23 44% 56%, #fff 56%);
 }
 
 .pokemon-tile .pokemon-stream-ball {
@@ -1162,18 +1162,18 @@ td.num {
   overflow: hidden;
   border: 2px solid transparent;
   border-radius: 10px;
-  background: #0f172a;
+  background: var(--surface-2);
   cursor: pointer;
 }
 
 .pokemon-balls button:hover,
 .pokemon-balls button:focus-visible {
-  border-color: #38bdf8;
+  border-color: var(--border);
 }
 
 .pokemon-balls button[aria-pressed="true"] {
-  border-color: #fbbf24;
-  box-shadow: 0 0 0 2px #6366f1;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .pokemon-balls img {
@@ -1193,7 +1193,7 @@ td.num {
   flex-direction: column;
   align-items: center;
   padding: 6px;
-  background: #0f172a;
+  background: var(--surface-2);
   border: 2px solid transparent;
   border-radius: 12px;
   color: #fff;
@@ -1204,12 +1204,12 @@ td.num {
 
 .pokemon-tile:hover,
 .pokemon-tile:focus-visible {
-  border-color: #38bdf8;
+  border-color: var(--border);
 }
 
 .pokemon-tile.active {
-  border-color: #fbbf24;
-  box-shadow: 0 0 0 2px #6366f1;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .pokemon-tile img {

@@ -26,7 +26,7 @@ export default async function ScreensPage() {
       </div>
       <div className="page">
         <p className="page-intro">
-          Starting soon, BRB and ending screens with a countdown, your animated background, chat,
+          Starting soon, BRB and ending screens with a countdown, an animated background, chat,
           latest events and rotating social links. Set the titles and links under{' '}
           <a href="/overlays">Overlays</a> and copy the <code>screens</code> browser source from
           there: add <code>?screen=brb</code> or <code>?screen=ending</code> for the other scenes.

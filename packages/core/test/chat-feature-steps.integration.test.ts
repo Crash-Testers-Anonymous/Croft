@@ -156,7 +156,7 @@ describe('chat feature steps', () => {
     await open('pixel-canvas', { open: true });
     await paint(['2', '3', 'pink']);
     await paint(['99', '3', 'pink']);
-    expect(await repo.listPixels(testDb.db, size)).toEqual([{ x: 1, y: 2, colour: '#38bdf8' }]);
+    expect(await repo.listPixels(testDb.db, size)).toEqual([{ x: 1, y: 2, colour: '#ff4fa3' }]);
     expect(overlayPushes('pixel.set')).toHaveLength(1);
 
     await paint(['clear']);

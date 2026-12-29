@@ -61,6 +61,7 @@ function captions() {
     setTimeout: () => 0,
     clearTimeout() {},
     streamtool: {
+      theme: { primary: '#38bdf8', secondary: '#6366f1', accent: '#fbbf24', dark: '#0f172a' },
       on: (type: string, handler: (event: unknown) => void) => {
         on[type] = handler;
       },

@@ -65,7 +65,7 @@
 
   // Settings arrive on every (re)connect, so this also catches up after a dropped connection.
   streamtool.settings((s) => {
-    document.documentElement.style.setProperty('--accent', s.colour || '#38bdf8');
+    document.documentElement.style.setProperty('--accent', s.colour || streamtool.theme.primary);
     document.body.dataset.position = params.get('position') || s.position || 'bottom';
     load();
   });

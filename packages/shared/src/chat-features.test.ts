@@ -53,7 +53,7 @@ describe('cleanChatText', () => {
 describe('parsePixelArgs', () => {
   const size = { width: 32, height: 18 };
   it('reads 1-based coordinates and a colour name or hex', () => {
-    expect(parsePixelArgs(['1', '1', 'pink'], size)).toEqual({ x: 0, y: 0, colour: '#38bdf8' });
+    expect(parsePixelArgs(['1', '1', 'pink'], size)).toEqual({ x: 0, y: 0, colour: '#ff4fa3' });
     expect(parsePixelArgs(['32', '18', '#00FF00'], size)).toEqual({
       x: 31,
       y: 17,

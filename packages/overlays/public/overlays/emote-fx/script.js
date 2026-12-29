@@ -5,7 +5,8 @@
  */
 (() => {
   var logic = window.fxLogic;
-  var COLOURS = ['#38bdf8', '#fbbf24', '#6366f1', '#ffffff', '#00e5ff'];
+  var THEME = streamtool.theme;
+  var COLOURS = [THEME.primary, THEME.accent, THEME.secondary, '#ffffff', '#00e5ff'];
   var MAX_PARTICLES = 700;
   var MAX_EMOTES = 200;
   var SHAPES = ['★', '♥', '✦', '●'];
@@ -162,7 +163,7 @@
         angle: random(-0.3, 0.3),
         spin: random(-0.3, 0.3),
         size: random(18, 46),
-        colour: pick(['#38bdf8', '#38bdf8', '#6366f1']),
+        colour: pick([THEME.primary, '#ffffff', THEME.secondary]),
         life: seconds,
       });
     }

@@ -14,11 +14,11 @@ body {
   transform: translate(-50%, -50%);
   padding: 20px;
   border-radius: 22px;
-  background: rgba(15, 23, 42, 0.94);
-  border: 4px solid #38bdf8;
+  background: color-mix(in srgb, var(--croft-dark) 94%, transparent);
+  border: 4px solid var(--croft-primary);
   box-shadow:
-    0 0 30px #38bdf8,
-    inset 0 0 30px rgba(99, 102, 241, 0.4);
+    0 0 30px var(--croft-primary),
+    inset 0 0 30px color-mix(in srgb, var(--croft-secondary) 40%, transparent);
   color: #fff;
   animation: in 0.5s ease;
 }
@@ -48,14 +48,14 @@ body {
   width: 110px;
   height: 110px;
   border-radius: 50%;
-  border: 4px solid #fbbf24;
+  border: 4px solid var(--croft-accent);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 56px;
   font-weight: 800;
-  background: #6366f1;
+  background: var(--croft-secondary);
 }
 
 .avatar img {
@@ -65,7 +65,7 @@ body {
 }
 
 .kicker {
-  color: #fbbf24;
+  color: var(--croft-accent);
   font-size: 22px;
   text-transform: uppercase;
   letter-spacing: 3px;
@@ -74,7 +74,7 @@ body {
 .name {
   font-size: 48px;
   font-weight: 800;
-  text-shadow: 0 0 14px #38bdf8;
+  text-shadow: 0 0 14px var(--croft-primary);
 }
 
 .game {

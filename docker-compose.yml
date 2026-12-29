@@ -2,6 +2,12 @@
 name: streamtool
 
 x-common-env: &common-env
+  # Your own look, see docs/features/theme.md.
+  THEME_PRIMARY: ${THEME_PRIMARY:-}
+  THEME_SECONDARY: ${THEME_SECONDARY:-}
+  THEME_ACCENT: ${THEME_ACCENT:-}
+  THEME_DARK: ${THEME_DARK:-}
+  THEME_BACKGROUND: ${THEME_BACKGROUND:-}
   NODE_ENV: ${NODE_ENV:-production}
   DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-streamtool}:${POSTGRES_PASSWORD:-streamtool}@postgres:5432/${POSTGRES_DB:-streamtool}}
   REDIS_URL: ${REDIS_URL:-redis://redis:6379}
