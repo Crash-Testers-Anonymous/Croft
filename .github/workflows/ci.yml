@@ -94,11 +94,11 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16.15-alpine3.24
+        image: postgres:16.16-alpine3.24
         env: {POSTGRES_USER: e2e, POSTGRES_PASSWORD: e2e, POSTGRES_DB: e2e}
         ports: ['5432:5432']
       valkey:
-        image: valkey/valkey:9.1.2-alpine
+        image: valkey/valkey:9.2.2-alpine
         ports: ['6379:6379']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
