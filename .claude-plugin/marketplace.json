@@ -1,0 +1,15 @@
+{
+  "name": "croft",
+  "owner": {
+    "name": "Crash Testers Anonymous",
+    "url": "https://github.com/Crash-Testers-Anonymous"
+  },
+  "description": "Skills for running and setting up Croft, the self-hosted stream bot",
+  "plugins": [
+    {
+      "name": "croft",
+      "source": "./ai-skills",
+      "description": "Install Croft, build commands and actions, make overlays, and find out why something does not work"
+    }
+  ]
+}
