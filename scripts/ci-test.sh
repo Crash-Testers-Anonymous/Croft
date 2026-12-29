@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# CI test command, run by container-ci's test job (see .github/workflows/ci.yml) inside the
-# mcr.microsoft.com/playwright image, after `npm ci`. Postgres and Valkey run as sidecars in the
-# same pod, so both are on localhost.
+# CI test command, run by the test job of .github/workflows/ci.yml after `npm ci`. Postgres and Valkey
+# are its service containers, on localhost.
 #
 #   build -> drizzle drift check -> unit tests + coverage (coverage/lcov.info)
 #   -> dashboard typecheck -> npm audit gate -> start core + dashboard -> Playwright e2e
@@ -23,7 +22,7 @@ step 'build'
 npm run build
 
 step 'unit tests with coverage'
-# the Postgres sidecar, for the tests that need real SQL (they make their own database)
+# that Postgres, for the tests that need real SQL (they make their own database)
 TEST_DATABASE_URL=postgres://e2e:e2e@localhost:5432/e2e npm run test:coverage
 
 step 'typecheck packages/dashboard'
@@ -50,8 +49,6 @@ SERVICE_TOKEN=$(rand)
 CORE_WS_TOKEN=$(rand)
 DASHBOARD_SESSION_SECRET=$(rand)
 export SECRETS_KEY SERVICE_TOKEN CORE_WS_TOKEN DASHBOARD_SESSION_SECRET
-# The Playwright image ships its browsers here.
-if [ -d /ms-playwright ]; then export PLAYWRIGHT_BROWSERS_PATH=/ms-playwright; fi
 
 logs=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT

@@ -48,12 +48,19 @@ is blank, also with `NODE_ENV=development`.
 
 ## 2. Run it
 
-Every service builds from source via `build:` in `docker-compose.yml` —
-there's no dependency on a prebuilt/pushed image, so a plain `docker compose
-up --build` (or the `make` targets below) works for anyone who clones the
-repo, with no registry access required.
+**To use it**, with the released images:
 
-**Local development** (hot reload, source mounted into the containers):
+```bash
+make up
+```
+
+This downloads the newest release, now and each time you run it again. To stay on
+one version, set `CROFT_VERSION=v0.14.0` (any
+[release](https://github.com/Crash-Testers-Anonymous/Croft/releases)) in `.env`
+and check out the same tag with `git checkout`. The first images are for
+`linux/amd64` only; on another processor use `make up-build`.
+
+**To change it** (hot reload, source mounted into the containers):
 
 ```bash
 make dev
@@ -66,13 +73,14 @@ run `tsx watch` against your local `packages/*` instead of the compiled
 `dashboard` have no override and run their compiled build. `make dev` stays
 in the foreground; `make dev-down` removes the containers.
 
-**Production-shaped stack** (compiled `dist/`, no source mounts):
+**To run your own changes** like the released images (compiled `dist/`, no source
+mounts):
 
 ```bash
-make up
+make up-build
 ```
 
-Both bring up `postgres`, `redis`, `alloy` (a telemetry collector, idle
+All of them bring up `postgres`, `redis`, `alloy` (a telemetry collector, idle
 unless you turn on [observability](environment-variables.md#observability)),
 and all eleven app services (`core`, `twitch`, `youtube`, `tiktok`, `kick`,
 `integrations`, `tts`, `ai`, `overlays`, `public-api`, `dashboard`).

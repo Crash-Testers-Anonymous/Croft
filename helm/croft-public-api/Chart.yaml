@@ -1,0 +1,12 @@
+apiVersion: v2
+name: croft-public-api
+description: Standalone viewer-facing points/leaderboard/song-request API — deployable on a separate host/cluster from the main croft stack.
+type: application
+# The release sets both, to its own version.
+version: 0.0.0
+appVersion: latest
+home: https://github.com/Crash-Testers-Anonymous/Croft
+sources:
+  - https://github.com/Crash-Testers-Anonymous/Croft
+annotations:
+  artifacthub.io/license: AGPL-3.0-only

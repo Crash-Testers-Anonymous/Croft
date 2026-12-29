@@ -33,7 +33,7 @@ import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../
 const log = createLogger('integrations');
 
 const PUBSUB_URL = 'wss://pubsub.crowdcontrol.live/';
-const USER_AGENT = 'streamtool-integrations (+https://github.com/streamtool)';
+const USER_AGENT = 'croft-integrations (+https://github.com/Crash-Testers-Anonymous/Croft)';
 
 const PING_INTERVAL_MS = 9 * 60 * 1000; // docs: send a ping ~9 min after the last message, or the socket is dropped at 10 min idle
 const PONG_TIMEOUT_MS = 15_000; // docs: reconnect if no pong within 15s of a ping

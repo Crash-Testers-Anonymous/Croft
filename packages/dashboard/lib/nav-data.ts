@@ -143,6 +143,13 @@ const getNavGroupsUncached = async (): Promise<NavGroup[]> => {
       items: [
         { href: '/settings', label: 'Settings', icon: 'settings' },
         { href: '/docs/index.html', label: 'Docs', icon: 'chatlog', newTab: true },
+        // The AGPL: people who use Croft can get its source. Point it at yours if you change Croft.
+        {
+          href: 'https://github.com/Crash-Testers-Anonymous/Croft',
+          label: 'Source',
+          icon: 'chatlog',
+          newTab: true,
+        },
       ],
     },
   ];

@@ -1,0 +1,53 @@
+{{- $ctx := merge (dict "service" "core" "port" .Values.services.core.port "readyPath" "/ready") . -}}
+{{- include "croft.guardSingleReplica" (dict "service" "core" "replicas" .Values.services.core.replicaCount) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "croft.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "croft.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.services.core.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "croft.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "croft.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: core
+          image: {{ include "croft.image" $ctx }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.services.core.port }}
+          env:
+            {{- include "croft.commonEnv" $ctx | nindent 12 }}
+            - name: CORE_WS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "croft.secretName" . }}
+                  key: CORE_WS_TOKEN
+            # Raid out, panic button and temporary VIP ask the twitch service to act on Twitch.
+            - name: TWITCH_URL
+              value: {{ printf "http://%s:%v" (include "croft.fullname" (merge (dict "service" "twitch") .)) .Values.services.twitch.port | quote }}
+          {{- include "croft.probes" $ctx | nindent 10 }}
+          resources:
+            {{- toYaml .Values.services.core.resources | nindent 12 }}
+          volumeMounts:
+            - name: plugins
+              mountPath: /repo/plugins
+      volumes:
+        - name: plugins
+          persistentVolumeClaim:
+            claimName: {{ include "croft.fullname" (merge (dict "service" "plugins") .) }}
+
+---
+{{ include "croft.service" $ctx }}

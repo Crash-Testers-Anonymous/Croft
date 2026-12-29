@@ -57,7 +57,7 @@ export default async function LoginPage({
             </svg>
           </div>
           <div className="brand-name">
-            streamtool <span>/ panel</span>
+            croft <span>/ panel</span>
           </div>
         </div>
 

@@ -2,52 +2,37 @@
 
 Two charts, in `helm/`:
 
-- **`helm/streamtool`** — the main stack (core, connectors, TTS, AI,
+- **`helm/croft`** — the main stack (core, connectors, TTS, AI,
   overlays, dashboard, in-chart Postgres/Redis).
-- **`helm/streamtool-public-api`** — the one internet-facing service,
+- **`helm/croft-public-api`** — the one internet-facing service,
   deployable standalone on a separate host/cluster from the rest.
+
+Each release publishes both, with the version of the images they install.
 
 ## Prerequisites
 
 - A Kubernetes cluster and Helm 3
-- A container registry you control. `image.registry` has no default: the
-  chart does not render without it
 
-## 1. Push images to your own registry
+## 1. Deploy
 
 ```bash
-# From the repo root, build + push each service (repeat per package —
-# image names default to streamtool-<service> via the chart's _helpers.tpl)
-docker build -f packages/core/Dockerfile -t <your-registry>/streamtool-core:latest .
-docker push <your-registry>/streamtool-core:latest
-# ...repeat for twitch, youtube, tiktok, kick, integrations, tts, ai,
-# overlays, public-api, dashboard
-```
-
-The maintainer's own CI pipeline (`.github/workflows/ci.yml`) builds and
-pushes the images with a shared GitHub Actions workflow. It builds only the
-images whose own package, or a shared path such as `packages/shared` or
-`packages/db`, changed — so not every image has every tag.
-
-## 2. Deploy
-
-```bash
-helm install streamtool ./helm/streamtool \
-  --namespace streamtool --create-namespace \
-  --set image.registry=<your-registry> \
-  --set image.tag=latest \
+helm install croft oci://ghcr.io/crash-testers-anonymous/charts/croft \
+  --namespace croft --create-namespace \
   --set auth.secretsKey=$(openssl rand -base64 32) \
   --set auth.serviceToken=$(openssl rand -base64 32) \
   --set auth.coreWsToken=$(openssl rand -base64 32) \
   --set auth.dashboardSessionSecret=$(openssl rand -base64 32) \
   --set auth.overlaysToken=$(openssl rand -hex 32) \
   --set auth.postgresPassword=$(openssl rand -hex 32) \
-  --set ingress.host=streamtool.yourdomain.com
+  --set ingress.host=croft.yourdomain.com
 ```
 
 Use hex, not base64, for the Postgres password: the chart puts it into a
 connection URL as it is. The chart installs into its own `namespace` value
-(default `streamtool`), so set that too if you use another namespace.
+(default `croft`), so set that too if you use another namespace.
+
+Without `--version` Helm takes the newest release. Releases and what changed in
+them: [GitHub releases](https://github.com/Crash-Testers-Anonymous/Croft/releases).
 
 To load overlays in OBS on a computer outside the cluster, also set
 `ingress.overlaysHost` to a second host name.
@@ -60,7 +45,7 @@ passing them on the command line. See
 accept, which ones are actually enforced as mandatory, and what each one
 does.
 
-## 3. Migrations
+## 2. Migrations
 
 Same as Compose — `core` applies the migrations every time it starts, and
 the other services that use the database wait for that (up to 4 minutes; the
@@ -68,7 +53,7 @@ startup probe allows 5). There is nothing to run on a normal install or
 upgrade. To run them by hand:
 
 ```bash
-kubectl exec -n streamtool deploy/streamtool-core -- \
+kubectl exec -n croft deploy/croft-core -- \
   sh -c 'cd /repo/packages/db && node dist/migrate.js'
 ```
 
@@ -96,14 +81,22 @@ instead, so a failed migration stops the rollout.
   dashboard; see [Connecting Kick](../connect/kick.md).
 - **`public-api` is the one service meant to be internet-facing.** Running
   it alongside everything else via Compose is a local-dev convenience; the
-  standalone `helm/streamtool-public-api` chart is meant for a real
+  standalone `helm/croft-public-api` chart is meant for a real
   deployment on a separate host/cluster. Its `core.url`/`core.serviceToken`
   values point it back at the main stack's `core` service.
 
-## Upgrading the chart from 0.1.0 to 0.2.0
+## Upgrading an older chart
 
-- `image.registry` has no default any more: set it to your own registry, in
-  both charts.
+The chart was called `streamtool` and had version 0.1 or 0.2. Upgrade the same
+release with the new chart, and:
+
+- Set `nameOverride: streamtool` and `namespace` to the namespace it is in
+  (the default was `streamtool`). Without them Kubernetes refuses the upgrade, or
+  you get a second, empty install.
+- If you use `externalSecrets`, set `externalSecrets.remoteRefKey` to what it was
+  (the default was `streamtool/production`).
+- Remove `image.registry` and `image.tag`: the images are published now, under
+  names that start with `croft-`.
 - `ingress.exposeOverlays` is gone. Set `ingress.overlaysHost` to a host name
   for the overlays instead. The upgrade stops with a message while the old key is
   still set.
@@ -114,12 +107,20 @@ instead, so a failed migration stops the rollout.
 - The migration job only runs before an upgrade. On a first install `core`
   creates the tables itself.
 
+## Your own images
+
+Build them from the repository's root and point the chart at your registry with
+`image.registry` and `image.tag`:
+
+```bash
+docker build -f packages/core/Dockerfile -t <your-registry>/croft-core:<tag> .
+```
+
 ## Deploy public-api separately
 
 ```bash
-helm install streamtool-public-api ./helm/streamtool-public-api \
-  --namespace streamtool-public-api --create-namespace \
-  --set image.registry=<your-registry> \
+helm install croft-public-api oci://ghcr.io/crash-testers-anonymous/charts/croft-public-api \
+  --namespace croft-public-api --create-namespace \
   --set core.url=https://core.internal.yourdomain.com \
   --set core.serviceToken=<same SERVICE_TOKEN as the main stack> \
   --set viewerAuth.sessionSecret=$(openssl rand -base64 32) \
@@ -129,6 +130,6 @@ helm install streamtool-public-api ./helm/streamtool-public-api \
   --set ingress.host=viewer-api.yourdomain.com
 ```
 
-See `helm/streamtool-public-api/README.md` for the full values list —
+See `helm/croft-public-api/README.md` for the full values list —
 CORS allowlist, rate limiting, cache TTL, and External Secrets wiring all
 live there too.

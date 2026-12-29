@@ -1,4 +1,4 @@
-# StreamTool desktop overlay
+# Croft desktop overlay
 
 Shows overlay browser sources as transparent, always-on-top desktop windows, for streaming without
 OBS or for seeing overlays outside it. Optional: the stack does not need it. It only talks to the
@@ -11,7 +11,7 @@ Installers are attached to each [GitHub release](https://github.com/Crash-Tester
 | OS | File | Note: the builds are **unsigned** |
 |---|---|---|
 | Windows x64 | `…-win-x64.exe` | SmartScreen warns: **More info → Run anyway** |
-| macOS | `…-mac-arm64.dmg` (Apple Silicon), `…-mac-x64.dmg` (Intel) | ad-hoc signed, not notarized: after copying to Applications run `xattr -dr com.apple.quarantine "/Applications/StreamTool Overlay.app"` |
+| macOS | `…-mac-arm64.dmg` (Apple Silicon), `…-mac-x64.dmg` (Intel) | ad-hoc signed, not notarized: after copying to Applications run `xattr -dr com.apple.quarantine "/Applications/Croft Overlay.app"` |
 | Linux x64 | `…-linux-x86_64.AppImage` or `…-linux-amd64.deb` | `chmod +x` the AppImage; transparency needs a compositor |
 
 ## Use

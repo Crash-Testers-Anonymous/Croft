@@ -1,0 +1,70 @@
+{{- $ctx := merge (dict "service" "overlays" "port" .Values.services.overlays.port "readyPath" "/ready") . -}}
+{{- /*
+overlays looks like a stateless WS fan-out at first glance, but it isn't:
+subscribeToEvents (packages/overlays/src/index.ts) accumulates financial
+StreamEvents into the tip-cup total (packages/overlays/src/tip-cup.ts,
+addUnits()) on every event it receives. A second replica would double-count
+every cheer/sub/superchat/gift/donation into that running total.
+*/}}
+{{- include "croft.guardSingleReplica" (dict "service" "overlays" "replicas" .Values.services.overlays.replicaCount) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "croft.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "croft.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.services.overlays.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "croft.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "croft.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: overlays
+          image: {{ include "croft.image" $ctx }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.services.overlays.port }}
+          env:
+            {{- include "croft.commonEnv" $ctx | nindent 12 }}
+            - name: OVERLAYS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "croft.secretName" . }}
+                  key: OVERLAYS_TOKEN
+            # Reached to merge Twitch's own clips into the clips-overlay pool (D5) — see
+            # packages/overlays/src/twitch-client.ts. Same default as docker-compose.yml's, only
+            # needs overriding if the twitch Service is named/namespaced differently.
+            - name: TWITCH_URL
+              value: {{ printf "http://%s:%v" (include "croft.fullname" (merge (dict "service" "twitch") .)) .Values.services.twitch.port | quote }}
+            # The tts-player overlay relays the queue's audio from here.
+            - name: TTS_URL
+              value: {{ printf "http://%s:%v" (include "croft.fullname" (merge (dict "service" "tts") .)) .Values.services.tts.port | quote }}
+          {{- include "croft.probes" $ctx | nindent 10 }}
+          resources:
+            {{- toYaml .Values.services.overlays.resources | nindent 12 }}
+          volumeMounts:
+            - name: overlay-user
+              mountPath: /repo/packages/overlays/user
+            - name: clips
+              mountPath: /repo/packages/overlays/clips
+      volumes:
+        - name: overlay-user
+          persistentVolumeClaim:
+            claimName: {{ include "croft.fullname" (merge (dict "service" "overlay-user") .) }}
+        - name: clips
+          persistentVolumeClaim:
+            claimName: {{ include "croft.fullname" (merge (dict "service" "clips") .) }}
+
+---
+{{ include "croft.service" $ctx }}

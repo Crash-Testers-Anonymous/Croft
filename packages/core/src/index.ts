@@ -54,7 +54,7 @@ const log = createLogger('core');
 const PORT = Number(process.env.PORT ?? 4000);
 const WS_AUTH_TOKEN = process.env.CORE_WS_TOKEN; // unset = no auth required outside production, see ws.ts
 const MAX_CONCURRENT_EVENTS = Number(process.env.CORE_MAX_CONCURRENT_EVENTS ?? 32);
-// Matches the `plugins/` volume mount in docker-compose.yml / helm/streamtool's plugins-pvc.yaml,
+// Matches the `plugins/` volume mount in docker-compose.yml / helm/croft's plugins-pvc.yaml,
 // both of which mount onto /repo/plugins — the core container's WORKDIR (see its Dockerfile).
 const PLUGINS_DIR = process.env.PLUGINS_DIR ?? path.join(process.cwd(), 'plugins');
 

@@ -4,6 +4,7 @@
 
 services:
   core:
+    image: croft-dev-core
     build: { target: build }
     command: ["npx", "tsx", "watch", "packages/core/src/index.ts"]
     volumes:
@@ -12,6 +13,7 @@ services:
       - /repo/node_modules
 
   twitch:
+    image: croft-dev-twitch
     build: { target: build }
     command: ["npx", "tsx", "watch", "packages/twitch/src/index.ts"]
     volumes:
@@ -19,6 +21,7 @@ services:
       - /repo/node_modules
 
   youtube:
+    image: croft-dev-youtube
     build: { target: build }
     command: ["npx", "tsx", "watch", "packages/youtube/src/index.ts"]
     volumes:
@@ -26,6 +29,7 @@ services:
       - /repo/node_modules
 
   tiktok:
+    image: croft-dev-tiktok
     build: { target: build }
     command: ["npx", "tsx", "watch", "packages/tiktok/src/index.ts"]
     volumes:
@@ -33,6 +37,7 @@ services:
       - /repo/node_modules
 
   integrations:
+    image: croft-dev-integrations
     build: { target: build }
     command: ["npx", "tsx", "watch", "packages/integrations/src/index.ts"]
     volumes:
@@ -41,6 +46,7 @@ services:
       - /repo/node_modules
 
   tts:
+    image: croft-dev-tts
     build: { target: build }
     command: ["npx", "tsx", "watch", "packages/tts/src/index.ts"]
     volumes:
@@ -48,6 +54,7 @@ services:
       - /repo/node_modules
 
   ai:
+    image: croft-dev-ai
     build: { target: build }
     command: ["npx", "tsx", "watch", "packages/ai/src/index.ts"]
     volumes:
@@ -55,6 +62,7 @@ services:
       - /repo/node_modules
 
   overlays:
+    image: croft-dev-overlays
     build: { target: build }
     command: ["npx", "tsx", "watch", "packages/overlays/src/index.ts"]
     volumes:
@@ -62,6 +70,7 @@ services:
       - /repo/node_modules
 
   public-api:
+    image: croft-dev-public-api
     build: { target: build }
     command: ["npx", "tsx", "watch", "packages/public-api/src/index.ts"]
     volumes:

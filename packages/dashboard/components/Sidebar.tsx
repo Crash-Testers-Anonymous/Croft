@@ -155,7 +155,7 @@ export function Sidebar({
         </svg>
       </div>
       <div className="brand-name">
-        streamtool <span>/ panel</span>
+        croft <span>/ panel</span>
       </div>
     </div>
   );
@@ -281,7 +281,7 @@ export function Sidebar({
           </svg>
         </button>
         <div className="brand-name">
-          streamtool <span>/ panel</span>
+          croft <span>/ panel</span>
         </div>
         <span className={`dot ${onAir.live ? 'live' : ''}`} style={{ marginLeft: 'auto' }} />
       </div>

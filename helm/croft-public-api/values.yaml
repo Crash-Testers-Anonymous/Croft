@@ -1,0 +1,112 @@
+# Default values for the croft-public-api chart.
+#
+# Deliberately independent of helm/croft: this is meant to be installed
+# into its own namespace, on its own cluster/host if desired, so the
+# streamer's main install is never directly internet-exposed. The only
+# coupling to the main stack is talking to `core`'s authenticated REST API
+# over the network — see core.url / core.serviceToken below.
+
+namespace: croft-public-api
+
+replicaCount: 1
+
+image:
+  # Where the released image is. Change it only for an image you build yourself.
+  registry: ghcr.io/crash-testers-anonymous
+  repository: croft-public-api
+  tag: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+service:
+  port: 4008
+
+resources:
+  requests: { cpu: 50m, memory: 96Mi }
+  limits: { cpu: 500m, memory: 256Mi }
+
+# --- core connection ---
+# core's public URL and the service token this instance authenticates to it
+# with (Phase 2's shared-token REST auth — see packages/shared/src/http-auth.ts).
+# This is the ONLY thing public-api talks to; it never touches Postgres/Redis
+# directly, which is what lets it run on a network with no access to the
+# main stack's database.
+core:
+  url: https://core.example.com
+  serviceToken: ""
+
+# --- CORS ---
+# Origins allowed to call this API directly from a browser (the public
+# frontend) and/or embed it in a Twitch Extension iframe. Comma-joined into
+# PUBLIC_API_ORIGINS.
+cors:
+  allowedOrigins:
+    - https://www.example.com
+  allowTwitchExtensionFraming: true
+
+# --- Viewer identity ---
+# Separate viewer-scoped Twitch OAuth app (identity-only, no channel
+# permissions) — NOT the streamer's broadcaster-scoped app from Phase 3.
+# twitchExtensionSecret verifies the signed JWT a Twitch Extension panel
+# sends instead of a standard OAuth session.
+viewerAuth:
+  sessionSecret: ""
+  twitchClientId: ""
+  twitchClientSecret: ""
+  twitchRedirectUri: https://viewer-api.example.com/auth/twitch/callback
+  twitchExtensionSecret: ""
+  sessionTtlSeconds: 604800
+
+# --- Rate limiting & hardening ---
+# This is the one truly public-internet-facing surface in the whole
+# project — see Phase 14's requirements.
+rateLimit:
+  windowMs: 60000
+  max: 60
+cacheTtlMs: 20000
+trustProxy: true
+
+# --- Secrets ---
+# By default this chart creates a Secret from core.serviceToken and
+# viewerAuth.* above. Set externalSecrets.enabled to source them from an
+# ExternalSecret against OpenBao/Vault instead.
+externalSecrets:
+  enabled: false
+  secretStoreRef:
+    name: openbao-backend
+    kind: ClusterSecretStore
+  refreshInterval: 1h
+  remoteRefKey: croft/public-api
+
+# --- Ingress ---
+# This is the one truly public-internet-facing surface in the whole
+# project — see Phase 14's rate-limiting/hardening requirements, enforced
+# in the app, not this chart.
+ingress:
+  enabled: true
+  className: traefik
+  host: viewer-api.example.com
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  tls:
+    enabled: true
+    secretName: croft-public-api-tls
+
+# --- Horizontal Pod Autoscaling (CPU) ---
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 75
+
+# --- PodDisruptionBudget ---
+# This service is stateless (talks to core's REST API only, no local
+# accumulation/pub-sub subscription — see the chart-level comment at the top
+# of this file), so maxUnavailable is the right shape rather than
+# minAvailable: it degrades gracefully as hpa scales this 1-5, and at
+# replicaCount: 1 it still gives the same "kubectl drain won't silently
+# evict this on its own" stop sign as everything in the main croft
+# chart's PDBs (see helm/croft/templates/pdb.yaml for the full
+# reasoning this mirrors).
+pdb:
+  enabled: true
