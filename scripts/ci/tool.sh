@@ -20,8 +20,13 @@ for name in "$@"; do
       sha=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507 ;;
     oras) url=$gh/oras-project/oras/releases/download/v1.3.4/oras_1.3.4_linux_amd64.tar.gz
       sha=f27adb935022d94df8dc77719c322dda592c78a0d57a6f7dcdd8d900b248c454 ;;
-    trivy) url=$gh/aquasecurity/trivy/releases/download/v0.75.0/trivy_0.75.0_Linux-64bit.tar.gz
-      sha=c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f ;;
+    trivy) # the one tool that also runs on ARM machines
+      url=$gh/aquasecurity/trivy/releases/download/v0.75.0/trivy_0.75.0_Linux-64bit.tar.gz
+      sha=c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f
+      if [ "$(uname -m)" = aarch64 ]; then
+        url=${url/64bit/ARM64}
+        sha=a1ee9f6ffb7d112b64ff726a2a0717c21175c1114361391f4a132956751a13b3
+      fi ;;
     *) echo "::error::unknown tool $name"; exit 1 ;;
   esac
   file=$(mktemp)

@@ -52,9 +52,10 @@ ARG PIPER_VOICE=en_US-lessac-medium
 ARG YTDLP_VERSION=2026.8.19
 
 # Hashes captured from a verified download of the exact pinned versions
-# above (2026-08-04) — bump these alongside PIPER_VERSION/PIPER_VOICE, never
+# above (2026-08-04, ARM 2026-12-29) — bump these alongside PIPER_VERSION/PIPER_VOICE, never
 # independently of them.
-ARG PIPER_TARBALL_SHA256=a50cb45f355b7af1f6d758c1b360717877ba0a398cc8cbe6d2a7a3a26e225992
+ARG PIPER_AMD64_SHA256=a50cb45f355b7af1f6d758c1b360717877ba0a398cc8cbe6d2a7a3a26e225992
+ARG PIPER_ARM64_SHA256=fea0fd2d87c54dbc7078d0f878289f404bd4d6eea6e7444a77835d1537ab88eb
 ARG PIPER_VOICE_ONNX_SHA256=5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f
 ARG PIPER_VOICE_CONFIG_SHA256=efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0
 
@@ -70,7 +71,14 @@ ARG PYTHON3_VERSION=3.13.5-1
 ARG GLIBC_VERSION=2.41-12+deb13u6
 ARG ZSTD_VERSION=1.5.7+dfsg-1+deb13u1
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Set by Docker: the processor this image is for.
+ARG TARGETARCH
+RUN case "$TARGETARCH" in \
+      amd64) piper=x86_64 sha=$PIPER_AMD64_SHA256 ;; \
+      arm64) piper=aarch64 sha=$PIPER_ARM64_SHA256 ;; \
+      *) echo "no piper for $TARGETARCH"; exit 1 ;; \
+    esac \
+    && apt-get update && apt-get install -y --no-install-recommends \
       "curl=${CURL_VERSION}" "wget=${WGET_VERSION}" "ca-certificates=${CA_CERTIFICATES_VERSION}" \
       "tar=${TAR_VERSION}" "ffmpeg=${FFMPEG_VERSION}" \
       "libc6=${GLIBC_VERSION}" "libc-bin=${GLIBC_VERSION}" "libzstd1=${ZSTD_VERSION}" \
@@ -79,8 +87,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp==${YTDLP_VERSION}" \
     && ln -s /opt/yt-dlp-venv/bin/yt-dlp /usr/local/bin/yt-dlp \
     && curl -fL --retry 3 -o /tmp/piper.tar.gz \
-      "https://github.com/rhasspy/piper/releases/download/${PIPER_VERSION}/piper_linux_x86_64.tar.gz" \
-    && echo "${PIPER_TARBALL_SHA256}  /tmp/piper.tar.gz" | sha256sum -c - \
+      "https://github.com/rhasspy/piper/releases/download/${PIPER_VERSION}/piper_linux_${piper}.tar.gz" \
+    && echo "${sha}  /tmp/piper.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/piper.tar.gz -C /opt \
     && ln -s /opt/piper/piper /usr/local/bin/piper \
     && mkdir -p /opt/piper/voices \
