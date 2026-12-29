@@ -3,6 +3,7 @@
  * Twitch bot row beforehand (Twitch has one app form, saved on the streamer row), so authorizing
  * the bot changed no rows and returned to /platforms with no error.
  */
+import { schema } from '@streamtool/db';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const store = new Map<string, string>();
@@ -28,24 +29,16 @@ vi.mock('@streamtool/shared', async (importOriginal) => ({
 
 type Row = Record<string, unknown>;
 
-/** `updatedRows` is what the UPDATE matched: empty when the account has no row yet. */
-function fakeDb(updatedRows: Row[]) {
-  const inserted: Row[] = [];
-  const updated: Row[] = [];
+function fakeDb() {
+  const upserts: { values: Row; target: unknown; set: Row }[] = [];
   return {
-    inserted,
-    updated,
-    update: () => ({
-      set: (values: Row) => {
-        updated.push(values);
-        return { where: () => ({ returning: () => Promise.resolve(updatedRows) }) };
-      },
-    }),
+    upserts,
     insert: () => ({
-      values: (values: Row) => {
-        inserted.push(values);
-        return Promise.resolve();
-      },
+      values: (values: Row) => ({
+        onConflictDoUpdate: async (c: { target: unknown; set: Row }) => {
+          upserts.push({ values, ...c });
+        },
+      }),
     }),
   };
 }
@@ -74,33 +67,26 @@ describe('GET /api/platforms/twitch/connect/callback', () => {
     });
   });
 
-  it('creates the bot account the first time it is authorized', async () => {
-    const fake = fakeDb([]);
+  it('saves the bot account whether or not it has a row yet', async () => {
+    const fake = fakeDb();
     dbMock.mockReturnValue(fake);
 
     const res = await authorizeBot();
 
     expect(res.headers.get('location')).toBe('https://streaming.example/platforms');
-    expect(fake.inserted).toEqual([
-      expect.objectContaining({
-        platform: 'twitch',
-        role: 'bot',
-        accessToken: 'enc(at)',
-        refreshToken: 'enc(rt)',
-        externalUserId: '42',
-        username: 'my_bot',
-        connectedAt: expect.any(Date),
-      }),
+    const saved = {
+      accessToken: 'enc(at)',
+      refreshToken: 'enc(rt)',
+      externalUserId: '42',
+      username: 'my_bot',
+      connectedAt: expect.any(Date),
+    };
+    expect(fake.upserts).toEqual([
+      {
+        values: expect.objectContaining({ platform: 'twitch', role: 'bot', ...saved }),
+        target: [schema.platformAccounts.platform, schema.platformAccounts.role],
+        set: expect.objectContaining(saved),
+      },
     ]);
-  });
-
-  it('updates the existing row on a reconnect instead of adding a second one', async () => {
-    const fake = fakeDb([{ id: 3 }]);
-    dbMock.mockReturnValue(fake);
-
-    await authorizeBot();
-
-    expect(fake.updated).toHaveLength(1);
-    expect(fake.inserted).toHaveLength(0);
   });
 });

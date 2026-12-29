@@ -1,5 +1,5 @@
 /**
- * The pokeball overlay's state: which Pokemon is out. Names and sprites come through the PokeAPI
+ * The pokeball overlay's state: a party of six balls, each with its own Pokemon or empty. Names and sprites come through the PokeAPI
  * code the catching game shares (@streamtool/db's pokeapi.ts), which caches them in Postgres.
  */
 import {
@@ -9,13 +9,19 @@ import {
   type Pokemon,
   pokeballState,
 } from '@streamtool/db';
-import { eq } from 'drizzle-orm';
 
 export type { Pokemon };
 
 export class UnknownPokemonError extends Error {}
 
-const STATE_ROW_ID = 1;
+export const PARTY_SIZE = 6;
+
+/** One of the six places; no Pokemon is a closed ball. */
+export interface PartySlot {
+  /** An id of shared's POKEBALLS. */
+  ball: string;
+  pokemon: Pokemon | null;
+}
 
 let api = createPokeApi(null);
 
@@ -26,23 +32,39 @@ export function usePokeCache(db: Database): void {
 
 export const listSpecies = () => api.listSpecies();
 export const getSprite = (id: number) => api.getSprite(id);
+export const getBallSprite = (id: string) => api.getBallSprite(id);
 
-export async function getActivePokemon(db: Database): Promise<Pokemon | null> {
-  const [row] = await db.select().from(pokeballState).where(eq(pokeballState.id, STATE_ROW_ID));
-  return row?.pokemonId && row.name ? { id: row.pokemonId, name: row.name } : null;
+export async function getParty(db: Database): Promise<PartySlot[]> {
+  const rows = await db.select().from(pokeballState);
+  return Array.from({ length: PARTY_SIZE }, (_, i) => {
+    const row = rows.find((r) => r.id === i + 1);
+    return {
+      ball: row?.ball ?? 'stream',
+      pokemon: row?.pokemonId && row.name ? { id: row.pokemonId, name: row.name } : null,
+    };
+  });
 }
 
-/** null recalls the Pokemon into its ball. */
-export async function setActivePokemon(db: Database, id: number | null): Promise<Pokemon | null> {
-  let pokemon: Pokemon | null = null;
-  if (id !== null) {
-    pokemon = (await listSpecies()).find((s) => s.id === id) ?? null;
-    if (!pokemon) throw new UnknownPokemonError(`no Pokemon with id ${id}`);
+/** Changes one place (slot 1 to 6): its Pokemon (null recalls it), its kind of ball, or both.
+ * Returns the whole party. */
+export async function setPartySlot(
+  db: Database,
+  slot: number,
+  change: { pokemonId?: number | null; ball?: string },
+): Promise<PartySlot[]> {
+  const set: Partial<typeof pokeballState.$inferInsert> = {};
+  if (change.ball) set.ball = change.ball;
+  if (change.pokemonId !== undefined) {
+    const { pokemonId } = change;
+    const pokemon =
+      pokemonId === null ? null : (await listSpecies()).find((s) => s.id === pokemonId);
+    if (pokemon === undefined) throw new UnknownPokemonError(`no Pokemon with id ${pokemonId}`);
+    set.pokemonId = pokemon?.id ?? null;
+    set.name = pokemon?.name ?? null;
   }
-  const values = { pokemonId: pokemon?.id ?? null, name: pokemon?.name ?? null };
   await db
     .insert(pokeballState)
-    .values({ id: STATE_ROW_ID, ...values })
-    .onConflictDoUpdate({ target: pokeballState.id, set: values });
-  return pokemon;
+    .values({ id: slot, ...set })
+    .onConflictDoUpdate({ target: pokeballState.id, set });
+  return getParty(db);
 }

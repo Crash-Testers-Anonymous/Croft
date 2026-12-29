@@ -9,9 +9,9 @@ import type {
   EventSubChannelAdBreakBeginEvent,
   EventSubChannelCheerEvent,
   EventSubChannelFollowEvent,
-  EventSubChannelHypeTrainBeginEvent,
-  EventSubChannelHypeTrainEndEvent,
-  EventSubChannelHypeTrainProgressEvent,
+  EventSubChannelHypeTrainBeginV2Event,
+  EventSubChannelHypeTrainEndV2Event,
+  EventSubChannelHypeTrainProgressV2Event,
   EventSubChannelPollBeginEvent,
   EventSubChannelPollEndEvent,
   EventSubChannelPollProgressEvent,
@@ -271,9 +271,9 @@ export function poll(type: Draft['type'], event: PollEvent): Draft {
 }
 
 type HypeTrainEvent =
-  | EventSubChannelHypeTrainBeginEvent
-  | EventSubChannelHypeTrainProgressEvent
-  | EventSubChannelHypeTrainEndEvent;
+  | EventSubChannelHypeTrainBeginV2Event
+  | EventSubChannelHypeTrainProgressV2Event
+  | EventSubChannelHypeTrainEndV2Event;
 
 export function hypeTrain(type: Draft['type'], event: HypeTrainEvent): Draft {
   return {
@@ -297,7 +297,7 @@ export function hypeTrain(type: Draft['type'], event: HypeTrainEvent): Draft {
 }
 
 /** cooldown_ends_at on hype train end has no dedicated EventSub subscription — synthesized locally. */
-export function hypeTrainCooldown(event: EventSubChannelHypeTrainEndEvent): Draft {
+export function hypeTrainCooldown(event: EventSubChannelHypeTrainEndV2Event): Draft {
   return {
     platform: 'twitch',
     type: 'hypetrain.cooldown',

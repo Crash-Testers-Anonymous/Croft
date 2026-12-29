@@ -7,6 +7,7 @@ import {
   asyncHandler,
   createLogger,
   createReadinessHandler,
+  POKEBALLS,
   STREAM_EVENTS_STREAM,
   securityHeaders,
 } from '@streamtool/shared';
@@ -43,10 +44,12 @@ import { registerGameOverlayRoutes } from './games.js';
 import { createNowPlaying, type NowPlaying } from './now-playing.js';
 import { registerNowPlayingRoutes } from './now-playing-routes.js';
 import {
-  getActivePokemon,
+  getBallSprite,
+  getParty,
   getSprite,
   listSpecies,
-  setActivePokemon,
+  PARTY_SIZE,
+  setPartySlot,
   UnknownPokemonError,
 } from './pokeball.js';
 import { createPronounLookup } from './pronouns.js';
@@ -417,7 +420,7 @@ export function createHttpApp(
   app.get(
     '/overlays/pokeball/state',
     asyncHandler(async (_req, res) => {
-      res.json({ pokemon: await getActivePokemon(db) });
+      res.json({ party: await getParty(db) });
     }),
   );
 
@@ -425,14 +428,23 @@ export function createHttpApp(
     '/overlays/pokeball/active',
     requireToken,
     asyncHandler(async (req, res) => {
-      const id = req.body?.pokemonId;
-      if (id !== null && !(Number.isInteger(id) && id > 0)) {
+      const { slot, pokemonId, ball } = req.body ?? {};
+      if (!(Number.isInteger(slot) && slot >= 1 && slot <= PARTY_SIZE)) {
+        return res.status(400).json({ error: `slot must be 1 to ${PARTY_SIZE}` });
+      }
+      if (pokemonId === undefined && ball === undefined) {
+        return res.status(400).json({ error: 'pokemonId or ball is required' });
+      }
+      if (pokemonId != null && !(Number.isInteger(pokemonId) && pokemonId > 0)) {
         return res.status(400).json({ error: 'pokemonId must be a positive integer or null' });
       }
+      if (ball !== undefined && !POKEBALLS.some((b) => b.id === ball)) {
+        return res.status(400).json({ error: 'unknown ball' });
+      }
       try {
-        const pokemon = await setActivePokemon(db, id);
-        pushToOverlay('pokeball', 'pokeball.active', { pokemon });
-        res.json({ pokemon });
+        const party = await setPartySlot(db, slot, { pokemonId, ball });
+        pushToOverlay('pokeball', 'pokeball.party', { party });
+        res.json({ party });
       } catch (err) {
         if (err instanceof UnknownPokemonError) {
           return res.status(404).json({ error: err.message });
@@ -455,6 +467,15 @@ export function createHttpApp(
       const sprite = await getSprite(Number(req.params.id));
       if (!sprite) return res.status(404).json({ error: 'not found' });
       res.set('cache-control', 'public, max-age=86400').type('png').send(sprite);
+    }),
+  );
+
+  app.get(
+    '/overlays/pokeball/ball/:id',
+    asyncHandler(async (req, res) => {
+      const picture = await getBallSprite(String(req.params.id));
+      if (!picture) return res.status(404).json({ error: 'not found' });
+      res.set('cache-control', 'public, max-age=86400').type('png').send(picture);
     }),
   );
 

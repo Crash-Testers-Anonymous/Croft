@@ -107,8 +107,10 @@ export class TwitchConnector implements PlatformConnector<TwitchConnectorConfig>
       setConnectorState('twitch', 'connected');
       log.info('connected: EventSub + chat + command dispatch live');
     } catch (err) {
-      setConnectorState('twitch', 'error');
       log.error('failed to connect', { error: err });
+      // The next poll tries again, so what was already started must not keep running beside it.
+      await this.teardown();
+      setConnectorState('twitch', 'error');
     }
   }
 

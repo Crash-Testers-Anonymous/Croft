@@ -127,13 +127,14 @@ export class EventSubClient {
     l.onChannelPollProgress(broadcasterId, (e) => this.publish(normalize.poll('poll.progress', e)));
     l.onChannelPollEnd(broadcasterId, (e) => this.publish(normalize.poll('poll.end', e)));
 
-    l.onChannelHypeTrainBegin(broadcasterId, (e) =>
+    // Twitch retired version 1 of these.
+    l.onChannelHypeTrainBeginV2(broadcasterId, (e) =>
       this.publish(normalize.hypeTrain('hypetrain.begin', e)),
     );
-    l.onChannelHypeTrainProgress(broadcasterId, (e) =>
+    l.onChannelHypeTrainProgressV2(broadcasterId, (e) =>
       this.publish(normalize.hypeTrain('hypetrain.progress', e)),
     );
-    l.onChannelHypeTrainEnd(broadcasterId, (e) => {
+    l.onChannelHypeTrainEndV2(broadcasterId, (e) => {
       this.publish(normalize.hypeTrain('hypetrain.end', e));
       this.publish(normalize.hypeTrainCooldown(e));
     });
