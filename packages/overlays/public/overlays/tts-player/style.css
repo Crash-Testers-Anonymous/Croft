@@ -1,7 +1,41 @@
-/* Invisible while audio works; only the autoplay prompt is ever drawn. */
+html,
 body {
   margin: 0;
+  height: 100%;
   background: transparent;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+body.top {
+  justify-content: flex-start;
+}
+
+/* What is being said. */
+#line {
+  box-sizing: border-box;
+  max-width: 94%;
+  margin: 24px;
+  padding: 10px 24px;
+  border: 2px solid var(--croft-secondary);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--croft-dark) 85%, transparent);
+  color: #fff;
+  font:
+    700 30px / 1.3 Montserrat,
+    system-ui,
+    sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+#line[hidden] {
+  display: none;
 }
 
 #unlock {
