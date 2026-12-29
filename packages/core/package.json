@@ -11,8 +11,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@streamtool/shared": "*",
     "@streamtool/db": "*",
+    "@streamtool/shared": "*",
+    "croner": "^11.2.1",
     "drizzle-orm": "^0.45.2",
     "express": "^4.21.1",
     "ioredis": "^6.0.0",

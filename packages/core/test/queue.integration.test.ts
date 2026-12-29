@@ -6,7 +6,7 @@
  *
  * Includes regression coverage for M4 (double-pop, fixed via FOR UPDATE SKIP LOCKED) and the
  * joinQueue half of M5 (max-size race, fixed via a blocking Postgres advisory lock) — both
- * documented in docs/ENGINEERING-REVIEW-2026-08-07.md. These tests assert the FIXED behavior
+ * documented in the engineering review of 2026-08-07. These tests assert the FIXED behavior
  * (no double-pop, no maxSize overshoot under concurrent load) so a future regression back to
  * either race gets caught here.
  */

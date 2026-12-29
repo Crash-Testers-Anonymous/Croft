@@ -1048,7 +1048,7 @@
         ],
         "operationId": "core-put--actions-id-trigger",
         "summary": "",
-        "description": "`body: { triggerType?, conditionTree?, cooldownMs?, cooldownScope?, channelPointCost?, intervalMs?, cronExpr? }` — `triggerType` is `event` or `timer`; rejects regex condition clauses that look catastrophically backtracking",
+        "description": "`body: { triggerType?, conditionTree?, cooldownMs?, cooldownScope?, intervalMs?, cronExpr? }` — `triggerType` is `event` or `timer`; `cronExpr` is in UTC unless it starts with `CRON_TZ=Area/City `; rejects regex condition clauses that look catastrophically backtracking",
         "security": [
           {
             "service": []
@@ -1103,18 +1103,6 @@
                       "per-user"
                     ]
                   },
-                  "channelPointCost": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "intervalMs": {
                     "anyOf": [
                       {
@@ -1128,9 +1116,14 @@
                     ]
                   },
                   "cronExpr": {
-                    "type": [
-                      "string",
-                      "null"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 }
@@ -3950,7 +3943,7 @@
         ],
         "operationId": "core-post--polls",
         "summary": "",
-        "description": "`body: { question?, options?, subMultiplier?, durationSeconds? }`",
+        "description": "`body: { question?, options, subMultiplier?, durationSeconds? }`, at least two options",
         "security": [
           {
             "service": []
@@ -5053,7 +5046,7 @@
         ],
         "operationId": "core-post--songqueue",
         "summary": "",
-        "description": "`body: { platform, userId, username, query }`, cooldown-gated (429)",
+        "description": "`body: { platform, userId, username, query }` — `query` is a YouTube link; plays it; cooldown-gated (429)",
         "security": [
           {
             "service": []
@@ -8950,7 +8943,7 @@
         ],
         "operationId": "public-api-post--songqueue",
         "summary": "on behalf of the logged-in viewer",
-        "description": "on behalf of the logged-in viewer — `body: { query }`, at most 500 characters",
+        "description": "on behalf of the logged-in viewer — `body: { query }`, a YouTube link",
         "security": [
           {
             "viewer": []

@@ -272,6 +272,10 @@ export default async function ActionDetailPage({ params }: { params: Promise<{ i
                       placeholder="0 * * * *"
                       defaultValue={trigger?.scheduled?.cronExpr ?? ''}
                     />
+                    <div className="hint">
+                      In UTC. For your own time zone:{' '}
+                      <code>CRON_TZ=America/Los_Angeles 0 20 * * 5</code>
+                    </div>
                   </div>
                 </div>
                 <button type="submit" className="btn primary">

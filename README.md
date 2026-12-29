@@ -16,8 +16,8 @@ deploying via Docker Compose or Kubernetes/Helm.
 
 Everything is in [docs/](docs/README.md), as Markdown you can read here on
 GitHub. The same pages are a website with search and an API explorer: open
-**Docs** in the dashboard's menu, or run `make docs` (without Docker:
-`npm ci`, then `npm run docs`) and go to <http://localhost:5173>.
+**Docs** in the dashboard's menu, or run `npm ci` once and then `make docs`, and
+go to <http://localhost:5173>.
 
 After a change to an HTTP route, describe it in
 [docs/develop/rest-api.md](docs/develop/rest-api.md) and run `npm run docs:api`;
@@ -140,8 +140,9 @@ restart of the owning service to take effect. Of the four plugin types in
   `{ name, create(deps), configSchema?, commandTypes?, secretFields? }` (an
   `IntegrationModule` — same shape every first-party integration under
   `packages/integrations/src/integrations/` implements) and it's merged in
-  alongside the built-ins, shows up in the Dashboard's Integrations page,
-  and gets the same config-hot-reload every built-in integration gets. This
+  alongside the built-ins, and gets the same config-hot-reload every built-in
+  integration gets. It has no card on the Dashboard's Integrations page: switch
+  it on and set it up through the [REST API](docs/develop/rest-api.md). This
   is what a custom integration should be — not a fork of
   `packages/integrations/src/integrations/index.ts`, which is
   upstream-owned and would either get overwritten on the next image pull or

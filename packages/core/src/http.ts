@@ -1,7 +1,7 @@
 /**
  * core's REST API entrypoint — middleware setup + health/readiness + wiring every domain's
  * routes (see routes/*.ts). Used to be one 768-line file with all 49 routes inline; split by
- * domain (R7 in docs/ENGINEERING-REVIEW-2026-08-07.md's Recommended Refactors — "49 routes in
+ * domain (R7 in the engineering review of 2026-08-07's Recommended Refactors — "49 routes in
  * one file is the main cohesion problem in core") into packages/core/src/routes/*.ts, each
  * exporting a `registerXRoutes(app, deps)` function called below. Every handler is unchanged
  * from before the split — this was a pure relocation, not a rewrite; see each routes/*.ts file's

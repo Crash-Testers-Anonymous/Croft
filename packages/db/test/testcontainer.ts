@@ -1,16 +1,13 @@
 /**
  * Real-Postgres test harness via Testcontainers — used by integration tests that need Drizzle's
- * actual query behavior instead of a hand-rolled `as unknown as Database` mock (see
- * docs/testing-integration.md for the full rationale: mocks drifted from reality more than once,
+ * actual query behavior instead of a hand-rolled `as unknown as Database` mock (mocks drifted from reality more than once,
  * e.g. repo.test.ts's pruneOldLogs mock needing a hand rewrite when the real implementation
  * changed from `.delete().where()` to `.execute(sql...)`, with nothing catching the mismatch in
  * between).
  *
  * NOT part of the default `npx vitest run` suite — see vitest.integration.config.ts and this
  * repo's package.json `test:integration` script. Requires a working Docker daemon; not run in CI
- * today (Woodpecker's `test` step runs in a plain `node:24-alpine` image with no Docker socket —
- * see docs/testing-integration.md's "CI" section for why that's a deliberate, separate follow-up
- * rather than being wired in here).
+ * today (Woodpecker's `test` step runs in a plain `node:24-alpine` image with no Docker socket).
  */
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { createDb } from '../src/client.js';

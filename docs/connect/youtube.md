@@ -97,7 +97,6 @@ Covers Live Chat read/moderate, membership/superchat events, and identity.
 - **Redirect URI mismatch**: same as Twitch — `DASHBOARD_PUBLIC_URL` must be
   set to your real origin before you register the client. If only the login
   page's YouTube button fails, the second URI is not registered.
-- **Re-authorizing the same account**: the connector keeps its running
-  session and the old token. Restart it afterwards with
-  `docker compose restart youtube`.
+- **Re-authorizing the same account**: the connector picks the new sign-in up
+  by itself and reconnects.
 - Logs: `docker compose logs -f youtube`.

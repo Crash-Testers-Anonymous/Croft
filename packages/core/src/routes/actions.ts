@@ -1,6 +1,6 @@
 /**
  * Actions / triggers / action-steps CRUD + test-fire + the derived /commands list. Split out of
- * what used to be one 768-line http.ts (R7 in docs/ENGINEERING-REVIEW-2026-08-07.md's Recommended
+ * what used to be one 768-line http.ts (R7 in the engineering review of 2026-08-07's Recommended
  * Refactors — "49 routes in one file is the main cohesion problem in core"). Pure relocation: every
  * handler body below is unchanged from http.ts, just grouped by domain — see that file's own git
  * history if you need the pre-split version for comparison.
@@ -173,7 +173,6 @@ export function registerActionRoutes(app: Express, deps: ExecutorDeps): void {
         conditionTree: req.body.conditionTree,
         cooldownMs: req.body.cooldownMs ?? 0,
         cooldownScope: req.body.cooldownScope ?? 'global',
-        channelPointCost: req.body.channelPointCost,
       };
       const row = existing[0]
         ? (

@@ -15,6 +15,16 @@ const FRACTION_RULE_TYPES = new Set(['symbol_spam', 'color_spam', 'caps_spam']);
 // Rule types that read minLength — keep in sync with core's automod.ts findTrippedRule.
 const MIN_LENGTH_RULE_TYPES = new Set(['symbol_spam', 'caps_spam', 'repeated_chars']);
 
+// What an empty field means — the same defaults as shared's automod-match.ts.
+const DEFAULT_THRESHOLD: Record<string, number> = {
+  symbol_spam: 0.5,
+  color_spam: 0.5,
+  caps_spam: 0.5,
+  longmessage: 300,
+  repeated_chars: 10,
+  emote_spam: 15,
+};
+
 export async function createAutomodRule(formData: FormData) {
   await requireExactRoles(['owner', 'editor', 'mod']);
   const name = String(formData.get('name') ?? '').trim();
@@ -40,7 +50,7 @@ export async function createAutomodRule(formData: FormData) {
     if (!pattern) throw new Error('A word/phrase pattern is required for a word rule');
     patch.pattern = pattern;
   } else {
-    const threshold = Number(formData.get('threshold') ?? 0.5);
+    const threshold = Number(formData.get('threshold') || DEFAULT_THRESHOLD[ruleType]);
     const isFraction = FRACTION_RULE_TYPES.has(ruleType);
     if (!Number.isFinite(threshold) || threshold <= 0 || (isFraction && threshold > 1)) {
       throw new Error(
@@ -53,7 +63,7 @@ export async function createAutomodRule(formData: FormData) {
 
     if (MIN_LENGTH_RULE_TYPES.has(ruleType)) {
       const minLengthRaw = formData.get('minLength');
-      const minLength = Number(minLengthRaw ?? 15);
+      const minLength = Number(minLengthRaw || 15);
       if (!Number.isFinite(minLength) || minLength <= 0) {
         throw new Error('Minimum message length must be a positive number');
       }

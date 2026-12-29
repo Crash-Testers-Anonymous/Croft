@@ -34,11 +34,16 @@ export function streamOfflineEvent(): UnpublishedEvent {
   return { platform: 'youtube', type: 'stream.offline', source: YOUTUBE_SOURCE, data: {} };
 }
 
+/** YouTube has no separate login name: what viewers see and type is the display name, often with an
+ * @ in front. `userId` keeps the channel ID. */
+const nameOf = (person?: { channelId?: string | null; displayName?: string | null }) =>
+  person?.displayName?.replace(/^@/, '') || person?.channelId;
+
 function sourceFrom(item: LiveChatMessageItem): StreamEventSource {
   const author = item.authorDetails;
   return {
     userId: author?.channelId ?? 'unknown',
-    username: author?.channelId ?? 'unknown',
+    username: nameOf(author) ?? 'unknown',
     displayName: author?.displayName ?? author?.channelId ?? 'unknown',
     avatarUrl: author?.profileImageUrl ?? undefined,
   };
@@ -231,7 +236,7 @@ export function mapLiveChatMessageToEvent(
         type: 'ban',
         source: {
           userId: banned?.channelId ?? source.userId,
-          username: banned?.channelId ?? source.username,
+          username: nameOf(banned) ?? source.username,
           displayName: banned?.displayName ?? source.displayName,
         },
         data: {

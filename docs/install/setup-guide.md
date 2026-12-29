@@ -864,12 +864,13 @@ given this toggle will produce nonsense verdicts.
 
 The **Timers** dashboard page is a dedicated overview of every
 timer-triggered Action across the whole install — not a new mechanism.
-Timer triggers (`triggerType: 'timer'`, with an interval) already existed
+Timer triggers (`triggerType: 'timer'`) already existed
 as a field buried inside each Action's own edit form; this page just lists
 every one of them in one place (schedule, last run time, enabled toggle) so
 you don't have to open each Action individually to see what's scheduled.
-That form also has a cron expression field: it is saved but not used, so
-always set an interval. Create/edit a timer trigger the same
+A timer runs at an interval or on a cron expression. Cron times are in UTC;
+put `CRON_TZ=America/Los_Angeles ` in front for your own time zone, as in
+`CRON_TZ=America/Los_Angeles 0 20 * * 5`. Create/edit a timer trigger the same
 way as always, from an Action's own edit page — this page is a read+toggle
 surface on top of that, not a separate place to author one.
 

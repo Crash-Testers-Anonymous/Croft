@@ -100,6 +100,20 @@ instead, so a failed migration stops the rollout.
   deployment on a separate host/cluster. Its `core.url`/`core.serviceToken`
   values point it back at the main stack's `core` service.
 
+## Upgrading the chart from 0.1.0 to 0.2.0
+
+- `image.registry` has no default any more: set it to your own registry, in
+  both charts.
+- `ingress.exposeOverlays` is gone. Set `ingress.overlaysHost` to a host name
+  for the overlays instead. The upgrade stops with a message while the old key is
+  still set.
+- `chatLogging.enabled` is gone; it did nothing. Remove it.
+- `auth.overlaysToken` is required.
+- The chart's own Postgres keeps its data in another place. Read
+  [Moving an older database](../operate/runbooks.md) before you upgrade.
+- The migration job only runs before an upgrade. On a first install `core`
+  creates the tables itself.
+
 ## Deploy public-api separately
 
 ```bash

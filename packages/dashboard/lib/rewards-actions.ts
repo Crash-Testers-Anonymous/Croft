@@ -1,6 +1,6 @@
 'use server';
 
-import { schema } from '@streamtool/db';
+import { schema, settleRedemption } from '@streamtool/db';
 import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { requireExactRoles } from '@/lib/authz';
@@ -37,6 +37,6 @@ export async function deleteRewardItem(id: number) {
 
 export async function markRedemption(id: number, status: 'fulfilled' | 'rejected') {
   await requireExactRoles(['owner', 'editor', 'mod']);
-  await db().update(schema.redemptionLog).set({ status }).where(eq(schema.redemptionLog.id, id));
+  await settleRedemption(db(), id, status);
   revalidatePath(PATH);
 }

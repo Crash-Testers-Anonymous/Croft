@@ -4,12 +4,12 @@ tts has a process-local audio queue, a shared sfx PVC, and consumes
 broadcast command input off the same Redis pub/sub fan-out as everything
 else — every subscribed replica gets every command. Scaling up during a
 raid/command burst means the same audio plays once per replica. Fail the
-render rather than let that ship. See docs/ENGINEERING-REVIEW-2026-08-07.md
+render rather than let that ship. See the engineering review of 2026-08-07
 H1, and the same guard/comment pattern on hpa.core in values.yaml and
 core-hpa.yaml.
 */}}
 {{- if gt (.Values.hpa.tts.maxReplicas | int) 1 }}
-{{- fail "hpa.tts.maxReplicas must stay 1 — tts has a process-local queue and consumes the shared Redis pub/sub command fan-out with no load-balancing, so scaling past one replica plays the same audio multiple times. See the comment above hpa.tts in values.yaml and docs/ENGINEERING-REVIEW-2026-08-07.md H1." }}
+{{- fail "hpa.tts.maxReplicas must stay 1 — tts has a process-local queue and consumes the shared Redis pub/sub command fan-out with no load-balancing, so scaling past one replica plays the same audio multiple times. See the comment above hpa.tts in values.yaml and the engineering review of 2026-08-07 H1." }}
 {{- end }}
 {{- $ctx := merge (dict "service" "tts") . -}}
 apiVersion: autoscaling/v2

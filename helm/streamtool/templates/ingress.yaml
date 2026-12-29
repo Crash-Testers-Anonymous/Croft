@@ -6,6 +6,9 @@ publish the overlays service, e.g. for loading it as an OBS browser source from
 a machine that isn't on the cluster network. It needs a host name of its own:
 overlay pages load files from the root, and both have a /now-playing.
 */}}
+{{- if hasKey .Values.ingress "exposeOverlays" }}
+{{- fail "ingress.exposeOverlays is gone. Set ingress.overlaysHost to a host name for the overlays instead, or remove the key." }}
+{{- end }}
 {{- if .Values.ingress.enabled }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress

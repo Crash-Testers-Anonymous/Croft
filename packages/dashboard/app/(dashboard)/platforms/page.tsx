@@ -514,7 +514,7 @@ export default async function PlatformsPage({
                   placeholder="only needed for age-restricted/private rooms"
                 />
                 <div className="hint">
-                  The ttwid/sessionid cookie value from a logged-in browser session — stored
+                  The <code>sessionid</code> cookie of a logged-in browser session. Stored
                   encrypted.
                 </div>
               </div>

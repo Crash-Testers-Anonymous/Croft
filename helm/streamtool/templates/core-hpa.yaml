@@ -8,10 +8,10 @@ invariants. Scheduler loops use Postgres advisory locks, but those protect
 DB rows, not the command fan-out. Running more than one core pod means every
 triggered action, overlay broadcast, and loyalty award fires once per pod —
 silently, with no error. Fail the render rather than let that ship. See
-docs/ENGINEERING-REVIEW-2026-08-07.md H1/H2.
+the engineering review of 2026-08-07 H1/H2.
 */}}
 {{- if gt (.Values.hpa.core.maxReplicas | int) 1 }}
-{{- fail "hpa.core.maxReplicas must stay 1 — core remains a single-tenant singleton and dispatches commands over Redis pub/sub with no load-balancing. See the comment above hpa.core in values.yaml and docs/ENGINEERING-REVIEW-2026-08-07.md H1/H2. Scaling core past one replica today duplicates every triggered action, overlay broadcast, and loyalty award." }}
+{{- fail "hpa.core.maxReplicas must stay 1 — core remains a single-tenant singleton and dispatches commands over Redis pub/sub with no load-balancing. See the comment above hpa.core in values.yaml and the engineering review of 2026-08-07 H1/H2. Scaling core past one replica today duplicates every triggered action, overlay broadcast, and loyalty award." }}
 {{- end }}
 {{- $ctx := merge (dict "service" "core") . -}}
 apiVersion: autoscaling/v2

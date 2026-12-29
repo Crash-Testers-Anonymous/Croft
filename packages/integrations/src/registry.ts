@@ -106,7 +106,7 @@ export async function loadIntegrations(
     let configOk = true;
     try {
       const row = await getIntegrationRow(db, mod.name);
-      enabled = row?.enabled ?? false;
+      enabled = row?.enabled ?? mod.instances ?? false;
       config = decryptFields(row?.config ?? {}, mod.secretFields ?? []);
     } catch (err) {
       configOk = false;
@@ -202,9 +202,19 @@ export function watchForConfigChanges(
         });
         continue;
       }
-      const newEnabled = row?.enabled ?? false;
+      const newEnabled = row?.enabled ?? mod.instances ?? false;
       const configChanged = JSON.stringify(newConfig) !== JSON.stringify(entry.configRef);
-      if (!configChanged && newEnabled === entry.enabled) continue;
+      if (!configChanged && newEnabled === entry.enabled) {
+        if (entry.enabled) {
+          await entry.instance.refresh?.().catch((error) =>
+            log.error(`${mod.name}: could not refresh its instances`, {
+              integration: mod.name,
+              error,
+            }),
+          );
+        }
+        continue;
+      }
 
       log.info(`${mod.name}: config change detected, reloading`, {
         integration: mod.name,

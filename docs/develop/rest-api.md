@@ -56,7 +56,7 @@ fit gives 400 with `{ error, details }`.
 | POST | `/actions/:id` | update — `body: { name?, enabled?, description? }` |
 | DELETE | `/actions/:id` | |
 | GET | `/actions/:id/trigger` | `null` if there is none; includes `scheduled` sub-object for timer triggers |
-| PUT | `/actions/:id/trigger` | `body: { triggerType?, conditionTree?, cooldownMs?, cooldownScope?, channelPointCost?, intervalMs?, cronExpr? }` — `triggerType` is `event` or `timer`; rejects regex condition clauses that look catastrophically backtracking |
+| PUT | `/actions/:id/trigger` | `body: { triggerType?, conditionTree?, cooldownMs?, cooldownScope?, intervalMs?, cronExpr? }` — `triggerType` is `event` or `timer`; `cronExpr` is in UTC unless it starts with `CRON_TZ=Area/City `; rejects regex condition clauses that look catastrophically backtracking |
 | GET | `/actions/:id/steps` | |
 | PUT | `/actions/:id/steps` | replaces the full ordered step list — `body: { steps: [{ stepType, params }] }` |
 | POST | `/actions/:id/test-fire` | runs the action against a synthetic event, `body.data` becomes the event's `data` |
@@ -85,7 +85,7 @@ fit gives 400 with `{ error, details }`.
 | GET | `/store` | enabled redemption store items |
 | POST | `/store/:itemId/redeem` | `body: { platform, userId, username }` |
 | GET | `/songqueue` | |
-| POST | `/songqueue` | `body: { platform, userId, username, query }`, cooldown-gated (429) |
+| POST | `/songqueue` | `body: { platform, userId, username, query }` — `query` is a YouTube link; plays it; cooldown-gated (429) |
 | GET | `/queue` | game queue entries + config — see [Game Queue](../features/game-queue.md) |
 | POST | `/queue/next` | pops the next entry |
 | POST | `/queue/remove` | `body: { username }` |
@@ -97,7 +97,9 @@ fit gives 400 with `{ error, details }`.
 | GET | `/plugins` | rows from the `plugins` table |
 
 Raffles and polls (one of each can be open at a time, opening a second gives
-409; closing or cancelling without an open one gives 404):
+409; closing or cancelling without an open one gives 404). Each of these is
+announced in chat and shown on the overlay. With `durationSeconds` it closes by
+itself:
 
 | Method | Path | Notes |
 |---|---|---|
@@ -107,7 +109,7 @@ Raffles and polls (one of each can be open at a time, opening a second gives
 | POST | `/raffles/open/cancel` | |
 | GET | `/raffles/history` | |
 | GET | `/polls/open` | `{ poll, votes }` |
-| POST | `/polls` | `body: { question?, options?, subMultiplier?, durationSeconds? }` |
+| POST | `/polls` | `body: { question?, options, subMultiplier?, durationSeconds? }`, at least two options |
 | POST | `/polls/open/close` | returns the totals |
 | POST | `/polls/open/cancel` | |
 | GET | `/polls/history` | |
@@ -405,7 +407,7 @@ doesn't require it from its own callers.
 | GET | `/store` | proxies `core`'s `/store`, without `linkedActionId` |
 | POST | `/store/:itemId/redeem` | on behalf of the logged-in viewer |
 | GET | `/songqueue` | `{id, query, status, createdAt, requestedBy}[]` |
-| POST | `/songqueue` | on behalf of the logged-in viewer — `body: { query }`, at most 500 characters |
+| POST | `/songqueue` | on behalf of the logged-in viewer — `body: { query }`, a YouTube link |
 | GET | `/commands`, `/chat-commands` | the commands viewers can use, from `core`'s `/commands/public` — `{command, actionName, description, cooldownMs, cooldownScope, userLevel, platforms}[]`. Left out: disabled commands, commands for moderators or the broadcaster, commands of games that are off, and any whose level is not certain (an OR, a variable, a regex). This is *not* the redemption store (`/store`) — commands and store items are separate concepts, don't conflate them in a client |
 | GET | `/effects` | the game effects menu with prices |
 | GET | `/effects/menu` | the same as a ready-made page |
