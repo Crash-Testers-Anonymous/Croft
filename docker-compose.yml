@@ -4,6 +4,11 @@ x-common-env: &common-env
   NODE_ENV: ${NODE_ENV:-production}
   DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-streamtool}:${POSTGRES_PASSWORD:-streamtool}@postgres:5432/${POSTGRES_DB:-streamtool}}
   REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+  # Postgres pool per service, defaults in packages/db/src/client.ts.
+  DB_POOL_MAX: ${DB_POOL_MAX:-}
+  DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-}
+  DB_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS: ${DB_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS:-}
+  DB_CONNECT_TIMEOUT_MS: ${DB_CONNECT_TIMEOUT_MS:-}
   SECRETS_KEY: ${SECRETS_KEY:?SECRETS_KEY must be set — see .env.example}
   # Bearer token every service's HTTP API requires on every request except /health (and webhook
   # receivers, which have their own signature check). See packages/shared/src/http-auth.ts —
@@ -17,8 +22,8 @@ x-common-env: &common-env
   # OTel traces/metrics/logs — strictly opt-in (packages/shared/src/otel.ts). Every var below is
   # standard OTel SDK autoconfiguration except OTEL_ENABLED itself.
   OTEL_ENABLED: ${OTEL_ENABLED:-false}
-  # Defaults to the local `alloy` service (below) — it carries Basic Auth to the real homelab
-  # LGTM stack centrally, so OTEL_EXPORTER_OTLP_HEADERS is normally unset here. Override
+  # Defaults to the local `alloy` service (below) — it carries Basic Auth to your
+  # Tempo, Mimir and Loki centrally, so OTEL_EXPORTER_OTLP_HEADERS is normally unset here. Override
   # OTEL_EXPORTER_OTLP_ENDPOINT directly (and set OTEL_EXPORTER_OTLP_HEADERS) to bypass Alloy and
   # push straight to a remote collector instead.
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://alloy:4318}
@@ -49,7 +54,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-streamtool}
       POSTGRES_DB: ${POSTGRES_DB:-streamtool}
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      # Not .../data: from version 18 on the image keeps each major version in its own folder below
+      # this one, and refuses to start with a volume at the old place.
+      - postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-streamtool}"]
       interval: 5s
@@ -119,6 +126,9 @@ services:
     environment:
       ALLOY_BASIC_AUTH_USER: ${ALLOY_BASIC_AUTH_USER:-alloy}
       ALLOY_BASIC_AUTH_PASSWORD: ${ALLOY_BASIC_AUTH_PASSWORD:-}
+      ALLOY_TEMPO_URL: ${ALLOY_TEMPO_URL:-}
+      ALLOY_MIMIR_URL: ${ALLOY_MIMIR_URL:-}
+      ALLOY_LOKI_URL: ${ALLOY_LOKI_URL:-}
     ports:
       # Alloy's own UI (Explore http://localhost:12345 → Components/Graph) — handy for confirming
       # the OTLP pipeline is actually receiving/forwarding during a test session.
@@ -360,6 +370,8 @@ services:
       AI_PROVIDER: ${AI_PROVIDER:-ollama}
       AI_BASE_URL: ${AI_BASE_URL:-${OLLAMA_URL:-}}
       AI_API_KEY: ${AI_API_KEY:-}
+      AI_CHAT_TIMEOUT_MS: ${AI_CHAT_TIMEOUT_MS:-60000}
+      AI_MAX_PROMPT_CHARS: ${AI_MAX_PROMPT_CHARS:-8000}
       # Live captions: a self-hosted speech-to-text server (see .env.example).
       STT_URL: ${STT_URL:-}
       STT_API_KEY: ${STT_API_KEY:-}
@@ -484,7 +496,7 @@ services:
       NODE_OPTIONS: ""
       CORE_URL: http://core:4000
       # Server-side Faro collector proxy target (app/api/faro-collect/route.ts) — kept out of
-      # NEXT_PUBLIC_* on purpose so the Basic Auth credentials in front of git.example.com
+      # NEXT_PUBLIC_* on purpose so the Basic Auth credentials in front of the collector
       # never reach the browser bundle. See that route's own doc comment.
       FARO_COLLECTOR_URL: ${FARO_COLLECTOR_URL:-}
       FARO_BASIC_AUTH_USER: ${FARO_BASIC_AUTH_USER:-}
@@ -504,6 +516,11 @@ services:
       AI_URL: http://ai:4006
       DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:?DASHBOARD_SESSION_SECRET must be set — see .env.example}
       DASHBOARD_PUBLIC_URL: ${DASHBOARD_PUBLIC_URL:-}
+      DASHBOARD_TRUST_PROXY: ${DASHBOARD_TRUST_PROXY:-false}
+      DASHBOARD_LOGIN_RATE_LIMIT_WINDOW_MS: ${DASHBOARD_LOGIN_RATE_LIMIT_WINDOW_MS:-600000}
+      DASHBOARD_LOGIN_RATE_LIMIT_MAX: ${DASHBOARD_LOGIN_RATE_LIMIT_MAX:-10}
+      DASHBOARD_LOGIN_RATE_LIMIT_MAX_PER_USER: ${DASHBOARD_LOGIN_RATE_LIMIT_MAX_PER_USER:-20}
+      LOCAL_LOGIN_ENABLED: ${LOCAL_LOGIN_ENABLED:-true}
       REALM_URL: ${REALM_URL:-}
       CLIENT_ID: ${CLIENT_ID:-}
       CLIENT_SECRET: ${CLIENT_SECRET:-}

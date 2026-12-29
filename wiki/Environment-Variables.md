@@ -35,15 +35,15 @@ env vars at all — see [§ NOT set as env vars](#not-set-as-env-vars).
 `docker-compose.yml` hands each service only the variables it names. A
 variable in `.env` that the Compose file does not name **has no effect**, and
 nothing warns you. The ones below marked † are read by the code but not named
-there, some of them although `.env.example` lists them. Set those in a
+there. Set those in a
 `docker-compose.override.yml` next to `docker-compose.yml`, on the service that
 reads them:
 
 ```yaml
 services:
-  dashboard:
+  core:
     environment:
-      LOCAL_LOGIN_ENABLED: "false"
+      CORE_MAX_CONCURRENT_EVENTS: "64"
 ```
 
 `docker compose` and `make up` read that file by themselves. `make dev` names
@@ -85,8 +85,8 @@ you're running a service directly outside Compose.
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `streamtool` / `streamtool` / `streamtool` | For the in-compose Postgres container, which only uses them when it creates an empty database — change the password before exposing this anywhere beyond local dev, but the default works out of the box |
 | `REDIS_URL` | `redis://redis:6379` | Event bus + cooldown/rate-limit state, read by every service except `dashboard` (which only shows it) and `public-api` |
 | `REDIS_MAXMEMORY` | `256mb` | Memory cap of the in-compose Redis. When it is full, Redis refuses new writes instead of dropping data. |
-| `DB_POOL_MAX` † | `5` | Postgres connections per service. Ten services share the server's limit (100 by default). |
-| `DB_STATEMENT_TIMEOUT_MS` † / `DB_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS` † / `DB_CONNECT_TIMEOUT_MS` † | `30000` / `30000` / `10000` | When a query, an abandoned transaction or a wait for a connection is given up |
+| `DB_POOL_MAX` | `5` | Postgres connections per service. Ten services share the server's limit (100 by default). |
+| `DB_STATEMENT_TIMEOUT_MS` / `DB_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS` / `DB_CONNECT_TIMEOUT_MS` | `30000` / `30000` / `10000` | When a query, an abandoned transaction or a wait for a connection is given up |
 | `DB_SCHEMA_WAIT_TIMEOUT_MS` † | `240000` | How long a service waits at start for `core` to finish the database migrations before it exits |
 
 ### Dashboard auth extras
@@ -96,10 +96,10 @@ you're running a service directly outside Compose.
 | Variable | Default | Notes |
 |---|---|---|
 | `DASHBOARD_PUBLIC_URL` | unset | Public origin the dashboard is served from — used to build the OAuth redirect URIs shown on the Platforms page. Fine to leave blank for local dev; fill in before registering your Twitch/Google OAuth apps (see [Connecting Twitch](Connecting-Twitch)/[Connecting YouTube](Connecting-YouTube)) since the redirect URI must match exactly. |
-| `DASHBOARD_TRUST_PROXY` † | `false` | Set `true` **only** when a reverse proxy you control always overwrites `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` (your own nginx/Caddy in front of Compose) — otherwise client-supplied headers are ignored, not trusted |
-| `DASHBOARD_LOGIN_RATE_LIMIT_WINDOW_MS` † / `_MAX` † / `_MAX_PER_USER` † | `600000` / `10` / `20` | Local-login brute-force throttle tuning — per-username bucket is always active, per-IP only meaningful with `DASHBOARD_TRUST_PROXY=true` |
+| `DASHBOARD_TRUST_PROXY` | `false` | Set `true` **only** when a reverse proxy you control always overwrites `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` (your own nginx/Caddy in front of Compose) — otherwise client-supplied headers are ignored, not trusted |
+| `DASHBOARD_LOGIN_RATE_LIMIT_WINDOW_MS` / `_MAX` / `_MAX_PER_USER` | `600000` / `10` / `20` | Local-login brute-force throttle tuning — per-username bucket is always active, per-IP only meaningful with `DASHBOARD_TRUST_PROXY=true` |
 | `REALM_URL` / `CLIENT_ID` / `CLIENT_SECRET` | unset | Optional generic OIDC SSO (any standards-compliant provider — Keycloak, Authentik, Auth0, Okta, Zitadel, etc.), additive to local + platform OAuth login — leave all three blank to disable entirely. Login page shows as "Single Sign-On." |
-| `LOCAL_LOGIN_ENABLED` † | `true` | `false` makes the install SSO-only: no password form, no first-owner form (the first SSO login becomes owner), no new local accounts. Set it before you expose a fresh install to the internet. |
+| `LOCAL_LOGIN_ENABLED` | `true` | `false` makes the install SSO-only: no password form, no first-owner form (the first SSO login becomes owner), no new local accounts. Set it before you expose a fresh install to the internet. |
 | `OVERLAYS_PUBLIC_URL` | unset | Public origin of the `overlays` service, for the browser-source URLs the dashboard shows. Blank means `http://localhost:4007`, which only works on the machine that runs Compose. |
 
 The dashboard finds the other services through `OVERLAYS_URL`, `TTS_URL`,
@@ -119,8 +119,8 @@ translation until you point it at a model. Come back to this whenever you're rea
 | `AI_BASE_URL` | unset | Point at whatever Ollama/OpenAI-compatible endpoint you already run |
 | `AI_API_KEY` | unset | Only needed for `AI_PROVIDER=openai` endpoints that require auth |
 | `OLLAMA_URL` | unset | Older name of `AI_BASE_URL`; ignored if `AI_BASE_URL` is set |
-| `AI_CHAT_TIMEOUT_MS` † | `60000` | Raise for slower local models |
-| `AI_MAX_PROMPT_CHARS` † | `8000` | Lower to control cost against a paid endpoint |
+| `AI_CHAT_TIMEOUT_MS` | `60000` | Raise for slower local models |
+| `AI_MAX_PROMPT_CHARS` | `8000` | Lower to control cost against a paid endpoint |
 | `AI_PERSONA_CONCURRENCY` † | `3` | Personas that may ask the model at the same time for one event |
 
 **Live captions and translation** (also the `ai` service):
@@ -266,6 +266,7 @@ trace it happened inside are one click apart in Grafana/Loki.
 |---|---|---|
 | `OTEL_ENABLED` | `false` | This repo's own switch — everything else in this block is standard OTel SDK-autoconfiguration, not invented here |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://alloy:4318` | Base OTLP endpoint (traces+metrics+logs). The default is the bundled `alloy` collector, which forwards to the addresses in `docker/alloy/config.alloy`: **change those to your own first**. Or set this to an OTel Collector of yours. |
+| `ALLOY_TEMPO_URL` / `ALLOY_MIMIR_URL` / `ALLOY_LOKI_URL` | unset | Where the `alloy` container sends traces, metrics and logs. Unset = that signal goes nowhere |
 | `ALLOY_BASIC_AUTH_USER` / `ALLOY_BASIC_AUTH_PASSWORD` | `alloy` / unset | What the `alloy` container signs in with at those addresses |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` | `grpc` \| `http/protobuf` \| `http/json`, for traces and metrics; logs always go as `http/json` |
 | `OTEL_EXPORTER_OTLP_HEADERS` | unset | Comma-separated `key=value` request headers on every export — where Basic Auth for a collector behind an auth proxy goes, e.g. `Authorization=Basic <base64 user:pass>` |
@@ -326,8 +327,7 @@ OTel meter as everything else — they start emitting the moment
 The ports are fixed in `docker-compose.yml`: `core` 4000, `twitch` 4001,
 `youtube` 4002, `tiktok` 4003, `integrations` 4004 (and 9000/udp for OSC),
 `tts` 4005, `ai` 4006, `overlays` 4007, `public-api` 4008, `kick` 4009,
-`dashboard` 3000, `alloy` 12345. The `CORE_PORT`-style variables in
-`.env.example` are not read by anything. If a port is taken, change the left
+`dashboard` 3000, `alloy` 12345. If a port is taken, change the left
 number of that service's `ports:` entry in `docker-compose.yml`. Only
 `dashboard` and `public-api` are reachable from other machines.
 

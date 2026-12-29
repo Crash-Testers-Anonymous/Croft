@@ -49,8 +49,7 @@ overview; this doc is the "how do I actually get this running" companion.
 - Docker + Docker Compose v2 (`docker compose version`)
 - Node.js 24+ and npm, only if you're developing outside containers
 - For Kubernetes: a cluster, Helm 3, and a container registry you control
-  (the chart's default `image.registry` points at the maintainer's private
-  registry — you must override it, see [§9](#9-run-it--kubernetes--helm))
+  (see [§9](#9-run-it--kubernetes--helm))
 - Twitch Developer account, Google Cloud account (YouTube), Kick account
   and/or a TikTok account, depending on which platforms you're connecting
 
@@ -150,10 +149,8 @@ YouTube (both reuse whatever OAuth app you configure in
 `.env`, redirect URI `<your dashboard origin>/api/auth/oidc/callback`) — layers
 on top of local auth, it doesn't replace it.
 
-For an install with OIDC only, set `LOCAL_LOGIN_ENABLED=false` on the
-`dashboard` service: there is no password form then, and the first OIDC login
-becomes the owner. Compose does not pass this variable on from `.env`, so add it
-to the `environment:` of `dashboard` in `docker-compose.yml`.
+For an install with OIDC only, set `LOCAL_LOGIN_ENABLED=false` in `.env`:
+there is no password form then, and the first OIDC login becomes the owner.
 
 ## 4. Connect Twitch
 
@@ -467,8 +464,7 @@ Two charts, in `helm/`:
 
 ### Push images to your own registry
 
-The chart's default `image.registry` is the maintainer's private registry. **You must override this** with a registry
-you control:
+The chart needs a registry you control (`image.registry`, no default):
 
 ```bash
 # From the repo root, build + push each service (repeat per package,

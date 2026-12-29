@@ -111,11 +111,8 @@ provider: Keycloak, Authentik, Auth0, Okta, Zitadel, etc.; register
 `<your dashboard origin>/api/auth/oidc/callback` as its redirect URI) —
 layers on top of local auth, it doesn't replace it.
 
-For an OIDC-only install, set `LOCAL_LOGIN_ENABLED=false` on the dashboard:
-no password form, and the first SSO login becomes the owner.
-`docker-compose.yml` does not pass this variable on, so add it to the
-`environment` of the `dashboard` service; setting it in `.env` alone does
-nothing.
+For an OIDC-only install, set `LOCAL_LOGIN_ENABLED=false` in `.env`: no
+password form, and the first SSO login becomes the owner.
 
 ### Adding mods/editors — the Users page
 

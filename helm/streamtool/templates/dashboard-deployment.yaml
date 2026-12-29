@@ -35,6 +35,30 @@ spec:
               value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "integrations") (deepCopy .))) .Values.services.integrations.port | quote }}
             - name: CORE_URL
               value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "core") .)) .Values.services.core.port | quote }}
+            - name: OVERLAYS_URL
+              value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "overlays") (deepCopy .))) .Values.services.overlays.port | quote }}
+            - name: TTS_URL
+              value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "tts") (deepCopy .))) .Values.services.tts.port | quote }}
+            - name: TIKTOK_URL
+              value: {{ printf "http://%s:%v" (include "streamtool.fullname" (merge (dict "service" "tiktok") (deepCopy .))) .Values.services.tiktok.port | quote }}
+            {{- if .Values.ingress.enabled }}
+            - name: DASHBOARD_PUBLIC_URL
+              value: {{ printf "%s://%s" (ternary "https" "http" .Values.ingress.tls.enabled) .Values.ingress.host | quote }}
+            {{- if .Values.ingress.overlaysHost }}
+            - name: OVERLAYS_PUBLIC_URL
+              value: {{ printf "%s://%s" (ternary "https" "http" .Values.ingress.tls.enabled) .Values.ingress.overlaysHost | quote }}
+            {{- end }}
+            {{- end }}
+            - name: OVERLAYS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "streamtool.secretName" . }}
+                  key: OVERLAYS_TOKEN
+            - name: CORE_WS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "streamtool.secretName" . }}
+                  key: CORE_WS_TOKEN
             - name: DASHBOARD_SESSION_SECRET
               valueFrom:
                 secretKeyRef:
