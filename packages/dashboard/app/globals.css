@@ -1117,6 +1117,28 @@ td.num {
   min-width: 0;
 }
 
+.pokemon-party {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.pokemon-party legend {
+  margin-bottom: 8px;
+}
+
+.pokemon-empty {
+  width: 48px;
+  height: 48px;
+  margin: 24px;
+  border: 3px solid #b542fe;
+  border-radius: 50%;
+  background: linear-gradient(#ff6ade 46%, #24103a 46% 54%, #fff 54%);
+}
+
 .pokemon-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));

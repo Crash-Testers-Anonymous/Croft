@@ -5,13 +5,21 @@ body {
   font-family: Archivo, Montserrat, system-ui, sans-serif;
 }
 
-#stage {
+/* Drawn at full size; script.js scales the whole party to fit the browser source. */
+#party {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 6), 320px);
+  width: max-content;
+  transform-origin: 0 0;
+}
+
+.stage {
   position: relative;
   width: 320px;
   height: 360px;
 }
 
-#ball {
+.ball {
   position: absolute;
   left: 110px;
   bottom: 40px;
@@ -21,32 +29,32 @@ body {
   transform-origin: 50% 100%;
 }
 
-#lid {
+.lid {
   transform-origin: 4px 50px;
   transition: transform 0.25s ease-out;
 }
 
-#stage.open #lid {
+.stage.open .lid {
   transform: rotate(-70deg);
 }
 
-#stage.open #latch {
+.stage.open .latch {
   opacity: 0;
 }
 
-#stage.wobble #ball {
+.stage.wobble .ball {
   animation: wobble 0.9s ease-in-out;
 }
 
-#stage.open #ball {
+.stage.open .ball {
   animation: settle 0.35s ease-out;
 }
 
-#button {
+.button {
   animation: blink 2s ease-in-out infinite;
 }
 
-#sprite {
+.sprite {
   position: absolute;
   left: 32px;
   bottom: 96px;
@@ -61,13 +69,13 @@ body {
     opacity 0.2s;
 }
 
-#stage.open #sprite {
+.stage.open .sprite {
   transform: scale(1);
   opacity: 1;
   animation: float 3s ease-in-out 0.45s infinite;
 }
 
-#name {
+.name {
   position: absolute;
   bottom: 4px;
   left: 50%;
@@ -83,11 +91,11 @@ body {
   transition: opacity 0.3s;
 }
 
-#stage:not(.open) #name {
+.stage:not(.open) .name {
   opacity: 0;
 }
 
-#flash {
+.flash {
   position: absolute;
   left: 60px;
   bottom: 40px;
@@ -99,7 +107,7 @@ body {
   pointer-events: none;
 }
 
-#stage.open #flash {
+.stage.open .flash {
   animation: flash 0.6s ease-out;
 }
 

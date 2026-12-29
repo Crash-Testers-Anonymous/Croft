@@ -4,9 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { requireRole } from '@/lib/authz';
 import { overlaysApi } from '@/lib/overlays';
 
-/** null recalls the Pokemon into its ball. */
-export async function setActivePokemon(pokemonId: number | null) {
+/** Puts a Pokemon in one of the six balls; null recalls it. */
+export async function setPartySlot(slot: number, pokemonId: number | null) {
   await requireRole('editor');
-  await overlaysApi.post('/overlays/pokeball/active', { pokemonId });
+  await overlaysApi.post('/overlays/pokeball/active', { slot, pokemonId });
   revalidatePath('/pokeball');
 }

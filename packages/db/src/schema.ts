@@ -818,8 +818,8 @@ export const creditsConfig = pgTable('credits_config', {
 
 // --- Pokeball overlay ---
 
-/** The one Pokemon the pokeball overlay is showing (single row, id 1); a null pokemon_id means
- * the ball is closed. */
+/** The pokeball overlay's party: the row id is the ball (1 to 6). No row or a null pokemon_id
+ * means that ball is closed. */
 export const pokeballState = pgTable('pokeball_state', {
   id: serial('id').primaryKey(),
   pokemonId: integer('pokemon_id'),
