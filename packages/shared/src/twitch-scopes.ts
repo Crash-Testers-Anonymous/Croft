@@ -40,6 +40,8 @@ export const TWITCH_SCOPES = [
   'channel:moderate',
   // STREAM-32: watch time, from Get Chatters.
   'moderator:read:chatters',
+  // Tells whether a separate bot account is a moderator; without it the bot may not moderate.
+  'moderation:read',
 ];
 
 /** What a missing scope keeps switched off, in the words the Platforms page shows. */
@@ -70,6 +72,7 @@ const TWITCH_SCOPE_FEATURES: Record<string, string> = {
   'channel:read:hype_train': 'hype train',
   'channel:moderate': 'lifted bans',
   'moderator:read:chatters': 'watch time and watch points',
+  'moderation:read': 'moderation by a separate bot account',
 };
 
 export type TwitchScopeRole = 'streamer' | 'bot';
