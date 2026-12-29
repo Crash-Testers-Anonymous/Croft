@@ -1,10 +1,7 @@
 {{/*
-Only the dashboard is meant to be browser-reachable by default (see
-docker-compose.yml's port-binding comment) — everything else is an internal
-service reached over the cluster network. Set ingress.overlaysHost to also
-publish the overlays service, e.g. for loading it as an OBS browser source from
-a machine that isn't on the cluster network. It needs a host name of its own:
-overlay pages load files from the root, and both have a /now-playing.
+One host for everything: the dashboard passes the overlays' pages on, and with
+publicApiUrl the viewers' pages (packages/dashboard/lib/pass-on.ts). Set
+ingress.overlaysHost only to give the overlays a host name of their own as well.
 */}}
 {{- if hasKey .Values.ingress "exposeOverlays" }}
 {{- fail "ingress.exposeOverlays is gone. Set ingress.overlaysHost to a host name for the overlays instead, or remove the key." }}

@@ -303,6 +303,11 @@ health checks; there's no `/rewards`-style management surface today.
 
 ## `overlays` (default port 4007)
 
+Also on the dashboard's address, which passes `/overlays/...` and `/now-playing/...` on. Whatever comes in
+that way or through another proxy needs `OVERLAYS_TOKEN` (`?token=`, a `Bearer` header, or the cookie an
+overlay's page sets); the tables below say what needs it in any case. `/now-playing` is the old name of
+`/now-playing/track` and only answers on this port.
+
 "token" means the route requires `OVERLAYS_TOKEN`. The rest is open, because
 OBS browser sources load it directly, same reasoning as `tts`'s `/audio/`.
 
@@ -378,8 +383,8 @@ OBS browser sources load it directly, same reasoning as `tts`'s `/audio/`.
 | GET | `/overlays/tts-player/current` | token |
 | POST | `/overlays/tts-player/ack` | token — `body: { id }` |
 | GET | `/overlays/tts-player/media/:kind/:filename` | token |
-| GET | `/now-playing`, `/now-playing/cover?id=` | the current song and its cover |
-| POST | `/now-playing` | `OVERLAYS_TOKEN` or the player token from the Now Playing page — `body: { title, artist?, album?, cover_url?, duration?, progress? }`, or `{ playing: false }` |
+| GET | `/now-playing/track`, `/now-playing`, `/now-playing/cover?id=` | the current song and its cover |
+| POST | `/now-playing/track`, `/now-playing` | `OVERLAYS_TOKEN` or the player token from the Now Playing page — `body: { title, artist?, album?, cover_url?, duration?, progress? }`, or `{ playing: false }` |
 | GET | `/now-playing/listenbrainz/1/validate-token` | for players that can send to a ListenBrainz server |
 | POST | `/now-playing/listenbrainz/1/submit-listens` | player token — only `playing_now` is used |
 

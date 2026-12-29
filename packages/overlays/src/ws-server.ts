@@ -52,9 +52,11 @@ function removeClient(ws: WebSocket): void {
 function isAllowedOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
-  const host = req.headers.host;
+  // Behind the dashboard or another proxy the page's host is the forwarded one. No website can make
+  // a browser send that header.
+  const hosts = [req.headers.host, req.headers['x-forwarded-host']];
   try {
-    return new URL(origin).host === host;
+    return hosts.includes(new URL(origin).host);
   } catch {
     return false;
   }

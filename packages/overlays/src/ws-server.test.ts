@@ -92,3 +92,28 @@ it("never sends a donor's e-mail, and a block still names the same donor", async
   wss.close();
   server.close();
 });
+
+it('takes a page from its own address, also behind a proxy, and from no other site', async () => {
+  const server = createServer();
+  const wss = createOverlayWsServer(server);
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as AddressInfo;
+  const opens = (headers: Record<string, string>) =>
+    new Promise<boolean>((done) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/overlays/boss/ws`, { headers });
+      ws.on('open', () => {
+        ws.terminate();
+        done(true);
+      });
+      ws.on('error', () => done(false));
+    });
+  const origin = 'https://croft.example.com';
+  expect(await opens({ origin: `http://127.0.0.1:${port}` })).toBe(true);
+  expect(await opens({ origin, 'x-forwarded-host': 'croft.example.com' })).toBe(true);
+  expect(await opens({ origin })).toBe(false);
+  expect(
+    await opens({ origin: 'https://evil.example', 'x-forwarded-host': 'croft.example.com' }),
+  ).toBe(false);
+  wss.close();
+  server.close();
+});

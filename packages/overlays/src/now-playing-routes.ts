@@ -26,8 +26,10 @@ export function registerNowPlayingRoutes(app: Express, db: Database, nowPlaying:
     return Boolean(apiToken) && constantTimeEqual(tokenOf(req), apiToken);
   }
 
+  // Behind the dashboard's address /now-playing is a page of the dashboard; /track is the same here.
+  const TRACK = ['/now-playing/track', '/now-playing'];
   app.get(
-    '/now-playing',
+    TRACK,
     asyncHandler(async (_req, res) => {
       res.json({ track: await nowPlaying.current() });
     }),
@@ -47,7 +49,7 @@ export function registerNowPlayingRoutes(app: Express, db: Database, nowPlaying:
   );
 
   app.post(
-    '/now-playing',
+    TRACK,
     asyncHandler(async (req, res) => {
       // OVERLAYS_TOKEN is what the overlay page itself has, for relaying Tuna.
       const overlay = Boolean(OVERLAYS_TOKEN) && constantTimeEqual(tokenOf(req), OVERLAYS_TOKEN!);

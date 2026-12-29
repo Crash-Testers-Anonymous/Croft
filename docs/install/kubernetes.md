@@ -34,8 +34,8 @@ connection URL as it is. The chart installs into its own `namespace` value
 Without `--version` Helm takes the newest release. Releases and what changed in
 them: [GitHub releases](https://github.com/Crash-Testers-Anonymous/Croft/releases).
 
-To load overlays in OBS on a computer outside the cluster, also set
-`ingress.overlaysHost` to a second host name.
+Overlays for OBS use the same host name: copy their links from the dashboard. The
+viewers' pages do too once `publicApiUrl` names the `croft-public-api` service.
 
 For anything beyond a quick test, put those secrets in a values file (or
 wire up `externalSecrets.enabled` against your own secret store — the chart
@@ -97,8 +97,8 @@ release with the new chart, and:
   (the default was `streamtool/production`).
 - Remove `image.registry` and `image.tag`: the images are published now, under
   names that start with `croft-`.
-- `ingress.exposeOverlays` is gone. Set `ingress.overlaysHost` to a host name
-  for the overlays instead. The upgrade stops with a message while the old key is
+- `ingress.exposeOverlays` is gone. The overlays answer on `ingress.host`, or
+  also on a name of their own with `ingress.overlaysHost`. The upgrade stops with a message while the old key is
   still set.
 - `chatLogging.enabled` is gone; it did nothing. Remove it.
 - `auth.overlaysToken` is required.

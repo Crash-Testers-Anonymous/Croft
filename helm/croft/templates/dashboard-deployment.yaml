@@ -49,6 +49,10 @@ spec:
               value: {{ printf "%s://%s" (ternary "https" "http" .Values.ingress.tls.enabled) .Values.ingress.overlaysHost | quote }}
             {{- end }}
             {{- end }}
+            {{- with .Values.publicApiUrl }}
+            - name: PUBLIC_API_URL
+              value: {{ . | quote }}
+            {{- end }}
             - name: OVERLAYS_TOKEN
               valueFrom:
                 secretKeyRef:

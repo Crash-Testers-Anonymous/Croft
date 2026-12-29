@@ -123,6 +123,7 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | postgres.internal.storage.storageClass | string | `""` |  |
 | prometheusRule.additionalLabels | object | `{}` |  |
 | prometheusRule.enabled | bool | `false` |  |
+| publicApiUrl | string | `""` |  |
 | redis.externalUrl | string | `""` |  |
 | redis.internal.enabled | bool | `true` |  |
 | redis.internal.image | string | `"redis:8-alpine"` |  |

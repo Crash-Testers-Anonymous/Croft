@@ -522,6 +522,8 @@ services:
       OVERLAYS_URL: http://overlays:4007
       OVERLAYS_TOKEN: ${OVERLAYS_TOKEN:?OVERLAYS_TOKEN must be set — see .env.example}
       OVERLAYS_PUBLIC_URL: ${OVERLAYS_PUBLIC_URL:-}
+      # The dashboard also answers for the overlays and the viewers' pages (lib/pass-on.ts).
+      PUBLIC_API_URL: http://public-api:4008
       TTS_URL: http://tts:4005
       TIKTOK_URL: http://tiktok:4003
       INTEGRATIONS_URL: http://integrations:4004

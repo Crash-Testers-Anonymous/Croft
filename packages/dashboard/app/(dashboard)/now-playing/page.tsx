@@ -19,7 +19,7 @@ export default async function NowPlayingPage({
   const row = await nowPlayingRow();
   const s = (row?.settings ?? {}) as Record<string, string | undefined>;
   const origin = await resolveOriginFromRequestHeaders();
-  const endpoint = overlayPublicUrl('/now-playing').split('?')[0];
+  const endpoint = overlayPublicUrl('/now-playing/track').split('?')[0];
 
   const field = (name: string, label: string, props?: { type?: string; placeholder?: string }) => (
     <div className="field">

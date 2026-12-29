@@ -29,10 +29,15 @@ ingress:
   tls:
     enabled: true
     secretName: croft-tls
-  # The overlays service is meant to be loaded as an OBS browser source. Set a
-  # host name of its own, for example overlays.example.com, to reach it from a
-  # machine outside the cluster. Blank = not published.
+  # The overlays answer on `host` too, so OBS needs no second address. Set this
+  # only to give them a host name of their own, for example overlays.example.com;
+  # the dashboard then shows links with that name.
   overlaysHost: ""
+
+# Address of the croft-public-api service inside the cluster, for example
+# http://croft-public-api.croft-public-api:4008. The viewers' pages then answer on
+# ingress.host too. Blank = they need the ingress of that chart.
+publicApiUrl: ""
 
 # --- Postgres ---
 postgres:

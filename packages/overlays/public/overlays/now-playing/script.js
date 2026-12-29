@@ -40,7 +40,7 @@
   });
 
   function refresh() {
-    fetch('/now-playing')
+    fetch('/now-playing/track')
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
         if (!body) return;
@@ -55,7 +55,7 @@
     fetch(options.tunaUrl, { signal: AbortSignal.timeout(TUNA_MS - 500) })
       .then((res) => res.json())
       .then((body) =>
-        fetch(`/now-playing${window.location.search}`, {
+        fetch(`/now-playing/track${window.location.search}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ data: body.data || body }),
