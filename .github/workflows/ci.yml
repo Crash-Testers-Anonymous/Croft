@@ -1,52 +1,230 @@
+# Pull requests: checks, tests, and a test build of every image that changed. Nothing is pushed.
+# main: the same, and then a release when something changed that people run. A release gives all
+# images one version: vX.Y.Z is the git tag, the GitHub release, the tag of all 11 images, and the
+# version of both Helm charts. Images that did not change get the new tag on their last build.
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
+
 permissions:
   contents: read
+
+# A new push to a pull request cancels its older run. Releases are never cut short.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REGISTRY: ghcr.io/crash-testers-anonymous
+
 jobs:
-  ci:
-    uses: Crash-Testers-Anonymous/actions/.github/workflows/container-ci.yml@v2.7.0
-    with:
-      language: node
-      harbor-project: library
-      # Build, unit tests + coverage, dashboard typecheck, npm audit, then Playwright e2e
-      # against core + dashboard. See scripts/ci-test.sh. The image's Playwright version must
-      # match @playwright/test in package-lock.json.
-      test-container: mcr.microsoft.com/playwright:v1.64.1-noble
-      test-command: scripts/ci-test.sh
-      test-services: >-
-        {"postgres": {"image": "postgres:16.15-alpine3.24",
-                      "env": {"POSTGRES_USER": "e2e", "POSTGRES_PASSWORD": "e2e", "POSTGRES_DB": "e2e"}},
-         "valkey": {"image": "valkey/valkey:9.1.2-alpine"}}
-      # Only the images whose own package or one of these changed are built. In a rollout, bump
-      # just those: the others have no image with the new tag.
-      shared-paths: |
-        .dockerignore
-        package.json
-        package-lock.json
-        packages/db
-        packages/shared
-        tsconfig.json
-      images: >-
-        [{"name": "streamtool-core", "file": "packages/core/Dockerfile", "paths": ["packages/core"]},
-         {"name": "streamtool-twitch", "file": "packages/twitch/Dockerfile", "paths": ["packages/twitch"]},
-         {"name": "streamtool-youtube", "file": "packages/youtube/Dockerfile", "paths": ["packages/youtube"]},
-         {"name": "streamtool-tiktok", "file": "packages/tiktok/Dockerfile", "paths": ["packages/tiktok"]},
-         {"name": "streamtool-integrations", "file": "packages/integrations/Dockerfile", "paths": ["packages/integrations"]},
-         {"name": "streamtool-kick", "file": "packages/kick/Dockerfile", "paths": ["packages/kick"]},
-         {"name": "streamtool-tts", "file": "packages/tts/Dockerfile", "paths": ["packages/tts"]},
-         {"name": "streamtool-ai", "file": "packages/ai/Dockerfile", "paths": ["packages/ai"]},
-         {"name": "streamtool-overlays", "file": "packages/overlays/Dockerfile", "paths": ["packages/overlays"]},
-         {"name": "streamtool-public-api", "file": "packages/public-api/Dockerfile", "paths": ["packages/public-api"]},
-         {"name": "streamtool-dashboard", "file": "packages/dashboard/Dockerfile", "paths": ["packages/dashboard", "docs"]}]
-    permissions: {contents: write, id-token: write, packages: read}
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
+      build: ${{ steps.plan.outputs.build }}
+      keep: ${{ steps.plan.outputs.keep }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # compares with the last release
+          persist-credentials: false
+      - if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: plan
+        env:
+          # Not in a fork: it has no images of ours to push.
+          RELEASE: ${{ github.event_name == 'push' && github.repository == 'Crash-Testers-Anonymous/Croft' }}
+        run: node scripts/ci/plan.mjs
+
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci/tool.sh gitleaks trivy hadolint actionlint
+      # Before npm ci, or they also judge the test files of other people's packages.
+      - name: Secrets (gitleaks)
+        run: gitleaks dir . --redact --no-banner -v
+      - name: Dependencies and configuration (trivy)
+        if: ${{ !cancelled() }}
+        run: trivy fs . --exit-code 1 --severity CRITICAL,HIGH --no-progress --scanners vuln,misconfig,secret
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+        if: ${{ !cancelled() }}
+      - name: Biome
+        if: ${{ !cancelled() }}
+        run: npx --no-install biome ci .
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: npx --no-install tsc --noEmit
+      - name: Workflows
+        if: ${{ !cancelled() }}
+        run: actionlint -color
+      - name: Dockerfiles
+        if: ${{ !cancelled() }}
+        run: hadolint packages/*/Dockerfile
+      - name: Helm charts
+        if: ${{ !cancelled() }}
+        run: |
+          for chart in helm/*/; do
+            helm lint "$chart" -f "$chart/ci/ci-values.yaml"
+            helm template "$chart" -f "$chart/ci/ci-values.yaml" > /dev/null
+          done
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.15-alpine3.24
+        env: {POSTGRES_USER: e2e, POSTGRES_PASSWORD: e2e, POSTGRES_DB: e2e}
+        ports: ['5432:5432']
+      valkey:
+        image: valkey/valkey:9.1.2-alpine
+        ports: ['6379:6379']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: scripts/ci-test.sh
+
+  image:
+    name: image (${{ matrix.service }})
+    needs: plan
+    if: needs.plan.outputs.build != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # the signature names this workflow, no key to keep
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.plan.outputs.build) }}
+    env:
+      IMAGE: ghcr.io/crash-testers-anonymous/croft-${{ matrix.service }}
+      PUSH: ${{ needs.plan.outputs.version != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.PUSH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false' # would count as an artifact
+        with:
+          context: .
+          file: packages/${{ matrix.service }}/Dockerfile
+          push: ${{ env.PUSH }}
+          load: ${{ env.PUSH != 'true' }}
+          # Only the release job gives an image its version, once everything else passed.
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          sbom: ${{ env.PUSH }}
+          provenance: ${{ env.PUSH == 'true' && 'mode=max' || 'false' }}
+          labels: |
+            org.opencontainers.image.title=croft-${{ matrix.service }}
+            org.opencontainers.image.source=https://github.com/Crash-Testers-Anonymous/Croft
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.plan.outputs.version }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+      - run: scripts/ci/tool.sh trivy cosign
+      - name: Scan
+        run: trivy image "$IMAGE:sha-$GITHUB_SHA" --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --no-progress
+      - name: Sign
+        if: env.PUSH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+
+  release:
+    needs: [plan, check, test, image]
+    if: >-
+      ${{ !cancelled() && needs.plan.outputs.version != ''
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+      BUILT: ${{ join(fromJSON(needs.plan.outputs.build), ' ') }}
+      KEPT: ${{ join(fromJSON(needs.plan.outputs.keep), ' ') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - run: scripts/ci/tool.sh oras
+      - name: Tag all images
+        run: |
+          for s in $BUILT; do oras tag "$REGISTRY/croft-$s:sha-$GITHUB_SHA" "$VERSION" latest; done
+          for s in $KEPT; do oras tag "$REGISTRY/croft-$s:$PREVIOUS" "$VERSION" latest; done
+      - name: Publish the Helm charts
+        run: |
+          for chart in helm/*/; do
+            helm package "$chart" --version "${VERSION#v}" --app-version "$VERSION" --destination "$RUNNER_TEMP/charts"
+          done
+          for file in "$RUNNER_TEMP"/charts/*.tgz; do helm push "$file" "oci://$REGISTRY/charts"; done
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
+
   # Windows, macOS and Linux installers of the desktop overlay app, attached to each release.
   desktop:
-    needs: ci
-    if: needs.ci.outputs.released == 'true'
+    needs: [plan, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     uses: ./.github/workflows/desktop.yml
     with:
-      version: ${{ needs.ci.outputs.version }}
-    permissions: {contents: write}
+      version: ${{ needs.plan.outputs.version }}
+    permissions:
+      contents: write
+
+  # The one check to require: the list of image jobs differs with every pull request.
+  passed:
+    if: always()
+    needs: [plan, check, test, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BAD: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+    steps:
+      - run: '[ "$BAD" = false ]'

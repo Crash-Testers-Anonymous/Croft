@@ -65,8 +65,8 @@ export default async function PlatformsPage({
       <div className="page">
         <p className="page-intro">
           Connect the accounts your bot runs as. Twitch and YouTube each need your own OAuth app —
-          streamtool never ships a shared client. Both support a separate bot account so chat
-          messages and mod actions don&apos;t come from your main channel login.
+          Croft never ships a shared client. Both support a separate bot account so chat messages
+          and mod actions don&apos;t come from your main channel login.
         </p>
 
         {error ? (
@@ -345,7 +345,7 @@ export default async function PlatformsPage({
               <ActionForm action={saveOAuthApp.bind(null, 'youtube', 'bot')}>
                 <div className="field">
                   <label htmlFor="f5_Bot">Bot channel name</label>
-                  <input id="f5_Bot" name="botUsername" placeholder="streamtool_bot" />
+                  <input id="f5_Bot" name="botUsername" placeholder="croft_bot" />
                 </div>
                 <div className="field">
                   <label htmlFor="f6_Client">Client ID</label>

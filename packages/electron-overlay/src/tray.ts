@@ -24,7 +24,7 @@ export class AppTray {
 
   constructor(private readonly deps: TrayDeps) {
     this.tray = new Tray(nativeImage.createFromPath(TRAY_ICON_PATH));
-    this.tray.setToolTip('StreamTool Overlay');
+    this.tray.setToolTip('Croft Overlay');
     this.tray.on('click', () => this.deps.openSettings());
     this.refresh();
   }

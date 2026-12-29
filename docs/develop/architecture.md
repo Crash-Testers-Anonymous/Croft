@@ -92,7 +92,7 @@ never sees that message — no retry, no DLQ, no replay. See
 not the reason: a consumer group can be shared by several `core` pods. But
 `core` keeps its WebSocket clients, caches, write buffers and timers in its
 own process, so the chart refuses more than one (`hpa.core.maxReplicas` and
-`services.core.replicaCount` in `helm/streamtool/values.yaml`). The same
+`services.core.replicaCount` in `helm/croft/values.yaml`). The same
 guard covers every other service in the chart except `dashboard`: a second
 replica of a service that subscribes to `streamtool:commands` would run
 every command twice.

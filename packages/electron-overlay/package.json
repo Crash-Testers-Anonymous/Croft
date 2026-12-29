@@ -1,8 +1,9 @@
 {
   "name": "@streamtool/electron-overlay",
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "private": true,
-  "description": "Transparent, always-on-top desktop windows for StreamTool overlay URLs",
+  "description": "Transparent, always-on-top desktop windows for Croft overlay URLs",
   "author": {
     "name": "Crash Testers Anonymous",
     "email": "noreply@users.noreply.github.com"
@@ -24,7 +25,7 @@
   },
   "build": {
     "appId": "io.github.crash-testers-anonymous.croft-overlay",
-    "productName": "StreamTool Overlay",
+    "productName": "Croft Overlay",
     "directories": {
       "output": "release"
     },
@@ -61,7 +62,7 @@
       ]
     },
     "linux": {
-      "executableName": "streamtool-overlay",
+      "executableName": "croft-overlay",
       "target": [
         {
           "target": "AppImage",
@@ -78,7 +79,7 @@
       ],
       "category": "Utility"
     },
-    "artifactName": "StreamTool-Overlay-${version}-${os}-${arch}.${ext}",
+    "artifactName": "Croft-Overlay-${version}-${os}-${arch}.${ext}",
     "publish": null
   }
 }

@@ -16,7 +16,9 @@ COPY . .
 RUN npm run build --workspace @streamtool/shared \
  && npm run build --workspace @streamtool/db \
  && npm run build --workspace @streamtool/kick
+# sentry is its command line tool: not used here, and not open source.
 RUN npm prune --omit=dev --include-workspace-root --workspace @streamtool/shared --workspace @streamtool/db --workspace @streamtool/kick \
+ && rm -rf node_modules/sentry \
  && mkdir -p packages/kick/node_modules
 
 FROM node:26.15.1-alpine3.24 AS runtime

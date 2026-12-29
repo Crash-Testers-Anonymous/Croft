@@ -1,3 +1,4 @@
+# Not renamed to croft: the volumes with your data carry this name.
 name: streamtool
 
 x-common-env: &common-env
@@ -140,8 +141,8 @@ services:
   # `dashboard` is the one exception: it's the only service meant to be reachable by a browser.
 
   # Healthchecks below hit each service's /ready, not /health: compose only has one healthcheck
-  # concept (no separate liveness/readiness like k8s — see helm/streamtool/templates/_helpers.tpl's
-  # streamtool.probes), and it gates both container health status and depends_on's
+  # concept (no separate liveness/readiness like k8s — see helm/croft/templates/_helpers.tpl's
+  # croft.probes), and it gates both container health status and depends_on's
   # condition: service_healthy, which is a readiness concern (don't route/depend on a replica
   # that's up but can't reach Postgres/Redis) — see packages/shared/src/readiness.ts. `dashboard`
   # has no /ready (a Next.js frontend with no backing dependency check to report), so it has no
@@ -149,6 +150,7 @@ services:
   # both liveness and readiness.
 
   core:
+    image: ghcr.io/crash-testers-anonymous/croft-core:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/core/Dockerfile
@@ -187,6 +189,7 @@ services:
       start_period: 10s
 
   twitch:
+    image: ghcr.io/crash-testers-anonymous/croft-twitch:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/twitch/Dockerfile
@@ -210,6 +213,7 @@ services:
       start_period: 10s
 
   youtube:
+    image: ghcr.io/crash-testers-anonymous/croft-youtube:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/youtube/Dockerfile
@@ -238,6 +242,7 @@ services:
       start_period: 10s
 
   tiktok:
+    image: ghcr.io/crash-testers-anonymous/croft-tiktok:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/tiktok/Dockerfile
@@ -261,6 +266,7 @@ services:
       start_period: 10s
 
   kick:
+    image: ghcr.io/crash-testers-anonymous/croft-kick:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/kick/Dockerfile
@@ -284,6 +290,7 @@ services:
       start_period: 10s
 
   integrations:
+    image: ghcr.io/crash-testers-anonymous/croft-integrations:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/integrations/Dockerfile
@@ -330,6 +337,7 @@ services:
       start_period: 10s
 
   tts:
+    image: ghcr.io/crash-testers-anonymous/croft-tts:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/tts/Dockerfile
@@ -355,6 +363,7 @@ services:
       start_period: 10s
 
   ai:
+    image: ghcr.io/crash-testers-anonymous/croft-ai:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/ai/Dockerfile
@@ -399,6 +408,7 @@ services:
       start_period: 10s
 
   overlays:
+    image: ghcr.io/crash-testers-anonymous/croft-overlays:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/overlays/Dockerfile
@@ -433,6 +443,7 @@ services:
       start_period: 10s
 
   public-api:
+    image: ghcr.io/crash-testers-anonymous/croft-public-api:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/public-api/Dockerfile
@@ -460,7 +471,7 @@ services:
       # Deliberately NOT loopback-only, unlike every other service above — public-api is the one
       # internet-facing surface in the whole project by design (see Phase 14 / README). Running
       # it alongside everything else here is a local-dev convenience; a real deployment runs it
-      # standalone via helm/streamtool-public-api on a separate host instead.
+      # standalone via helm/croft-public-api on a separate host instead.
       - "4008:4008"
     depends_on:
       - core
@@ -472,6 +483,7 @@ services:
       start_period: 10s
 
   dashboard:
+    image: ghcr.io/crash-testers-anonymous/croft-dashboard:${CROFT_VERSION:-latest}
     build:
       context: .
       dockerfile: packages/dashboard/Dockerfile
@@ -479,7 +491,7 @@ services:
       # `environment:` below is too late for these four, unlike every other var there.
       args:
         NEXT_PUBLIC_FARO_ENABLED: ${NEXT_PUBLIC_FARO_ENABLED:-false}
-        NEXT_PUBLIC_FARO_APP_NAME: ${NEXT_PUBLIC_FARO_APP_NAME:-streamtool-dashboard}
+        NEXT_PUBLIC_FARO_APP_NAME: ${NEXT_PUBLIC_FARO_APP_NAME:-croft-dashboard}
         NEXT_PUBLIC_FARO_APP_VERSION: ${NEXT_PUBLIC_FARO_APP_VERSION:-dev}
         NEXT_PUBLIC_FARO_ENVIRONMENT: ${NEXT_PUBLIC_FARO_ENVIRONMENT:-development}
     restart: unless-stopped

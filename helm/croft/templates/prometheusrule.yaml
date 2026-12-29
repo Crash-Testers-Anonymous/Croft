@@ -1,0 +1,76 @@
+{{- /*
+Opt-in PrometheusRule (M9 in the engineering review of 2026-08-07). Off by default since it
+requires Prometheus Operator's CRDs to be installed in the cluster — rendering this
+unconditionally would break `helm install` on any cluster that doesn't run Prometheus Operator,
+which this chart has no way to detect at template time. Set prometheusRule.enabled: true once
+you've confirmed `kubectl get crd prometheusrules.monitoring.coreos.com` exists.
+
+The `groups:` content here is kept identical to docs/operate/alerts.prometheus.yml (the plain
+Prometheus-native rule-file version, for anyone not on Prometheus Operator) — if you change one,
+change the other. Not templated from a shared source on purpose: Helm has no clean way to embed a
+YAML file's content as a Go-template partial without either a build step or reading it via
+`.Files.Get` and re-parsing (which loses this file's own comments), and duplicating ~80 lines
+between two rule-file formats trades a small sync burden for both formats staying human-readable
+on their own.
+*/}}
+{{- if .Values.prometheusRule.enabled }}
+{{- $ctx := merge (dict "service" "alerts") . }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "croft.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "croft.labels" $ctx | nindent 4 }}
+    {{- with .Values.prometheusRule.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: croft.events
+      rules:
+        - alert: CroftEventsDeadLettered
+          expr: streamtool_events_dlq_recent > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "Croft dead-lettered events in the last 10 minutes"
+            description: >-
+              {{ "{{ $value }}" }} new entries in the dead-letter stream in the last 10 minutes. See the newest
+              with `redis-cli XREVRANGE streamtool:events:dlq + - COUNT 20` — each entry carries the
+              original event, its delivery count, the consumer group and why it was given up. A growing
+              number points at a persistent bug or a downstream outage, not bad luck.
+
+        - alert: CroftConsumerGroupLagGrowing
+          expr: streamtool_events_consumer_lag > 100
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Croft consumer group {{ "{{ $labels.group }}" }} is falling behind"
+            description: >-
+              {{ "{{ $value }}" }} entries not yet delivered to {{ "{{ $labels.group }}" }} for
+              15m+. Check that service's own logs for repeated handler errors or a crash-loop.
+
+        - alert: CroftConsumerPendingStuck
+          expr: streamtool_events_consumer_pending > 0
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Croft consumer group {{ "{{ $labels.group }}" }} has stuck pending entries"
+            description: >-
+              {{ "{{ $value }}" }} entries pending (delivered, unacked) in
+              {{ "{{ $labels.group }}" }} for 30m+ — past claimIdleMs's own 30s reclaim window, so
+              these should already have been reclaimed or dead-lettered.
+
+        - alert: CroftCoreEventBacklogHigh
+          expr: streamtool_core_event_backlog > 200
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "core's event processing backlog is high"
+            description: >-
+              {{ "{{ $value }}" }} events queued waiting for a ConcurrencyLimiter slot for 5m+.
+{{- end }}

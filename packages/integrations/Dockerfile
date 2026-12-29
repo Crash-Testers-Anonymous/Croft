@@ -16,7 +16,9 @@ RUN npm run build --workspace @streamtool/shared \
 # Strip devDependencies (typescript, vitest, etc.) out of node_modules before
 # it gets copied into the runtime image below — build already happened, they
 # have no reason to ship.
+# sentry is its command line tool: not used here, and not open source.
 RUN npm prune --omit=dev \
+ && rm -rf node_modules/sentry \
  && mkdir -p packages/integrations/node_modules
 
 FROM node:26.15.1-alpine3.24 AS runtime

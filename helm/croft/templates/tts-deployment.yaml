@@ -1,0 +1,45 @@
+{{- $ctx := merge (dict "service" "tts" "port" .Values.services.tts.port "readyPath" "/ready") . -}}
+{{- include "croft.guardSingleReplica" (dict "service" "tts" "replicas" .Values.services.tts.replicaCount) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "croft.fullname" $ctx }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "croft.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.services.tts.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "croft.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "croft.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: tts
+          image: {{ include "croft.image" $ctx }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.services.tts.port }}
+          env:
+            {{- include "croft.commonEnv" $ctx | nindent 12 }}
+          {{- include "croft.probes" $ctx | nindent 10 }}
+          resources:
+            {{- toYaml .Values.services.tts.resources | nindent 12 }}
+          volumeMounts:
+            - name: sfx
+              mountPath: /repo/packages/tts/sfx
+      volumes:
+        - name: sfx
+          persistentVolumeClaim:
+            claimName: {{ include "croft.fullname" (merge (dict "service" "sfx") .) }}
+
+---
+{{ include "croft.service" $ctx }}

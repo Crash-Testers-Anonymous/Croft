@@ -36,7 +36,7 @@ the migrations when it starts, and every other service that uses the
 database waits for that. If they keep waiting, look at `core` first
 (`docker compose logs core`). `make db-migrate` runs the migrations by hand
 — see [Installation: Docker Compose](install/docker-compose.md#2-run-it)
-or [Installation: Kubernetes](install/kubernetes.md#3-migrations).
+or [Installation: Kubernetes](install/kubernetes.md#2-migrations).
 
 ## Runtime
 

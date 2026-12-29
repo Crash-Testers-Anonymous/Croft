@@ -1,4 +1,4 @@
-.PHONY: docs dev dev-down build lint typecheck db-generate db-push db-migrate logs ps clean
+.PHONY: docs dev dev-down up up-build down build lint typecheck db-generate db-push db-migrate logs ps clean
 
 # Full stack with hot-reload overrides
 dev:
@@ -11,8 +11,12 @@ dev-down:
 docs:
 	npm run docs
 
-# Production-shaped stack (no hot reload)
+# The released images; CROFT_VERSION in .env picks a version
 up:
+	docker compose up -d --pull always
+
+# The same stack, built from this checkout
+up-build:
 	docker compose up -d --build
 
 down:

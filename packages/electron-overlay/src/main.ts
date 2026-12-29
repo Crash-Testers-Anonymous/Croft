@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { app, type IpcMainInvokeEvent, ipcMain } from 'electron';
 import { ConfigStore } from './config-store.js';
 import { ALLOWED_KEYS, KeyHelper, type KeySettings } from './key-helper.js';
@@ -9,6 +10,9 @@ import type { Bounds, RendererState } from './types.js';
 
 // Transparent windows need this on many Linux compositors.
 if (process.platform === 'linux') app.commandLine.appendSwitch('enable-transparent-visuals');
+
+// The app was called StreamTool Overlay: its settings stay where they are.
+app.setPath('userData', join(app.getPath('appData'), 'StreamTool Overlay'));
 
 const gotLock = app.requestSingleInstanceLock();
 
