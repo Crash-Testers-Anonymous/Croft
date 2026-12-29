@@ -47,12 +47,23 @@ export function nextVersion(previous, commits, files, services) {
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const lines = (text) => text.split('\n').filter(Boolean);
 
+/** Whether an image exists for both kinds of processor. */
+export const forBothArchs = (manifest) =>
+  ['amd64', 'arm64'].every((arch) =>
+    manifest.manifests?.some((m) => m.platform?.architecture === arch),
+  );
+
 function published(service, version) {
   try {
-    execFileSync('docker', ['manifest', 'inspect', `${REGISTRY}/croft-${service}:${version}`], {
-      stdio: 'ignore',
-    });
-    return true;
+    const image = `${REGISTRY}/croft-${service}:${version}`;
+    return forBothArchs(
+      JSON.parse(
+        execFileSync('docker', ['manifest', 'inspect', image], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }),
+      ),
+    );
   } catch {
     return false; // then it is built, also when the registry just did not answer
   }

@@ -113,21 +113,22 @@ jobs:
       - run: scripts/ci-test.sh
 
   image:
-    name: image (${{ matrix.service }})
+    name: image (${{ matrix.service }}, ${{ matrix.arch }})
     needs: plan
     if: needs.plan.outputs.build != '[]'
-    runs-on: ubuntu-latest
+    # Each on its own kind of machine: emulating the other one is many times slower.
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
-      id-token: write # the signature names this workflow, no key to keep
     strategy:
       fail-fast: false
       matrix:
         service: ${{ fromJSON(needs.plan.outputs.build) }}
+        arch: [amd64, arm64]
     env:
-      IMAGE: ghcr.io/crash-testers-anonymous/croft-${{ matrix.service }}
+      IMAGE: ghcr.io/crash-testers-anonymous/croft-${{ matrix.service }}:sha-${{ github.sha }}-${{ matrix.arch }}
       PUSH: ${{ needs.plan.outputs.version != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,8 +141,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: 'false' # would count as an artifact
         with:
@@ -149,8 +149,9 @@ jobs:
           file: packages/${{ matrix.service }}/Dockerfile
           push: ${{ env.PUSH }}
           load: ${{ env.PUSH != 'true' }}
-          # Only the release job gives an image its version, once everything else passed.
-          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          # The release job joins both kinds into one image and gives it its version, once
+          # everything else passed.
+          tags: ${{ env.IMAGE }}
           sbom: ${{ env.PUSH }}
           provenance: ${{ env.PUSH == 'true' && 'mode=max' || 'false' }}
           labels: |
@@ -159,14 +160,9 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ needs.plan.outputs.version }}
             org.opencontainers.image.licenses=AGPL-3.0-only
-      - run: scripts/ci/tool.sh trivy cosign
+      - run: scripts/ci/tool.sh trivy
       - name: Scan
-        run: trivy image "$IMAGE:sha-$GITHUB_SHA" --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --no-progress
-      - name: Sign
-        if: env.PUSH == 'true'
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
+        run: trivy image "$IMAGE" --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --no-progress
 
   release:
     needs: [plan, check, test, image]
@@ -178,6 +174,7 @@ jobs:
     permissions:
       contents: write
       packages: write
+      id-token: write # the signature names this workflow, no key to keep
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       PREVIOUS: ${{ needs.plan.outputs.previous }}
@@ -192,7 +189,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - run: scripts/ci/tool.sh oras
+      - run: scripts/ci/tool.sh oras cosign
+      - name: Join both kinds of each image and sign it
+        run: |
+          for s in $BUILT; do
+            image=$REGISTRY/croft-$s:sha-$GITHUB_SHA
+            docker buildx imagetools create --tag "$image" "$image-amd64" "$image-arm64"
+            digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')
+            cosign sign --yes "$REGISTRY/croft-$s@$digest"
+          done
       - name: Tag all images
         run: |
           for s in $BUILT; do oras tag "$REGISTRY/croft-$s:sha-$GITHUB_SHA" "$VERSION" latest; done

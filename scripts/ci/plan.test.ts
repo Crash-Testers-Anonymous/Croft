@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { changedServices, nextVersion } from './plan.mjs';
+import { changedServices, forBothArchs, nextVersion } from './plan.mjs';
 
 const services = ['core', 'dashboard', 'tts'];
 const next = (commits: string[], files: string[], previous = 'v0.13.1') =>
@@ -25,6 +25,15 @@ it('takes the version from the commits', () => {
 it('releases nothing for changes that nobody runs', () => {
   expect(next(['ci: faster', 'docs: typo'], ['.github/workflows/ci.yml', 'README.md'])).toBeNull();
   expect(next(['fix: chart'], ['helm/croft/values.yaml'])).toBe('v0.13.2');
+});
+
+it('keeps an old image only when it runs on both kinds of processor', () => {
+  const image = (...archs: string[]) => ({
+    manifests: archs.map((architecture) => ({ platform: { architecture } })),
+  });
+  expect(forBothArchs(image('amd64', 'arm64', 'unknown'))).toBe(true);
+  expect(forBothArchs(image('amd64', 'unknown'))).toBe(false);
+  expect(forBothArchs({})).toBe(false);
 });
 
 it('Compose, the chart and CI use the same image names', () => {
