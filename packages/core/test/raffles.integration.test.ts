@@ -5,7 +5,7 @@
  * real Postgres instance rather than a mock.
  *
  * Includes regression coverage for the raffles/polls half of M5 (documented in
- * docs/ENGINEERING-REVIEW-2026-08-07.md): addRaffleEntry/addPollVote's duplicate-entry check used
+ * the engineering review of 2026-08-07): addRaffleEntry/addPollVote's duplicate-entry check used
  * to be a plain SELECT before INSERT, racing against the table's own unique index
  * (raffle_entries_raffle_user_idx / poll_votes_poll_user_idx) — the second of two concurrent
  * duplicate attempts threw a raw unique-violation instead of returning the friendly

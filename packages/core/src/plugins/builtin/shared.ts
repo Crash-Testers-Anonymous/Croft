@@ -109,7 +109,7 @@ export async function sendChatMessage(
 ): Promise<void> {
   const resolved = targetPlatform ?? contextEvent.platform;
   const platforms =
-    resolved === 'all' ? (['twitch', 'youtube', 'tiktok'] as const) : ([resolved] as const);
+    resolved === 'all' ? (['twitch', 'youtube', 'tiktok', 'kick'] as const) : ([resolved] as const);
   for (const platform of platforms) {
     const target = CONNECTOR_BY_PLATFORM[platform];
     if (!target) continue;

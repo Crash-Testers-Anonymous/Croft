@@ -32,6 +32,9 @@ export interface RunningIntegration extends Integration {
    * Dashboard's Integrations page can show more than a bare "not connected" pill. Returns null
    * once connected, or for integrations that don't maintain a persistent connection at all. */
   lastError?(): string | null;
+  /** Called every few seconds while enabled: picks up instances that were added, changed or removed
+   * in the database. Only for modules with `instances`. */
+  refresh?(): Promise<void>;
 }
 
 export interface IntegrationModule {
@@ -43,5 +46,8 @@ export interface IntegrationModule {
   commandTypes?: string[];
   /** Config keys that hold secrets — encrypted before being written by the generic PUT /integrations/:name/config route, decrypted by registry.ts before create() is called. */
   secretFields?: string[];
+  /** Has no settings or switch of its own, only a list of instances that each have one. So it is on
+   * unless somebody switched it off. */
+  instances?: boolean;
   create(deps: IntegrationDeps): RunningIntegration;
 }

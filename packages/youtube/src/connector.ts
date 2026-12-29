@@ -90,7 +90,8 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
       return;
     }
 
-    const key = `${streamerAuth.externalUserId}:${botAuth?.externalUserId ?? ''}`;
+    // connectedAt: signing in again with the same account gives a new token to use.
+    const key = [streamerAuth, botAuth].map((a) => `${a?.externalUserId}@${a?.connectedAt}`).join();
     if (this.connected && key === this.currentAccountKey) {
       this.accounts = accounts; // token refreshes still land here — keep the row list current
       return;

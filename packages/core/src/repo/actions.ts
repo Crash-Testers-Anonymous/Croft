@@ -5,6 +5,7 @@
  */
 import { actionSteps, actions, type Database, scheduledTriggers, triggers } from '@streamtool/db';
 import { and, eq, inArray } from 'drizzle-orm';
+import { cronDue } from '../cron.js';
 
 export interface LoadedAction {
   id: number;
@@ -97,7 +98,9 @@ export async function loadAllEventActionsWithTriggers(
   }));
 }
 
-/** Timer triggers due to run right now (interval elapsed or cron — interval only for MVP). */
+const CRON_GRACE_MS = 60_000;
+
+/** Timer triggers due to run right now: the interval is over, or the cron schedule came up. */
 export async function loadDueScheduledTriggers(db: Database) {
   const now = Date.now();
   const rows = await db
@@ -107,10 +110,13 @@ export async function loadDueScheduledTriggers(db: Database) {
     .where(and(eq(scheduledTriggers.enabled, true), eq(actions.enabled, true)));
 
   return rows.filter((row) => {
-    const { intervalMs, lastRunAt } = row.scheduled_triggers;
-    if (!intervalMs) return false; // cron_expr not evaluated in MVP — interval only
+    const { intervalMs, cronExpr, lastRunAt } = row.scheduled_triggers;
     const last = lastRunAt ? new Date(lastRunAt).getTime() : 0;
-    return now - last >= intervalMs;
+    if (intervalMs) return now - last >= intervalMs;
+    // Not further back than this: a schedule missed while core was down is not made up for later.
+    return Boolean(
+      cronExpr && cronDue(cronExpr, new Date(Math.max(last, now - CRON_GRACE_MS)), new Date(now)),
+    );
   });
 }
 

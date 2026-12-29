@@ -4,8 +4,7 @@ import { defineConfig } from 'vitest/config';
 // Separate config, not a mode flag on vitest.config.ts's own `include` — integration tests need
 // a real Docker daemon (Testcontainers spins up postgres:16-alpine per test file) and take
 // seconds rather than milliseconds per file, both of which make them wrong to run as part of the
-// default `npx vitest run`/CI `test` step. See docs/testing-integration.md for the full
-// rationale and package.json's `test:integration` script for how this gets invoked.
+// default `npx vitest run`/CI `test` step. See package.json's `test:integration` script for how this gets invoked.
 export default defineConfig({
   test: {
     include: ['packages/*/test/**/*.integration.test.ts'],

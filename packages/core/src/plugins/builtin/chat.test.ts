@@ -104,7 +104,7 @@ describe('chat.send', () => {
   it('fans out to all connected platforms when platform is "all"', async () => {
     await step.execute(makeContext(makeEvent()), { message: 'hi', platform: 'all' });
     const targets = publishedCommands().map((c) => c.target);
-    expect(targets.sort()).toEqual(['tiktok', 'twitch', 'youtube']);
+    expect(targets.sort()).toEqual(['kick', 'tiktok', 'twitch', 'youtube']);
   });
 });
 

@@ -43,27 +43,33 @@ function isModOrAbove(userLevel?: string): boolean {
   return userLevel === 'moderator' || userLevel === 'broadcaster';
 }
 
+/** Also for the dashboard's routes, so the overlay follows whoever changed the queue. */
+export async function pushQueueToOverlay(
+  { db, publisher }: Pick<BuiltinStepDeps, 'db' | 'publisher'>,
+  data: Record<string, unknown> = {},
+): Promise<void> {
+  const entries = await repo.listQueue(db);
+  await publishCommand(publisher, {
+    target: 'overlays',
+    type: 'overlay.trigger',
+    payload: {
+      overlay: QUEUE_OVERLAY,
+      type: 'queue.update',
+      data: {
+        entries: entries.map((e, i) => ({
+          username: e.displayName ?? e.username,
+          position: i + 1,
+        })),
+        ...data,
+      },
+    },
+  });
+}
+
 export function registerQueueSteps(deps: BuiltinStepDeps): void {
   const { db, publisher } = deps;
 
-  async function notifyQueueOverlay(data: Record<string, unknown>): Promise<void> {
-    const entries = await repo.listQueue(db);
-    await publishCommand(publisher, {
-      target: 'overlays',
-      type: 'overlay.trigger',
-      payload: {
-        overlay: QUEUE_OVERLAY,
-        type: 'queue.update',
-        data: {
-          entries: entries.map((e, i) => ({
-            username: e.displayName ?? e.username,
-            position: i + 1,
-          })),
-          ...data,
-        },
-      },
-    });
-  }
+  const notifyQueueOverlay = (data: Record<string, unknown>) => pushQueueToOverlay(deps, data);
 
   // --- Join (backs both !queue and !join) ---
   registerActionStep(manifest('queue.join'), {

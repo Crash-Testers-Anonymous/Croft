@@ -158,10 +158,10 @@ services:
       PORT: 4000
       OTEL_SERVICE_NAME: core
       CORE_WS_TOKEN: ${CORE_WS_TOKEN:?CORE_WS_TOKEN must be set — see .env.example}
-      # Redis-backed per-IP rate limit on core's REST API (H6 in docs/ENGINEERING-REVIEW-2026-08-07.md)
+      # Redis-backed per-IP rate limit on core's REST API (H6 in the engineering review of 2026-08-07)
       CORE_RATE_LIMIT_WINDOW_MS: ${CORE_RATE_LIMIT_WINDOW_MS:-60000}
       CORE_RATE_LIMIT_MAX: ${CORE_RATE_LIMIT_MAX:-600}
-      # chat_messages/events/active_viewers write batching (H3 in docs/ENGINEERING-REVIEW-2026-08-07.md
+      # chat_messages/events/active_viewers write batching (H3 in the engineering review of 2026-08-07
       # — see packages/core/src/write-batcher.ts)
       CORE_WRITE_BATCH_INTERVAL_MS: ${CORE_WRITE_BATCH_INTERVAL_MS:-500}
       CORE_WRITE_BATCH_MAX_SIZE: ${CORE_WRITE_BATCH_MAX_SIZE:-200}

@@ -216,3 +216,32 @@ describe('watchForConfigChanges', () => {
     expect(e.enabled).toBe(true);
   });
 });
+
+describe('modules that are only a list of instances', () => {
+  const module = (instance: RunningIntegration): IntegrationModule => ({
+    name: 'listed',
+    instances: true,
+    create: () => instance,
+  });
+
+  it('are on without a row of their own, unless switched off, and pick up changes by themselves', async () => {
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const instance = { ...fakeInstance(), refresh };
+    vi.mocked(userIntegrationsModule.loadUserIntegrations).mockResolvedValue([module(instance)]);
+    vi.mocked(configModule.getIntegrationRow).mockResolvedValue(undefined as never);
+
+    const loaded = await loadIntegrations({} as Database, {} as Redis, '/x');
+    const listed = loaded.filter((l) => l.name === 'listed');
+    expect(listed[0].enabled).toBe(true);
+
+    const stop = watchForConfigChanges({} as Database, listed, 5);
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+    vi.mocked(configModule.getIntegrationRow).mockResolvedValue({
+      enabled: false,
+      config: {},
+    } as never);
+    await vi.waitFor(() => expect(instance.disable).toHaveBeenCalled());
+    stop();
+    expect(listed[0].enabled).toBe(false);
+  });
+});

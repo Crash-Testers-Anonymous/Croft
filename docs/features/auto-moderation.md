@@ -71,8 +71,8 @@ violations get a warning and the third one gets the action.
 `<value>` is a plain string/number for most rule types, except
 `caps_spam`/`repeated_chars`, which take a comma-separated
 `<minLength>,<threshold>` pair — e.g. `!automod add no-caps caps_spam 15,0.5
-timeout` or `!automod add no-spam repeated_chars 15,10 delete`. (The usage
-text in chat shows `15,50`; for `caps_spam` that would never match.) `!automod
+timeout` or `!automod add no-spam repeated_chars 15,10 delete`. For
+`caps_spam` the threshold is a share from 0 to 1. `!automod
 add` without an explicit action defaults to `warn`. A `word` rule from chat
 takes a single word; add phrases on the dashboard.
 

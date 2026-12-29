@@ -185,7 +185,9 @@ export const STARTER_COMMANDS: Record<
   moment: {
     command: 'moment',
     stepType: 'moment.mark',
-    label: '!moment — mark this moment: Twitch marker, OBS chapter, replay and clip',
+    label: '!moment — mod-only, marks this moment: Twitch marker, OBS chapter, replay and clip',
+    minLevel: 'moderator',
+    cooldownMs: 30_000,
   },
   subathon: {
     command: 'subathon',

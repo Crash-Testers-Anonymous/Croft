@@ -14,6 +14,8 @@ const PRIORITY_RANK: Record<QueuePriority, number> = { alert: 0, event: 1, chat:
 /** Backstop for engines/spawns that don't have (or fail to honor) their own timeout — never blocks the queue forever. */
 const DEFAULT_RESOLVE_TIMEOUT_MS = 90_000;
 const DEFAULT_MAX_DURATION_MS = 120_000;
+/** Songs may be longer: media.ts refuses a video over 10 minutes. */
+const MEDIA_MAX_DURATION_MS = 600_000;
 const DEFAULT_MAX_PENDING = 200;
 /** How long past an item's duration the queue waits for a player's ack before advancing by itself
  * (no player connected, or autoplay blocked). Covers the player's start-up latency. */
@@ -62,6 +64,9 @@ export interface PlaybackQueueDeps {
   /** Called after every state change — publish to Redis/REST callers here. */
   onUpdate: (state: QueueState) => void;
   onError?: (item: QueueItem, err: unknown) => void;
+  /** Called when an item is taken off by hand before it played: removed, or skipped while its audio
+   * was still being made. */
+  onRemoved?: (item: QueueItem) => void;
   /** Called when an item is dropped to stay under maxPending — surface this so the dashboard can show it happened. */
   onDropped?: (item: QueueItem) => void;
   /** Hard cap in case duration probing is wildly wrong — never blocks the queue forever. Default 2 minutes. */
@@ -151,7 +156,8 @@ export class PlaybackQueue {
     }
     const index = this.pending.findIndex((i) => i.id === id);
     if (index === -1) return false;
-    this.pending.splice(index, 1);
+    const [removed] = this.pending.splice(index, 1);
+    this.deps.onRemoved?.(removed);
     this.emit();
     return true;
   }
@@ -244,6 +250,7 @@ export class PlaybackQueue {
     // fetch) — never played, so no history entry. Still clean up any file
     // it managed to produce before losing the race, or it leaks on disk.
     if (this.skippedWhileResolving.delete(item.id)) {
+      this.deps.onRemoved?.(item);
       void resolved?.cleanup?.().catch(() => {});
       void this.tryPlayNext();
       return;
@@ -253,7 +260,9 @@ export class PlaybackQueue {
       return;
     }
 
-    const maxDurationMs = this.deps.maxDurationMs ?? DEFAULT_MAX_DURATION_MS;
+    const maxDurationMs =
+      this.deps.maxDurationMs ??
+      (item.type === 'media' ? MEDIA_MAX_DURATION_MS : DEFAULT_MAX_DURATION_MS);
     const durationMs = Math.min(resolved.durationMs, maxDurationMs);
     this.current = {
       item,

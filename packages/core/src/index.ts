@@ -29,6 +29,7 @@ import { createInboundHandler, finishStorage } from './inbound.js';
 import { registerBuiltinSteps } from './plugins/builtin.js';
 import { loadPlugins } from './plugins/discovery.js';
 import { registerDispatchSteps } from './plugins/dispatch.js';
+import { startCloseDueLoop } from './raffles-polls.js';
 import {
   consumeEventsGroup,
   createRedisClient,
@@ -209,6 +210,7 @@ async function main() {
   const retentionPruneLoop = startRetentionPruneLoop(deps);
   const writeBatcherLoop = startWriteBatcher(db);
   const catchLoop = startCatchLoop(deps);
+  const closeDueLoop = startCloseDueLoop(deps);
   const screenCleanup = startScreenCleanup(db);
   const stopGameLoop = startGameLoop({ db, publisher }, (actionId, event) =>
     runActionById(actionId, event, deps, 0, { origin: 'action' }),
@@ -242,6 +244,7 @@ async function main() {
       () => clearInterval(retentionPruneLoop),
       () => clearInterval(writeBatcherLoop),
       () => clearInterval(catchLoop),
+      () => clearInterval(closeDueLoop),
       () => clearInterval(screenCleanup),
       stopGameLoop,
       () => twitchTools.stop(),

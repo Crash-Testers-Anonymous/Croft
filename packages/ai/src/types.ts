@@ -24,7 +24,7 @@ export interface TriggerConfig {
   moderationAssist?: boolean;
   /** Send generated text back to the originating platform's chat. */
   respondInChat?: boolean;
-  /** Send generated text to TTS using the persona's voiceProfileId. */
+  /** Read the generated text aloud, in the default voice. */
   speak?: boolean;
   /** Restrict this persona to specific platforms; omitted/empty means all platforms. */
   platforms?: Platform[];

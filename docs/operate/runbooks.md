@@ -298,9 +298,8 @@ stops receiving events for that platform; no automatic recovery is
 possible from a revoked refresh token by design. Fix: re-authenticate from
 the Dashboard's Platforms page (see
 [Connecting Twitch](../connect/twitch.md) / [Connecting YouTube](../connect/youtube.md)).
-Twitch picks the new sign-in up within 30 seconds. For YouTube, restart the
-`youtube` service afterwards: it only notices by itself when a *different*
-account was connected.
+Twitch and YouTube pick the new sign-in up by themselves, Twitch within 30
+seconds.
 
 **TikTok — connection drops (no OAuth, uses your @username and optionally a
 session cookie):** `packages/tiktok/src/connection-manager.ts` retries
