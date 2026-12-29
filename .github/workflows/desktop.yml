@@ -12,8 +12,15 @@ on:
       - .github/workflows/desktop.yml
   workflow_call:
     inputs:
-      version:
-        description: Released version (without the v) to stamp and attach the installers to
+      tag:
+        description: Release to build for and attach the installers to, for example v0.14.0
+        type: string
+        required: true
+  # By hand, for a release that has no installers.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to build for and attach the installers to, for example v0.14.0
         type: string
         required: true
 permissions:
@@ -37,6 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -48,18 +56,19 @@ jobs:
       - name: Package
         working-directory: packages/electron-overlay
         env:
-          VERSION: ${{ inputs.version }}
+          TAG: ${{ inputs.tag }}
         run: |
           args=(${{ matrix.flag }} --publish never)
-          if [ -n "$VERSION" ]; then args+=("-c.extraMetadata.version=$VERSION"); fi
+          if [ -n "$TAG" ]; then args+=("-c.extraMetadata.version=${TAG#v}"); fi
           npx --no-install electron-builder "${args[@]}"
           ls -l release
       - name: Attach to the release
-        if: inputs.version != ''
+        if: inputs.tag != ''
         working-directory: packages/electron-overlay/release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v${{ inputs.version }}
+          TAG: ${{ inputs.tag }}
+          GH_REPO: ${{ github.repository }}
         run: |
           shopt -s nullglob
           files=(*.dmg *.exe *.AppImage *.deb)
