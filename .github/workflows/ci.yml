@@ -214,7 +214,7 @@ jobs:
     if: ${{ !cancelled() && needs.release.result == 'success' }}
     uses: ./.github/workflows/desktop.yml
     with:
-      version: ${{ needs.plan.outputs.version }}
+      tag: ${{ needs.plan.outputs.version }}
     permissions:
       contents: write
 
