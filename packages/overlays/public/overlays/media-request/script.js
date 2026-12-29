@@ -10,6 +10,7 @@
   var queue = [];
   var player = null;
   var playerReady = false;
+  var playing = false; // a request on screen: the next one waits
 
   function extractVideoId(input) {
     if (!input) return null;
@@ -29,6 +30,7 @@
 
   function playNext() {
     var item = queue.shift();
+    playing = Boolean(item);
     if (!item) {
       hidePlayer();
       return;
@@ -57,6 +59,8 @@
           playerReady = true;
           if (queue.length > 0) playNext();
         },
+        // removed, private, or not allowed outside YouTube
+        onError: playNext,
         onStateChange: (evt) => {
           if (evt.data === YT.PlayerState.ENDED) playNext();
         },
@@ -77,7 +81,7 @@
 
   streamtool.on('media.play', (event) => {
     queue.push(event.data || {});
-    if (playerReady && queue.length === 1) playNext();
+    if (playerReady && !playing) playNext();
   });
 
   streamtool.on('media.skip', () => {

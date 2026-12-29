@@ -58,7 +58,8 @@ body {
   transform-origin: 4px 50px;
 }
 
-/* PokeAPI's pictures: a ball of about 19 pixels in a 30 pixel square, its seam at 57 %. */
+/* PokeAPI's pictures: a ball of about 19 pixels in the middle of a 30 pixel square. Cut in the middle,
+   so that both shells are the same size; the belt with its button stays on the lower one. */
 .picture img {
   position: absolute;
   left: -28px;
@@ -69,12 +70,12 @@ body {
 }
 
 .picture .lid {
-  clip-path: inset(0 0 43% 0);
-  transform-origin: 18% 57%;
+  clip-path: inset(0 0 50% 0);
+  transform-origin: 18% 50%;
 }
 
 .picture .base {
-  clip-path: inset(57% 0 0 0);
+  clip-path: inset(50% 0 0 0);
 }
 
 .stage.open .lid {
