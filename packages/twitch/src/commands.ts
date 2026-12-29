@@ -220,8 +220,25 @@ export async function handleCommand(command: OutboundCommand, deps: CommandDeps)
         return;
       }
       try {
+        const game = payload.game ? String(payload.game) : '';
+        const found = game ? await api.findGame(apiClient, game) : null;
+        if (found && 'id' in found) update.gameId = found.id;
+        // A game Twitch does not know must not hold back the title.
         await api.updateChannelInfo(apiClient, broadcasterId, update);
-        await finishTitleResult(deps.db, String(payload.batchId), 'twitch', { status: 'ok' });
+        const unknown =
+          found && 'close' in found
+            ? `The title is set, the game is not: Twitch has no "${game}".${
+                found.close.length ? ` Did you mean ${found.close.join(', ')}?` : ''
+              }`
+            : null;
+        await finishTitleResult(
+          deps.db,
+          String(payload.batchId),
+          'twitch',
+          unknown
+            ? { status: 'failed', detail: unknown }
+            : { status: 'ok', ...(game ? { detail: `Game: ${game}` } : {}) },
+        );
       } catch (err) {
         await finishTitleResult(deps.db, String(payload.batchId), 'twitch', {
           status: 'failed',

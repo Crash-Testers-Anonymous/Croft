@@ -76,7 +76,7 @@ marked `?` are optional.
 | `translate.command` | none | `!translate [to:es] [text]` — without text, the last chat message of the past 10 minutes (needs chat logging). Links and text an automod rule would catch are not translated |
 | `translate.auto` | none | Runs on `chat.message`: translates foreign chat. Does nothing until automatic translation is switched on (Captions page) |
 | `lights.colour` | none | `!light <colour>` — sets the room lights for a moment. Silent until Room Lights is set up and the command is allowed there |
-| `stream.set_title` | `title?: string`, `verticalTitle?: string` | Sets the stream title on Twitch, YouTube and Kick, where connected; without `title` it uses the words after the command |
+| `stream.set_title` | `title?: string`, `verticalTitle?: string`, `game?: string` (Twitch, by name) | Sets the stream title on Twitch, YouTube and Kick, where connected; without `title` it uses the words after the command |
 
 ### Flow, timers and moments
 

@@ -1,8 +1,7 @@
 /**
  * The points games' overlays: the state a browser source loads (and re-reads) and the picture for
  * the guessing games. core runs the games; this only reads. A round's `secret` column is never sent
- * out — it is read here just to build the picture, with a Pokemon reduced to its shadow until the
- * round is over.
+ * out — it is read here just to build the picture, reduced to its shadow until the round is over.
  */
 import { type Database, gameRounds } from '@streamtool/db';
 import { asyncHandler, GAME_IDS, GAMES, guardedFetch, publicRound } from '@streamtool/shared';
@@ -34,15 +33,26 @@ export async function getGameOverlayState(db: Database, overlay: string, now = n
   };
 }
 
-/** The same shape, flattened to one dark colour. */
+/** The same shape, flattened to one dark colour, as in "Who's that Pokemon?". */
 export async function silhouette(png: Buffer): Promise<Buffer> {
   const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   for (let i = 0; i < data.length; i += 4) {
-    data[i] = 18;
-    data[i + 1] = 8;
-    data[i + 2] = 30;
+    data[i] = 15;
+    data[i + 1] = 23;
+    data[i + 2] = 42;
   }
   return sharp(data, { raw: info }).png().toBuffer();
+}
+
+/** Whether it has a shape at all: a picture without see-through parts would be a dark square. */
+export async function hasShape(image: Buffer): Promise<boolean> {
+  const { data } = await sharp(image)
+    .ensureAlpha()
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const clear = data.reduce((n, alpha) => n + (alpha < 128 ? 1 : 0), 0);
+  return clear / data.length > 0.05;
 }
 
 /** How many pixels across the emote is at each stage of coming into focus. */
@@ -96,6 +106,9 @@ export async function getGameImage(db: Database, roundId: number, now = new Date
     if (!image) return null;
     held = { key, image };
     if (round.status !== 'open' || !round.endsAt) return image;
+    if (await hasShape(image.body)) {
+      return { type: 'image/png', body: await silhouette(image.body) };
+    }
     const stage = revealStage(round.endsAt, secret.roundSeconds ?? 60, now);
     return { type: 'image/png', body: await pixelate(image.body, REVEAL_WIDTHS[stage]) };
   }
@@ -109,6 +122,17 @@ export function registerGameOverlayRoutes(app: Express, db: Database): void {
       const state = await getGameOverlayState(db, String(req.params.overlay));
       if (!state) return res.status(404).json({ error: 'not found' });
       res.set('cache-control', 'no-store').json(state);
+    }),
+  );
+
+  // For the dashboard's test button, which has no round to draw from.
+  app.get(
+    '/overlays/games/image/test',
+    asyncHandler(async (req, res) => {
+      const sprite = await getSprite(25).catch(() => null);
+      if (!sprite) return res.status(404).json({ error: 'not found' });
+      const open = req.query.phase === 'playing';
+      res.type('image/png').send(open ? await silhouette(sprite) : sprite);
     }),
   );
 

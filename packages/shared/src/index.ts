@@ -1,3 +1,4 @@
+export * from './action-descriptions.js';
 export * from './async-handler.js';
 export * from './automod-match.js';
 export * from './cached.js';

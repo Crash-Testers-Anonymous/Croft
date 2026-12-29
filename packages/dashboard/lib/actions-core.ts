@@ -1,6 +1,6 @@
 'use server';
 
-import { STARTER_COMMANDS } from '@streamtool/shared';
+import { ACTION_DESCRIPTIONS, STARTER_COMMANDS } from '@streamtool/shared';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { ForbiddenError, requireExactRoles, requireRole } from '@/lib/authz';
@@ -190,6 +190,7 @@ export async function createStarterCommand(key: string) {
   const created = await core.post<{ id: number }>('/actions', {
     name: `!${preset.command}`,
     enabled: true,
+    description: ACTION_DESCRIPTIONS[`!${preset.command}`],
   });
   const triggerForm = new FormData();
   triggerForm.set('command', preset.command);

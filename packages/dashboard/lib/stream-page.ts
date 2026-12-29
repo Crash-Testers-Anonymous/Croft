@@ -34,14 +34,16 @@ export interface TitleBody {
 export function parseTitleForm(formData: FormData, now = Date.now()): TitleBody {
   const title = String(formData.get('title') ?? '').trim();
   if (!title) throw new Error('Title is required.');
-  if (formData.get('youtube') !== '1') return { title };
+  const game = String(formData.get('game') ?? '').trim();
+  const everywhere = { title, ...(game ? { game } : {}) };
+  if (formData.get('youtube') !== '1') return everywhere;
   const startAt = String(formData.get('startAt') ?? '');
   if (startAt && !(Date.parse(startAt) > now - 60_000)) {
     throw new Error('The start time must be in the future.');
   }
   const verticalTitle = String(formData.get('verticalTitle') ?? '').trim();
   return {
-    title,
+    ...everywhere,
     ...(verticalTitle ? { verticalTitle } : {}),
     createIfNone: formData.get('createIfNone') === 'on',
     createVertical: formData.get('createVertical') === 'on',

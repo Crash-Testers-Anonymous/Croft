@@ -92,7 +92,7 @@ fit gives 400 with `{ error, details }`.
 | POST | `/queue/remove` | `body: { username }` |
 | POST | `/queue/clear` | |
 | POST | `/queue/config` | `body: { maxSize }` |
-| POST | `/stream/title` | sets the title on every connected platform — `body: { title, verticalTitle?, createIfNone?, createVertical?, broadcastId?, startAt?, privacy? }` |
+| POST | `/stream/title` | sets the title on every connected platform — `body: { title, game?, verticalTitle?, createIfNone?, createVertical?, broadcastId?, startAt?, privacy? }` |
 | POST | `/stream/youtube/refresh` | reads the YouTube broadcasts and stream keys again |
 | GET | `/action-steps` | every registered action-step manifest — what the Dashboard's Actions editor lists as available step types |
 | GET | `/plugins` | rows from the `plugins` table |
@@ -365,6 +365,7 @@ OBS browser sources load it directly, same reasoning as `tts`'s `/audio/`.
 | GET | `/overlays/ad-break/state` | `{ ad }`, `null` if none is running |
 | GET | `/overlays/games/:overlay/state` | the round of a points-game overlay |
 | GET | `/overlays/games/image/:roundId` | the picture of a guessing round |
+| GET | `/overlays/games/image/test` | the picture the dashboard's test button uses; `?phase=playing` gives its shadow |
 | GET | `/overlays/game-effects/state` | |
 | GET | `/overlays/catch/state`, `/overlays/drop/state`, `/overlays/avatars/state` | screen games |
 | GET | `/overlays/lurkers/state` | |

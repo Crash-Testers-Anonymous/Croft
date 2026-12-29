@@ -284,7 +284,7 @@ describe('actions-core', () => {
     it('creates an action wired to the preset stepType for a known key', async () => {
       coreMock.post.mockResolvedValue({ id: 77 });
       const { createStarterCommand } = await import('./actions-core');
-      const { STARTER_COMMANDS } = await import('@streamtool/shared');
+      const { ACTION_DESCRIPTIONS, STARTER_COMMANDS } = await import('@streamtool/shared');
       const [key, preset] = Object.entries(STARTER_COMMANDS)[0];
 
       await createStarterCommand(key);
@@ -292,6 +292,7 @@ describe('actions-core', () => {
       expect(coreMock.post).toHaveBeenCalledWith('/actions', {
         name: `!${preset.command}`,
         enabled: true,
+        description: ACTION_DESCRIPTIONS[`!${preset.command}`],
       });
       expect(coreMock.put).toHaveBeenCalledWith('/actions/77/steps', {
         steps: [{ stepType: preset.stepType, params: {} }],

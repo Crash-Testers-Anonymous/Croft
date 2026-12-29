@@ -18,8 +18,8 @@
     }
   }
 
-  // While the round is open the server sends a sharper picture as time passes; asking again
-  // every two seconds picks that up. Once it is over the same address serves the full emote.
+  // The server sends the emote's shadow while the round is open and the full emote afterwards. One
+  // without a shape comes as blocks that get finer: asking again every two seconds picks that up.
   function picture(state) {
     // A cancelled round has no picture any more.
     if (state.phase === 'cancelled') return $('image').removeAttribute('src');

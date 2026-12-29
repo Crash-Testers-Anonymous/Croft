@@ -5194,7 +5194,7 @@
         ],
         "operationId": "core-post--stream-title",
         "summary": "sets the title on every connected platform",
-        "description": "sets the title on every connected platform — `body: { title, verticalTitle?, createIfNone?, createVertical?, broadcastId?, startAt?, privacy? }`",
+        "description": "sets the title on every connected platform — `body: { title, game?, verticalTitle?, createIfNone?, createVertical?, broadcastId?, startAt?, privacy? }`",
         "security": [
           {
             "service": []
@@ -5211,6 +5211,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 140
+                  },
+                  "game": {
+                    "type": "string",
+                    "maxLength": 100
                   },
                   "verticalTitle": {
                     "type": "string"
@@ -7111,6 +7115,28 @@
         ],
         "operationId": "overlays-get--overlays-game-effects-state",
         "summary": "",
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
+    "/overlays/overlays/games/image/test": {
+      "servers": [
+        {
+          "url": "http://overlays:4007"
+        }
+      ],
+      "get": {
+        "tags": [
+          "overlays"
+        ],
+        "operationId": "overlays-get--overlays-games-image-test",
+        "summary": "the picture the dashboard's test button uses",
+        "description": "the picture the dashboard's test button uses; `?phase=playing` gives its shadow",
         "security": [],
         "parameters": [],
         "responses": {

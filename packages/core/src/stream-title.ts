@@ -17,6 +17,8 @@ const API_PLATFORMS = ['twitch', 'youtube', 'kick'];
 
 export interface TitleRequest {
   title: string;
+  /** The game (category) for Twitch, by name. Unset: Twitch keeps the one it has. */
+  game?: string;
   /** A title of its own for the vertical YouTube broadcast, for this push only. */
   verticalTitle?: string;
   /** Create a scheduled YouTube broadcast when there is none. Unset: the saved setting. */
@@ -107,6 +109,7 @@ export async function pushStreamTitle(
           title: request.title,
           batchId,
           ...(platform === 'youtube' ? { youtube } : {}),
+          ...(platform === 'twitch' && request.game ? { game: request.game } : {}),
         },
       }),
     ),

@@ -22,7 +22,11 @@ export function registerStreamInfoSteps(deps: BuiltinStepDeps): void {
     type: 'stream.set_title',
     schema: {
       type: 'object',
-      properties: { title: { type: 'string' }, verticalTitle: { type: 'string' } },
+      properties: {
+        title: { type: 'string' },
+        verticalTitle: { type: 'string' },
+        game: { type: 'string' },
+      },
     },
     async execute(context, params) {
       const given = typeof params.title === 'string' ? params.title : '';
@@ -31,9 +35,10 @@ export function registerStreamInfoSteps(deps: BuiltinStepDeps): void {
       const vertical = typeof params.verticalTitle === 'string' ? params.verticalTitle : '';
       const typed = [...vertical.trim()];
       const verticalTitle = typed.slice(0, YOUTUBE_TITLE_MAX).join('').trim();
+      const game = typeof params.game === 'string' ? params.game.trim().slice(0, 100) : '';
       const push = await pushStreamTitle(
         { db, publisher },
-        { title, ...(verticalTitle ? { verticalTitle } : {}) },
+        { title, ...(verticalTitle ? { verticalTitle } : {}), ...(game ? { game } : {}) },
       );
       return push
         ? {
