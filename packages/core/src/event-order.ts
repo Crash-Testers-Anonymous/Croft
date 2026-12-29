@@ -1,5 +1,5 @@
 /**
- * Whether a late event (docs/redis-streams-migration.md section 4) has been overtaken by a newer one.
+ * Whether a late event (docs/develop/redis-streams.md section 4) has been overtaken by a newer one.
  * Compared with what the database holds, so it also counts after a restart.
  */
 import { adBreaks, type Database, streamSessions } from '@streamtool/db';

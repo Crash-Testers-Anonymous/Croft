@@ -1,0 +1,21 @@
+/* The stream's own colours. */
+:root {
+  --vp-c-brand-1: #6366f1;
+  --vp-c-brand-2: #6366f1;
+  --vp-c-brand-3: #6366f1;
+}
+
+.dark {
+  --vp-c-brand-1: #38bdf8;
+  --vp-c-brand-2: #38bdf8;
+  --vp-c-brand-3: #6366f1;
+}
+
+/* Many reference tables have long cells. */
+.vp-doc table {
+  font-size: 14px;
+}
+
+.vp-doc td code {
+  overflow-wrap: anywhere;
+}

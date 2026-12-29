@@ -70,7 +70,7 @@ export class AdService {
     };
   }
 
-  /** `begin`: from here on this must not run again (docs/redis-streams-migration.md section 4). */
+  /** `begin`: from here on this must not run again (docs/develop/redis-streams.md section 4). */
   async onBegin(event: StreamEvent, begin = () => {}): Promise<void> {
     const data = event.data as {
       durationSeconds?: unknown;

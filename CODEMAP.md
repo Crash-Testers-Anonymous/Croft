@@ -6,8 +6,8 @@ listed files instead of exploring.
 
 For historical phase context and per-phase agent prompts, see the phase
 comments in commit history and the architectural notes under `docs/`.
-For the plugin manifest format, see `docs/PLUGINS.md`.
-For local setup, see `docs/SETUP.md`.
+For the plugin manifest format, see `docs/develop/plugin-files.md`.
+For local setup, see `docs/install/setup-guide.md`.
 
 ## One-paragraph architecture
 
@@ -57,7 +57,7 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
 ## Where to start for a given task
 
 - **"Add a new trigger/action step"** → `packages/core/src/plugins/builtin/`
-  (built-in steps) or write an `action-step` plugin (see `docs/PLUGINS.md`).
+  (built-in steps) or write an `action-step` plugin (see `docs/develop/plugin-files.md`).
   Wire into `packages/core/src/plugins/dispatch.ts` if it needs a new
   platform-targeted dispatch.
 - **"Add a new EventType"** → `packages/shared/src/types.ts` (`EventType`
@@ -133,7 +133,7 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
   Dashboard's Plugins page but aren't wired to a loading slot yet.
 - Any `action-step` or `integration` plugin manifest **must** declare a
   `checksum` (SHA-256 of its entry file) or the loading service refuses to
-  load it — see `docs/PLUGINS.md`.
+  load it — see `docs/develop/plugin-files.md`.
 
 ## Gotchas worth knowing before you touch them
 
@@ -195,8 +195,8 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
   raffles/polls/bingo, quotes, plugins, websocketClientInstances,
   httpPollInstances, twitchChannelPointRewards, youtubeTimedBans,
   clipUploads, creditsConfig, automodRules, gameQueueConfig/Entries...).
-- `docs/observability.md` — metrics/otel wiring.
-- `docs/redis-streams-migration.md` — why events moved from pub/sub to
+- `docs/operate/observability.md` — metrics/otel wiring.
+- `docs/develop/redis-streams.md` — why events moved from pub/sub to
   Streams (consumer groups, DLQ, replay).
 - `docs/a3-core-service-split-plan.md` — future core service split plan
   (not yet implemented — core is still monolithic).

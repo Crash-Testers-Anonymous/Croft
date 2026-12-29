@@ -27,7 +27,7 @@ The tray icon shows or hides each window, toggles click-through, opens settings 
 
 ## Key press helper
 
-For [game effects](../../docs/GAME-EFFECTS.md) in games without a console or a mod: the app presses a key
+For [game effects](../../docs/features/game-effects.md) in games without a console or a mod: the app presses a key
 when a viewer paid for it. It is off after every start of the app.
 
 1. Dashboard → Game Effects: add the game, press **New token**, and copy the token.

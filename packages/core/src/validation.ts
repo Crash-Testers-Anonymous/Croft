@@ -20,7 +20,7 @@ import { z } from 'zod';
  * failure — the mechanical fix H4 asks for, applied per route rather than once globally, since
  * every route's shape is different and Zod has no way to guess it. */
 export function validate(schema: z.ZodType) {
-  return (req: Request, res: Response, next: NextFunction): void => {
+  const check = (req: Request, res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req.body);
     if (!result.success) {
       res.status(400).json({ error: 'invalid request body', details: result.error.flatten() });
@@ -29,6 +29,8 @@ export function validate(schema: z.ZodType) {
     req.body = result.data;
     next();
   };
+  // scripts/openapi.test.ts reads it from the route for the API docs.
+  return Object.assign(check, { schema });
 }
 
 // --- Actions / triggers / action steps ---

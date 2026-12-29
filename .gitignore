@@ -26,3 +26,7 @@ packages/overlays/user/*
 coverage/
 test-results/
 playwright-report/
+
+# docs website
+docs/.vitepress/dist
+docs/.vitepress/cache

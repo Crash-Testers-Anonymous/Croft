@@ -1,5 +1,5 @@
 /** What the overlays service does with one event, in parts that fail and retry by themselves
- * (docs/redis-streams-migration.md section 4). */
+ * (docs/develop/redis-streams.md section 4). */
 import type { Database } from '@streamtool/db';
 import {
   type EventParts,

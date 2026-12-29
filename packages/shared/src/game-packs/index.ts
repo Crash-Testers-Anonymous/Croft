@@ -28,7 +28,7 @@ export const GAME_PACKS: GamePack[] = [
     id: 'own-mod',
     name: 'Another game with a mod',
     connector: 'mod',
-    note: 'The mod connects to Croft and brings its own effect list. See docs/GAME-MOD-PROTOCOL.md. Not for online games with anti-cheat.',
+    note: 'The mod connects to Croft and brings its own effect list. See docs/develop/game-mod-protocol.md. Not for online games with anti-cheat.',
   },
   {
     ...OWN_PLAYER_RULE,

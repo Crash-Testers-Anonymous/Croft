@@ -3,14 +3,14 @@
  *
  * Previously duplicated independently across packages/core, ai, overlays,
  * tts, integrations, twitch, and tiktok's own `redis.ts` files (see
- * docs/redis-streams-migration.md's Phase 0) — consolidated here so a
+ * docs/develop/redis-streams.md's Phase 0) — consolidated here so a
  * future transport change (Redis Streams, see that same doc's Phase 2) is
  * a one-file change instead of an eight-file one, and every consumer picks
  * it up by importing from @streamtool/shared rather than a hand-edited
  * local copy.
  *
  * Events (`StreamEvent`) are Streams-only: every consumer reads via its own
- * `consumeEventsGroup` consumer group (docs/redis-streams-migration.md
+ * `consumeEventsGroup` consumer group (docs/develop/redis-streams.md
  * Phases 2–3 completed this — no more `PUBLISH streamtool:events` write or
  * pub/sub-based `subscribeToEvents` reader). Commands (`OutboundCommand`)
  * are still plain pub/sub via `publishCommand`/`subscribeToCommands` below —
@@ -45,7 +45,7 @@ export { COMMANDS_CHANNEL, STREAM_EVENTS_STREAM };
 
 /** Where `consumeEventsGroup` moves entries that have exceeded `maxDeliveries` (see below) rather
  * than retrying forever and head-of-line-blocking the `core-consumers` group. See
- * docs/redis-streams-migration.md Phase 2's "Recommend a max-delivery-count check ... moving
+ * docs/develop/redis-streams.md Phase 2's "Recommend a max-delivery-count check ... moving
  * anything past N redeliveries to a `streamtool:events:dlq` stream" — this is that stream. */
 export const EVENTS_DLQ_STREAM = 'streamtool:events:dlq';
 
@@ -54,7 +54,7 @@ export const EVENTS_DLQ_STREAM = 'streamtool:events:dlq';
  * history do we want survive-able across worst-case core downtime," not steady-state volume —
  * 50,000 entries comfortably covers a multi-hour outage/deploy window even during a raid-driven
  * event burst, while staying small enough that XRANGE/XLEN-based tooling and a future consumer
- * group backlog stay cheap to reason about. See docs/redis-streams-migration.md Phase 1. */
+ * group backlog stay cheap to reason about. See docs/develop/redis-streams.md Phase 1. */
 export const EVENTS_STREAM_MAXLEN = 50_000;
 
 const GUEST_EVENTS_KEEP_MS = 15 * 60_000;
@@ -64,7 +64,7 @@ const GUEST_EVENTS_KEEP_MS = 15 * 60_000;
  * stream's cap: dead-lettered entries are, by definition, already a failure an operator needs to
  * go look at, so keeping a smaller bounded history here is about capping worst-case memory/disk,
  * not preserving long-term history — a real incident investigation should be pulling these out
- * (or alerting on DLQ depth, see docs/redis-streams-migration.md's Operational notes) well before
+ * (or alerting on DLQ depth, see docs/develop/redis-streams.md's Operational notes) well before
  * 10,000 dead-lettered entries pile up. */
 export const EVENTS_DLQ_MAXLEN = 10_000;
 
@@ -125,7 +125,7 @@ export async function publishCommand(publisher: Redis, command: OutboundCommand)
  * Publishes a StreamEvent to `streamtool:events:stream` via XADD. Every consumer (core, overlays,
  * ai, tts's chat-TTS) reads via its own Streams consumer group — see `consumeEventsGroup` below.
  *
- * Previously (docs/redis-streams-migration.md Phases 1–2) this also did a `PUBLISH
+ * Previously (docs/develop/redis-streams.md Phases 1–2) this also did a `PUBLISH
  * streamtool:events` alongside the XADD, dual-writing during the migration so pub/sub-based
  * consumers kept working while core switched over first. That PUBLISH — and the
  * `streamtool:events` channel/`subscribeToEvents` reader it fed — is gone now that every
@@ -202,7 +202,7 @@ export function subscribeToCommands(
 
 // --- Consumer-group read loop for STREAM_EVENTS_STREAM (Phase 2) ---
 //
-// See docs/redis-streams-migration.md Phase 2 for the full design rationale. Summary of the
+// See docs/develop/redis-streams.md Phase 2 for the full design rationale. Summary of the
 // decisions baked into consumeEventsGroup below, since several of them aren't fully pinned down
 // by that doc's own pseudocode sketch:
 //
@@ -254,7 +254,7 @@ export interface ConsumeEventsGroupOptions {
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** How long a single XREADGROUP call blocks waiting for new entries before returning empty and
    * looping again. Also (loosely) how promptly `stop()` takes effect, since the loop only checks
-   * for a stop request between XREADGROUP calls. Default 5s, per docs/redis-streams-migration.md
+   * for a stop request between XREADGROUP calls. Default 5s, per docs/develop/redis-streams.md
    * Phase 2's sketch — short enough to keep shutdown snappy under the shared 10s graceful-shutdown
    * deadline (see shutdown.ts), long enough not to busy-poll Redis. */
   blockMs?: number;
@@ -456,7 +456,7 @@ export async function reapStaleConsumers(options: ReapStaleConsumersOptions): Pr
 
 /**
  * Consumer-group read loop for STREAM_EVENTS_STREAM — the transport `core` uses in Phase 2 of
- * docs/redis-streams-migration.md instead of `subscribeToEvents`'s PUBLISH/SUBSCRIBE. See the
+ * docs/develop/redis-streams.md instead of `subscribeToEvents`'s PUBLISH/SUBSCRIBE. See the
  * module comment above this function for the design decisions baked in here.
  */
 export function consumeEventsGroup(options: ConsumeEventsGroupOptions): ConsumeEventsGroupHandle {

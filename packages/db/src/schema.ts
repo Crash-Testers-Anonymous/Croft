@@ -1722,7 +1722,7 @@ export const discordMirrorLines = pgTable(
   (t) => [index('discord_mirror_lines_unsent_idx').on(t.sentAt, t.id)],
 );
 
-// --- Game effects (STREAM-55, STREAM-56, STREAM-57; docs/GAME-EFFECTS.md) ---
+// --- Game effects (STREAM-55, STREAM-56, STREAM-57; docs/features/game-effects.md) ---
 //
 // guest_channels and the guest columns below are not tenant scoping (see the top of this file): the
 // install still has one owner. A guest is somebody whose chat may join in for one session.
