@@ -173,6 +173,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: write # starts the installers
       contents: write
       packages: write
       id-token: write # the signature names this workflow, no key to keep
@@ -213,16 +214,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
-
-  # Windows, macOS and Linux installers of the desktop overlay app, attached to each release.
-  desktop:
-    needs: [plan, release]
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
-    uses: ./.github/workflows/desktop.yml
-    with:
-      tag: ${{ needs.plan.outputs.version }}
-    permissions:
-      contents: write
+      # A run of its own: a Mac can take long to be free, and the next release would wait for it.
+      - name: Start the installers of the desktop app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run desktop.yml --ref main -f tag="$VERSION"
 
   # The one check to require: the list of image jobs differs with every pull request.
   passed:
