@@ -1,5 +1,5 @@
 # Installers for packages/electron-overlay (Windows, macOS, Linux). Pull requests that touch the
-# app only check that all three still build; on a release, ci.yml calls this and the installers are
+# app only check that all three still build; on a release, ci.yml starts this and the installers are
 # attached to that GitHub release.
 # The builds are UNSIGNED (macOS: ad-hoc signature, not notarized).
 name: desktop
@@ -10,13 +10,7 @@ on:
       - package-lock.json
       - tsconfig.json
       - .github/workflows/desktop.yml
-  workflow_call:
-    inputs:
-      tag:
-        description: Release to build for and attach the installers to, for example v0.14.0
-        type: string
-        required: true
-  # By hand, for a release that has no installers.
+  # Started by the release in ci.yml, or by hand for a release that has no installers.
   workflow_dispatch:
     inputs:
       tag:
