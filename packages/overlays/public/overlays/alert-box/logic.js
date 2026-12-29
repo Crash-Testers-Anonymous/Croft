@@ -190,6 +190,7 @@
   function createQueue({ show, maxQueue = 20, coalesceMs = 3000, holdMs = 5000 }) {
     var queue = [];
     var showing = false;
+    var current = null;
     var paused = false;
     var blocked = new Set();
     var pendingGifts = new Map(); // userId -> { event, timer }
@@ -199,7 +200,8 @@
     function next() {
       if (showing || paused || queue.length === 0) return;
       showing = true;
-      show(queue.shift());
+      current = queue.shift();
+      show(current);
     }
 
     function enqueue(event) {
@@ -325,7 +327,11 @@
       block(userId) {
         blocked.add(userId);
         queue = queue.filter((q) => userIdOf(q) !== userId);
+        held = held.filter((h) => userIdOf(h.event) !== userId);
+        clearTimeout(pendingGifts.get(userId)?.timer);
+        pendingGifts.delete(userId);
       },
+      isShowingOf: (userId) => showing && userIdOf(current) === userId,
       unblock(userId) {
         blocked.delete(userId);
       },

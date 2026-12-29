@@ -10,7 +10,7 @@ import { toOverlayJson } from './public-ids.js';
 import { BUILTIN_EVENT_TYPES, isBuiltinOverlayName, isSafeOverlayName } from './registry.js';
 import { toScreenEvent } from './screen-filter.js';
 import type { LiveSettings } from './settings.js';
-import { alertTextFiltered, FILTERED_OVERLAYS, filterEvent } from './viewer-filter.js';
+import { alertTextFiltered, FILTERED_OVERLAYS, filterEvent, isBlocked } from './viewer-filter.js';
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const log = createLogger('overlays');
@@ -168,11 +168,17 @@ export function reloadOverlays(): void {
  * filtering is for the built-in overlays only; a streamer's own gets everything. */
 export function broadcastStreamEvent(event: StreamEvent): void {
   const safeEvent = stripRaw(event);
+  // Chat of a viewer who was removed; what moderates them must still arrive.
+  const { userId, username } = event.source;
+  const mutedChat =
+    (event.type === 'chat.message' || event.type === 'chat.command') &&
+    isBlocked(userId || username);
   for (const [socket, { overlay, user }] of stateBySocket) {
     const filter = eventTypesFor(overlay, user);
     if (filter !== '*' && !filter?.includes(event.type as never)) continue;
     let out: Omit<StreamEvent, 'raw'> | null = safeEvent;
     if (!user) {
+      if (mutedChat) continue;
       // !alerts mod command (alerts-gate.ts) — mutes only the alert-box overlay's popups/FX,
       // every other overlay (chat-box, sub-train, home feed, etc.) keeps receiving events.
       if (overlay === 'alert-box' && !isAlertsEnabled()) continue;

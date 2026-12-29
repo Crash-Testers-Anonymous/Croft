@@ -18,6 +18,7 @@ import {
 import type { Redis } from 'ioredis';
 import { isTtsPaused } from './pause-gate.js';
 import type { PlaybackQueue } from './queue.js';
+import { isRemoved } from './removed-viewers.js';
 import * as repo from './repo.js';
 import { getCachedTtsSettings } from './settings-cache.js';
 
@@ -88,6 +89,7 @@ async function handleChatMessage(
 ): Promise<void> {
   const settings = await getCachedTtsSettings(db);
   if (!settings.chatTts.enabled || isTtsPaused()) return;
+  if (isRemoved({ platform: event.platform, ...event.source })) return;
   if (settings.chatTts.platforms && !settings.chatTts.platforms.includes(event.platform)) return;
 
   const text = String((event.data as Record<string, unknown>)?.text ?? '').trim();

@@ -1,4 +1,6 @@
+import type { OutboundCommand } from '@streamtool/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { handleCommand } from './commands.js';
 import {
   PlaybackQueue,
   type PlaybackQueueDeps,
@@ -30,6 +32,31 @@ function makeDeps(overrides: Partial<PlaybackQueueDeps> = {}): {
 }
 
 describe('PlaybackQueue', () => {
+  it('removes everything of one viewer, whatever is playing or waiting', async () => {
+    const { deps } = makeDeps({ resolveAudio: async () => resolvedAudio({ durationMs: 60_000 }) });
+    const removed: unknown[] = [];
+    const queue = new PlaybackQueue({ ...deps, onRemoved: (i) => removed.push(i.payload.n) });
+    const by = (userId: string) => ({ platform: 'twitch', userId });
+    queue.enqueue('tts', 'chat', { n: 1, ...by('bad') });
+    await vi.waitFor(() => expect(queue.getState().current?.item.payload.n).toBe(1));
+    queue.enqueue('tts', 'chat', { n: 2, ...by('bad') });
+    queue.enqueue('media', 'chat', { n: 3, from: by('bad') });
+    queue.enqueue('tts', 'chat', { n: 4, ...by('good') });
+    queue.enqueue('tts', 'chat', { n: 5 });
+
+    const command = { target: 'tts', type: 'viewer.remove', payload: by('bad') };
+    handleCommand(command as OutboundCommand, queue);
+
+    await vi.waitFor(() => expect(queue.getState().current?.item.payload.n).toBe(4));
+    expect(queue.getState().pending.map((i) => i.payload.n)).toEqual([5]);
+    expect(removed).toEqual([2, 3]);
+
+    // Later ones are not even queued.
+    const speak = { target: 'tts', type: 'tts.speak', payload: { text: 'x', from: by('bad') } };
+    handleCommand(speak as OutboundCommand, queue);
+    expect(queue.getState().pending).toHaveLength(1);
+  });
+
   it('enqueues and plays a single item through to completion', async () => {
     const { deps, history } = makeDeps();
     const queue = new PlaybackQueue(deps);

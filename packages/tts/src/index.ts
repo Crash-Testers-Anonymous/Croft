@@ -21,6 +21,7 @@ import {
   publishQueueUpdate,
   toQueueSummary,
 } from './redis.js';
+import { startRemovedViewersPolling } from './removed-viewers.js';
 import { endSongRequest, recordHistory } from './repo.js';
 
 const log = createLogger('tts');
@@ -130,6 +131,7 @@ async function main() {
 
   subscribeToCommands(subscriber, queue);
   const pauseGateTimer = startPauseGatePolling(db, queue);
+  const removedViewersTimer = startRemovedViewersPolling(db);
   const chatTtsConsumer = startChatTtsConsumer(chatTtsEventsRedis, db, queue);
   chatTtsConsumer.done.catch((err) => {
     log.error('chat TTS events consumer group loop failed unrecoverably', { error: err });
@@ -154,6 +156,7 @@ async function main() {
     onStop: [
       () => subscriber.unsubscribe(),
       () => clearInterval(pauseGateTimer),
+      () => clearInterval(removedViewersTimer),
       async () => {
         chatTtsConsumer.stop();
         // already logged by the .catch() above if it rejected

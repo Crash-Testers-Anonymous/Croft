@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { LocalTime } from '@/components/LocalTime';
+import { RemoveViewer } from '@/components/RemoveViewer';
 import { clearHomeFeed, unclearHomeFeed, updateHomeFeedFilter } from '@/lib/home-feed-actions';
 import type { HomeFeedData } from '@/lib/home-feed-data';
 
@@ -299,6 +300,7 @@ export function HomeFeed({ initialData }: { initialData: HomeFeedData }) {
               <th>event</th>
               <th>platform</th>
               <th>when</th>
+              <th />
             </tr>
           </thead>
           <tbody>
@@ -309,11 +311,22 @@ export function HomeFeed({ initialData }: { initialData: HomeFeedData }) {
                 <td className="mono">
                   <LocalTime value={e.createdAt} />
                 </td>
+                <td>
+                  {e.sourceUserId || e.sourceUsername ? (
+                    <RemoveViewer
+                      viewer={{
+                        platform: e.platform,
+                        userId: e.sourceUserId ?? '',
+                        username: e.sourceUsername ?? '',
+                      }}
+                    />
+                  ) : null}
+                </td>
               </tr>
             ))}
             {data.recentEvents.length === 0 ? (
               <tr>
-                <td colSpan={3} className="empty-note">
+                <td colSpan={4} className="empty-note">
                   {emptySelection
                     ? 'Every event type is unchecked above — check at least one to see activity here.'
                     : 'No activity logged yet — event logging is opt-in, check the toggle on the Settings page if this looks empty and you expect activity here.'}

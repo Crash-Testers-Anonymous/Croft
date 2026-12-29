@@ -134,6 +134,7 @@ Points games, prize wheels and screen games. `:game` under `/games` is
 | POST | `/screen-games/catch/spawn` | 409 if the game is off or one is already out |
 | PUT | `/screen-games/:game/settings` | |
 | POST | `/screen-games/blocks` | `body: { platform, viewer }` |
+| POST | `/viewers/remove` | takes a viewer off everything Croft shows or says — `body: { platform, userId?, username? }`; undone by deleting their block |
 | DELETE | `/screen-games/blocks/:id` | |
 
 Highlight, Q&A, chat badges and screen toys:

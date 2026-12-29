@@ -33,6 +33,7 @@ import { refreshTheme } from './theme.js';
 import { markSessionStart } from './tip-cup.js';
 import { TTS_PLAYER_OVERLAY, toPlayerItem } from './tts-player.js';
 import { filterFxData, recordBlock, startViewerFilter } from './viewer-filter.js';
+import { handleViewerRemoval } from './viewer-removal.js';
 import { createOverlayWsServer, pushToOverlay } from './ws-server.js';
 
 const log = createLogger('overlays');
@@ -102,6 +103,12 @@ function handleCommand(database: Database, command: OutboundCommand): void {
   }
   if (command.type === 'overlay.trigger') {
     handleOverlayTriggerCommand(database, command);
+    return;
+  }
+  if (command.type === 'viewer.remove' || command.type === 'viewer.restore') {
+    handleViewerRemoval(database, command).catch((err) =>
+      log.error('viewer removal failed', { error: err }),
+    );
     return;
   }
   if (command.type === 'alerts.gate') {

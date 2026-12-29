@@ -7,6 +7,7 @@ import type { Redis } from 'ioredis';
 import { isValidYoutubeUrl } from './media.js';
 import { isTtsPaused, setTtsPaused } from './pause-gate.js';
 import type { PlaybackQueue, QueuePriority } from './queue.js';
+import { isRemoved, markRemoved } from './removed-viewers.js';
 
 const log = createLogger('tts');
 
@@ -41,6 +42,9 @@ export function handleCommand(command: OutboundCommand, queue: PlaybackQueue): v
     log.info('dropped while paused', { commandType: type });
     return;
   }
+
+  // What an action or a song request asked for, on behalf of a removed viewer.
+  if (type !== 'viewer.remove' && isRemoved(payload)) return;
 
   switch (type) {
     case 'tts.pause': {
@@ -78,6 +82,11 @@ export function handleCommand(command: OutboundCommand, queue: PlaybackQueue): v
     // endpoint (tts/http.ts) this reuses queue.skip() from. Good enough for !skipsong's actual
     // use case (get an unwanted song request off the air) since a song and a TTS/SFX line never
     // play concurrently — this is a single sequenced queue by design.
+    case 'viewer.remove': {
+      markRemoved(payload);
+      queue.removeWhere((item) => isRemoved(item.payload));
+      return;
+    }
     case 'queue.skip': {
       queue.skip();
       return;

@@ -171,7 +171,14 @@ function makeDispatchStep(def: DispatchStepDef, publisher: Redis): ActionStep {
         target = def.target;
       }
       try {
-        await publishCommand(publisher, { target, type: def.type, payload: params });
+        // Who caused it, so that a viewer removed from everything is not spoken either.
+        const { platform, source } = context.event;
+        const from = { platform, userId: source.userId, username: source.username };
+        await publishCommand(publisher, {
+          target,
+          type: def.type,
+          payload: target === 'tts' ? { ...params, from } : params,
+        });
         return { ok: true };
       } catch (err) {
         return { ok: false, error: (err as Error).message };

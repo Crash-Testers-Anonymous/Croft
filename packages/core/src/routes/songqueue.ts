@@ -60,7 +60,7 @@ export function registerSongQueueRoutes(app: Express, deps: ExecutorDeps): void 
         await publishCommand(deps.publisher, {
           target: 'tts',
           type: 'media.play',
-          payload: { url: query, songRequestId: result.id },
+          payload: { url: query, songRequestId: result.id, from: { platform, userId } },
         });
       }
       res.status(result.ok ? 201 : 400).json(result);
