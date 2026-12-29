@@ -27,7 +27,8 @@ export function markRemoved(viewer: Record<string, unknown>): void {
   removed.add(keyOf(viewer.platform, viewer.userId || viewer.username));
 }
 
-export function startRemovedViewersPolling(db: Database): NodeJS.Timeout {
+/** Resolves once they have been read, so that nothing at startup misses one. */
+export async function startRemovedViewersPolling(db: Database): Promise<NodeJS.Timeout> {
   const refresh = async () => {
     try {
       const rows = await db.select().from(screenBlocks).where(eq(screenBlocks.source, 'manual'));
@@ -36,6 +37,6 @@ export function startRemovedViewersPolling(db: Database): NodeJS.Timeout {
       log.error('failed to read the removed viewers, keeping the last ones', { error: err });
     }
   };
-  void refresh();
+  await refresh();
   return setInterval(refresh, REFRESH_INTERVAL_MS);
 }
