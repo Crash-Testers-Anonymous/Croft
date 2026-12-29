@@ -48,6 +48,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
             items: [
               ...groups[groups.length - 1].items,
               { href: '/users', label: 'Users', icon: 'users' as const },
+              { href: '/ai-access', label: 'AI Access', icon: 'personas' as const },
             ],
           },
         ]

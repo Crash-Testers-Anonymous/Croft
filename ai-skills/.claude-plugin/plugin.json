@@ -1,0 +1,13 @@
+{
+  "name": "croft",
+  "version": "1.0.0",
+  "description": "Install Croft, build commands and actions, make overlays, and find out why something does not work",
+  "author": {
+    "name": "Crash Testers Anonymous",
+    "url": "https://github.com/Crash-Testers-Anonymous"
+  },
+  "homepage": "https://github.com/Crash-Testers-Anonymous/Croft",
+  "repository": "https://github.com/Crash-Testers-Anonymous/Croft",
+  "license": "AGPL-3.0-only",
+  "keywords": ["twitch", "youtube", "obs", "streaming", "chat-bot"]
+}

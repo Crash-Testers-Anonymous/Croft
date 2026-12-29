@@ -122,6 +122,9 @@ New features go in behind a flag.
 
 ## Overlays
 
+Skills for AI assistants, in Claude Code: `/plugin install croft --marketplace Crash-Testers-Anonymous/Croft`
+([docs/features/ai-skills.md](docs/features/ai-skills.md)).
+
 Overlay settings, uploaded files and how to add an overlay: [docs/develop/overlay-settings.md](docs/develop/overlay-settings.md).
 Alerts, emote effects and the shoutout card: [docs/install/setup-guide.md](docs/install/setup-guide.md#25-alerts-emote-effects-and-shoutout-card).
 

@@ -3,7 +3,8 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { OUTSIDE_HEADER, passOnTo } from '@/lib/pass-on';
 import { resolveSessionPassword } from '@/lib/session-secret';
 
-const PUBLIC_PATHS = ['/login', '/api/auth', '/api/health'];
+/** /api/mcp has a token of its own. */
+const PUBLIC_PATHS = ['/login', '/api/auth', '/api/health', '/api/mcp'];
 
 function isPublic(pathname: string) {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));

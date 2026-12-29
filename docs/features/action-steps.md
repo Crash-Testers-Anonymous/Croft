@@ -12,7 +12,7 @@ steps) is always available at `GET /action-steps` on `core` — see
 ## Steps with real logic (`packages/core/src/plugins/builtin/`)
 
 `params` are used as written: there are no placeholders for viewer names or
-message text. Many steps read the words after a chat command instead. Params
+message text. Only an action that a [voice trigger](voice-triggers.md) runs has `{word}` and `{said}`. Many steps read the words after a chat command instead. Params
 marked `?` are optional.
 
 | Type | Params | What it does |
