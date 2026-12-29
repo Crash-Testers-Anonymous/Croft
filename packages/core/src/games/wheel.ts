@@ -3,13 +3,20 @@
  * towards it. The result is announced, and any linked action run, once the spin has played out.
  * A spin requested while another is turning waits its turn instead of being lost.
  */
-import { gameRounds, overlaySettings, prizeWheels, raffleEntries, raffles } from '@streamtool/db';
+import {
+  gameRounds,
+  loadTheme,
+  overlaySettings,
+  prizeWheels,
+  raffleEntries,
+  raffles,
+} from '@streamtool/db';
 import {
   createLogger,
   MAX_WHEEL_ENTRIES,
   type StreamEvent,
-  WHEEL_COLORS,
   type WheelEntry,
+  wheelColors,
 } from '@streamtool/shared';
 import { and, asc, eq, ilike, sql } from 'drizzle-orm';
 import {
@@ -74,6 +81,7 @@ export async function wheelSlices(deps: GameDeps, wheel: Wheel): Promise<Slice[]
     .innerJoin(raffles, eq(raffles.id, raffleEntries.raffleId))
     .where(eq(raffles.status, 'open'))
     .orderBy(asc(raffleEntries.id));
+  const colors = wheelColors(await loadTheme(deps.db));
   const slices: Slice[] = [];
   for (const { entry } of rows) {
     if (await isBlocked(deps.db, entry, clock(deps))) continue;
@@ -87,7 +95,7 @@ export async function wheelSlices(deps: GameDeps, wheel: Wheel): Promise<Slice[]
       who,
       label: await screenName(deps.db, { ...who, userLevel: 'everyone' }),
       weight: entry.weight,
-      color: WHEEL_COLORS[slices.length % WHEEL_COLORS.length],
+      color: colors[slices.length % colors.length],
       actionId: null,
     });
   }

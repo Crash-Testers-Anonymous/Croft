@@ -1,6 +1,6 @@
 /** REST API for overlay settings and the asset store. */
 import { join } from 'node:path';
-import type { Database } from '@streamtool/db';
+import { type Database, THEME_SETTINGS } from '@streamtool/db';
 import { asyncHandler } from '@streamtool/shared';
 import type { Express, NextFunction, Request, RequestHandler, Response } from 'express';
 import multer, { MulterError } from 'multer';
@@ -21,8 +21,9 @@ import {
   settingsSchema,
 } from './settings.js';
 import { refreshGoals } from './support-tracker.js';
+import { refreshTheme } from './theme.js';
 import { refreshViewerFilter } from './viewer-filter.js';
-import { pushSettings } from './ws-server.js';
+import { pushSettings, reloadOverlays } from './ws-server.js';
 
 // In memory so the content can be checked before anything is written.
 const upload = multer({
@@ -59,6 +60,10 @@ export function registerSettingsRoutes(
       }
       const values = await saveSettings(db, overlay, req.body ?? {});
       if (overlay === 'alert-box') await refreshViewerFilter(db);
+      if (overlay === THEME_SETTINGS) {
+        await refreshTheme(db);
+        reloadOverlays();
+      }
       pushSettings(overlay, await liveSettings(db, overlay));
       // A new target or switch changes the bars at once.
       if (overlay === 'goals') await refreshGoals(db);

@@ -1,7 +1,7 @@
 /**
- * The look of everything Croft shows: overlays, the viewer pages, and the colours new wheels, lights
- * and badges start with. A host sets their own with THEME_* (docs/features/theme.md), so nobody's
- * brand has to be in the code.
+ * The look of everything viewers see: overlays, the viewer pages, and what a new wheel or badge
+ * starts with. A host sets it on the dashboard's "Your look" page (overlay_settings, row `theme`),
+ * so nobody's brand has to be in the code.
  */
 
 export interface Theme {
@@ -22,12 +22,10 @@ export const DEFAULT_THEME: Theme = {
   dark: '#0f172a',
 };
 
-type Env = Record<string, string | undefined>;
-
-/** A colour that is empty or not #rrggbb falls back to the default one. */
-export function readTheme(env: Env): Theme {
+/** From stored settings; what is missing or no #rrggbb colour is the default one. */
+export function parseTheme(values: Record<string, unknown> | null | undefined): Theme {
   const colour = (name: keyof Theme) => {
-    const value = env[`THEME_${name.toUpperCase()}`]?.trim().toLowerCase() ?? '';
+    const value = String(values?.[name] ?? '').toLowerCase();
     return /^#[0-9a-f]{6}$/.test(value) ? value : DEFAULT_THEME[name];
   };
   return {
@@ -38,11 +36,18 @@ export function readTheme(env: Env): Theme {
   };
 }
 
-// Also imported by browser code, which has no process.
-export const THEME = readTheme((globalThis as { process?: { env?: Env } }).process?.env ?? {});
-
 /** The variables all overlay styles use, for a <style> tag. */
-export const themeCss = (theme: Theme = THEME) =>
+export const themeCss = (theme: Theme) =>
   `:root{${Object.entries(theme)
     .map(([name, value]) => `--croft-${name}:${value}`)
     .join(';')}}`;
+
+/** Cycled for wheel entries without a colour of their own. */
+export const wheelColors = (theme: Theme) => [
+  theme.primary,
+  theme.accent,
+  theme.secondary,
+  '#f472b6',
+  '#34d399',
+  '#fb923c',
+];

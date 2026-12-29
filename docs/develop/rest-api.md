@@ -68,6 +68,7 @@ fit gives 400 with `{ error, details }`.
 | GET/PUT | `/action-history/settings` | `body: { keepDays }` |
 | GET | `/commands` | every chat command derived from the actions, disabled ones included |
 | GET | `/commands/public` | only what a viewer can use — what `public-api` serves |
+| GET | `/theme` | the host's colours: `primary`, `secondary`, `accent`, `dark` |
 | GET | `/event-types` | the event types that are written to the event log |
 | GET | `/variables` | |
 | DELETE | `/variables/:id` | |

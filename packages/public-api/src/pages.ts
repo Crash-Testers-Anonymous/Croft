@@ -5,8 +5,9 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { themeCss } from '@streamtool/shared/theme';
+import { DEFAULT_THEME, themeCss } from '@streamtool/shared/theme';
 import type { Response } from 'express';
+import { coreApi } from './coreClient.js';
 
 export function esc(value: unknown): string {
   return String(value ?? '').replace(
@@ -16,7 +17,7 @@ export function esc(value: unknown): string {
 }
 
 const STYLE = `
-${themeCss()}
+
 :root{--panel:color-mix(in srgb,var(--croft-dark) 88%,#fff);--text:#fff;--muted:#cbd5e1}
 *{box-sizing:border-box}
 body{margin:0;background:var(--croft-dark);color:var(--text);font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -46,12 +47,24 @@ button:disabled{background:color-mix(in srgb,var(--croft-dark) 70%,#fff);color:v
 .panel{max-width:620px;margin:0 auto}
 `;
 
+/** The host's colours. Asked for with every page, used from the next one on: a page never waits. */
+let colours = themeCss(DEFAULT_THEME);
+function refreshColours(): void {
+  coreApi.getTheme().then(
+    (theme) => {
+      colours = themeCss(theme);
+    },
+    () => {}, // core is away: keep the ones we have
+  );
+}
+
 /** Sends a page. Scripts only run with this response's nonce; other sites cannot frame it unless the
  * service allows Twitch to (the existing frame-ancestors rule stays in place). */
 export function sendPage(
   res: Response,
   page: { title: string; body: string; script?: string; status?: number; formTo?: string },
 ): void {
+  refreshColours();
   const nonce = randomBytes(16).toString('base64');
   const frames = String(res.getHeader('content-security-policy') ?? "frame-ancestors 'none'");
   res.setHeader(
@@ -64,7 +77,7 @@ export function sendPage(
     .status(page.status ?? 200)
     .type('html')
     .send(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(page.title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main>${page.body}</main>${page.script ? `<script nonce="${nonce}">${page.script}</script>` : ''}</body></html>`,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(page.title)}</title><style nonce="${nonce}">${colours}${STYLE}</style></head><body><main>${page.body}</main>${page.script ? `<script nonce="${nonce}">${page.script}</script>` : ''}</body></html>`,
     );
 }
 

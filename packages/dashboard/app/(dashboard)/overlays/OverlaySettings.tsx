@@ -129,9 +129,11 @@ export function OverlaySettingsSection({
       {overlays.map((o) => (
         <div className="section" key={o.overlay}>
           <div className="section-head">
-            <h2>{o.overlay} settings</h2>
+            <h2>{o.overlay === 'theme' ? 'Colours and graphics' : `${o.overlay} settings`}</h2>
             <span className="meta">
-              saved changes reach open overlays at once; a URL parameter of the same name wins
+              {o.overlay === 'theme'
+                ? 'open overlays load again when you save'
+                : 'saved changes reach open overlays at once; a URL parameter of the same name wins'}
             </span>
           </div>
           <ActionForm action={saveOverlaySettings.bind(null, o.overlay)} className="form-card">
@@ -154,7 +156,7 @@ export function OverlaySettingsSection({
 
       <div className="section">
         <div className="section-head">
-          <h2>Overlay files</h2>
+          <h2>Files</h2>
           <span className="meta">images and sounds up to 10MB, video up to 50MB</span>
         </div>
         <div className="table-wrap">

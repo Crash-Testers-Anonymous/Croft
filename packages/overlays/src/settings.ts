@@ -1,9 +1,11 @@
 /** Validation and storage of per-overlay settings (table overlay_settings). */
-import { type Database, overlayAssets, overlaySettings } from '@streamtool/db';
+import { type Database, overlayAssets, overlaySettings, THEME_SETTINGS } from '@streamtool/db';
+import type { Theme } from '@streamtool/shared/theme';
 import { eq } from 'drizzle-orm';
 import { LIVE_EXTRAS } from './live-extras.js';
 import { OVERLAY_SETTINGS } from './registry.js';
 import type { SettingField } from './settings-schema.js';
+import { currentTheme } from './theme.js';
 
 export class InvalidSettingError extends Error {}
 
@@ -64,6 +66,12 @@ export function checkValue(field: SettingField, value: unknown): unknown {
   }
 }
 
+/** A field's default; `theme:primary` and so on is that colour of the host's look. */
+export function defaultOf(field: SettingField): unknown {
+  if (field.type !== 'colour' || !field.default.startsWith('theme:')) return field.default;
+  return currentTheme()[field.default.slice('theme:'.length) as keyof Theme];
+}
+
 /** Defaults overlaid with stored values. A stored value the schema no longer accepts is dropped. */
 export function withDefaults(schema: SettingField[], stored: Settings): Settings {
   return Object.fromEntries(
@@ -75,7 +83,7 @@ export function withDefaults(schema: SettingField[], stored: Settings): Settings
       } catch {
         // fall through to the default
       }
-      return [field.key, field.default];
+      return [field.key, defaultOf(field)];
     }),
   );
 }
@@ -100,12 +108,23 @@ export async function saveSettings(
   for (const field of schema) {
     if (Object.hasOwn(input, field.key)) next[field.key] = checkValue(field, input[field.key]);
   }
+  // A colour that is still the one of the look is not stored, so that it keeps following it.
+  const stored = Object.fromEntries(
+    Object.entries(next).filter(([key, value]) => {
+      const field = schema.find((f) => f.key === key);
+      return !(
+        field?.type === 'colour' &&
+        field.default.startsWith('theme:') &&
+        value === defaultOf(field)
+      );
+    }),
+  );
   await db
     .insert(overlaySettings)
-    .values({ overlay, settings: next })
+    .values({ overlay, settings: stored })
     .onConflictDoUpdate({
       target: overlaySettings.overlay,
-      set: { settings: next, updatedAt: new Date() },
+      set: { settings: stored, updatedAt: new Date() },
     });
   return next;
 }
@@ -134,5 +153,11 @@ export async function liveSettings(db: Database, overlay: string): Promise<LiveS
     }
   }
   Object.assign(settings, await LIVE_EXTRAS[overlay]?.(db));
+  if (overlay === 'screens') {
+    const look = (await liveSettings(db, THEME_SETTINGS)).settings;
+    for (const key of ['logo', 'backgroundImage', 'backgroundVideo', 'backgroundOverlay']) {
+      settings[key] = look[key];
+    }
+  }
   return { settings, types: Object.fromEntries(schema.map((f) => [f.key, f.type])) };
 }

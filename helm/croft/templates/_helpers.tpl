@@ -77,12 +77,6 @@ DATABASE_URL, REDIS_URL, NODE_ENV, PORT. Expects .service and .port in context.
     secretKeyRef:
       name: {{ include "croft.secretName" . }}
       key: REDIS_URL
-{{- range $name, $value := .Values.theme }}
-{{- with $value }}
-- name: THEME_{{ upper $name }}
-  value: {{ . | quote }}
-{{- end }}
-{{- end }}
 {{- end -}}
 
 {{/*

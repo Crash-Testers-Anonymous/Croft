@@ -1,4 +1,5 @@
 import { schema } from '@streamtool/db';
+import { DEFAULT_THEME, type Theme, wheelColors } from '@streamtool/shared/theme';
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import { getCurrentUserRole } from '@/lib/authz';
@@ -12,6 +13,7 @@ export default async function WheelPage() {
   // The overlay address carries the overlays token: same gate as /overlays.
   const current = await getCurrentUserRole();
   if (current?.role !== 'owner' && current?.role !== 'editor') redirect('/');
+  const colors = wheelColors(await core.get<Theme>('/theme').catch(() => DEFAULT_THEME));
 
   let wheels: (WheelInput & { id: number })[] = [];
   let actions: { id: number; name: string }[] = [];
@@ -109,7 +111,7 @@ export default async function WheelPage() {
                 </button>
               </ActionForm>
             </div>
-            <WheelEditor id={wheel.id} wheel={wheel} actions={actions} />
+            <WheelEditor id={wheel.id} wheel={wheel} actions={actions} colors={colors} />
             <ActionForm action={createWheelReward.bind(null, wheel.name)} className="form-card">
               <div className="field">
                 <label htmlFor={`reward-${wheel.id}`}>
@@ -133,7 +135,7 @@ export default async function WheelPage() {
           <div className="section-head">
             <h2>New wheel</h2>
           </div>
-          <WheelEditor id={null} wheel={null} actions={actions} />
+          <WheelEditor id={null} wheel={null} actions={actions} colors={colors} />
         </div>
       </div>
     </>

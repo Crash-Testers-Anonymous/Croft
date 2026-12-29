@@ -1,12 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_THEME, readTheme, themeCss } from './theme.js';
+import { DEFAULT_THEME, parseTheme, themeCss } from './theme.js';
 
 describe('theme', () => {
   it("takes the host's colours, and the default for what is missing or no colour", () => {
-    const env = { THEME_PRIMARY: ' #ABCDEF ', THEME_ACCENT: 'red;}</style>', THEME_DARK: '' };
-    expect(readTheme(env)).toEqual({ ...DEFAULT_THEME, primary: '#abcdef' });
+    expect(parseTheme({ primary: '#ABCDEF', accent: 'red;}</style>', dark: 7 })).toEqual({
+      ...DEFAULT_THEME,
+      primary: '#abcdef',
+    });
+    expect(parseTheme(null)).toEqual(DEFAULT_THEME);
   });
 
   it('becomes variables', () => {

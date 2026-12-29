@@ -1,21 +1,16 @@
 'use client';
 
-import {
-  MAX_WHEEL_ENTRIES,
-  MAX_WHEEL_LABEL,
-  WHEEL_COLORS,
-  type WheelEntry,
-} from '@streamtool/shared/games';
+import { MAX_WHEEL_ENTRIES, MAX_WHEEL_LABEL, type WheelEntry } from '@streamtool/shared/games';
 import { useState, useTransition } from 'react';
 import { saveWheel, type WheelInput } from '@/lib/games-actions';
 
 type Row = WheelEntry & { key: number };
 
-const blank = (i: number): Row => ({
+const blank = (i: number, colors: string[]): Row => ({
   key: i,
   label: '',
   weight: 1,
-  color: WHEEL_COLORS[i % WHEEL_COLORS.length],
+  color: colors[i % colors.length],
   actionId: null,
 });
 
@@ -23,16 +18,20 @@ export function WheelEditor({
   id,
   wheel,
   actions,
+  colors,
 }: {
   id: number | null;
   wheel: WheelInput | null;
   actions: { id: number; name: string }[];
+  colors: string[];
 }) {
   const [name, setName] = useState(wheel?.name ?? '');
   const [source, setSource] = useState<WheelInput['source']>(wheel?.source ?? 'entries');
   const [actionId, setActionId] = useState(wheel?.actionId ?? null);
   const [rows, setRows] = useState<Row[]>(() =>
-    wheel?.entries.length ? wheel.entries.map((e, key) => ({ ...e, key })) : [blank(0), blank(1)],
+    wheel?.entries.length
+      ? wheel.entries.map((e, key) => ({ ...e, key }))
+      : [blank(0, colors), blank(1, colors)],
   );
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -80,7 +79,7 @@ export function WheelEditor({
             setSaved(true);
             if (id === null) {
               setName('');
-              setRows([blank(0), blank(1)]);
+              setRows([blank(0, colors), blank(1, colors)]);
             }
           } catch {
             setError('Could not save. Is the name unused, and is every weight a whole number?');
@@ -185,7 +184,7 @@ export function WheelEditor({
               type="button"
               className="btn secondary"
               onClick={() =>
-                setRows((all) => [...all, blank(Math.max(0, ...all.map((r) => r.key)) + 1)])
+                setRows((all) => [...all, blank(Math.max(0, ...all.map((r) => r.key)) + 1, colors)])
               }
             >
               Add entry
