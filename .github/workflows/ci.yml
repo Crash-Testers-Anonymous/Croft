@@ -40,7 +40,7 @@ jobs:
          {"name": "streamtool-ai", "file": "packages/ai/Dockerfile", "paths": ["packages/ai"]},
          {"name": "streamtool-overlays", "file": "packages/overlays/Dockerfile", "paths": ["packages/overlays"]},
          {"name": "streamtool-public-api", "file": "packages/public-api/Dockerfile", "paths": ["packages/public-api"]},
-         {"name": "streamtool-dashboard", "file": "packages/dashboard/Dockerfile", "paths": ["packages/dashboard"]}]
+         {"name": "streamtool-dashboard", "file": "packages/dashboard/Dockerfile", "paths": ["packages/dashboard", "docs"]}]
     permissions: {contents: write, id-token: write, packages: read}
   # Windows, macOS and Linux installers of the desktop overlay app, attached to each release.
   desktop:

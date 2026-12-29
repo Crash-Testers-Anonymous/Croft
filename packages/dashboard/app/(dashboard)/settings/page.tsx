@@ -207,8 +207,8 @@ export default async function SettingsPage() {
               Loyalty points awarded per minute of active watch-time, per platform (viewers tracked
               via join/leave presence — see the Chat Log page's active-viewer tracking). YouTube's
               rate is best-effort: YouTube has no reliable per-viewer presence API (no join/leave
-              equivalent — same limitation as !followage, see docs/install/setup-guide.md), so this rate only
-              applies if/when presence data becomes available for it. Defaults to{' '}
+              equivalent — same limitation as !followage, see docs/install/setup-guide.md), so this
+              rate only applies if/when presence data becomes available for it. Defaults to{' '}
               {DEFAULT_WATCH_TIME_RATE} point/minute for any platform left blank.
             </div>
             <div className="field">

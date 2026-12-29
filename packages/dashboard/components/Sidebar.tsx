@@ -10,6 +10,8 @@ export interface NavItem {
   icon: keyof typeof ICONS;
   count?: string;
   off?: boolean;
+  /** A page that is not part of the app (the docs website). */
+  newTab?: boolean;
 }
 
 export interface NavGroup {
@@ -171,6 +173,8 @@ export function Sidebar({
                   key={item.href}
                   href={item.href}
                   className={`navitem ${active ? 'active' : ''} ${item.off ? 'off' : ''}`}
+                  target={item.newTab ? '_blank' : undefined}
+                  prefetch={item.newTab ? false : undefined}
                 >
                   <svg
                     aria-hidden="true"

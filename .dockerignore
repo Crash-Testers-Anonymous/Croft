@@ -16,3 +16,5 @@ npm-debug.log*
 .claude
 coverage
 **/coverage
+docs/.vitepress/cache
+packages/dashboard/public/docs

@@ -175,10 +175,7 @@ beforeAll(async () => {
       paths[full][route.method] = {
         tags: [name],
         operationId: `${name}-${route.method}-${path}`.replace(/[^\w-]+/g, '-'),
-        summary: (note ?? '')
-          .split(/ — |; /)[0]
-          .replaceAll('`', '')
-          .slice(0, 110),
+        summary: titleOf(note ?? ''),
         description: note || undefined,
         security: needs ? [{ [needs]: [] }] : [],
         parameters: params.map((p) => ({

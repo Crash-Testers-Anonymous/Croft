@@ -1,4 +1,4 @@
-.PHONY: dev dev-down build lint typecheck db-generate db-push db-migrate logs ps clean
+.PHONY: docs dev dev-down build lint typecheck db-generate db-push db-migrate logs ps clean
 
 # Full stack with hot-reload overrides
 dev:
@@ -6,6 +6,10 @@ dev:
 
 dev-down:
 	docker compose -f docker-compose.yml -f docker-compose.dev.yml down
+
+# The docs website, on http://localhost:5173
+docs:
+	npm run docs
 
 # Production-shaped stack (no hot reload)
 up:

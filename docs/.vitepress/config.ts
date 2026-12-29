@@ -1,4 +1,6 @@
-import { posix } from 'node:path';
+import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
 import { defineConfig } from 'vitepress';
 
 const REPO = 'https://github.com/Crash-Testers-Anonymous/Croft/blob/main';
@@ -76,11 +78,15 @@ export const sidebar = [
   },
 ] as { text: string; items: [string, string][] }[];
 
+const base = process.env.DOCS_BASE ?? '/';
+/** File name and content of every inline script, see transformHtml. */
+const scripts = new Map<string, string>();
+
 export default defineConfig({
   title: 'Croft',
   description: 'Self-hosted stream bot and overlays',
   lang: 'en',
-  base: process.env.DOCS_BASE ?? '/',
+  base,
   // The files stay plain Markdown that GitHub shows as well: a folder's page is README.md there.
   rewrites: { 'README.md': 'index.md' },
   markdown: {
@@ -99,6 +105,16 @@ export default defineConfig({
         }
       });
     },
+  },
+  // The dashboard serves the site under a policy without inline scripts, so each becomes a file.
+  transformHtml: (html) =>
+    html.replace(/<script( id="[^"]*")?>([\s\S]+?)<\/script>/g, (_all, id = '', code) => {
+      const file = `inline.${createHash('sha256').update(code).digest('hex').slice(0, 12)}.js`;
+      scripts.set(file, code);
+      return `<script${id} src="${base}assets/${file}"></script>`;
+    }),
+  buildEnd({ outDir }) {
+    for (const [file, code] of scripts) writeFileSync(join(outDir, 'assets', file), code);
   },
   themeConfig: {
     sidebar: sidebar.map(({ text, items }) => ({
