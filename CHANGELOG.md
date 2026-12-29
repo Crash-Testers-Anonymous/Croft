@@ -1,3 +1,15 @@
+### Version 0.13.0
+
+- Merge pull request #81 from Crash-Testers-Anonymous/fix/STREAM-109-twitch-reliability
+- ci: build only the images that changed (STREAM-110)
+- feat(overlays): every ball of the games (STREAM-108)
+- feat(overlays): choose the ball for each Pokemon (STREAM-108)
+- feat(overlays): this is not an airport, with !airport (STREAM-80)
+- feat(overlays): a party of six pokeballs (STREAM-108)
+- fix(db): one row per platform account (STREAM-106)
+- fix(twitch): clean up after a failed connection (STREAM-112)
+- fix(twitch): use version 2 of the hype train events (STREAM-109)
+
 ### Version 0.12.2
 
 - Merge pull request #80 from Crash-Testers-Anonymous/fix/STREAM-105-bot-mod-check
