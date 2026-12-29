@@ -441,8 +441,9 @@ Put the addresses of your Tempo, Mimir and Loki in
 
 ```
 OTEL_ENABLED=true
-ALLOY_BASIC_AUTH_USER=<user>           # only if your stack needs auth
-ALLOY_BASIC_AUTH_PASSWORD=<password>
+# only if your stack needs auth
+ALLOY_BASIC_AUTH_USER=
+ALLOY_BASIC_AUTH_PASSWORD=
 PYROSCOPE_ENABLED=true
 PYROSCOPE_SERVER_ADDRESS=https://pyroscope.<your-domain>
 NEXT_PUBLIC_FARO_ENABLED=true
