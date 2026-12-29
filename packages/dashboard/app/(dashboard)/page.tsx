@@ -8,6 +8,7 @@ import { toggleIntegration, togglePersona } from '@/lib/actions-shared';
 import { db } from '@/lib/db';
 import { getHomeFeedData } from '@/lib/home-feed-data';
 import { getOverviewStats, parseMonthParam } from '@/lib/overview-stats';
+import { connectedPlatforms, PLATFORM_COUNT } from '@/lib/platform-count';
 import { updateStreamTitle } from '@/lib/stream-info-actions';
 import { verticalPossible } from '@/lib/stream-page';
 import { HomeFeed } from './HomeFeed';
@@ -82,7 +83,7 @@ export default async function OverviewPage({
   }
 
   const actionsEnabled = data?.actions.filter((a) => a.enabled).length ?? 0;
-  const platformsConnected = data?.platformAccounts.filter((p) => p.connectedAt).length ?? 0;
+  const platformsConnected = connectedPlatforms(data?.platformAccounts ?? []);
   const rewardsEnabled = data?.rewardItems.filter((r) => r.enabled).length ?? 0;
   const settings = data?.integrations.find((i) => i.name === 'dashboard-settings')?.config ?? {};
   // A field for the vertical title only makes sense when there is a vertical stream to name.
@@ -247,7 +248,9 @@ export default async function OverviewPage({
               <div className="label">Platforms connected</div>
               <div className="value mono">
                 {platformsConnected}{' '}
-                <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>/ 3</span>
+                <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>
+                  / {PLATFORM_COUNT}
+                </span>
               </div>
             </div>
             <div className="stat">

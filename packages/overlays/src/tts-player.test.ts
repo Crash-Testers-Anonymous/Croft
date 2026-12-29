@@ -10,7 +10,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('tts player relay', () => {
   it('passes on the id and media path only, never the queue payload', () => {
-    expect(toPlayerItem(nowPlaying)).toEqual({ id: 'i1', media: 'audio/a.wav' });
+    const player = { id: 'i1', media: 'audio/a.wav' };
+    const item = (type: string) => ({
+      item: { id: 'i1', type, payload: { text: 'hi chat', userId: 'u1' } },
+      audioUrl: '/audio/a.wav',
+    });
+    // the words are on stream anyway, who sent them is not for the page
+    expect(toPlayerItem(item('tts'))).toEqual({ ...player, text: 'hi chat' });
+    expect(toPlayerItem(item('sfx'))).toEqual(player);
     expect(toPlayerItem(null)).toBeNull();
   });
 

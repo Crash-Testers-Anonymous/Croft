@@ -117,9 +117,8 @@ export const BUILTIN_OVERLAY_NAMES = Object.keys(BUILTIN_EVENT_TYPES);
  * `streamtool.on('*', ...)` — every other overlay (sub-train included) only listens for its own
  * specific event types and silently ignores an event type it's never heard of. This gives each
  * builtin overlay a payload shaped like what it actually listens for, so test-fire exercises the
- * same render path a real event would. Overlays not listed here (media-request — firing it would
- * actually attempt to play a video with no real URL to give it; custom/user overlays, whose
- * script is unknown) keep falling back to the generic test.event in http.ts.
+ * same render path a real event would. Overlays not listed here (clips and credits, which
+ * play by themselves; custom/user overlays, whose script is unknown) keep falling back to the generic test.event in http.ts.
  */
 export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<string, unknown> }> =
   {
@@ -395,6 +394,12 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
       type: 'captions.line',
       data: { text: 'This is a test caption.', translation: 'Esto es un subtítulo de prueba.' },
     },
+    'media-request': {
+      type: 'media.play',
+      // the first video on YouTube, 19 seconds
+      data: { url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw', title: 'Test video' },
+    },
+    'tts-player': { type: 'tts.test', data: { text: 'This is a test of the voice.' } },
     'now-playing': {
       type: 'now-playing.update',
       data: { track: { title: 'Test Song', artist: 'Test Artist', album: '', coverUrl: '' } },
@@ -698,6 +703,34 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
       integer: true,
     },
     { key: 'coordinates', type: 'switch', label: 'Show column and row numbers', default: true },
+  ],
+  'tts-player': [
+    { key: 'showText', type: 'switch', label: 'Show what is being said', default: true },
+    {
+      key: 'position',
+      type: 'choice',
+      label: 'Position of the text',
+      default: 'bottom',
+      options: ['bottom', 'top'],
+    },
+  ],
+  pokeball: [
+    {
+      key: 'rows',
+      type: 'choice',
+      label: 'Lines',
+      default: 'auto',
+      options: ['auto', '1', '2'],
+      hint: 'auto: as big as fits. Each scene can have its own: add ?rows=1 or ?rows=2 to the URL.',
+    },
+    {
+      key: 'direction',
+      type: 'choice',
+      label: 'Direction of the lines',
+      default: 'horizontal',
+      options: ['horizontal', 'vertical'],
+      hint: 'Or in the URL, for example ?rows=2&direction=vertical.',
+    },
   ],
   captions: [
     { key: 'fontSize', type: 'number', label: 'Text size (px)', default: 40, min: 16, max: 96 },

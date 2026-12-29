@@ -68,10 +68,19 @@
     for (const [i, set] of balls.entries()) set(party?.[i]);
   }
 
+  let layout = { rows: 'auto', direction: 'horizontal' };
+
+  /** One or two lines, across or down; auto tries them all. */
+  function columnChoices() {
+    const lines = Number(layout.rows);
+    if (!lines) return [6, 3, 2, 1];
+    return [layout.direction === 'vertical' ? lines : SIZE / lines];
+  }
+
   // The number of columns that lets the balls be biggest in this browser source.
   function fit() {
     let best = { scale: 0, columns: SIZE };
-    for (const columns of [6, 3, 2, 1]) {
+    for (const columns of columnChoices()) {
       const scale = Math.min(
         innerWidth / (columns * BALL.width),
         innerHeight / ((SIZE / columns) * BALL.height),
@@ -84,6 +93,10 @@
   addEventListener('resize', fit);
   fit();
 
+  streamtool.settings((s) => {
+    layout = s;
+    fit();
+  });
   streamtool.on('pokeball.party', (event) => show(event.data.party));
   streamtool.ready(() => {
     fetch('/overlays/pokeball/state')

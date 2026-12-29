@@ -6,8 +6,7 @@ import { BUILTIN_EVENT_TYPES, DEFAULT_TEST_EVENTS } from './registry.js';
 // client itself — same pattern resetTipCup already uses via pushToOverlay, which bypasses the
 // per-overlay filter entirely for exactly this kind of server-synthesized push. counter.update is
 // the same shape: counter's own eventTypes is [] (driven entirely by overlay.trigger commands,
-// like media-request), but unlike media-request a test-fire is harmless (no real playback), so it
-// gets a DEFAULT_TEST_EVENTS entry here instead of falling back to the generic test.event.
+// like media-request).
 // bingo.mark is the same shape as counter.update — bingo's own eventTypes is also [].
 // queue.update is the same shape too — queue's own eventTypes is also [] (D4, driven entirely by
 // queue.join/queue.manage's overlay.trigger pushes).
@@ -42,6 +41,8 @@ const SYNTHETIC_PUSH_TYPES = new Set([
   'pixel.set',
   'captions.line',
   'now-playing.update',
+  'media.play',
+  'tts.test',
 ]);
 
 describe('DEFAULT_TEST_EVENTS', () => {
@@ -56,7 +57,8 @@ describe('DEFAULT_TEST_EVENTS', () => {
     }
   });
 
-  it('does not cover media-request — test-firing it would attempt real video playback', () => {
-    expect(DEFAULT_TEST_EVENTS['media-request']).toBeUndefined();
+  it('has one for every overlay that waits for something: a test button must not do nothing', () => {
+    const without = Object.keys(BUILTIN_EVENT_TYPES).filter((name) => !DEFAULT_TEST_EVENTS[name]);
+    expect(without).toEqual(['clips', 'credits']); // these play by themselves
   });
 });

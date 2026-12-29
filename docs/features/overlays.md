@@ -28,7 +28,7 @@ Each has a fixed, server-side event-type filter (so a chatty overlay like
 | `bingo` | `/overlays/bingo` | none via events — driven entirely by `overlay.trigger` (`bingo.new`/`.mark`/`.win`) |
 | `raffle` | `/overlays/raffle` | none via events — driven entirely by `overlay.trigger` (`raffle.open`/`.update`/`.winner`/`.close`/`.cancel`) |
 | `poll` | `/overlays/poll` | none via events — driven entirely by `overlay.trigger` (`poll.open`/`.update`/`.close`/`.cancel`) |
-| `tts-player` | `/overlays/tts-player` | none via events — the sound of the TTS/SFX/media queue, see [TTS and SFX](tts-and-sfx.md) |
+| `tts-player` | `/overlays/tts-player` | none via events — the sound of the TTS/SFX/media queue and the words being spoken, see [TTS and SFX](tts-and-sfx.md) |
 | `pokeball` | `/overlays/pokeball` | none via events — set on the dashboard's Pokeball page, see below |
 | `airport` | `/overlays/airport` | none via events — a departures board for a viewer who says they are leaving, pushed by the `departure.show` step (`!airport`) |
 | `wheel` | `/overlays/wheel` | none via events — prize wheel (points game) |
@@ -124,6 +124,8 @@ overrides it for one Browser Source, for example `?theme=neon` or
 | `highlight` | `questionsOpen`, `colour`, `position` |
 | `screen-toys` | `sound`, `volume` |
 | `pixel-canvas` | `open`, `width`, `height`, `coordinates` |
+| `tts-player` | `showText`, `position` |
+| `pokeball` | `rows`, `direction` |
 | `captions` | `fontSize`, `colour`, `translationColour`, `position`, `seconds`, `lines`, `background`, `showOriginal`, `showChat` |
 | `now-playing` | `accent`, `position`, `showCover`, `showAlbum`, `tunaUrl` |
 | `custom` | `title`, `seconds`, `colour`, `position`, `debug`, `ignore`, `sound` |
@@ -181,8 +183,19 @@ A party of six places, each with its own ball and a Pokemon or none (a closed
 ball). Set them on the dashboard's Pokeball page: pick a place, then its ball
 and its Pokemon (search by name or number; **Recall** closes the ball). There
 are 38 balls from the games, plus the "Stream Ball" drawn by Croft, which is
-the default. The overlay lines the six up to fit the browser source: wide for a
-row, tall for a stack. The choice is saved and survives a restart.
+the default. The overlay lines the six up as big as fits the browser source: wide
+for a row, tall for a stack. To choose yourself, per scene and without touching
+the dashboard, add this to the browser source's URL:
+
+| URL | Looks like |
+|---|---|
+| `?rows=1` | one row of six |
+| `?rows=2` | two rows of three |
+| `?rows=1&direction=vertical` | one column of six |
+| `?rows=2&direction=vertical` | two columns of three |
+
+The URL already has a `?token=`, so write `&rows=2`. The party itself is saved
+and survives a restart.
 
 - `GET /overlays/pokeball/state` — the party
 - `POST /overlays/pokeball/active` (requires token) — change one place:
