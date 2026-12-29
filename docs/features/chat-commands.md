@@ -9,7 +9,7 @@ bring it back on the next deploy. Anyone who deleted one can re-add it with
 one click from the Commands page's **Starter commands** section, except
 `!join`, `!position`, `!queue`, `!automod` and `!airport`: for those, create an
 action with the step yourself. A re-added command is switched on for all
-platforms. `!moment` comes back open to everyone, so set its permission again.
+platforms.
 
 See [Action Steps Reference](action-steps.md) for the underlying
 action step each of these is built on.

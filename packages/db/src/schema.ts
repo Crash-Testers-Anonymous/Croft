@@ -4,7 +4,7 @@
  * deliberately no channel_id/tenant_id column on any table below: uniqueness is global (e.g.
  * loyalty_points(platform, user_id), counters.name), config tables are literal id=1 singletons,
  * users has a partial unique index enforcing at most one `owner`, and every repo query is
- * unscoped. This is a validated design decision (H2 in docs/ENGINEERING-REVIEW-2026-08-07.md),
+ * unscoped. This is a validated design decision (H2 in the engineering review of 2026-08-07),
  * not an oversight — do not add per-tenant scoping without an explicit product decision. A
  * schema that partially carries a channel_id would be strictly worse than this: it would imply
  * an isolation guarantee the query layer doesn't actually enforce, which is how tenant-leak bugs
@@ -431,6 +431,8 @@ export const redemptionLog = pgTable(
     username: varchar('username', { length: 255 }).notNull(),
     redeemedAt: timestamp('redeemed_at', { withTimezone: true }).defaultNow().notNull(),
     status: varchar('status', { length: 16 }).default('pending').notNull(), // 'pending'|'fulfilled'|'rejected'
+    /** What was paid, to give back on a rejection; null on rows from before this was kept. */
+    cost: integer('cost'),
   },
   (t) => [index('redemption_log_item_idx').on(t.itemId)],
 );

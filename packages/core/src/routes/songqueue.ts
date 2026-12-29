@@ -1,14 +1,15 @@
 /**
  * Song requests — an alternate front door onto the same points system (spend points to queue a
- * song). Split out of http.ts (R7 in docs/ENGINEERING-REVIEW-2026-08-07.md's Recommended
+ * song). Split out of http.ts (R7 in the engineering review of 2026-08-07's Recommended
  * Refactors). Pure relocation, no logic changes — see routes/actions.ts's own doc comment for the
  * full split rationale. Distinct from routes/queue.ts (the game queue, Tier 3 D4) — same word,
  * unrelated features.
  */
 import { asyncHandler } from '@streamtool/shared';
+import { isValidYoutubeUrl } from '@streamtool/shared/youtube-url';
 import type { Express } from 'express';
 import type { ExecutorDeps } from '../executor.js';
-import { tryAcquireCooldown } from '../redis.js';
+import { publishCommand, tryAcquireCooldown } from '../redis.js';
 import * as repo from '../repo.js';
 import { addSongRequestSchema, validate } from '../validation.js';
 
@@ -31,6 +32,11 @@ export function registerSongQueueRoutes(app: Express, deps: ExecutorDeps): void 
     validate(addSongRequestSchema),
     asyncHandler(async (req, res) => {
       const { platform, userId, username, query } = req.body;
+      // Before the cooldown and the points: only a YouTube link can be played.
+      if (!isValidYoutubeUrl(query)) {
+        res.status(400).json({ ok: false, error: 'That is not a YouTube link.' });
+        return;
+      }
       const acquired = await tryAcquireCooldown(
         deps.publisher,
         SONG_REQUEST_COOLDOWN_TRIGGER_ID,
@@ -50,6 +56,13 @@ export function registerSongQueueRoutes(app: Express, deps: ExecutorDeps): void 
         query,
         SONG_REQUEST_COST,
       );
+      if (result.ok) {
+        await publishCommand(deps.publisher, {
+          target: 'tts',
+          type: 'media.play',
+          payload: { url: query, songRequestId: result.id },
+        });
+      }
       res.status(result.ok ? 201 : 400).json(result);
     }),
   );

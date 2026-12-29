@@ -7,17 +7,23 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { requireRoleMock, requireExactRolesMock, dbMock, revalidatePathMock } = vi.hoisted(() => ({
-  requireRoleMock: vi.fn(),
-  requireExactRolesMock: vi.fn(),
-  dbMock: vi.fn(),
-  revalidatePathMock: vi.fn(),
-}));
+const { requireRoleMock, requireExactRolesMock, dbMock, revalidatePathMock, settleRedemptionMock } =
+  vi.hoisted(() => ({
+    settleRedemptionMock: vi.fn(),
+    requireRoleMock: vi.fn(),
+    requireExactRolesMock: vi.fn(),
+    dbMock: vi.fn(),
+    revalidatePathMock: vi.fn(),
+  }));
 vi.mock('@/lib/authz', () => ({
   requireRole: requireRoleMock,
   requireExactRoles: requireExactRolesMock,
 }));
 vi.mock('@/lib/db', () => ({ db: dbMock }));
+vi.mock('@streamtool/db', async (original) => ({
+  ...(await original<typeof import('@streamtool/db')>()),
+  settleRedemption: settleRedemptionMock,
+}));
 vi.mock('next/cache', () => ({ revalidatePath: revalidatePathMock }));
 
 interface Call {
@@ -123,14 +129,21 @@ describe('rewards-actions', () => {
     });
   });
 
-  it('deleteRewardItem and markRedemption hit the right tables', async () => {
+  it('deleteRewardItem hits the right table', async () => {
     const fake = fakeDb();
     dbMock.mockReturnValue(fake);
-    const { deleteRewardItem, markRedemption } = await import('./rewards-actions');
+    const { deleteRewardItem } = await import('./rewards-actions');
     await deleteRewardItem(1);
     expect(fake.calls[0].op).toBe('delete');
-    await markRedemption(2, 'fulfilled');
-    expect(fake.calls[1]).toMatchObject({ op: 'update', values: { status: 'fulfilled' } });
+  });
+
+  it('markRedemption settles the redemption, which is what gives points back', async () => {
+    settleRedemptionMock.mockResolvedValue(true);
+    const db = fakeDb();
+    dbMock.mockReturnValue(db);
+    const { markRedemption } = await import('./rewards-actions');
+    await markRedemption(2, 'rejected');
+    expect(settleRedemptionMock).toHaveBeenCalledWith(db, 2, 'rejected');
   });
 });
 

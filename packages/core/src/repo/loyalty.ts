@@ -250,6 +250,7 @@ export async function redeemStoreItem(
       userId,
       username,
       status: item.fulfillmentType === 'manual' ? 'pending' : 'fulfilled',
+      cost: item.cost,
     });
     recordRedemption(item.name);
     return { ok: true, item };
@@ -274,7 +275,7 @@ export async function addSongRequest(
   username: string,
   query: string,
   cost: number,
-): Promise<{ ok: boolean; error?: string; position?: number }> {
+): Promise<{ ok: boolean; error?: string; position?: number; id?: number }> {
   return db.transaction(async (tx) => {
     if (cost > 0) {
       await tx
@@ -300,14 +301,17 @@ export async function addSongRequest(
         .values({ platform, userId, delta: -cost, reason: 'songrequest' });
       recordLoyaltyPointsDelta(platform, 'songrequest', -cost);
     }
-    await tx.insert(songRequests).values({ platform, userId, username, query });
+    const [request] = await tx
+      .insert(songRequests)
+      .values({ platform, userId, username, query })
+      .returning({ id: songRequests.id });
     recordSongRequest(platform);
     const queue = await tx
       .select()
       .from(songRequests)
       .where(eq(songRequests.status, 'queued'))
       .orderBy(asc(songRequests.createdAt));
-    return { ok: true, position: queue.length };
+    return { ok: true, position: queue.length, id: request.id };
   });
 }
 

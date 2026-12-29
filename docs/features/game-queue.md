@@ -47,9 +47,7 @@ plus an at-a-glance current queue view.
 `overlay.trigger` pushes (`{overlay: 'queue', type: 'queue.update', data:
 {entries: [...]}}`) fired by every `queue.join`/`queue.manage` mutation —
 same pattern as the [raffle/poll overlays](overlays.md#bingo--raffle--poll).
-Changes made on the dashboard page are not pushed: they show with the next
-chat change, or when you refresh the browser source. The
-person in position 1 is visually highlighted as "up next."
+Changes made on the dashboard page are pushed too. The person in position 1 is visually highlighted as "up next."
 
 ## Action steps
 

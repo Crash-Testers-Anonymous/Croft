@@ -51,7 +51,7 @@ export function registerMediaSteps(deps: BuiltinStepDeps): void {
       await publishCommand(publisher, {
         target: 'tts',
         type: 'media.play',
-        payload: { url: query },
+        payload: { url: query, songRequestId: result.id },
       });
       await reply(`Queued! You're #${result.position} in the song queue.`);
       return { ok: true, output: { position: result.position } };

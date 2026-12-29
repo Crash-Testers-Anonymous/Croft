@@ -1,7 +1,7 @@
 /**
  * Small standalone GETs that don't belong to any larger domain module — event-types, the plugin
  * registry, and installed plugin rows. Split out of http.ts (R7 in
- * docs/ENGINEERING-REVIEW-2026-08-07.md's Recommended Refactors). Pure relocation, no logic
+ * the engineering review of 2026-08-07's Recommended Refactors). Pure relocation, no logic
  * changes — see routes/actions.ts's own doc comment for the full split rationale.
  */
 import { plugins } from '@streamtool/db';

@@ -10,7 +10,7 @@ text-to-speech, sound-effect and song playback — configured on the dashboard's
 |---|---|---|
 | `piper` | Local, free, offline | none — runs in-container |
 | `elevenlabs` | Cloud | API key via `POST /settings/credentials/elevenlabs` |
-| `azure` | Cloud | `apiKey` and `region` via `POST /settings/credentials/azure`. The dashboard form has no field for the region, so use the endpoint |
+| `azure` | Cloud | `apiKey` and `region`, for example `westeurope` |
 | `google` | Cloud | API key via `POST /settings/credentials/google` |
 
 Cloud credentials are write-only from the client's perspective — they're
@@ -41,7 +41,7 @@ is spoken by `piper` instead.
 
 All of them share one queue. Sound effects go first, then `tts.speak` and
 songs, then chat TTS; within a group it is first come, first served. An item
-plays for 2 minutes at most, so longer songs are cut off. The queue holds 200
+plays for 2 minutes at most, a song for 10. The queue holds 200
 waiting items; past that the oldest of the lowest group is dropped — `GET
 /queue` for current state, `DELETE /queue/:id` to remove an item, `POST
 /queue/skip` to skip whatever's playing.
@@ -52,7 +52,7 @@ Add the `tts-player` overlay (`/overlays/tts-player`, URL on the dashboard's
 Overlays page) as a browser source in OBS or in the desktop overlay app. It
 plays each queued item and acks it (`POST /queue/ack`), so the queue advances
 when playback ends; with no player, it advances 5 s after the item's duration
-(or after the 2 minutes).
+(or after the limit above).
 
 In an ordinary browser tab, autoplay is blocked until you click the
 "Click to enable audio" button.

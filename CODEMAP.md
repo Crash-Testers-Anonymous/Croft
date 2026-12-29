@@ -198,5 +198,3 @@ Platform/3rd-party events → connector packages → Redis Stream (StreamEvent)
 - `docs/operate/observability.md` — metrics/otel wiring.
 - `docs/develop/redis-streams.md` — why events moved from pub/sub to
   Streams (consumer groups, DLQ, replay).
-- `docs/a3-core-service-split-plan.md` — future core service split plan
-  (not yet implemented — core is still monolithic).

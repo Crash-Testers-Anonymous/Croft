@@ -396,6 +396,12 @@ export default async function TtsPage() {
                       placeholder="never echoed back once saved"
                     />
                   </div>
+                  {engine === 'azure' ? (
+                    <div className="field">
+                      <label htmlFor="azure_region">Region</label>
+                      <input id="azure_region" name="region" placeholder="westeurope" />
+                    </div>
+                  ) : null}
                   <button type="submit" className="btn">
                     Save
                   </button>

@@ -167,7 +167,7 @@ export function registerAutomodSteps(deps: BuiltinStepDeps): void {
         'Usage: !automod add <name> <word|symbol_spam|color_spam|caps_spam|longmessage|repeated_chars|emote_spam> ' +
         '<pattern-or-threshold-or-minLength,threshold> [warn|delete|timeout] | remove <name> | ' +
         'list | enable <name> | disable <name>. For caps_spam/repeated_chars, pass ' +
-        '"<minLength>,<threshold>" (e.g. "15,50") as the value.';
+        '"<minLength>,<threshold>" as the value: caps_spam 15,0.5 (half capitals), repeated_chars 15,10.';
 
       if (sub === 'add') {
         const name = args[1];
@@ -193,8 +193,15 @@ export function registerAutomodSteps(deps: BuiltinStepDeps): void {
           const [minLengthRaw, thresholdRaw] = valueRaw.split(',');
           const minLength = Number(minLengthRaw);
           const threshold = Number(thresholdRaw);
-          if (!Number.isFinite(minLength) || minLength <= 0 || !Number.isFinite(threshold)) {
-            await reply(`Value for ${ruleType} must be "<minLength>,<threshold>" (e.g. "15,50").`);
+          if (
+            !Number.isFinite(minLength) ||
+            minLength <= 0 ||
+            !(threshold > 0) ||
+            (ruleType === 'caps_spam' && threshold > 1)
+          ) {
+            await reply(
+              `Value for ${ruleType} must be "<minLength>,<threshold>", for example ${ruleType === 'caps_spam' ? '15,0.5' : '15,10'}.`,
+            );
             return { ok: true };
           }
           await repo.createAutomodRule(db, { name, ruleType, minLength, threshold, action });

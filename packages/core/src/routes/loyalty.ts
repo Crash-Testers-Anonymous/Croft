@@ -1,6 +1,6 @@
 /**
  * Loyalty balance/leaderboard/history/adjust + the redemption store. Split out of http.ts (R7 in
- * docs/ENGINEERING-REVIEW-2026-08-07.md's Recommended Refactors). Pure relocation, no logic
+ * the engineering review of 2026-08-07's Recommended Refactors). Pure relocation, no logic
  * changes — see routes/actions.ts's own doc comment for the full split rationale. /store lives
  * here rather than its own file since it's the same loyalty-economy domain (redeeming points),
  * not a separate concern — matches how repo/loyalty.ts itself already groups both.

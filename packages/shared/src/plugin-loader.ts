@@ -118,7 +118,7 @@ export class ChecksumMismatchError extends Error {}
  * skip that one plugin without aborting the rest of the load (see discovery.ts's loadPlugins).
  *
  * KNOWN LIMITATION, ACCEPTED — not a bug to re-flag in review (M3 in
- * docs/ENGINEERING-REVIEW-2026-08-07.md): this checksum is self-certifying. It's read from the
+ * the engineering review of 2026-08-07): this checksum is self-certifying. It's read from the
  * same manifest.json the plugin author supplies, so it only catches accidental corruption/edit
  * (a file changed after the author computed its own hash) — not a malicious plugin, which simply
  * ships a manifest whose checksum matches its own malicious entry file. Closing that gap for real

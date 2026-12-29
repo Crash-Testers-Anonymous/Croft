@@ -60,7 +60,10 @@ function applyMapping(instanceName: string, mapping: MappingRule[], message: unk
   const rule =
     mapping.find((r) => r.when && extractJsonPath(message, r.when.path) === r.when.equals) ??
     mapping.find((r) => !r.when);
-  if (!rule) return null;
+  // Without any rule, as one added on the dashboard: every message, as it is.
+  if (!rule && mapping.length > 0) return null;
+  if (!rule)
+    return { eventType: 'message', userId: instanceName, username: instanceName, data: message };
   const data = rule.dataPath ? extractJsonPath(message, rule.dataPath) : message;
   const userId = rule.sourceUserIdPath
     ? extractJsonPath(message, rule.sourceUserIdPath)
@@ -264,6 +267,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
       running = false;
       for (const name of [...connections.keys()]) disconnectInstance(name);
     },
+    refresh: reconcile,
     isConnected() {
       return [...connections.values()].some((c) => c.socket?.readyState === WebSocket.OPEN);
     },
@@ -330,5 +334,6 @@ function create(deps: IntegrationDeps): RunningIntegration {
 export const websocketClientModule: IntegrationModule = {
   name: 'websocket-client',
   commandTypes: ['websocket.client.send'],
+  instances: true,
   create,
 };

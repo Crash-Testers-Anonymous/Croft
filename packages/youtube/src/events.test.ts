@@ -40,6 +40,18 @@ describe('mapLiveChatMessageToEvent — userLevel', () => {
   });
 });
 
+describe('mapLiveChatMessageToEvent — names', () => {
+  it('uses the name viewers see as username, and the channel ID only as userId', () => {
+    const event = mapLiveChatMessageToEvent(textMessageItem({ displayName: '@Someone' }));
+    expect(event?.source).toMatchObject({ userId: 'c1', username: 'Someone' });
+  });
+
+  it('falls back to the channel ID without a name', () => {
+    const event = mapLiveChatMessageToEvent(textMessageItem({ displayName: '' }));
+    expect(event?.source).toMatchObject({ userId: 'c1', username: 'c1' });
+  });
+});
+
 describe('mapLiveChatMessageToEvent — chat text', () => {
   it('publishes the message under data.text, the field Twitch/Kick use and chat-TTS/AI read', () => {
     const event = mapLiveChatMessageToEvent(textMessageItem({}, 'hello chat'));

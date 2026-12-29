@@ -36,7 +36,7 @@ db-generate:
 # migrate.ts/drizzle-kit resolve their './drizzle' migrations folder relative to cwd, and core's
 # image WORKDIR is /repo, not /repo/packages/db.
 db-push:
-	docker compose run --rm --workdir /repo/packages/db core npx drizzle-kit push
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --build --workdir /repo/packages/db core npx drizzle-kit push
 
 db-migrate:
 	docker compose run --rm --workdir /repo/packages/db core node dist/migrate.js

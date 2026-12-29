@@ -113,6 +113,11 @@ export function createHttpApp(
   for (const integration of integrations) {
     if (!integration.instance.registerRoutes) continue;
     const router = express.Router();
+    // Switched off means nothing comes in either. Read on each request: it can change at any time.
+    router.use('/webhook', (_req, res, next) => {
+      if (integration.enabled) next();
+      else res.status(404).json({ error: `${integration.name} is switched off` });
+    });
     integration.instance.registerRoutes(router);
     app.use(`/integrations/${integration.name}`, router);
   }

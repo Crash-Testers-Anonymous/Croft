@@ -28,10 +28,11 @@ StreamEvent (from Redis streamtool:events)
 A trigger (`triggers` table) has:
 
 - **`triggerType`**: `event` (fires on a matching `StreamEvent`) or `timer`
-  (fires on an interval — see `scheduledTriggers` /
-  `packages/core/src/scheduler.ts`). The form also has a cron expression
-  field; it is stored but not evaluated, so a timer without an interval never
-  fires.
+  (fires on an interval or a cron expression — see `scheduledTriggers` /
+  `packages/core/src/scheduler.ts`). A cron expression is in UTC, unless it
+  starts with a time zone: `CRON_TZ=America/Los_Angeles 0 20 * * 5` is Friday
+  at 20:00 there, in summer and winter. A time that passed while `core` was
+  down is skipped.
 - **`conditionTree`**: a nested AND/OR tree of clauses, evaluated against
   the incoming event. Lets you express e.g. *"(platform=twitch AND
   user_level>=subscriber) OR bits>=500"*, not just a flat AND-list.
@@ -39,9 +40,9 @@ A trigger (`triggers` table) has:
   `per-user` (independent per triggering user), enforced via a Redis-backed
   atomic acquire (`tryAcquireCooldown`) so concurrent events can't both slip
   through.
-- **`channelPointCost`**: stored, but nothing reads it. To react to one Twitch
-  channel-point reward, use an `eventType` clause for `redeem` together with a
-  `keyword` or `regex` clause on the field `rewardTitle`.
+
+To react to one Twitch channel-point reward, use an `eventType` clause for `redeem` together with a
+`keyword` or `regex` clause on the field `rewardTitle`.
 
 `chat.first_message` fires for a viewer's first message of the stream, next to
 the normal chat event. Only a trigger that names that event type matches it.
