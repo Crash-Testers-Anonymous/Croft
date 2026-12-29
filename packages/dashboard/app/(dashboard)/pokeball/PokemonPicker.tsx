@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { setActivePokemon } from '@/lib/pokeball-actions';
+import { setPartySlot } from '@/lib/pokeball-actions';
 
 interface Pokemon {
   id: number;
@@ -12,15 +12,17 @@ const PAGE = 60;
 
 export function PokemonPicker({
   species,
-  activeId,
+  party,
 }: {
   species: Pokemon[];
-  activeId: number | null;
+  party: (Pokemon | null)[];
 }) {
+  const [slot, setSlot] = useState(1);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  const activeId = party[slot - 1]?.id ?? null;
   const term = search.trim().toLowerCase();
   const matches = term
     ? species.filter((s) => s.name.toLowerCase().includes(term) || String(s.id) === term)
@@ -30,7 +32,7 @@ export function PokemonPicker({
     setError(null);
     startTransition(async () => {
       try {
-        await setActivePokemon(id);
+        await setPartySlot(slot, id);
       } catch {
         setError("Couldn't change the Pokemon. Check your role and that overlays is running.");
       }
@@ -46,6 +48,31 @@ export function PokemonPicker({
         if (term && matches[0]) pick(matches[0].id);
       }}
     >
+      <fieldset className="pokemon-party">
+        <legend>Ball to change</legend>
+        {[1, 2, 3, 4, 5, 6].map((n) => {
+          const inside = party[n - 1];
+          return (
+            <button
+              key={n}
+              type="button"
+              className={n === slot ? 'pokemon-tile active' : 'pokemon-tile'}
+              aria-pressed={n === slot}
+              onClick={() => setSlot(n)}
+            >
+              {inside ? (
+                // biome-ignore lint/performance/noImgElement: tiny pixel sprite, no optimizer wanted
+                <img src={`/api/pokemon-sprite/${inside.id}`} alt="" width={96} height={96} />
+              ) : (
+                <span className="pokemon-empty" aria-hidden="true" />
+              )}
+              <span>
+                {n}. {inside ? inside.name : 'Empty'}
+              </span>
+            </button>
+          );
+        })}
+      </fieldset>
       <div className="pokemon-toolbar">
         <input
           type="search"
@@ -60,7 +87,7 @@ export function PokemonPicker({
           disabled={activeId === null || pending}
           onClick={() => pick(null)}
         >
-          Recall
+          Empty ball {slot}
         </button>
       </div>
       {error ? (

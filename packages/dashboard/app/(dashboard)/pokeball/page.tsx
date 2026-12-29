@@ -14,15 +14,15 @@ export default async function PokeballPage() {
   if (current?.role !== 'owner' && current?.role !== 'editor') redirect('/');
 
   let species: Pokemon[] = [];
-  let active: Pokemon | null = null;
+  let party: (Pokemon | null)[] = [];
   let error: string | null = null;
   try {
     const [list, state] = await Promise.all([
       overlaysApi.get<Pokemon[]>('/overlays/pokeball/species'),
-      overlaysApi.get<{ pokemon: Pokemon | null }>('/overlays/pokeball/state'),
+      overlaysApi.get<{ party: (Pokemon | null)[] }>('/overlays/pokeball/state'),
     ]);
     species = list;
-    active = state.pokemon;
+    party = state.party;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Could not reach the overlays service.';
   }
@@ -37,7 +37,8 @@ export default async function PokeballPage() {
       </div>
       <div className="page">
         <p className="page-intro">
-          Pick the Pokemon the overlay shows. Browser source:{' '}
+          Six balls. Pick a ball, then the Pokemon that comes out of it. The overlay lines them up
+          to fit the browser source: wide for a row, tall for a stack. Browser source:{' '}
           <code className="mono">{overlayPublicUrl('/overlays/pokeball')}</code>
         </p>
         {error ? (
@@ -49,10 +50,10 @@ export default async function PokeballPage() {
         ) : null}
         <div className="section">
           <div className="section-head">
-            <h2>Active</h2>
-            <span className="meta">{active ? `#${active.id} ${active.name}` : 'in the ball'}</span>
+            <h2>Party</h2>
+            <span className="meta">{party.filter(Boolean).length} of 6 out</span>
           </div>
-          <PokemonPicker species={species} activeId={active?.id ?? null} />
+          <PokemonPicker species={species} party={party} />
         </div>
       </div>
     </>
