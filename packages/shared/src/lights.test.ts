@@ -3,7 +3,7 @@ import { lightRuleFor, normaliseLightsSettings, parseColour } from './lights.js'
 
 describe('parseColour', () => {
   it('takes names and hex, and nothing else', () => {
-    expect(parseColour('Hot Pink')).toBe('#ff1493');
+    expect(parseColour('Hot Pink')).toBe('#ff1aa0');
     expect(parseColour('#F80')).toBe('#ff8800');
     expect(parseColour('constructor')).toBeNull();
     expect(parseColour('red; drop')).toBeNull();

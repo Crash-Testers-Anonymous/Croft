@@ -23,7 +23,7 @@
       ctx.closePath();
       ctx.fillStyle = slice.color;
       ctx.fill();
-      ctx.strokeStyle = '#12081e';
+      ctx.strokeStyle = streamtool.theme.dark;
       ctx.lineWidth = 3;
       ctx.stroke();
       // Labels on slivers would only overlap.
@@ -44,10 +44,10 @@
     ctx.restore();
     ctx.beginPath();
     ctx.arc(mid, mid, 48, 0, TURN);
-    ctx.fillStyle = '#12081e';
+    ctx.fillStyle = streamtool.theme.dark;
     ctx.fill();
     ctx.lineWidth = 8;
-    ctx.strokeStyle = '#39ff14';
+    ctx.strokeStyle = streamtool.theme.accent;
     ctx.stroke();
   }
 

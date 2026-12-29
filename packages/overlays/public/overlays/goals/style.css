@@ -27,10 +27,10 @@ body {
 
 .goal {
   padding: 12px 18px 16px;
-  border: 3px solid #8a2be2;
+  border: 3px solid var(--croft-secondary);
   border-radius: 18px;
-  background: rgba(22, 8, 40, 0.88);
-  box-shadow: 0 0 18px rgba(138, 43, 226, 0.6);
+  background: color-mix(in srgb, var(--croft-dark) 88%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--croft-secondary) 60%, transparent);
 }
 
 .head {
@@ -51,7 +51,7 @@ body {
 .value {
   flex: none;
   font-variant-numeric: tabular-nums;
-  color: #39ff14;
+  color: var(--croft-accent);
 }
 
 .track {
@@ -65,7 +65,12 @@ body {
   height: 100%;
   width: 0;
   border-radius: 13px;
-  background: linear-gradient(90deg, #8a2be2, #ff2bd6, #39ff14);
+  background: linear-gradient(
+    90deg,
+    var(--croft-secondary),
+    var(--croft-primary),
+    var(--croft-accent)
+  );
   transition: width 0.8s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
 
@@ -73,7 +78,7 @@ body {
   margin-top: 6px;
   font-size: 22px;
   font-weight: 700;
-  color: #ff2bd6;
+  color: var(--croft-primary);
 }
 
 .note:empty {
@@ -81,8 +86,8 @@ body {
 }
 
 .goal.done {
-  border-color: #39ff14;
-  box-shadow: 0 0 24px rgba(57, 255, 20, 0.8);
+  border-color: var(--croft-accent);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--croft-accent) 80%, transparent);
 }
 
 .goal.finish {
@@ -96,7 +101,7 @@ body {
 @keyframes finish {
   50% {
     transform: scale(1.07) rotate(1deg);
-    box-shadow: 0 0 48px #ff2bd6;
+    box-shadow: 0 0 48px var(--croft-primary);
   }
 }
 

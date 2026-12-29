@@ -2,6 +2,7 @@
  * Room lights (Home Assistant): the settings shared by the dashboard, core's `!light` step and the
  * integrations service, plus colour parsing. Stored in the `integrations` row `homeassistant`.
  */
+import { THEME } from './theme.js';
 import type { EventType } from './types.js';
 
 export const LIGHT_EVENTS = {
@@ -53,15 +54,15 @@ const COLOURS: Record<string, string> = {
   orange: '#ff8000',
   yellow: '#ffee00',
   green: '#00ff00',
-  neongreen: '#39ff14',
+  neongreen: '#1fff3d',
   cyan: '#00ffff',
   teal: '#00b3a4',
   blue: '#0040ff',
-  purple: '#8a2be2',
+  purple: '#8000ff',
   violet: '#8f00ff',
   magenta: '#ff00ff',
   pink: '#ff69b4',
-  hotpink: '#ff1493',
+  hotpink: '#ff1aa0',
   white: '#ffffff',
 };
 
@@ -109,13 +110,13 @@ const effect = (colour: string, mode: 'solid' | 'flash', seconds: number): Light
 });
 
 export const DEFAULT_LIGHT_RULES: Record<LightEventKey, LightRule> = {
-  follow: effect('#39ff14', 'solid', 5),
-  subscribe: effect('#ff1493', 'flash', 6),
-  raid: effect('#8a2be2', 'solid', 15),
-  cheer: effect('#8a2be2', 'flash', 4),
-  superchat: effect('#39ff14', 'flash', 6),
-  gift: effect('#ff1493', 'flash', 4),
-  donation: effect('#39ff14', 'flash', 6),
+  follow: effect(THEME.accent, 'solid', 5),
+  subscribe: effect(THEME.primary, 'flash', 6),
+  raid: effect(THEME.secondary, 'solid', 15),
+  cheer: effect(THEME.secondary, 'flash', 4),
+  superchat: effect(THEME.accent, 'flash', 6),
+  gift: effect(THEME.primary, 'flash', 4),
+  donation: effect(THEME.accent, 'flash', 6),
 };
 
 export function normaliseLightsSettings(raw: unknown): LightsSettings {

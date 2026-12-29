@@ -9,8 +9,8 @@ body {
   padding: 12px 20px;
   border: 0;
   border-radius: 12px;
-  background: #58e830;
-  color: #24103a;
+  background: var(--croft-accent);
+  color: var(--croft-dark);
   font:
     600 16px Montserrat,
     system-ui,

@@ -16,7 +16,7 @@ body {
   width: 520px;
   padding: 14px 20px;
   border-radius: 12px;
-  background: rgba(20, 20, 30, 0.8);
+  background: color-mix(in srgb, var(--croft-dark) 80%, transparent);
   opacity: 0;
   transition: opacity 0.3s ease;
 }

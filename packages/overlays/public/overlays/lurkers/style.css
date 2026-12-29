@@ -15,18 +15,18 @@ body {
 }
 
 .panel {
-  background: rgba(20, 8, 32, 0.92);
-  border: 3px solid #ff1493;
+  background: color-mix(in srgb, var(--croft-dark) 92%, transparent);
+  border: 3px solid var(--croft-primary);
   border-radius: 18px;
   box-shadow:
-    0 0 24px rgba(138, 43, 226, 0.8),
-    inset 0 0 18px rgba(138, 43, 226, 0.35);
+    0 0 24px color-mix(in srgb, var(--croft-secondary) 80%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--croft-secondary) 35%, transparent);
 }
 
 .title {
   font-size: 28px;
   font-weight: 800;
-  color: #39ff14;
+  color: var(--croft-accent);
   text-align: center;
 }
 
@@ -72,7 +72,7 @@ body {
 
 #more {
   font-size: 18px;
-  color: #d9b8ff;
+  color: color-mix(in srgb, var(--croft-secondary) 25%, #fff);
 }
 
 #welcome {

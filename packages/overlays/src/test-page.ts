@@ -84,6 +84,7 @@ export function loadOverlay(
     setInterval: (f: () => void, ms: number) => setInterval(f, ms),
     fetch: async () => ({ ok: true, json: async () => options.state?.() ?? {} }),
     streamtool: {
+      theme: { primary: '#38bdf8', secondary: '#6366f1', accent: '#fbbf24', dark: '#0f172a' },
       settings: () => {},
       ready: (f: () => void) => {
         ready = f;

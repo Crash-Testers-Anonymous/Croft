@@ -24,10 +24,10 @@ body {
   align-items: center;
   gap: 14px;
   padding: 10px 20px;
-  border: 2px solid #ff2bd6;
+  border: 2px solid var(--croft-primary);
   border-radius: 14px;
-  background: rgba(22, 8, 40, 0.88);
-  box-shadow: 0 0 12px rgba(255, 43, 214, 0.5);
+  background: color-mix(in srgb, var(--croft-dark) 88%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--croft-primary) 50%, transparent);
   font-size: 28px;
   white-space: nowrap;
 }
@@ -37,7 +37,7 @@ body {
 }
 
 .icon {
-  color: #39ff14;
+  color: var(--croft-accent);
 }
 
 .name {
@@ -48,7 +48,7 @@ body {
 }
 
 .what {
-  color: #c79bff;
+  color: color-mix(in srgb, var(--croft-secondary) 45%, #fff);
 }
 
 .list.ticker {

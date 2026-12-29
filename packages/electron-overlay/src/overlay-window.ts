@@ -12,7 +12,7 @@ const EDIT_MODE_CSS = `
   html, body { -webkit-app-region: drag; }
   body::after {
     content: ''; position: fixed; inset: 0; z-index: 2147483647;
-    border: 2px dashed #58e830; -webkit-app-region: drag;
+    border: 2px dashed #fbbf24; -webkit-app-region: drag;
   }
 `;
 

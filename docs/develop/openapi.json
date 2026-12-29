@@ -1225,7 +1225,7 @@
                     ]
                   },
                   "colour": {
-                    "default": "#ff1493",
+                    "default": "#38bdf8",
                     "type": "string",
                     "pattern": "^#[0-9a-fA-F]{6}$"
                   },

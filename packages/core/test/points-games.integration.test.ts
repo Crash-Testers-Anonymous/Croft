@@ -511,8 +511,8 @@ describe('prize wheel', () => {
       .values({
         name: 'Prizes',
         entries: [
-          { label: 'Nothing', weight: 3, color: '#ff2e93', actionId: null },
-          { label: 'Hydrate', weight: 1, color: '#39ff14', actionId: 7 },
+          { label: 'Nothing', weight: 3, color: '#ff4fa3', actionId: null },
+          { label: 'Hydrate', weight: 1, color: '#34c759', actionId: 7 },
         ],
         ...values,
       })

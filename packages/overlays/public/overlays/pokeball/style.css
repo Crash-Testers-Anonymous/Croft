@@ -110,8 +110,8 @@ body {
   white-space: nowrap;
   padding: 4px 14px;
   border-radius: 12px;
-  background: rgba(36, 16, 58, 0.85);
-  border: 2px solid #b542fe;
+  background: color-mix(in srgb, var(--croft-dark) 85%, transparent);
+  border: 2px solid var(--croft-secondary);
   color: #fff;
   font-weight: 700;
   font-size: 20px;
@@ -129,7 +129,7 @@ body {
   width: 200px;
   height: 200px;
   border-radius: 50%;
-  background: radial-gradient(circle, #fff 0%, #58e830 35%, transparent 70%);
+  background: radial-gradient(circle, #fff 0%, var(--croft-accent) 35%, transparent 70%);
   opacity: 0;
   pointer-events: none;
 }

@@ -15,18 +15,18 @@ body {
 }
 
 .panel {
-  background: rgba(20, 8, 32, 0.92);
-  border: 3px solid #ff1493;
+  background: color-mix(in srgb, var(--croft-dark) 92%, transparent);
+  border: 3px solid var(--croft-primary);
   border-radius: 18px;
   box-shadow:
-    0 0 24px rgba(138, 43, 226, 0.8),
-    inset 0 0 18px rgba(138, 43, 226, 0.35);
+    0 0 24px color-mix(in srgb, var(--croft-secondary) 80%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--croft-secondary) 35%, transparent);
 }
 
 .title {
   font-size: 28px;
   font-weight: 800;
-  color: #39ff14;
+  color: var(--croft-accent);
   text-align: center;
 }
 
@@ -76,13 +76,13 @@ body {
 
 .slot {
   aspect-ratio: 1;
-  border: 3px dashed #8a2be2;
+  border: 3px dashed var(--croft-secondary);
   border-radius: 50%;
 }
 .slot.done {
   border-style: solid;
-  border-color: #ff1493;
-  background: radial-gradient(circle, #ff1493 35%, transparent 38%);
+  border-color: var(--croft-primary);
+  background: radial-gradient(circle, var(--croft-primary) 35%, transparent 38%);
 }
 .slot.new {
   animation: thump 0.5s ease 0.4s both;
@@ -102,5 +102,5 @@ body {
   font-weight: 700;
 }
 #bonus {
-  color: #39ff14;
+  color: var(--croft-accent);
 }

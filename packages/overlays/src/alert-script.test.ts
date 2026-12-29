@@ -42,6 +42,7 @@ describe('alert box script', () => {
       },
     });
     vi.stubGlobal('streamtool', {
+      theme: { primary: '#38bdf8' },
       settings: (fn: (s: object) => void) => {
         settings = fn;
       },

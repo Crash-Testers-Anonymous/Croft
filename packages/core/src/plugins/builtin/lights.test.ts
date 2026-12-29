@@ -38,7 +38,7 @@ describe('lights.colour', () => {
     await run(['hot', 'pink']);
     expect(JSON.parse(publish.mock.calls[0]?.[1])).toMatchObject({
       target: 'integrations',
-      payload: { colour: '#ff1493' },
+      payload: { colour: '#ff1aa0' },
     });
     await run(['nonsense']);
     expect(JSON.parse(publish.mock.calls[1]?.[1]).payload.message).toContain('Usage');

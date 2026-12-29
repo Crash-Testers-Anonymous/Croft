@@ -41,6 +41,7 @@ function page(overlay: string) {
     console,
     setTimeout: (fn: () => void) => timers.push(fn),
     streamtool: {
+      theme: { primary: '#38bdf8', secondary: '#6366f1', accent: '#fbbf24', dark: '#0f172a' },
       on: (type: string, handler: Handler) => {
         on[type] = handler;
       },

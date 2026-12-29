@@ -11,6 +11,8 @@
  *   streamtool.config // set once the WS handshake completes
  *   streamtool.settings((s) => { ... }) // dashboard settings, now and on every change;
  *                                       // a URL parameter of the same name wins
+ *   streamtool.theme // the host's colours: primary, secondary, accent, dark. In CSS:
+ *                    // var(--croft-primary) and so on
  */
 ((global) => {
   var RECONNECT_DELAY_MS = 2000;
@@ -24,6 +26,7 @@
     this._isReady = false;
     this._ws = null;
     this.config = {};
+    this.theme = global.__CROFT_THEME__ || {};
     this._connect();
   }
 
@@ -140,7 +143,7 @@
       } else if (types[key] === 'list') {
         settings[key] = raw.split(',').filter(Boolean);
       } else if (types[key] === 'colour') {
-        // '#' starts the fragment in a URL, so ?colour=ff1493 is the usual form
+        // '#' starts the fragment in a URL, so ?colour=38bdf8 is the usual form
         if (/^#?[0-9a-fA-F]{6}$/.test(raw)) settings[key] = `#${raw.replace('#', '')}`;
       } else if (types[key] !== 'file') {
         settings[key] = raw;

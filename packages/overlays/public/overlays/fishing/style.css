@@ -8,8 +8,15 @@
   overflow: hidden;
   border-radius: 16px;
   background:
-    radial-gradient(circle at 30% 0, rgba(57, 255, 20, 0.25), transparent 50%),
-    linear-gradient(#3b1d78, #12081e);
+    radial-gradient(
+      circle at 30% 0,
+      color-mix(in srgb, var(--croft-accent) 25%, transparent),
+      transparent 50%
+    ),
+    linear-gradient(
+      color-mix(in srgb, var(--croft-secondary) 50%, var(--croft-dark)),
+      var(--croft-dark)
+    );
 }
 
 #line {

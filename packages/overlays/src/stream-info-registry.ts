@@ -194,6 +194,13 @@ export const STREAM_INFO_SETTINGS: Record<string, SettingField[]> = {
     { key: 'brbTitle', type: 'text', label: 'BRB title', default: 'Be right back' },
     { key: 'endingTitle', type: 'text', label: 'Ending title', default: 'Thanks for watching' },
     toggle('showBackground', 'Animated background'),
+    {
+      key: 'background',
+      type: 'text',
+      label: 'Own background: the name of a custom overlay (empty = the plain one)',
+      default: process.env.THEME_BACKGROUND ?? '',
+      maxLength: 64,
+    },
     toggle('showChat', 'Chat', 'Messages automod would act on are left out.'),
     toggle('showEvents', 'Latest events'),
     {

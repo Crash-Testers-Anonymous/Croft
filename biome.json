@@ -10,7 +10,6 @@
       "!**/generated",
       "!**/drizzle",
       "!**/renderer/vendor",
-      "!**/stream-background.iife.js",
       "!docs/develop/openapi.json"
     ]
   },

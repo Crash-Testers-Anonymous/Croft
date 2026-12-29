@@ -18,6 +18,13 @@ image:
   pullPolicy: IfNotPresent
   pullSecrets: []
 
+# Your own look, as "#rrggbb". Empty = Croft's own. See docs/features/theme.md.
+theme:
+  primary: ""
+  secondary: ""
+  accent: ""
+  dark: ""
+
 service:
   port: 4008
 

@@ -12,7 +12,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 3px solid var(--purple);
+  border: 3px solid var(--secondary);
   border-radius: 10px;
   font-size: 34px;
   font-weight: 900;
@@ -20,19 +20,19 @@
 }
 
 .tile.hit {
-  background: var(--green);
-  border-color: var(--green);
+  background: var(--accent);
+  border-color: var(--accent);
   color: #0b2404;
 }
 
 .tile.near {
-  background: var(--pink);
-  border-color: var(--pink);
+  background: var(--primary);
+  border-color: var(--primary);
 }
 
 .tile.miss {
-  background: #3a2b52;
-  border-color: #3a2b52;
+  background: color-mix(in srgb, var(--croft-secondary) 25%, var(--croft-dark));
+  border-color: color-mix(in srgb, var(--croft-secondary) 25%, var(--croft-dark));
 }
 
 .who {

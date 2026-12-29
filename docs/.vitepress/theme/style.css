@@ -1,14 +1,14 @@
 /* The stream's own colours. */
 :root {
-  --vp-c-brand-1: #8a2bc9;
-  --vp-c-brand-2: #a03fe0;
-  --vp-c-brand-3: #9a35d8;
+  --vp-c-brand-1: #0369a1;
+  --vp-c-brand-2: #0284c7;
+  --vp-c-brand-3: #0284c7;
 }
 
 .dark {
-  --vp-c-brand-1: #ff8ae5;
-  --vp-c-brand-2: #ff6ade;
-  --vp-c-brand-3: #b542fe;
+  --vp-c-brand-1: #7dd3fc;
+  --vp-c-brand-2: #38bdf8;
+  --vp-c-brand-3: #0ea5e9;
 }
 
 /* Many reference tables have long cells. */
