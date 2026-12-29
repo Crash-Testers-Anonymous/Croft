@@ -40,7 +40,9 @@ overview; this doc is the "how do I actually get this running" companion.
 - [29. Room lights (Home Assistant)](#29-room-lights-home-assistant)
 - [30. Now playing](#30-now-playing)
 - [31. Game effects](#31-game-effects)
+- [32. A website for your viewers](#32-a-website-for-your-viewers)
 - [Troubleshooting](#troubleshooting)
+- [Viewers: check-in, lurk, ranks and walk-ons](#viewers-check-in-lurk-ranks-and-walk-ons)
 
 ## Prerequisites
 
@@ -48,15 +50,15 @@ overview; this doc is the "how do I actually get this running" companion.
 - Node.js 24+ and npm, only if you're developing outside containers
 - For Kubernetes: a cluster, Helm 3, and a container registry you control
   (the chart's default `image.registry` points at the maintainer's private
-  Harbor instance — you must override it, see [§9](#9-run-it--kubernetes--helm))
-- Twitch Developer account, Google Cloud account (YouTube), and/or a TikTok
-  account, depending on which platforms you're connecting
+  registry — you must override it, see [§9](#9-run-it--kubernetes--helm))
+- Twitch Developer account, Google Cloud account (YouTube), Kick account
+  and/or a TikTok account, depending on which platforms you're connecting
 
 ## 1. Clone and generate secrets
 
 ```bash
 git clone <your fork/clone of the repo>
-cd streamerbots
+cd <the folder it was cloned into>
 cp .env.example .env
 ```
 
@@ -77,15 +79,21 @@ openssl rand -base64 32   # -> CORE_WS_TOKEN
 
 # Encrypts the dashboard's session cookie
 openssl rand -base64 32   # -> DASHBOARD_SESSION_SECRET
+
+# Part of every overlay's browser source URL, and required to change overlays
+openssl rand -hex 32      # -> OVERLAYS_TOKEN
+
+# Signs the viewer session cookie of public-api
+openssl rand -base64 32   # -> PUBLIC_API_SESSION_SECRET
 ```
 
 Paste each into `.env`. Everything else in `.env.example` is optional or has
 a working default — leave it blank until you need it (AI provider, OIDC
-SSO, overlays token, public-api's viewer-facing secrets).
+SSO, public-api's viewer login).
 
-`NODE_ENV=production` (the default) refuses to boot any service until
-`SECRETS_KEY`, `SERVICE_TOKEN`, and `CORE_WS_TOKEN` are all set. Set
-`NODE_ENV=development` if you want to defer that during early local hacking.
+Docker Compose refuses to start until all six are set. Outside Compose,
+`NODE_ENV=production` (the default in `.env.example`) makes a service refuse to
+boot without the ones it needs.
 
 ## 2. Run it — Docker Compose
 
@@ -101,9 +109,11 @@ make dev
 ```
 
 This runs `docker-compose.yml` + `docker-compose.dev.yml`, which overrides
-each app service to build only through the Dockerfile's `build` stage and
+the app services to build only through the Dockerfile's `build` stage and
 run `tsx watch` against your local `packages/*` instead of the compiled
-`dist/`. Edit source, the running service picks it up.
+`dist/`. Edit source, the running service picks it up. `kick` and `dashboard`
+have no such override: they run their normal build, so rebuild them after a
+change.
 
 **Production-shaped stack** (compiled `dist/`, no source mounts):
 
@@ -113,13 +123,11 @@ make up
 
 Both bring up `postgres`, `redis`, and all eleven app services
 (`core`, `twitch`, `youtube`, `tiktok`, `kick`, `integrations`, `tts`, `ai`,
-`overlays`, `public-api`, `dashboard`). `core` applies any pending schema
+`overlays`, `public-api`, `dashboard`), plus `alloy`, a telemetry collector that
+idles unless you set `OTEL_ENABLED=true` (see [observability.md](observability.md)).
+`core` applies any pending schema
 migrations itself on startup (see [§10](#10-database-migrations)) — a fresh
-Postgres volume just works, no separate step needed:
-
-```bash
-make up
-```
+Postgres volume just works, no separate step needed.
 
 Dashboard is at `http://localhost:3000`. Everything else binds to
 `127.0.0.1` only (not reachable from your LAN) except `dashboard` and
@@ -139,7 +147,13 @@ the initial local admin login (username/password). Optional SSO — Twitch,
 YouTube (both reuse whatever OAuth app you configure in
 [§4](#4-connect-twitch)/[§5](#5-connect-youtube)), and generic OIDC SSO
 (`REALM_URL`/`CLIENT_ID`/`CLIENT_SECRET` in
-`.env`) — layers on top of local auth, it doesn't replace it.
+`.env`, redirect URI `<your dashboard origin>/api/auth/oidc/callback`) — layers
+on top of local auth, it doesn't replace it.
+
+For an install with OIDC only, set `LOCAL_LOGIN_ENABLED=false` on the
+`dashboard` service: there is no password form then, and the first OIDC login
+becomes the owner. Compose does not pass this variable on from `.env`, so add it
+to the `environment:` of `dashboard` in `docker-compose.yml`.
 
 ## 4. Connect Twitch
 
@@ -180,7 +194,7 @@ them in the Twitch console): `chat:read`, `chat:edit`,
 `channel:manage:polls`, `channel:manage:redemptions`,
 `channel:read:redemptions`, `clips:edit`, `moderator:manage:banned_users`,
 `moderator:manage:chat_messages`, `moderator:manage:shoutouts`,
-`user:read:email`, `channel:read:ads`, `channel:manage:raids`,
+`moderator:read:followers`, `user:read:email`, `channel:read:ads`, `channel:manage:raids`,
 `channel:manage:vips`, `moderator:manage:shield_mode`,
 `moderator:manage:chat_settings`, `moderator:manage:announcements`,
 `user:read:follows`, `bits:read`, `channel:read:subscriptions`,
@@ -258,40 +272,68 @@ against the public LIVE room for a given username.
    **TikTok username**.
 2. **Session ID** is optional — only needed for age-restricted or private
    rooms. If you need it: log into TikTok in a browser, open dev tools →
-   Application/Storage → Cookies, and copy the `sessionid` (or `ttwid`)
-   cookie value. It's stored encrypted, same as every other credential.
+   Application/Storage → Cookies, and copy the `sessionid` cookie value. It's stored encrypted, same as every other credential.
 3. Save. The connector picks up the room automatically whenever that
    username goes live — no separate "authorize" step.
+
+### Connect Kick
+
+Like YouTube, Kick needs your own app, and the bot account can use the same app
+or another one. This connector was written from Kick's documentation and has not
+been checked against a live account.
+
+1. In [Kick's developer settings](https://kick.com/settings/developer), create an
+   app. Add the redirect URI the Platforms page shows,
+   `<your dashboard origin>/api/platforms/kick/connect/callback`.
+2. Set the app's webhook address to `<kick service origin>/webhook`. Kick sends
+   chat, follows, subs, bans and going live to it, so it has to be reachable from
+   the internet: put your reverse proxy in front of the `kick` service (port 4009,
+   which Compose binds to `127.0.0.1` only).
+3. On the Platforms page, save the client ID and secret under **Streamer OAuth
+   app**, then click **Authorize**. The same goes for the optional bot account.
+
+Scopes requested: `user:read`, `channel:read`, `channel:write`, `chat:write`,
+`events:subscribe`. Croft can chat and set the title on Kick, but not delete
+messages, time out or ban.
 
 ## 7. Integrations
 
 Integrations live on the dashboard's **Integrations** page (`/integrations`)
 — one card per built-in type, each with a checkbox to enable it and its own
-config fields right there. Each toggles independently.
+config fields right there. Each toggles independently. DonorDrive has its own
+section further down that page, Home Assistant is on the **Room Lights** page
+([§29](#29-room-lights-home-assistant)).
+
+Ko-fi, Patreon, PayPal and Throne send webhooks, so `<integrations origin>` below
+is an address of the `integrations` service that the internet can reach. Compose
+binds it to `127.0.0.1:4004` only: put your reverse proxy in front of it. For
+programs on the same computer (OBS, VTube Studio, Voicemod, T.I.T.S.), use
+`ws://host.docker.internal:<port>` under Compose; `localhost` is the container
+itself.
 
 | Integration | Config fields | Notes |
 |---|---|---|
-| `discord` | `webhooks[]`, `botToken`, `commandPrefix`, `mirrorChannelId` or `mirrorWebhook` | Webhook URLs for outbound posts; bot token only needed for a two-way bot. The mirror fields are explained below |
+| `discord` | `webhooks[]`, `botToken`, `commandPrefix`, `channels[]` (`purpose`, `channelId`), `mirrorChannelId` or `mirrorWebhook` | Webhook URLs for outbound posts; bot token only needed for a two-way bot and for posting to `channels[]`. The mirror fields are explained below |
 | `obs` | `url`, `password` | OBS WebSocket (`obs-websocket`, built into OBS 28+) — Tools → WebSocket Server Settings |
 | `vtubestudio` | `url`, `authToken` | VTube Studio's API plugin — enable it in VTS settings, first connection prompts for the token in-app |
 | `osc` | `listenPort`, `listenAddress`, `targets[]` | Defaults to loopback-only (127.0.0.1) on purpose — unauthenticated UDP; widen `listenAddress` **and** the compose/helm port binding together if you need LAN access |
 | `midi` | `inputPortName` | Reads a local MIDI input device — only meaningful running on real hardware, not in a container without device passthrough |
 | `kofi` | `verificationToken` | Ko-fi → Settings → API, webhook URL is `<integrations origin>/integrations/kofi/webhook` |
 | `patreon` | `webhookSecret` | Patreon's creator webhook settings, same URL pattern: `/integrations/patreon/webhook` |
-| `paypal` | `sandbox` (optional) | No secret to paste — see below |
+| `paypal` | `anonymous`, `sandbox` (both optional) | No secret to paste — see below |
 | `streamelements` | `jwt` | Tips/donations only — StreamElements Account → Channels → "Show secrets" for the JWT. Outbound connection, no webhook URL to configure |
 | `throne` | `secret` | `/integrations/throne/webhook` |
 | `pulsoid` | `accessToken` | Heart-rate overlay data, token from your Pulsoid account |
 | `donordrive` | `domain`, `participantId` | Powers **Extra Life**, **St Jude PLAY Live**, and any other DonorDrive-hosted charity platform — no secret needed, campaign donation data is public. Find `domain`/`participantId` on your own org's Fundraising Page URL |
 | `crowdcontrol` | `ccUID` | Crowd Control's public PubSub WebSocket — read-only, reports viewer effect purchases as events |
-| `tits` | `url`, `authToken` (if required) | T.I.T.S.'s local WebSocket — ⚠️ best-effort/unverified, community-documented API, no officially published spec |
-| `voicemod` | `url` | Voicemod's local WebSocket — command-dispatch only, ⚠️ exact action names unverified against a live instance |
+| `tits` | `url` | T.I.T.S.'s local WebSocket — ⚠️ best-effort/unverified, community-documented API, no officially published spec |
+| `voicemod` | `url`, `clientKey` | Voicemod's local WebSocket — command-dispatch only, ⚠️ exact action names unverified against a live instance |
 | `minecraft` | `host`, `port` (default 25575), `password` | RCON command dispatch — run raw server commands (`whitelist add`, `say`, `kick`, ...) from an Action step, e.g. wire a channel-point redemption to whitelist the redeemer |
-| `rcon` | `servers[]` (`name`, `host`, `port`, `password`) | Game servers other than Minecraft with a Source RCON console, for [game effects](#22-game-effects) and the `rcon.command` step |
+| `rcon` | `servers[]` (`name`, `host`, `port`, `password`) | Game servers other than Minecraft with a Source RCON console, for [game effects](#31-game-effects) and the `rcon.command` step |
 | `liveprofessor` | `host`, `port` | Audioström LiveProfessor, outbound OSC — global snapshot/view set/cue recall, selected-plugin bypass. No fixed OSC port; add a matching OSC controller entry in LiveProfessor itself (Options → Hardware Controllers) with the same port |
 | `x32` | `mixers[]` (`name`, `host`, `port`, defaults to 10023) | Behringer/Midas X32 or M32, outbound OSC — channel/main mute/fader, scene/cue/snippet recall. Supports up to two consoles at once, addressed by `name` per Action step (e.g. a front-of-house desk and a separate stream-mix desk) |
 
-Kick moved to the **Platforms** page (`/platforms`) — it's a full platform connector (OAuth, its own service), not a generic webhook integration. See `packages/kick/` and `docs/ci-e2e-testing.md`'s neighbor docs for details; the earlier best-effort webhook-only module that used to live here was replaced.
+Kick is on the **Platforms** page: see [Connect Kick](#connect-kick).
 
 ### Go-live posts to Bluesky and Mastodon
 
@@ -326,7 +368,7 @@ when the platform says who it was.
 | Platform | Mirrored |
 |---|---|
 | Twitch | chat, subs, gifted subs, bits, raids, bans, timeouts, deleted messages |
-| YouTube | chat, memberships, gifted memberships, Super Chats, bans, deleted messages |
+| YouTube | chat, memberships, gifted memberships, Super Chats, bans, timeouts, deleted messages |
 | TikTok | chat, gifts |
 | Kick | chat, subs, gifted subs, bans, timeouts |
 
@@ -402,7 +444,7 @@ its own form on the Integrations page:
 
 The `ai` service is entirely optional — it starts fine with no provider
 configured (persona CRUD still works), it just skips chat/commentary/
-moderation-assist until you point it at a model:
+moderation-assist and translation until you point it at a model:
 
 ```bash
 AI_PROVIDER=ollama        # or "openai" for anything OpenAI-compatible
@@ -425,8 +467,7 @@ Two charts, in `helm/`:
 
 ### Push images to your own registry
 
-The chart's default `image.registry` is `registry.example.com/library` — the
-maintainer's private registry. **You must override this** with a registry
+The chart's default `image.registry` is the maintainer's private registry. **You must override this** with a registry
 you control:
 
 ```bash
@@ -434,14 +475,13 @@ you control:
 # or script it — image names default to streamtool-<service>)
 docker build -f packages/core/Dockerfile -t <your-registry>/streamtool-core:latest .
 docker push <your-registry>/streamtool-core:latest
-# ...repeat for twitch, youtube, tiktok, integrations, tts, ai, overlays,
+# ...repeat for twitch, youtube, tiktok, kick, integrations, tts, ai, overlays,
 # public-api, dashboard
 ```
 
-The CI pipeline (`.woodpecker.yml`) does this automatically against
-`git.example.com` for the maintainer's own deployment — see
-[helm-charts' Woodpecker config-service](../../helm-charts/charts/woodpecker/templates/config-service.yaml)
-if you're standing up something similar for your own CI.
+The CI pipeline (`.github/workflows/ci.yml`) does this for the maintainer's own
+deployment. It builds only the images whose code changed, so not every image has
+every version tag.
 
 ### Deploy
 
@@ -454,6 +494,8 @@ helm install streamtool ./helm/streamtool \
   --set auth.serviceToken=<openssl rand -base64 32> \
   --set auth.coreWsToken=<openssl rand -base64 32> \
   --set auth.dashboardSessionSecret=<openssl rand -base64 32> \
+  --set auth.overlaysToken=<openssl rand -hex 32> \
+  --set auth.postgresPassword=<openssl rand -hex 24> \
   --set ingress.host=streamtool.yourdomain.com
 ```
 
@@ -464,9 +506,10 @@ passing them on the command line. Full option list: `helm/streamtool/README.md`.
 
 Two things worth knowing before you deploy:
 
-- **`core` cannot run more than one replica.** Its trigger dispatch (Redis
-  pub/sub, no consumer groups) and scheduler loops (no leader election) both
-  assume a single instance — `hpa.core.maxReplicas` is capped at 1.
+- **Only `dashboard` can run more than one replica.** Every other service in
+  this chart takes its commands from Redis pub/sub, where each copy would carry
+  out every command again. The chart refuses to render with more than one, and
+  `hpa.core.maxReplicas` is capped at 1.
 - **Postgres/Redis ship as in-chart StatefulSets by default** — fine for a
   single install, but a single point of failure with no automated
   failover/backup. For anything beyond that, set `postgres.internal.enabled`
@@ -483,7 +526,8 @@ service).
 
 ```bash
 make db-generate   # generate a migration from schema changes (packages/db)
-make db-push       # push schema directly — dev convenience, skips migration files
+make db-push       # push schema directly — dev convenience, skips migration files;
+                   # needs the images `make dev` builds, the normal ones have no npx
 make db-migrate    # run committed migrations manually, if you ever need to
 ```
 
@@ -494,14 +538,14 @@ just works with no manual step. This is safe even with multiple `core`
 replicas (or a `make db-migrate` run happening to land at the same moment):
 every caller serializes on a Postgres advisory lock first, so exactly one of
 them actually runs the migration and the rest just wait, then no-op (Drizzle's
-own `migrate()` is idempotent — it tracks what's already applied). Every
-other service (`twitch`, `youtube`, ...) still crash-loops on
-`relation "..." does not exist` until `core` finishes, same as before — that
-loop just now resolves itself instead of waiting on a human to run
-`make db-migrate`.
+own `migrate()` is idempotent — it tracks what's already applied). The
+connectors, `integrations`, `tts`, `ai` and `overlays` wait at startup until the
+newest migration is in, for at most 4 minutes (`DB_SCHEMA_WAIT_TIMEOUT_MS`), and
+then exit and restart. If they log that they are waiting for the database
+migrations, look at the log of `core`.
 
-You generally won't need `make db-migrate` by hand anymore — it's still
-there for one-off cases (checking a migration applies cleanly without
+You generally won't need `make db-migrate` by hand — it's there for one-off
+cases (checking a migration applies cleanly without
 starting the whole stack, CI). Migration metadata is committed under
 `packages/db/drizzle/meta/` so this works from a clean checkout without
 running `db:generate` first.
@@ -513,15 +557,14 @@ published to the host at all (see `docker-compose.yml`), so a bare
 `DATABASE_URL is not set` (or, if you set it manually, `postgres` won't
 resolve as a hostname outside the Compose network either way).
 
-**Heads up on migration `0037` specifically** (M7 in the engineering
-review): it converts every `timestamp` column to `timestamptz` across all 45
-tables, since a bare `timestamp` column's stored value is ambiguous across
+**Heads up on migration `0037` specifically**: it converts every
+`timestamp` column to `timestamptz` across 41 tables, since a bare `timestamp` column's stored value is ambiguous across
 DST/server-`TimeZone`-GUC changes (`defaultNow()` emits `now()` — a
 `timestamptz` — which Postgres silently casts to the session TZ and strips
 before storing). Each `ALTER COLUMN ... TYPE` rewrites that table and holds
 an `ACCESS EXCLUSIVE` lock for the duration — for most columns that's
 instant, but on an install with a long chat history, `chat_messages` and
-`events` can be large enough (the review's live sample had 130k+ rows) that
+`events` can be large enough (130k+ rows on one live install) that
 this one migration takes noticeably longer than the others and briefly
 blocks reads/writes to those two tables while it runs. Plan for a short
 pause on `core`'s restart if you're upgrading an established install, same
@@ -532,7 +575,7 @@ migration.
 ## 11. Backup & restore
 
 There is no HA in this deployment — Postgres and Redis are both single
-instances with no failover (see the architecture review's H1 finding). For a
+instances with no failover. For a
 self-hosted install that's a normal, acceptable trade: the streamer's
 machine is a single point of failure regardless, and a bot being briefly
 down isn't a business outage. But it means **backup/restore is the entire
@@ -548,6 +591,12 @@ The Postgres volume (`postgres-data` in `docker-compose.yml`) holds:
 - Every configured action/trigger/automod rule/command
 - **Encrypted** OAuth tokens and integration secrets (`platform_accounts`,
   `integrations` — AES-256-GCM, see `packages/shared/src/crypto.ts`)
+
+Uploaded files are not in the database. Back these up too if you use them:
+
+- the `clips-data` volume (clips, and the pictures, sounds and videos uploaded on
+  the Overlays page) and the `sfx-data` volume (sound effects)
+- the folders `packages/overlays/user`, `plugins` and `user-integrations`
 
 A disk failure, a bad `docker compose down -v`, or a botched volume migration
 loses all of it permanently unless you have a backup.
@@ -613,11 +662,11 @@ gunzip -c streamtool-20260101-120000.sql.gz \
 docker compose up -d
 ```
 
-Verify the restore worked by checking the dashboard's Overview page shows
-your prior loyalty balances/history, and that a platform connection (e.g.
-Twitch) still shows connected rather than prompting you to reconnect — if
-it prompts you to reconnect, `SECRETS_KEY` didn't match and the encrypted
-tokens are unreadable (see the trap above).
+Verify the restore worked by checking the dashboard's Loyalty page shows
+your prior balances, and that a platform really connects (e.g. the bot answers
+in Twitch chat, no errors in `docker compose logs twitch`). The Platforms page
+is not proof: it shows an account as connected even when `SECRETS_KEY` didn't
+match and the encrypted tokens are unreadable (see the trap above).
 
 **Test your restore procedure before you need it.** A backup you've never
 restored from is a hope, not a plan — run through steps 1-4 against a
@@ -627,37 +676,54 @@ so you know the procedure actually works on your setup.
 ## 12. Built-in chat commands
 
 A fresh install auto-seeds a set of ready-to-use chat commands on first boot
-— no dashboard setup required, they just work as soon as a platform is
-connected. Each is a normal action under the hood (Actions page → find it by
+— no dashboard setup required, most just work as soon as a platform is
+connected; the ones marked **off** wait until you enable them. Each is a normal action under the hood (Actions page → find it by
 name to customize wording, cooldown, or platform targeting), seeded once via
 a guarded database migration so deleting one on your instance doesn't bring
 it back on the next deploy. Anyone who deleted one, or whose instance
 predates a given command being added here, can re-add it with one click from
-the Commands page's **Starter commands** section.
+the Commands page's **Starter commands** section. That section does not have
+`!automod`, `!airport` and the game queue commands; for those, make an action
+with the step `automod.manage`, `departure.show`, `queue.join`, `queue.position`
+or `queue.manage`.
 
 | Command | Who | What it does |
 |---|---|---|
 | `!commands` | everyone | Lists every enabled command |
-| `!quote`, `!quote <n>`, `!quote add <text>`, `!quote del <n>` | everyone (add/del typically restricted via the Actions page if you want) | Quote system — random quote, quote by number, add/remove |
+| `!quote`, `!quote <n>`, `!quote add <text>`, `!quote del <n>` | everyone, add and del included (a permission set on the Actions page counts for the whole command) | Quote system — random quote, quote by number, add/remove |
 | `!8ball <question>` | everyone | Magic 8-ball |
 | `!balance` | everyone | Your points balance |
 | `!give <user> <amount>` | everyone | Gift points to another viewer |
 | `!top` | everyone | Points leaderboard |
 | `!roulette <amount>` | everyone | 50/50 wager, no house edge |
+| `!duel <user> <amount>`, `!accept`, `!decline` | everyone | Wager against another viewer, who has 60 seconds to answer |
+| `!votekick <user>` | everyone | Chat votes to time somebody out: 5 votes within 60 seconds by default, set on the Settings page |
 | `!raid` | everyone | Chat-initiated hype message (not the platform raid event) |
 | `!uptime` | everyone | How long the stream has been live |
 | `!followage [@user]` | everyone | How long you (or `@user`) have followed — **Twitch only**, no equivalent public API exists on YouTube or TikTok |
 | `!accountage [@user]` | everyone | How old your (or `@user`'s) account is — Twitch and YouTube; the `@user` target only works on Twitch (see below) |
 | `!redeem [item name]` | everyone | No argument lists redeemable Rewards Store items; `!redeem <item>` redeems it |
 | `!songrequest <YouTube URL>` | everyone | Queues a song — plays through the TTS queue (so it never overlaps a TTS line or SFX) and shows in the media-request overlay |
-| `!skipsong` | **mod-only**, not auto-seeded | Skips whatever's currently playing (song, TTS line, or SFX) — add it yourself via the Actions/Commands page with a moderator-or-higher trigger, since every one-click starter command defaults to everyone-permission |
+| `!skipsong` | **mod-only**, not auto-seeded | Skips whatever's currently playing (song, TTS line, or SFX) — add it yourself on the Actions page with the step `song.skip` and a moderator-or-higher trigger; it is not among the starter commands |
 | `!alerts on` / `!alerts off` | **mod-only** | Mutes/unmutes the alert-box overlay's popups & FX on the fly, without disconnecting the overlay |
 | `!permit <user>` | **mod-only** | Grants that viewer a one-time exemption from the link filter below |
-| `!automod add\|remove\|list\|enable\|disable` | **mod-only** | Manages auto-moderation rules from chat — see §13 |
-| `!join` / `!position` / `!queue` | everyone (`!queue` sub-commands `next`/`remove`/`clear`/`max` are mod-only) | Viewer game queue — see §15 |
-| `!translate [to:es] [text]` | everyone, **off** until enabled | Translates the text, or the last chat message — see §22 |
-| `!light <colour>` | everyone, **off** until enabled | Sets the room lights for a moment. Silent until Room Lights is set up — see §23 |
-| `!song` | everyone, **off** until enabled | Says what is playing. Silent until Now Playing is set up — see §24 |
+| `!automod add\|remove\|list\|enable\|disable` | **mod-only** | Manages auto-moderation rules from chat — see §14 |
+| `!command add\|edit\|remove\|cooldown\|permission\|enable\|disable` | **mod-only** | Manages simple text-reply commands from chat |
+| `!rafflenew`, `!raffleend`, `!rafflecancel` / `!enter` | **mod-only** / everyone | Opens, draws or cancels a raffle / enters it |
+| `!pollnew`, `!pollend`, `!pollcancel` / `!vote <number>` | **mod-only** / everyone | Opens, closes or cancels a chat poll / votes in it |
+| `!bingo <n>`, `!bingonew` | **mod-only** | Marks a square of the bingo board, draws a new board (Bingo page) |
+| `!airport <name>` / `!airport off` | **mod-only** | Departures board for somebody who announces that they leave — see §24 |
+| `!join` / `!position` / `!queue` | everyone (`!queue` sub-commands `next`/`remove`/`clear`/`max` are mod-only) | Viewer game queue — see §16 |
+| `!translate [to:es] [text]` | everyone, **off** until enabled | Translates the text, or the last chat message — see §28 |
+| `!light <colour>` | everyone, **off** until enabled | Sets the room lights for a moment. Silent until Room Lights is set up — see §29 |
+| `!song` | everyone, **off** until enabled | Says what is playing. Silent until Now Playing is set up — see §30 |
+
+Other features bring their own commands, listed in their sections: `!moment`
+(§21), the screen games (§22), the points games (§23), `!pick`, `!panic` and
+`!checkvip` (§24), `!kappagen` (§25), `!subathon` and `!countdown` (§26),
+`!highlight`, `!ask` and `!pixel` (§27), `!effect` and `!pausefx` (§31), and
+`!checkin`, `!lurk` and `!rank`
+([Viewers](#viewers-check-in-lurk-ranks-and-walk-ons)).
 
 **Link filter** (not a `!command` — it fires on every chat message, seeded as
 its own action named "Link filter (!permit enforcement)"): any message
@@ -665,8 +731,8 @@ containing a bare URL from a non-moderator gets deleted (where the platform
 supports it — see below) and the poster gets a chat warning, unless they were
 just `!permit`ted, which is consumed the moment they post one link. This is
 deliberately narrow — just URL detection — not the full auto-moderation rule
-engine (forbidden words, spam detection, etc.) planned for later; disable or
-edit this action from the Actions page if you don't want it.
+engine (forbidden words, spam detection, etc., see §14); disable or edit this
+action from the Actions page if you don't want it.
 
 A few things worth knowing:
 
@@ -680,9 +746,9 @@ A few things worth knowing:
   reconnect via the Platforms page. Until then, `!followage` replies with a
   friendly "couldn't check right now" instead of silently doing nothing.
 - **The link filter can only delete a message on platforms that expose a
-  message ID and a delete API** — currently Twitch and YouTube. On TikTok
-  (no public moderation API) the chat warning still fires, but the message
-  itself can't be removed.
+  message ID and a delete API** — currently Twitch and YouTube. On Kick the
+  chat warning is posted, but the message stays. On TikTok neither works: Croft
+  can't remove messages or post in chat there.
 - **Mod-only commands need the poster to actually be recognized as a
   moderator by the connector**, not just a Twitch/YouTube badge existing in
   the abstract — this is read from the same chat event that carries the
@@ -716,7 +782,7 @@ Browser Source at the matching filtered URL instead of the plain one:
 **End credits (`/overlays/credits`)** — a scrolling roll (SogeBot's own
 credits overlay was the reference this was modeled on) with three sections:
 an all-time points leaderboard, this stream's top chatters, and this
-stream's recent subs/gifts/cheers/donations/follows. Section sizes and
+stream's recent subs/gifts/cheers/Super Chats/donations/follows/raids. Section sizes and
 scroll speed are configurable from the Overlays page's **End credits roll**
 section (also overridable per-Browser-Source with `?speed=<px/sec>`). The
 per-session sections need chat/event logging enabled (Settings page) to have
@@ -747,8 +813,8 @@ established defaults:
 | `caps_spam` | uppercase-letter fraction ≥ threshold | 50%, min. message length 15 |
 | `longmessage` | message longer than the configured character count | 300 chars |
 | `repeated_chars` | any single character repeats N+ times in a row | 10 in a row, min. message length 15 |
-| `color_spam` | a raw mIRC color-control byte appears in the message | — |
-| `emote_spam` | more than N Twitch emotes in one message (Twitch-only; other platforms/no emote data fall back to a rough all-caps-word heuristic) | 15 |
+| `color_spam` | a raw mIRC color-control byte, or the same symbol 5+ times in a row, appears in the message | — |
+| `emote_spam` | more than N Twitch emotes in one message (Twitch-only; other platforms/no emote data fall back to a rough count of capitalized words) | 15 |
 
 A rule's `minLength` (where applicable) means the rule is skipped entirely
 for messages shorter than that — a 3-character "!!!" shouldn't trip
@@ -756,12 +822,13 @@ for messages shorter than that — a 3-character "!!!" shouldn't trip
 
 Each rule has its own action — **warn** (chat reply only), **delete**
 (message removed, where the platform supports it — Twitch and YouTube, not
-TikTok, same limitation as the link filter below), or **timeout** (delete +
-a configurable-duration timeout). `delete`/`timeout` rules don't act
-immediately on a first offense — a configurable number of **warnings**
-(default 3, Settings page, 1-hour decay per user) come first; only once a
-viewer is at/over that threshold does the real delete/timeout actually
-fire (and their warning count resets). A `warn`-action rule always just
+TikTok or Kick, same limitation as the link filter), or **timeout** (delete +
+a configurable-duration timeout, same platforms). `delete`/`timeout` rules
+don't act immediately on a first offense — a configurable number of
+**warnings** (default 3, Settings page, 1-hour decay per user) comes first;
+only once a viewer reaches that number does the real delete/timeout actually
+fire (and their warning count resets). With the default, that is the third
+offense. A `warn`-action rule always just
 warns, with no threshold logic — warning is its only behavior.
 
 Manage rules from the dashboard or from chat:
@@ -774,12 +841,15 @@ Manage rules from the dashboard or from chat:
 !automod disable <name>
 ```
 
-`<value>` is a plain string/number for most rule types, except
+`<value>` is a single word/number for most rule types, except
 `caps_spam`/`repeated_chars`, which take a comma-separated
-`<minLength>,<threshold>` pair (e.g. `!automod add no-caps caps_spam 15,50 timeout`).
+`<minLength>,<threshold>` pair (e.g. `!automod add no-caps caps_spam 15,0.5 timeout`
+or `!automod add no-spam repeated_chars 15,10`). The thresholds of `symbol_spam`,
+`caps_spam` and `color_spam` are fractions from 0 to 1: write 50% as `0.5`. With
+`50`, a `caps_spam` rule is saved but never trips.
 
 This is separate from — and runs alongside — the bare-URL **link filter**
-(`!permit`, §11), which is deliberately narrow (URL detection only) and
+(`!permit`, §12), which is deliberately narrow (URL detection only) and
 was never meant to be the general rule engine.
 
 **AI-assisted moderation** (AI Personas page) — a per-persona toggle,
@@ -798,11 +868,12 @@ given this toggle will produce nonsense verdicts.
 
 The **Timers** dashboard page is a dedicated overview of every
 timer-triggered Action across the whole install — not a new mechanism.
-Timer triggers (`triggerType: 'timer'`, an interval in ms or a cron
-expression) already existed as a field buried inside each Action's own
-edit form; this page just lists every one of them in one place (schedule,
-last run time, enabled toggle) so you don't have to open each Action
-individually to see what's scheduled. Create/edit a timer trigger the same
+Timer triggers (`triggerType: 'timer'`, with an interval) already existed
+as a field buried inside each Action's own edit form; this page just lists
+every one of them in one place (schedule, last run time, enabled toggle) so
+you don't have to open each Action individually to see what's scheduled.
+That form also has a cron expression field: it is saved but not used, so
+always set an interval. Create/edit a timer trigger the same
 way as always, from an Action's own edit page — this page is a read+toggle
 surface on top of that, not a separate place to author one.
 
@@ -839,7 +910,7 @@ Dashboard's Queue page or `!queue clear` when you want a fresh start).
 !queue next            mod-only — pops the next person, announces who's up
 !queue remove <user>   mod-only — removes a specific viewer
 !queue clear           mod-only — wipes the whole queue
-!queue max <n>         mod-only — sets the queue size cap
+!queue max <n>         mod-only — sets the queue size cap (20 by default)
 ```
 
 The Dashboard's **Queue** page mirrors all of the mod actions above (pop
@@ -849,8 +920,8 @@ on-screen with the next person up highlighted.
 
 ## 17. Chat overlay: platform badges, third-party emotes, horizontal layout
 
-The existing `chat-box` overlay (`/overlays/chat-box`) now shows a small
-platform badge per message (twitch/youtube/tiktok) and renders 7TV, BTTV,
+The `chat-box` overlay (`/overlays/chat-box`) shows a small platform badge
+per message (twitch/youtube/tiktok/kick) and renders 7TV, BTTV,
 and FFZ emotes inline — all three services, not just one. Emote lookups
 run entirely client-side in the browser (all three APIs allow
 cross-origin requests, confirmed directly, no API key needed) — if a
@@ -865,6 +936,10 @@ ID). Missing either param just means that service's channel-specific
 emotes are skipped — BTTV's global set and message text still render
 fine either way.
 
+Two more parameters work on both chat boxes: `?platforms=twitch,kick` shows only
+those platforms, and `?fade=<seconds>` sets how long a message stays (`0` keeps
+it until newer ones push it out).
+
 **Horizontal layout is a separate overlay**, `/overlays/chat-box-horizontal`
  — not a toggle on `chat-box`. If you want a horizontal ticker-style chat
 strip instead of (or alongside) the standard vertical chat-box, add it as
@@ -875,8 +950,8 @@ emote rendering.
 
 Currently-active viewers earn loyalty points once a minute just for
 watching. The per-minute rate is configurable **per platform** (Settings
-page) — defaults to 1 point/minute for any platform you haven't explicitly
-set. Where the viewers come from depends on the platform:
+page; Kick has no field there and always gets the default) — defaults to
+1 point/minute for any platform you haven't explicitly set. Where the viewers come from depends on the platform:
 
 - **Twitch:** the list of who is in chat (Get Chatters), read every minute while live. It needs the
   `moderator:read:chatters` scope, so reconnect Twitch after upgrading; a separate bot account has
@@ -988,8 +1063,19 @@ source; add the ones you use in OBS with the URL shown on that page.
 - **Old rows.** Drop throws and Pokemon appearances are deleted after a week;
   the Pokedex is kept.
 - **PokeAPI.** The catching game and the Pokeball overlay fetch names and
-  sprites from PokeAPI and cache them in the database, so core needs outbound
-  HTTPS.
+  sprites from PokeAPI and cache them in the database, so the `core` and
+  `overlays` services need outbound HTTPS.
+
+### Pokeball overlay
+
+`/overlays/pokeball` shows a party of six balls. It is not a game: you set it on the dashboard's
+**Pokeball** page, and viewers have no command for it.
+
+- Pick one of the six places, then its kind of ball and its Pokemon (search by name or number).
+  **Recall** closes the ball again; a place without a Pokemon shows a closed ball.
+- There are 38 balls from the games, and the **Stream Ball** drawn by Croft, which every place
+  starts with.
+- The balls line up to fit the browser source: wide for a row, tall for a stack.
 
 ## 23. Points games and the prize wheel
 
@@ -1051,9 +1137,9 @@ like any other. The server decides every result and the overlay only shows it.
 
 ## 24. Raid out, ad breaks, panic button, temporary VIP
 
-All four have a dashboard page. They need Twitch permissions added in this
-version, so **reconnect Twitch once** on the Platforms page; each page says
-what is still missing. `core` reaches the `twitch` service at `TWITCH_URL`
+Raid out, ad breaks, the panic button and temporary VIP each have a dashboard
+page. They need Twitch permissions that an older connection does not have: if a
+page says something is missing, **reconnect Twitch once** on the Platforms page. `core` reaches the `twitch` service at `TWITCH_URL`
 (default `http://twitch:4001`, already set in docker-compose and the chart).
 
 **Raid out** (Raid Out page). Pick a live channel you follow, or start a chat
@@ -1066,8 +1152,9 @@ events `ad.warning`, `ad.begin` and `ad.end`. Twitch only.
 
 **This is not an airport** (`/overlays/airport`). When somebody announces that they
 are leaving, a mod types `!airport name` and a departures board sends them off.
-`!airport off` takes it away early. Headline and destinations are on the Overlays
-page.
+`!airport off` takes it away early. The command is on from the start. Headline,
+destinations and the time on screen (12 seconds) are on the Overlays page. Other
+actions can show the board with the step `departure.show`.
 
 **Panic button** (Panic Button page, or `!panic` / `!panic off` for mods once
 you switch `!panic` on under Actions). Mutes alerts and TTS, turns on Shield
@@ -1120,7 +1207,8 @@ emotes; YouTube and TikTok do not send their own emote images, so only emoji and
 **Shoutout card** (`/overlays/shoutout`): picture, last game and a clip, one
 card at a time. Automatic shoutouts for raiders (off by default) are under
 *shoutout settings* on the Overlays page. Add streamer friends on the Alerts page
-by searching their display name; they have to have chatted once. Use the step `shoutout.card` for a chat command. Clips and
+by searching their display name; they have to have chatted once. A friend gets a
+card with their first message of a stream. Use the step `shoutout.card` for a chat command. Clips and
 last game are Twitch only. Twitch clip embeds need the overlay served from a
 hostname with HTTPS (or `localhost`).
 
@@ -1222,13 +1310,16 @@ with a Whisper model). The browser's cloud speech feature is never used.
 - Captions show as soon as you have spoken; the second language follows. Anything
   more than a few seconds late is dropped, so the first sentence after the speech
   model has been idle may be missing.
+- Translating needs the AI provider of [§8](#8-ai-personas-optional); captions in
+  the language you speak do not.
 - The dashboard needs `AI_URL` (compose and the Helm chart set it).
 
 Add `/overlays/captions` to OBS, open **Captions**, press start, and keep that
 tab open while you stream. Browsers only give the microphone to `https://` or
 `localhost` pages. Automatic chat translation is off until you switch it on.
 TikTok cannot receive chat messages from Croft, so its translations appear on
-the overlay. Messages with links, or that auto-moderation would catch, are not
+the overlay. `!translate` without text takes the last message from the chat log,
+so it needs **chat logging** (Settings page). Messages with links, or that auto-moderation would catch, are not
 translated, and neither is a translation that would contain them.
 
 ## 29. Room lights (Home Assistant)
@@ -1303,7 +1394,7 @@ Rules. Signing in there needs the viewer Twitch app of `public-api` (`TWITCH_VIE
 **Playing with a guest streamer**
 
 1. Once: in the [Twitch developer console](https://dev.twitch.tv/console/apps), add
-   `<public-api address>/guest/callback` to the redirect URLs of your own Twitch app (the one from step 4).
+   `<public-api address>/guest/callback` to the redirect URLs of your own Twitch app (the one from [§4](#4-connect-twitch)).
 2. Game Effects → Guests: add their channel and their name in the game. From now on their chat can use
    `!effect`, and their bits count.
 3. For their subs and channel points: **Make invite link** and send it to them. It works once and only
@@ -1334,6 +1425,8 @@ A website of your own can use `public-api` (viewer menu, points, store, song que
 - **Request limit.** 60 requests a minute per visitor address. Behind a reverse proxy set `TRUST_PROXY=true`, but
   only when that proxy overwrites `X-Forwarded-For`. Calls through your website's pass-through all come from the
   website's address and share one limit, so settle that (`PUBLIC_API_RATE_LIMIT_MAX`) before you switch signing in on.
+  Compose does not pass these two on from `.env`: add them to the `environment:` of `public-api`. In the
+  Helm chart they are `trustProxy` and `rateLimit.max`.
 
 Without `TWITCH_VIEWER_*` everything else works and `/auth/twitch/login` answers 503.
 
@@ -1344,8 +1437,8 @@ Without `TWITCH_VIEWER_*` everything else works and `/auth/twitch/login` answers
   `CORE_WS_TOKEN` at boot (see `packages/shared/src/http-auth.ts`). Either
   set them or switch to `NODE_ENV=development` for local work.
 - **OAuth redirect URI mismatch.** The URIs shown on the dashboard's
-  Platforms page are derived from `DASHBOARD_PUBLIC_URL` — set that in `.env`
-  to your real dashboard origin before registering the Twitch/Google app, or
+  Platforms page are derived from `DASHBOARD_PUBLIC_URL`, or from the address
+  you opened the dashboard at when that is blank — set it in `.env` to your real dashboard origin before registering the Twitch/Google app, or
   the redirect URI you register won't match what's sent.
   `docker compose logs -f dashboard`
 - **"Log in with Twitch/YouTube" fails but Platforms page's Authorize button
@@ -1356,13 +1449,14 @@ Without `TWITCH_VIEWER_*` everything else works and `/auth/twitch/login` answers
 - **YouTube quota errors.** Each Google Cloud project has its own daily
   quota; if you're hitting limits, move the bot account to a separate
   project (see [§5](#5-connect-youtube)).
-- **`docker compose build` fails on `midi` / node-gyp.** Only relevant if
-  you're building outside the provided Dockerfiles — `packages/integrations`
-  needs `python3 make g++ alsa-lib-dev` present to compile the `midi`
-  native addon; the Dockerfile already installs these.
-- **Health checks:** every service exposes `GET /health` — `docker compose
-  ps` shows health status, or curl `http://localhost:<port>/health`
-  directly (ports listed in `.env.example`).
+- **The `midi` addon fails with `ERR_DLOPEN_FAILED`.** Only relevant if you
+  run `packages/integrations` outside the provided Dockerfiles — the addon ships
+  prebuilt but needs the ALSA library (`alsa-lib` on Alpine) at runtime; the
+  Dockerfile already installs it.
+- **Health checks:** every service exposes `GET /health` (the dashboard
+  `GET /api/health`), and all but the dashboard `GET /ready`, which also checks
+  what the service depends on. `docker compose ps` shows health status, or curl
+  `http://localhost:<port>/health` directly (ports are in `docker-compose.yml`).
 
 ## Viewers: check-in, lurk, ranks and walk-ons
 

@@ -11,7 +11,7 @@ Backed by `game_queue_entries` (one row per queued viewer, unique on
 
 **Persistent by default** — a viewer's spot survives a restart/reconnect
 and does **not** auto-clear when a new stream session starts. Clear it
-yourself (Dashboard's Queue page or `!queue clear`) when you want a fresh
+yourself (Dashboard's Game Queue page or `!queue clear`) when you want a fresh
 start.
 
 ## Chat commands
@@ -22,7 +22,7 @@ start.
 !queue                 same as !position — shows your own status, not "join"
 !queue list            list everyone currently queued, in order (everyone)
 !queue next            mod-only — pops the next person, announces who's up
-!queue remove <user>   mod-only — removes a specific viewer
+!queue remove <user>   mod-only — removes a specific viewer (by user name)
 !queue clear           mod-only — wipes the whole queue
 !queue max <n>         mod-only — sets the queue size cap
 ```
@@ -36,7 +36,7 @@ sub-command gets "Only mods can do that." in chat.
 
 ## Dashboard
 
-The **Queue** page (`/queue`) mirrors every mod action above — live list,
+The **Game Queue** page (`/queue`) mirrors every mod action above — live list,
 pop-next button, remove-by-name, clear, and a form to set the max size —
 plus an at-a-glance current queue view.
 
@@ -46,7 +46,9 @@ plus an at-a-glance current queue view.
 /overlays/queue/state`, initial snapshot) then live-updated via
 `overlay.trigger` pushes (`{overlay: 'queue', type: 'queue.update', data:
 {entries: [...]}}`) fired by every `queue.join`/`queue.manage` mutation —
-same pattern as the [raffle/poll overlays](Overlays#raffle--poll). The
+same pattern as the [raffle/poll overlays](Overlays#bingo--raffle--poll).
+Changes made on the dashboard page are not pushed: they show with the next
+chat change, or when you refresh the browser source. The
 person in position 1 is visually highlighted as "up next."
 
 ## Action steps

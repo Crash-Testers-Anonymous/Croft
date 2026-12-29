@@ -1,7 +1,7 @@
 # Game effects
 
 Viewers pay to change the game while you play. This page is the design. How to set it up is in
-[SETUP.md](SETUP.md#22-game-effects), the protocol for mods is in
+[SETUP.md](SETUP.md#31-game-effects), the protocol for mods is in
 [GAME-MOD-PROTOCOL.md](GAME-MOD-PROTOCOL.md).
 
 ## Parts
@@ -92,5 +92,6 @@ alerts, points, goals, counters and AI cannot react to a guest's chat.
 | New sub, gift subs | yes | yes | no | yes |
 | Minimum level | yes | yes | no | no |
 
-Tips from Ko-fi, StreamElements, PayPal and DonorDrive work with every platform. The viewer menu knows
-Twitch sign-ins only. Croft cannot answer in TikTok or Kick chat.
+Tips from Ko-fi, StreamElements, PayPal, DonorDrive and TITS work with every platform. A new Patreon
+pledge counts as a new sub. The viewer menu knows
+Twitch sign-ins only. Croft cannot answer in TikTok chat.

@@ -1,6 +1,6 @@
 # Example: Public API Website
 
-A single static HTML page, hosted on its own separate domain, that shows a
+A single static HTML page, hosted on its own address, that shows a
 channel's chat commands to anyone, and a viewer's own points once they log
 in with Twitch — built entirely against `public-api`
 (see [REST API Reference](REST-API-Reference)), the one service in this
@@ -15,14 +15,16 @@ broadcaster app (identity-only, no channel scopes) — see
 ```bash
 TWITCH_VIEWER_CLIENT_ID=...
 TWITCH_VIEWER_CLIENT_SECRET=...
-TWITCH_VIEWER_REDIRECT_URI=https://api.yourstream.example/auth/twitch/callback
+TWITCH_VIEWER_REDIRECT_URI=https://api.mysite.example/auth/twitch/callback
+PUBLIC_API_SESSION_SECRET=...               # signs the session cookie: openssl rand -base64 32
 PUBLIC_API_ORIGINS=https://mysite.example   # your static site's exact origin
 ```
 
 `PUBLIC_API_ORIGINS` is what makes cross-origin `credentials: 'include'`
 fetches from `https://mysite.example` work at all — without your exact
-origin in that comma-separated allowlist, the browser blocks the session
-cookie from being sent/read, fail-closed.
+origin in that comma-separated allowlist, the browser keeps the answers from
+your page, fail-closed. The public reads (`/commands`, `/leaderboard`) need it
+too.
 
 The session cookie is `SameSite=Lax`: the login part below only works when the page and `public-api` are on
 the same site (`mysite.example` and `api.mysite.example`). For a page on another domain, see "A website for
@@ -50,7 +52,7 @@ are the part that matters:
   <ol id="leaderboard-list"></ol>
 
   <script>
-    const API = 'https://api.yourstream.example';
+    const API = 'https://api.mysite.example';
 
     async function loadViewer() {
       const res = await fetch(`${API}/me`, { credentials: 'include' });
@@ -116,7 +118,7 @@ are the part that matters:
   served from an in-memory cache on `public-api` (`PUBLIC_API_CACHE_TTL_MS`,
   default 20s) — don't expect sub-second freshness, and don't poll faster
   than that TTL, it won't get you newer data.
-- **Rate limits**: every route is limited per-IP
+- **Rate limits**: every route except `/health` and `/ready` is limited per-IP
   (`PUBLIC_API_RATE_LIMIT_MAX` per `PUBLIC_API_RATE_LIMIT_WINDOW_MS`,
   default 60 requests / 60s). A 429 response carries a `retry-after`
   header — back off using it rather than retrying immediately.

@@ -1,9 +1,9 @@
 # Auto-Moderation
 
 Two separate, independently-configurable moderation layers on top of the
-bare-URL [link filter](Built-in-Chat-Commands#link-filter) — both off
-unless you turn them on, and both can run at the same time as each other
-and as the link filter.
+bare-URL [link filter](Built-in-Chat-Commands#link-filter) (which is on from
+the start) — both off unless you turn them on, and both can run at the same
+time as each other and as the link filter.
 
 ## Rule engine
 
@@ -17,15 +17,19 @@ Seven rule types (one table, `automod_rules`, covers all of them — see
 `packages/db/src/schema.ts`), modeled on SogeBot's and StreamElements'
 established defaults:
 
-| Type | Match condition | Default |
+| Type | Match condition | Usual value |
 |---|---|---|
 | `word` | Case-insensitive substring match against a configured word/phrase | — |
-| `symbol_spam` | Non-alphanumeric character fraction ≥ threshold | 50%, min. length 15 |
-| `caps_spam` | Uppercase-letter fraction ≥ threshold | 50%, min. length 15 |
+| `symbol_spam` | Non-alphanumeric character fraction ≥ threshold | 0.5, min. length 15 |
+| `caps_spam` | Uppercase fraction of the letters ≥ threshold | 0.5, min. length 15 |
 | `longmessage` | Message longer than the configured character count | 300 chars |
 | `repeated_chars` | Any single character (letter, digit, or symbol) repeats N+ times in a row | 10 in a row, min. length 15 |
-| `color_spam` | A raw mIRC color-control byte (`\u0003`) appears in the message | — |
-| `emote_spam` | More than N Twitch emote references in one message (Twitch-only real data; other platforms fall back to a rough all-caps-word heuristic) | 15 |
+| `color_spam` | A raw mIRC color-control byte (`\u0003`) appears in the message, or the same symbol five or more times in a row | 0.5 (any value works the same) |
+| `emote_spam` | More than N Twitch emote references in one message (Twitch-only real data; other platforms fall back to counting capitalized words, which is rough) | 15 |
+
+Fractions are entered as a number from 0 to 1 (`0.5` is half). Fill in the
+threshold, and the minimum length where it applies: the dashboard refuses a
+rule with an empty one.
 
 Rule types with a "min. length" trip condition are skipped entirely for
 messages shorter than that — a 3-character `"!!!"` shouldn't trip
@@ -36,11 +40,9 @@ Each rule has its own **action**:
 - `warn` — chat reply only, no moderation action taken, no warning-count
   logic (see below) — a `warn`-action rule's only behavior IS the warning.
 - `delete` — deletes the message (where the platform supports it — Twitch
-  and YouTube; TikTok has no public moderation API, same limitation the
-  link filter already has)
-- `timeout` — delete + a configurable-duration timeout (`mod.timeout`,
-  same dispatch path every other timeout-issuing feature in this codebase
-  uses)
+  and YouTube; on Kick only the chat reply arrives, on TikTok nothing does)
+- `timeout` — delete + a configurable-duration timeout (`mod.timeout`, 600
+  seconds unless you set it on the dashboard; same platforms)
 
 Rules are evaluated in creation-order; the **first** rule a message trips
 is the one whose action fires — a message isn't evaluated against every
@@ -48,12 +50,13 @@ rule after the first match.
 
 ### Warnings before real action
 
-`delete`/`timeout` rules don't act on a first offense. A configurable
-number of warnings (Settings page, `automodWarningsAllowed`, default 3,
-1-hour decay window per user in Redis) come first — a violation while
+`delete`/`timeout` rules don't act on a first offense. Warnings come first, up
+to a configurable count (Settings page, `automodWarningsAllowed`, default 3,
+1-hour decay window per user in Redis) — a violation while
 under the threshold gets a `"warning N/M"` chat reply instead of the real
 action; once at/over the threshold, the real delete/timeout fires and
-that user's warning count resets to 0.
+that user's warning count resets to 0. With the default of 3, the first two
+violations get a warning and the third one gets the action.
 
 ### Managing rules from chat
 
@@ -67,8 +70,11 @@ that user's warning count resets to 0.
 
 `<value>` is a plain string/number for most rule types, except
 `caps_spam`/`repeated_chars`, which take a comma-separated
-`<minLength>,<threshold>` pair — e.g. `!automod add no-caps caps_spam 15,50 timeout`.
-`!automod add` without an explicit action defaults to `warn`.
+`<minLength>,<threshold>` pair — e.g. `!automod add no-caps caps_spam 15,0.5
+timeout` or `!automod add no-spam repeated_chars 15,10 delete`. (The usage
+text in chat shows `15,50`; for `caps_spam` that would never match.) `!automod
+add` without an explicit action defaults to `warn`. A `word` rule from chat
+takes a single word; add phrases on the dashboard.
 
 ### REST (core service)
 
@@ -78,12 +84,12 @@ Rule management is dashboard-owned (direct Drizzle writes to
 
 ## AI-assisted moderation
 
-AI Personas page — a per-persona toggle, **off by default**
-(`triggerConfig.moderationAssist`). When enabled, every chat message is
-run through that persona's own system prompt as a moderation classifier;
-if the model flags a message, a `moderation.flag` StreamEvent fires
-carrying the model's suggested action (`none`/`delete`/`timeout`/`ban`)
-and its stated reasoning.
+AI Personas page (needs an AI provider, see [AI Personas](AI-Personas)) — a
+per-persona toggle, **off by default** (`triggerConfig.moderationAssist`).
+When enabled, every chat message is run through that persona's own system
+prompt as a moderation classifier; if the model flags a message, a
+`moderation.flag` StreamEvent fires carrying the model's suggested action
+(`none`/`delete`/`timeout`/`ban`) and its stated reasoning.
 
 **This service never acts on its own suggestion.** Build an Action
 triggered on `moderation.flag` (see [Actions and Triggers](Actions-and-Triggers))

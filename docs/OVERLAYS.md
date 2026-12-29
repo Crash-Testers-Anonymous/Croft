@@ -1,13 +1,14 @@
 # Overlays
 
 The points game overlays and their commands are listed in
-[SETUP.md](SETUP.md#19-points-games-and-the-prize-wheel).
+[SETUP.md](SETUP.md#23-points-games-and-the-prize-wheel).
 
 ## Adding an overlay with settings
 
 1. Add `packages/overlays/public/overlays/<name>/index.html`. Transparent background;
    `streamtool.js` is injected for you. Viewer text goes in `textContent`, never `innerHTML`.
-2. In `packages/overlays/src/registry.ts`, add one entry each to `BUILTIN_EVENT_TYPES` (the events
+2. In `packages/overlays/src/registry.ts` (the subathon, goals, event list, labels and screens
+   overlays are in `stream-info-registry.ts`), add one entry each to `BUILTIN_EVENT_TYPES` (the events
    it receives), `DEFAULT_TEST_EVENTS` (what "Test fire" sends) and `OVERLAY_SETTINGS`.
 3. Read the settings in the page:
 
@@ -27,11 +28,11 @@ Each field has `key`, `label`, optional `hint`, `type` and `default`.
 | `type` | Extra | Value in the overlay |
 |---|---|---|
 | `text` | `maxLength` (500) | string |
-| `number` | `min`, `max` | number |
+| `number` | `min`, `max`, `integer` (whole numbers only) | number |
 | `colour` | | `#rrggbb` |
 | `choice` | `options` | one of the options |
 | `switch` | | boolean |
-| `list` | `maxItems` (100) | array of strings |
+| `list` | `maxItems` (100); each entry at most 200 characters | array of strings |
 | `file` | `accept`: `image`, `sound` or `video`; `default: ''` | asset URL, or `''` |
 
 Give every field a default that keeps the overlay harmless. A URL parameter with the same name

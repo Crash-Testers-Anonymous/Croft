@@ -1,7 +1,6 @@
 # Operational Runbooks
 
-Procedures for the operational scenarios called out in the engineering
-review (O5): service restarts, migration failures, credential rotation,
+Procedures for the usual operational scenarios: service restarts, migration failures, credential rotation,
 Redis/Postgres restore, platform reconnect failures, and Helm rollback.
 Written for a single self-hosted install — adjust paths/namespaces for
 your own deployment.
@@ -27,62 +26,74 @@ kubectl rollout status deployment/streamtool-<service> -n streamtool
 
 **What's safe to restart without side effects, and what isn't:**
 
-- `core`, `twitch`, `youtube`, `tiktok`, `integrations`, `ai`, `overlays` —
-  safe to restart any time. All in-memory state (trigger evaluation,
-  scheduler loops, condition caches) is either reconstructed from Postgres
-  on boot or is a short-lived per-event cache (see
-  [Architecture](Architecture) and the variable-read cache in
-  `packages/core/src/variable-cache.ts` — scoped to a single event, nothing
-  persists across a restart to lose).
+- `core`, `integrations`, `ai`, `overlays` — safe to restart any time.
+  Events that arrive meanwhile wait in the Redis stream, and other state is
+  read back from Postgres on boot. A command that is published at that very
+  moment (a chat reply, an OBS scene change) can be lost.
+- `twitch`, `youtube`, `tiktok`, `kick` — safe too, but what happens on the
+  platform while the connector is down may be missed: Twitch, for example,
+  does not send it again.
 - `tts` — restarting mid-playback cuts off whatever's currently
   synthesizing/playing. Graceful shutdown (SIGTERM) waits up to 20s for the
   in-flight item to finish before force-exiting (see
-  `packages/tts/src/queue.ts`'s `waitForIdle`) — a plain restart already
-  does the right thing, just give it a moment before you `kill -9`
-  something that looks stuck.
-- `dashboard` — completely stateless, restart freely.
+  `packages/tts/src/index.ts`), and what still waits in the queue is
+  dropped. Docker itself only waits 10s by default, so on Compose use
+  `docker compose restart -t 30 tts`.
+- `dashboard` — holds no data, but every restart signs everybody out.
 - `public-api` — stateless w.r.t. this stack (talks to `core` over HTTP),
   restart freely.
 - **`core` cannot run more than one replica** — see
   [Installation: Kubernetes](Installation-Kubernetes). Don't scale it up
-  expecting load balancing; it'll double-process every event instead.
+  expecting load balancing: it keeps its WebSocket clients, caches and
+  timers in its own process. The Helm chart refuses it, for `core` and for
+  every other service except `dashboard`.
 
-**All services at once (Compose):** `docker compose restart` — no defined
-startup order beyond what `depends_on: condition: service_healthy` already
-expresses (Postgres/Redis health-gate everything else). See
+**All services at once (Compose):** `docker compose restart`. When the stack
+starts with `docker compose up`, Postgres and Redis have to be healthy before
+the services that use them start (`depends_on` in `docker-compose.yml`). See
 [Installation: Docker Compose](Installation-Docker-Compose).
 
 ## Migration failures
 
-No service runs migrations automatically on boot — see
-[Installation: Kubernetes](Installation-Kubernetes) and
-[Installation: Docker Compose](Installation-Docker-Compose). Migrations are
-Drizzle-generated SQL under `packages/db/drizzle/`, applied by:
+`core` applies pending migrations every time it starts, before it does
+anything else (`packages/core/src/index.ts`). All other services with a
+database connection wait for that, up to 4 minutes, then exit with
+`database is still not at this build's newest migration` and are restarted.
+Migrations are Drizzle-generated SQL under `packages/db/drizzle/`.
+
+To run them by hand:
 
 ```bash
-npm run migrate --workspace @streamtool/db
+# Compose
+make db-migrate
+
+# Kubernetes
+kubectl exec -n streamtool deploy/streamtool-core -- node packages/db/dist/migrate.js
 ```
 
-**If a migration fails partway through:**
+On Kubernetes you can also set `migrationJob.enabled: true`: the migrations
+then run as a Job before each `helm upgrade`, and a failure stops the
+upgrade. Leave it off for the first install with the in-chart Postgres,
+which does not exist yet at that point.
 
-1. Drizzle's migrator runs each pending migration file in its own
-   transaction — a failure rolls back that one file, it doesn't leave a
-   half-applied migration committed. Check which migration failed from the
-   error output.
-2. Fix whatever the actual failure was (usually a constraint violation from
+**If a migration fails:**
+
+1. `core` logs the error, exits and tries again on each restart; the other
+   services keep waiting. Check `docker compose logs core` /
+   `kubectl logs -n streamtool deploy/streamtool-core` for the statement that
+   failed.
+2. All pending migrations run in one transaction, so a failure rolls back
+   every one of them. Nothing half-applied stays behind.
+3. Fix whatever the actual failure was (usually a constraint violation from
    data that predates a new `NOT NULL`/unique constraint, or a permissions
    issue if `DATABASE_URL`'s user lacks `CREATE`/`ALTER` on the schema).
-3. Re-run `npm run migrate --workspace @streamtool/db` — Drizzle tracks
-   applied migrations in its own metadata table and only runs what's still
-   pending, so this is safe to re-run after a partial failure.
-4. **If you started a new application version against an old schema**
-   (DB7 in the engineering review — this project does not currently gate
-   startup on schema version), services will generally fail loudly with
-   Postgres column-not-found errors rather than silently corrupting data,
-   since Drizzle's generated queries reference exact column names. Roll the
-   application version back (see Helm rollback below, or
+4. Restart `core`, or run the command above. Drizzle tracks applied
+   migrations in its own table (`drizzle.__drizzle_migrations`) and only runs
+   what's still pending, so this is safe to repeat.
+5. If you cannot fix it now, go back to the version you had: the database is
+   still at its schema. See Helm rollback below, or
    `docker compose down && git checkout <previous tag> && docker compose up -d --build`
-   for Compose) and re-run the migration in the correct order.
+   for Compose.
 
 ## Credential rotation
 
@@ -93,16 +104,24 @@ Rotating this requires **decrypting everything under the old key and
 re-encrypting under the new one** — there's no key-versioning scheme, so
 you cannot just swap the env var. Rotation is not currently automated; the
 migration path is:
-1. Add a one-off script (not shipped) that reads every encrypted column
-   (`platform_accounts.accessToken`/`refreshToken`, `integrations.config`
-   secret fields, TikTok's session cookie column), decrypts with the old
-   `SECRETS_KEY`, re-encrypts with the new one, writes it back — all inside
-   one transaction per table.
+1. Stop the services and add a one-off script (not shipped) that reads every
+   encrypted value, decrypts with the old `SECRETS_KEY`, re-encrypts with the
+   new one, writes it back — all inside one transaction per table. Encrypted
+   are:
+   - `platform_accounts`: `oauth_client_id`, `oauth_client_secret`,
+     `access_token` (for TikTok this is the session cookie), `refresh_token`
+   - `integrations.config`: the secret fields of each integration (its
+     `secretFields` in `packages/integrations/src/integrations/`), the API
+     keys of the TTS engines and `publicApiServiceToken`
+   - `websocket_client_instances.auth_header_value`
+   - `guest_channels`: `access_token`, `refresh_token`
+   - `now_playing_config`: `spotify_refresh_token` and the secrets inside
+     `settings`
 2. Only then update the `SECRETS_KEY` env var / Helm value and restart
    every service.
-3. **Do this before rotating** — swapping the env var first without
+3. **Do step 1 before rotating** — swapping the env var first without
    re-encrypting the data first will make every existing credential
-   permanently undecryptable, forcing every platform/integration to be
+   undecryptable for as long as the new key is in place, forcing every platform/integration to be
    reconnected from scratch.
 
 **`SERVICE_TOKEN`** (shared bearer token, every internal REST API — see
@@ -111,20 +130,23 @@ migration path is:
 
 No versioning either — it's one value across the whole deployment. Rotate
 by generating a new one (`openssl rand -base64 32`), updating the env
-var/Helm value for every service simultaneously, and restarting all of
+var/Helm value for every service simultaneously (and `core.serviceToken` of a
+separate `streamtool-public-api` release), and restarting all of
 them together. There's an unavoidable window where already-running old
 pods with the old token can't call already-restarted new pods with the new
 one — for Kubernetes, a full `kubectl rollout restart` across every
 Deployment roughly at once minimizes this; for Compose,
 `docker compose up -d --force-recreate`.
 
-**Per-platform OAuth tokens** (Twitch/YouTube/TikTok): these refresh
+**Per-platform OAuth tokens** (Twitch/YouTube/Kick): these refresh
 themselves automatically — Twitch via `@twurple/auth`'s
-`RefreshingAuthProvider`, YouTube via `googleapis`' OAuth2 client, both
-persisting the refreshed token back to `platform_accounts` on every use
-(see `packages/twitch/src/auth.ts`, `packages/youtube/src/google-auth.ts`).
+`RefreshingAuthProvider`, YouTube via `@googleapis/youtube`'s OAuth2 client,
+Kick when its API answers `401` — each
+persisting the refreshed token back to `platform_accounts`
+(see `packages/twitch/src/auth.ts`, `packages/youtube/src/google-auth.ts`,
+`packages/kick/src/auth.ts`). TikTok has no OAuth.
 You don't need to manually rotate these — only re-authenticate from the
-Dashboard's connection page if a refresh token itself gets revoked (see
+Dashboard's Platforms page if a refresh token itself gets revoked (see
 "Platform reconnect failures" below).
 
 ## Redis restore / recovery
@@ -132,29 +154,49 @@ Dashboard's connection page if a refresh token itself gets revoked (see
 See [Redis: single instance vs. high availability](Redis-High-Availability)
 for the full trade-off discussion. Short version for an actual incident:
 
-**Redis pod crashed/restarted (Compose or k8s):** Nothing to restore —
-Redis here holds no durable application state, only pub/sub (ephemeral by
-nature) and whatever ephemeral keys individual services use for
-short-lived coordination (cooldowns, advisory locks are Postgres-side, not
-Redis). Just let it restart; every service reconnects automatically. You
-lose whatever events were in flight during the outage window — see the HA
-page for exactly what that means.
+**Redis pod crashed/restarted (Compose or k8s):** Nothing to restore. Redis
+writes everything to an append-only file on its volume (synced every second),
+so the event stream and short-lived state such as cooldowns come back with it.
+Just let it restart; every service reconnects automatically. Commands and
+"now playing" updates of the outage itself are lost, and after a hard crash
+up to about a second of events — see the HA page.
+
+**Redis refuses writes (`OOM command not allowed` in the logs):** it reached
+its memory cap, 256mb by default. Raise `redis.internal.maxmemory` (Helm) or
+`REDIS_MAXMEMORY` (Compose) and restart Redis.
 
 **Redis PVC/volume actually lost (disk failure, accidental `kubectl delete pvc`):**
-There is nothing to restore from — the in-chart Redis has no backup
-mechanism (RDB/AOF snapshotting isn't configured by this chart). Recreate
-the PVC, let the StatefulSet come back up empty, restart every dependent
-service so they re-establish clean subscriptions. No data is recoverable
-because none of it was meant to be durable in the first place.
+There is nothing to restore from — the append-only file is on that same
+volume, and the chart makes no backups of it. Recreate the PVC, let the
+StatefulSet come back up empty, and restart every service, so that each
+creates its consumer group again. You lose the events that were not handled
+yet, the dead-letter stream, cooldowns and similar short-lived state.
+Everything else is in Postgres.
+
+**Events end up in the dead-letter stream:** see the newest, with the reason
+each was given up:
+
+```bash
+# Compose
+docker compose exec redis redis-cli XREVRANGE streamtool:events:dlq + - COUNT 20
+
+# Kubernetes
+kubectl exec -n streamtool statefulset/streamtool-redis -- redis-cli XREVRANGE streamtool:events:dlq + - COUNT 20
+```
+
+Nothing reads that stream again by itself. It keeps the newest 10,000 or so.
+The entries hold viewer names and messages, so do not paste them in public.
 
 ## Postgres restore
 
-**This project does not ship backup automation (DB8 in the review) —
+**This project does not ship backup automation —
 backups are entirely an operator responsibility.** Postgres holds
 everything durable: actions, triggers, action steps, platform accounts
 (encrypted tokens), loyalty balances, the redemption store, personas,
-variables, and (once the DB6 logging fix landed) chat/event logs and
-stream sessions.
+variables, stream sessions, and chat/event logs if you switched those on.
+
+**Keep `SECRETS_KEY` with your backups, in a separate safe place.** Without it
+the tokens and integration secrets in a dump cannot be read.
 
 **Take a backup (Compose):**
 
@@ -188,14 +230,16 @@ Postgres first (`docker compose stop core dashboard ...` /
 `kubectl scale deployment --replicas=0 ...` for each) so nothing writes
 during the restore window.
 
-**What's in the Postgres PVC, for reference:** the single `postgres-pvc.yaml`
-volume (`helm/streamtool/templates/postgres-pvc.yaml`) is the entire
-durable state of the application. There is no separate volume per table or
-per concern — one PVC, one `pg_dump`/`pg_restore` cycle covers everything.
+**What is not in Postgres:** files you uploaded are on volumes of their own,
+so back those up too: custom overlays, sound effects, clips, plugins and user
+integrations. In the Helm chart they are the PVCs `streamtool-overlay-user`,
+`streamtool-sfx`, `streamtool-clips`, `streamtool-plugins` and
+`streamtool-user-integrations`; in Compose the volumes `sfx-data` and
+`clips-data` and the folders `packages/overlays/user`, `plugins` and
+`user-integrations`. Everything else is in the single `streamtool-postgres`
+PVC (`helm/streamtool/templates/postgres-pvc.yaml`).
 
-**Automating this yourself:** the review's DB8 recommendation to "include
-optional examples for object-storage backup tools without making them
-mandatory" is not yet implemented as a chart feature. In the meantime, a
+**Automating this yourself:** a
 `CronJob` running the `pg_dump` command above against an S3-compatible
 bucket (rclone/mc, or a sidecar like
 [pgbackrest](https://pgbackrest.org/)) is the straightforward DIY path —
@@ -211,26 +255,30 @@ access from their platform account settings, or the refresh token expired
 from prolonged inactivity). Symptom: the connector logs an auth error and
 stops receiving events for that platform; no automatic recovery is
 possible from a revoked refresh token by design. Fix: re-authenticate from
-the Dashboard's connection page for that platform (see
+the Dashboard's Platforms page (see
 [Connecting Twitch](Connecting-Twitch) / [Connecting YouTube](Connecting-YouTube)).
+Twitch picks the new sign-in up within 30 seconds. For YouTube, restart the
+`youtube` service afterwards: it only notices by itself when a *different*
+account was connected.
 
-**TikTok — connection drops (no OAuth, uses a session cookie + WebSocket):**
-`packages/tiktok/src/connection-manager.ts` already retries automatically
-with exponential backoff (`ExponentialBackoff`) on disconnect — most
-transient drops self-heal with no operator action. If it keeps failing
-past the backoff ceiling, the session cookie itself has likely expired
-(TikTok Live sessions aren't long-lived) — re-connect from the Dashboard,
-same as above, to capture a fresh session.
+**TikTok — connection drops (no OAuth, uses your @username and optionally a
+session cookie):** `packages/tiktok/src/connection-manager.ts` retries
+automatically and without end, with growing pauses of up to about a minute —
+most transient drops self-heal with no operator action. Failed attempts while
+you are not live are normal. If it keeps failing while you are live, check the
+username on the Platforms page, and if you filled in a session cookie, enter a
+fresh one; changes are picked up within 30 seconds.
 
 **A platform is "connected" in the Dashboard but no events are arriving:**
 Check that service's logs first (`docker compose logs -f twitch` /
-`kubectl logs -n streamtool deploy/streamtool-twitch`) — this is more often
-a Redis gap on the still-pub/sub `streamtool:commands`/`streamtool:tts:queue`
-channels (see the HA page above; `streamtool:events` itself is Streams-backed
-now and shouldn't drop) than an actual platform disconnect. Confirm the
-connector process itself is healthy (`GET /health` on its port — see
-[REST API Reference](REST-API-Reference)) before assuming the platform-side
-auth is the problem.
+`kubectl logs -n streamtool deploy/streamtool-twitch`). Then confirm the
+connector process itself is healthy (`GET /ready` on its port; `/health` of
+`youtube` and `tiktok` also says whether they are connected — see
+[REST API Reference](REST-API-Reference)). If the connector is fine, look at
+the reading side: `redis-cli XINFO GROUPS streamtool:events:stream` shows for
+each consumer group how many events are not delivered yet (`lag`) or not
+finished (`pending`). A number that keeps growing for `core-consumers` means
+`core` is the problem, not the platform.
 
 **The Dashboard's on-air (live/offline) indicator looks stuck:** it reflects
 the latest `stream_sessions` row and, for Twitch specifically, is
@@ -241,7 +289,7 @@ that window, check `twitch` service logs for reconciler errors rather than
 assuming a stale Dashboard cache.
 
 **OBS integration keeps cycling connected/disconnected:** check the
-Dashboard's Integrations page first — it now shows the actual underlying
+Dashboard's Integrations page first — it shows the actual underlying
 error (`lastError`) next to the disconnected pill, not just "disconnected."
 If you're running Docker Compose and OBS is on the host (the common case),
 confirm the config uses `ws://host.docker.internal:4455`, not <!-- nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- documents a LAN-only ws:// endpoint (OBS/T.I.T.S./core run without TLS on the local network) -->
@@ -254,13 +302,11 @@ means the container itself, not your host machine.
 requiring a restart.** `packages/integrations/src/registry.ts` polls its DB
 config table every ~15s and cycles the affected integration's
 `disable()`/`enable()` on a diff. Give it that window before assuming an
-edit didn't take. This also means an integration's `disable()`/`enable()`
-cycle now happens routinely (every config edit), not just at boot/shutdown
-— OBS's reconnect-timer handling was hardened specifically for this (a
-prior bug could leak a duplicate reconnect timer per cycle and eventually
-OOM the whole `integrations` service after enough edits); if you're
-running an older build and see `integrations` memory climbing after
-repeated OBS config edits, that's the symptom this fix addresses — update.
+edit didn't take. Only that integration reconnects; the others keep running.
+
+Platform accounts work the same way, checked every 30 seconds. Environment
+variables are only read at start: change them, then run `docker compose up -d`
+(a plain `restart` keeps the old values) or `helm upgrade`.
 
 ## Diagnosing with observability signals
 
@@ -270,23 +316,21 @@ debugging session rather than guessing from logs alone — see
 [Architecture § Observability](Architecture#observability) and
 `docs/observability.md`'s "Debugging a real issue: correlating signals"
 and "Local dev quick-start" sections for the full walkthrough. Short
-version:
+version (Compose; set the addresses in `docker/alloy/config.alloy` to your own
+first):
 
 ```bash
-LOG_LEVEL=debug
 OTEL_ENABLED=true
 PYROSCOPE_ENABLED=true
 ```
 
-restart the affected service(s), reproduce the issue, then work backward:
+run `docker compose up -d`, reproduce the issue, then work backward:
 a metric spike tells you *when*/*where*, the matching Tempo trace tells
 you *which request*, Loki (via that trace's `trace_id`) tells you *why*,
 and Pyroscope's flamegraph for that window tells you *why it's slow* if
-it's a genuinely expensive code path rather than one bad query. Dial
-`LOG_LEVEL` back down (and leave `OTEL_ENABLED`/`PYROSCOPE_ENABLED` off
-unless you're running them permanently) once you're done — `debug` is
-chatty enough that it's not something to leave on indefinitely on a busy
-install, see [Environment Variables § Observability](Environment-Variables#observability).
+it's a genuinely expensive code path rather than one bad query. Turn
+`OTEL_ENABLED`/`PYROSCOPE_ENABLED` off again
+unless you're running them permanently once you're done, see [Environment Variables § Observability](Environment-Variables#observability).
 
 ## Helm rollback
 
@@ -301,17 +345,14 @@ helm rollback streamtool -n streamtool
 helm rollback streamtool <revision-number> -n streamtool
 ```
 
-**Rolling back does not roll back the database schema.** If the revision
-you're rolling back to predates a migration that's already been applied,
-you'll have a schema mismatch until you've either forward-migrated to
-match, or manually reversed the specific migration (Drizzle doesn't
-generate `down` migrations by default — check
-`packages/db/drizzle/meta/` for what actually ran, and hand-write the
-reverse SQL if you truly need to go backward). In practice, rolling back
-the **application version** while leaving the schema alone is almost
-always the right move — new code that doesn't yet use a new column/table
-is harmless; a schema that's ahead of the code rarely breaks anything
-(Drizzle only queries columns it knows about).
+**Rolling back does not roll back the database schema.** The older version
+runs against the newer schema: it accepts a database that is ahead of it, and
+Drizzle only queries columns it knows about. In practice, rolling back the
+**application version** while leaving the schema alone is almost always the
+right move. It only breaks when a migration removed or renamed something the
+older version uses. Drizzle doesn't generate `down` migrations, so then you
+either go forward again, restore a backup from before the upgrade, or
+hand-write the reverse SQL (`packages/db/drizzle/` has every migration).
 
 **`streamtool-public-api` rolls back independently** — it's a separate
 Helm release (see [Installation: Kubernetes](Installation-Kubernetes)),

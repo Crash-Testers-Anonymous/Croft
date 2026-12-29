@@ -1,16 +1,31 @@
 # Migrating `streamtool:events` off Redis pub/sub to Redis Streams
 
-Status: **complete** — Phases 0 through 3 below have all shipped. `streamtool:events` is
-Streams-only now: every consumer (core, overlays, ai, tts's chat-TTS) reads
-`streamtool:events:stream` via its own dedicated Streams consumer group (`consumeEventsGroup` in
-`packages/shared/src/redis-bus.ts`), and the `streamtool:events` pub/sub channel /
-`subscribeToEvents` reader described throughout this document no longer exist in the codebase.
-The rest of this document is kept as-written for historical context (the reasoning behind each
-phase's design choices still applies to the code as it exists today) — treat any present-tense
-"nothing reads this yet" / "not yet implemented" language below as describing the state at the
-time each phase was written, not the current state.
+Status: **complete** — Phases 0 through 3 below have all shipped. Events are Streams-only: every
+consumer reads `streamtool:events:stream` via its own dedicated Streams consumer group
+(`consumeEventsGroup` in `packages/shared/src/redis-bus.ts`), and the `streamtool:events` pub/sub
+channel / `subscribeToEvents` reader described in sections 1 and 2 no longer exist in the codebase.
 
-## 1. Current topology
+| Consumer group | Service | For |
+|---|---|---|
+| `core-consumers` | core | triggers, actions, points, logs |
+| `overlays-consumers` | overlays | alerts and other live overlays, shoutouts, tip cup |
+| `overlays-support` | overlays | goals and the subathon clock |
+| `ai-consumers` | ai | personas, moderation-assist |
+| `tts-chat-consumers` | tts | chat read aloud |
+| `integrations-consumers` | integrations | go-live posts, Discord mirror |
+| `integrations-lights` | integrations | room lights, only while Home Assistant is on |
+
+Events of guest streamers' channels go to a stream of their own, `streamtool:guest-events:stream`, read
+only by core (`core-guest-consumers`).
+
+Not done, on purpose: `core` is still limited to one replica, and `streamtool:commands`,
+`streamtool:tts:queue` and `streamtool:core:actions-changed` are still pub/sub (see Phase 3).
+
+Sections 1 and 2 are kept as they were written before the migration, for the reasoning behind it: their
+present tense, file names, line numbers and code sketch describe the code of that time. Sections 3 and 4
+describe the code as it is.
+
+## 1. Topology before the migration
 
 Channel names and their contracts live in
 [`packages/shared/src/types.ts:122-128`](../packages/shared/src/types.ts):
@@ -100,7 +115,7 @@ guard exists for `tts` (`values.yaml:188-199`, `tts-hpa.yaml`) against
 `streamtool:commands`, for the same reason (broadcast delivery, no
 partitioning). This design doc is the plan those comments are pointing at.
 
-### What concretely breaks today
+### What concretely broke
 
 Because `PUBLISH` only delivers to connections that are subscribed *at the
 moment of publish*:
@@ -272,46 +287,35 @@ pattern in production), `streamtool:tts:queue` (lossy live-view, fine as
 pub/sub), `streamtool:core:actions-changed` (cache-invalidation ping,
 losing one message is self-healing).
 
-## 3. Operational notes for whoever picks this up
+## 3. Operational notes
 
-- `XADD ... MAXLEN ~ <n>` — pick `n` based on worst-case core downtime you
-  want to tolerate without dropping history, not on steady-state volume;
-  approximate trimming (`~`) keeps this cheap.
-- Redis persistence (AOF/RDB) still matters here — a stream is only as
-  durable as the Redis instance it lives on, and **today it isn't very**:
-  `helm/streamtool/templates/redis-statefulset.yaml` runs stock
-  `redis:7-alpine` with no `--appendonly`/`--save` args at all — the PVC
-  (`redis-pvc.yaml`) persists whatever's on disk at container-stop time via
-  RDB's default snapshot behavior, but there's no AOF, so a Redis pod crash
-  can still lose recent `XADD`s that never made it into a snapshot. Turning
-  on `appendonly yes` (with `appendfsync everysec` as the usual
-  durability/throughput tradeoff) is a prerequisite for Streams to actually
-  deliver on "no lost events across a Redis restart," not just a `core`
-  restart — call this out explicitly in whichever phase's PR touches
-  `redis-statefulset.yaml`.
-- `XPENDING streamtool:events:stream core-consumers` is the health check to
-  wire into monitoring — nonzero-and-growing pending count with old
-  `idle` times is exactly the "core fell behind or died mid-batch" signal
-  that today's `EVENT_BACKLOG_WARN_THRESHOLD` log line only approximates.
-- There's also a `events` table defined in `packages/db/src/schema.ts`
-  (`platform`/`type`/`sourceUserId`/`data`/`createdAt`) that reads like it
-  was meant to be a durable event log. It's no longer schema-only: a
-  separate PR (DB6, already merged) wired up `packages/core/src/repo.ts`'s
-  `db.insert(events).values(row)`, so `core` now writes every inbound event
-  there too. Still worth flagging as an orthogonal concern from the Streams
-  work in this document — Streams solves *delivery* durability for `core`'s
-  processing pipeline; the populated `events` table solves *after-the-fact*
-  audit/replay, which Streams' bounded `MAXLEN` trimming explicitly does not
-  provide long-term.
+- `XADD ... MAXLEN ~ 50000` for events, `~ 10000` for the dead-letter stream (`EVENTS_STREAM_MAXLEN` and
+  `EVENTS_DLQ_MAXLEN` in `redis-bus.ts`). The number is based on the worst-case downtime to tolerate
+  without dropping history, not on steady-state volume; approximate trimming (`~`) keeps this cheap.
+- Redis persistence matters here — a stream is only as durable as the Redis instance it lives on. Both
+  `docker-compose.yml` and `helm/streamtool/templates/redis-statefulset.yaml` run Redis with
+  `--appendonly yes --appendfsync everysec`, so a crash loses about the last second at most. They also set
+  a memory cap with `noeviction`: a full Redis refuses writes instead of dropping events that wait. With
+  your own Redis (`redis.externalUrl`), set the same.
+- `core` reads the dead-letter stream's length and every group's lag and pending count every 30 seconds
+  (`CORE_EVENT_STREAM_METRICS_INTERVAL_MS`) and exports them as metrics, with alerting rules in
+  [`alerts.prometheus.yml`](./alerts.prometheus.yml). Without metrics, look by hand:
+  `XINFO GROUPS streamtool:events:stream`, `XPENDING streamtool:events:stream core-consumers` and
+  `XREVRANGE streamtool:events:dlq + - COUNT 20`. A pending count that keeps growing with old `idle` times
+  means that group fell behind or died mid-batch.
+- Every reader's block time, batch size, claim times and delivery limit can be set per service, see
+  "Event stream tuning" in the wiki's Environment Variables page.
+- A consumer that has nothing pending and was idle for 24 hours is removed from its group.
+- The `events` table in Postgres is something else: an opt-in log (Settings page, off by default) of
+  selected event types such as follows, subs, raids and donations, without chat lines, kept 14 days unless
+  set otherwise. Streams solves *delivery* durability for the processing pipeline; the `events` table is
+  for looking back, which Streams' bounded `MAXLEN` trimming does not provide long-term.
 
-## 4. When a handler fails (STREAM-75)
+## 4. When a handler fails
 
 **The rule.** A failed event is tried again, but a part of it that may already have been seen, posted,
 paid or switched is never run twice. That part goes to the dead-letter stream instead, with a log
 line. Nothing is dropped without one of the two, except late chat lines, which are only counted.
-
-**Before.** The `seen` marker was written before the handler ran. A handler that failed left its event
-pending, the next pass found the marker, took the event for done and acked it.
 
 **Being handled, or done.** The consumer group already knows: an entry is pending until it is acked,
 and `XCLAIM` with a minimum idle time gives it to one consumer only. So *acked* means done and
@@ -429,9 +433,9 @@ started any more when the event is too old, and the run history shows it as `ski
 The cooldown remembers which event took it, so the retry is not stopped by its own cooldown.
 An action that throws after its first step shows as `failed` in the run history; one cut off by a
 crash as `interrupted`. The history write is repeated when the database is back. To find an event's own
-run, a private row now keeps the event's id (random, not the viewer's).
+run, a private row keeps the event's id (random, not the viewer's).
 
-**Panic detection under load (STREAM-76).** A chat line only counts, in one trip to Valkey. Who is a
+**Panic detection under load.** A chat line only counts, in one trip to Valkey. Who is a
 stranger is asked in Postgres for a whole window at once, one look at a time, and only when a window
 has reached the threshold or panic mode is on. The event that starts such a look waits for it and is
 retried when it fails; the events that join it are acked, because they are in the window already. A
@@ -441,7 +445,7 @@ wait for their row, a plain chat line does not, and the viewer's next line write
 A late event is looked at in the window of its own time, so it never adds to a wave of this moment. The
 10 minutes for support are for actions only: they do not reach follows and plain chat lines, and somebody
 who paid is never counted as a stranger. Panic mode only starts by itself when the newest account of the wave
-came at most 2 minutes ago (STREAM-78): a retried wave still starts it, one that waited for a stopped core
+came at most 2 minutes ago: a retried wave still starts it, one that waited for a stopped core
 does not.
 The load test is `packages/core/test/panic-load.integration.test.ts` (`CORE_LOAD_TEST=1`).
 
