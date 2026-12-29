@@ -255,7 +255,7 @@ you are not sure which version it was):
 ```bash
 docker compose down
 docker run -d --name old-db -v streamtool_postgres-data:/var/lib/postgresql/data postgres:17-alpine
-docker exec old-db pg_dump -U streamtool streamtool > croft.sql
+docker exec old-db pg_dump --clean --if-exists -U streamtool streamtool > croft.sql
 docker rm -f old-db
 
 # Look at croft.sql first: the next line deletes the old data.
@@ -265,6 +265,26 @@ docker compose up -d postgres
 docker compose exec -T postgres psql -U streamtool streamtool < croft.sql
 docker compose up -d
 ```
+
+With the chart's own Postgres, the volume is the `<release>-postgres` PVC. Make
+the dump **before** you upgrade to a chart version with a newer major version,
+while the old one still runs:
+
+```bash
+kubectl exec -n streamtool <release>-postgres-0 -- \
+  pg_dump --clean --if-exists -U streamtool streamtool > croft.sql
+
+# Look at croft.sql first: these lines delete the old data.
+kubectl scale -n streamtool statefulset/<release>-postgres --replicas=0
+kubectl delete -n streamtool pvc/<release>-postgres
+
+helm upgrade <release> helm/streamtool -n streamtool -f <your values>
+kubectl exec -i -n streamtool <release>-postgres-0 -- psql -U streamtool streamtool < croft.sql
+```
+
+If the new version is installed already and Postgres does not start, set
+`postgres.internal.image` back to the old major version first. For version 17
+and older that needs the chart from before the volume moved, too.
 
 ## Platform reconnect failures
 
