@@ -1,6 +1,5 @@
 import { schema } from '@streamtool/db';
 import { encryptSecret } from '@streamtool/shared';
-import { and, eq } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/authz';
@@ -58,19 +57,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
       connectedAt: new Date(),
       updatedAt: new Date(),
     };
-    const updated = await db()
-      .update(schema.platformAccounts)
-      .set(values)
-      .where(
-        and(eq(schema.platformAccounts.platform, platform), eq(schema.platformAccounts.role, role)),
-      )
-      .returning({ id: schema.platformAccounts.id });
     // The Twitch bot has no app form of its own, so its first authorization creates the row.
-    if (updated.length === 0) {
-      await db()
-        .insert(schema.platformAccounts)
-        .values({ platform, role, ...values });
-    }
+    await db()
+      .insert(schema.platformAccounts)
+      .values({ platform, role, ...values })
+      .onConflictDoUpdate({
+        target: [schema.platformAccounts.platform, schema.platformAccounts.role],
+        set: values,
+      });
 
     return NextResponse.redirect(`${origin}/platforms`);
   } catch (err) {
