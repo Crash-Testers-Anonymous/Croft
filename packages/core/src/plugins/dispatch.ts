@@ -43,6 +43,21 @@ const DISPATCH_STEPS: DispatchStepDef[] = [
     description: 'Voicemod command (select/unload voice, toggle changer, soundboard trigger)',
   },
   {
+    type: 'soundboard.play',
+    target: 'integrations',
+    description: 'Play a sound of the Soundboard app (payload.sound: its id)',
+  },
+  {
+    type: 'soundboard.stop',
+    target: 'integrations',
+    description: 'Stop all sounds of the Soundboard app',
+  },
+  {
+    type: 'soundboard.mute',
+    target: 'integrations',
+    description: 'Mute the Soundboard app (payload.muted; without it: switch)',
+  },
+  {
     type: 'minecraft.command',
     target: 'integrations',
     description: 'Run a raw command on a Minecraft server via RCON',

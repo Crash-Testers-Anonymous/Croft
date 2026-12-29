@@ -110,4 +110,7 @@ export const REPORTING_STEPS: ReadonlySet<string> = new Set([
   'twitch.marker',
   'twitch.create_clip',
   'moment.mark',
+  'soundboard.play',
+  'soundboard.stop',
+  'soundboard.mute',
 ]);
