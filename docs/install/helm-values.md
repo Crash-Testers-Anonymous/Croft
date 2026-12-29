@@ -38,7 +38,6 @@ empty/guessable secret.
 | Key | Default | What it's for |
 |---|---|---|
 | `nameOverride` | `""` | Set to `streamtool` for an install made when the chart had that name |
-| `theme.primary` / `.secondary` / `.accent` / `.dark` / `.background` | `""` | Your colours and background, see [Your own look](../features/theme.md) |
 | `image.registry` | `ghcr.io/crash-testers-anonymous` | Where the images are. Change it only for [your own](kubernetes.md#your-own-images) |
 | `image.tag` | `""` (falls back to `Chart.AppVersion`) | Pin a specific build instead of the chart's bundled version |
 | `image.pullPolicy` | `IfNotPresent` | Set `Always` if you're iterating on `:latest` |

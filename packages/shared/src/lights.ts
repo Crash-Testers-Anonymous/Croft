@@ -2,7 +2,7 @@
  * Room lights (Home Assistant): the settings shared by the dashboard, core's `!light` step and the
  * integrations service, plus colour parsing. Stored in the `integrations` row `homeassistant`.
  */
-import { THEME } from './theme.js';
+import { DEFAULT_THEME as THEME } from './theme.js';
 import type { EventType } from './types.js';
 
 export const LIGHT_EVENTS = {

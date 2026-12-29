@@ -277,7 +277,10 @@ export default async function OverlaysPage() {
           </div>
         ) : null}
 
-        <OverlaySettingsSection overlays={settings} assets={assets} />
+        <OverlaySettingsSection
+          overlays={settings.filter((s) => s.overlay !== 'theme')}
+          assets={assets}
+        />
 
         <div className="section">
           <div className="section-head">

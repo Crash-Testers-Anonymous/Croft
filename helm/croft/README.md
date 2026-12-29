@@ -201,9 +201,4 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | services.youtube.resources.requests.cpu | string | `"50m"` |  |
 | services.youtube.resources.requests.memory | string | `"96Mi"` |  |
 | speech | object | `{"apiKeySecret":{"key":"api-key","name":""},"model":"localai/whisper-1","url":""}` | Self-hosted speech-to-text for live captions (OpenAI transcription API). Empty url = off; the audio never goes to the AI chat endpoint unless it is named here. |
-| theme.accent | string | `""` |  |
-| theme.background | string | `""` |  |
-| theme.dark | string | `""` |  |
-| theme.primary | string | `""` |  |
-| theme.secondary | string | `""` |  |
 | translation | object | `{"model":"localai/qwen4:35b-a3b","models":""}` | Models for chat and caption translation. model is the default, models the other choices the dashboard may offer (comma-separated). Keep them local: chat and speech go to them. |

@@ -1,6 +1,6 @@
 'use server';
 
-import { THEME } from '@streamtool/shared/theme';
+import { DEFAULT_THEME } from '@streamtool/shared/theme';
 import { revalidatePath } from 'next/cache';
 import { requireExactRoles } from '@/lib/authz';
 import { core } from '@/lib/core';
@@ -64,7 +64,7 @@ export async function createBadgeAction(formData: FormData) {
     core.post('/chat-badges', {
       name: String(formData.get('name') ?? ''),
       symbol: String(formData.get('symbol') ?? 'star'),
-      colour: String(formData.get('colour') ?? THEME.primary),
+      colour: String(formData.get('colour') ?? DEFAULT_THEME.primary),
       image: String(formData.get('image') ?? '') || null,
     }),
   );

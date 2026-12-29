@@ -1,40 +1,47 @@
 # Your own look
 
-Croft comes with a plain look in blue, indigo and amber. Overlays, the viewer pages and the colours new
-wheels, lights and badges start with all follow four colours that you can set. Your graphics stay with
-you: nothing of them has to go into Croft's code.
+Croft comes with a plain look in blue, indigo and amber. Make it yours on the dashboard's **Your look**
+page. Nothing of it goes into Croft's code or configuration: your colours are saved in the database, your
+files on the overlay volume.
 
 ## Colours
 
-Set them in `.env` (Docker Compose) or under `theme` in the Helm values, as `#rrggbb`. Leave one out to
-keep the default.
+Four colours drive all overlays, the pages viewers open, and what a new wheel or badge starts with:
 
-| Compose | Helm | Default | Where |
-|---|---|---|---|
-| `THEME_PRIMARY` | `theme.primary` | `#38bdf8` | frames, headings, the main colour |
-| `THEME_SECONDARY` | `theme.secondary` | `#6366f1` | the second colour, next to the first |
-| `THEME_ACCENT` | `theme.accent` | `#fbbf24` | numbers, winners, progress |
-| `THEME_DARK` | `theme.dark` | `#0f172a` | behind text |
+| Colour | Default | Where |
+|---|---|---|
+| Main | `#38bdf8` | frames, headings |
+| Second | `#6366f1` | next to the first |
+| Jumps out | `#fbbf24` | numbers, winners, progress |
+| Behind text | `#0f172a` | panels |
 
-Run `make up` (or `helm upgrade`) and refresh the browser sources in OBS. A colour you picked for one
-overlay on the dashboard still wins there.
+Open overlays load again when you save. An overlay with a colour setting of its own follows the look until
+you pick another colour for it on the **Overlays** page. The dashboard keeps its own colours.
 
-The dashboard itself keeps its own colours.
+## Graphics
 
-## Background of the stream screens
+Upload them under **Files** on the same page (pictures up to 10MB, video up to 50MB), then choose:
 
-The starting soon, BRB and ending screens have a plain moving background in your colours. To use your own,
-which can be any web page:
+- a **logo** for the starting soon, BRB and ending screens;
+- a **background** for those screens: a picture, a video, or a web page. Without one you get a plain moving
+  background in your colours.
 
-1. Dashboard → **Overlays** → add a custom overlay with your background, for example `my-background`. Upload
-   its `index.html` with its files, or paste the HTML.
-2. Overlays → `screens` → settings → **Own background**: `my-background`.
+For a background that is a web page (HTML, scripts), add it as a custom overlay on the **Overlays** page and
+enter its name.
 
-`THEME_BACKGROUND` (Helm: `theme.background`) sets that name for a new install.
+## Through a volume
+
+Custom overlays are folders on a volume, so you can also put them there yourself; Croft finds them within
+seconds. One folder per overlay, with an `index.html`:
+
+| | Folder |
+|---|---|
+| Docker Compose | `packages/overlays/user/<name>/` next to `docker-compose.yml` |
+| Kubernetes | the volume claim `<release>-overlay-user`, `/repo/packages/overlays/user/<name>/` in the `overlays` pod |
 
 ## In a custom overlay
 
-Use the same colours, and your overlay follows the theme:
+Use the same colours, and your overlay follows the look:
 
 ```css
 .box { border: 2px solid var(--croft-primary); background: var(--croft-dark); }

@@ -157,6 +157,13 @@ export function pushSettings(overlay: string, live: LiveSettings): number {
   return sendToOverlay(overlay, { kind: 'settings', ...live });
 }
 
+/** Every open overlay page loads again, to start with the new look. */
+export function reloadOverlays(): void {
+  for (const socket of stateBySocket.keys()) {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ kind: 'reload' }));
+  }
+}
+
 /** Forwards a StreamEvent to every overlay whose registered event-type filter matches it. The
  * filtering is for the built-in overlays only; a streamer's own gets everything. */
 export function broadcastStreamEvent(event: StreamEvent): void {

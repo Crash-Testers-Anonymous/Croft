@@ -74,6 +74,10 @@
         }
         return;
       }
+      if (message.kind === 'reload') {
+        global.location.reload(); // the host changed the look
+        return;
+      }
       if (message.kind === 'event') {
         this._dispatch(message.event);
       }

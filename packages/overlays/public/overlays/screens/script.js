@@ -6,6 +6,7 @@
   var eventsEl = document.getElementById('events');
   var chatEl = document.getElementById('chat');
   var backgroundEl = document.getElementById('background');
+  var logoEl = document.getElementById('logo');
 
   var MAX_CHAT = 14;
   var settings = null;
@@ -16,17 +17,27 @@
   var reload = null;
   var previewTimer = null;
 
-  /** The host's own page when there is one (a custom overlay), else the plain one in style.css. */
+  /** The host's own (a custom overlay, a video or a picture), else the plain one in style.css. */
   function background(on) {
-    var own = on && /^[a-z0-9_-]+$/i.test(settings.background || '') ? settings.background : '';
+    var page = /^[a-z0-9_-]+$/i.test(settings.backgroundOverlay || '')
+      ? `/overlays/user/${settings.backgroundOverlay}${location.search}`
+      : '';
+    var own = on ? page || settings.backgroundVideo || settings.backgroundImage || '' : '';
     backgroundEl.className = on && !own ? 'plain' : '';
     if (backgroundEl.dataset.own === own) return;
     backgroundEl.dataset.own = own;
     backgroundEl.replaceChildren();
     if (!own) return;
-    var frame = document.createElement('iframe');
-    frame.src = `/overlays/user/${own}${location.search}`;
-    backgroundEl.appendChild(frame);
+    var el = document.createElement(
+      own === page ? 'iframe' : own === settings.backgroundVideo ? 'video' : 'img',
+    );
+    if (el.tagName === 'VIDEO') {
+      el.muted = true;
+      el.loop = true;
+      el.autoplay = true;
+    }
+    el.src = own;
+    backgroundEl.appendChild(el);
   }
 
   function tick() {
@@ -69,6 +80,8 @@
   function render() {
     titleEl.textContent = settings[`${settings.screen}Title`] || '';
     background(settings.showBackground);
+    logoEl.hidden = !settings.logo;
+    if (settings.logo) logoEl.src = settings.logo;
     chatEl.hidden = !settings.showChat;
     renderEvents();
     showLink();

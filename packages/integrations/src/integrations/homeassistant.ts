@@ -7,13 +7,13 @@ import { type Database, lightSnapshots } from '@streamtool/db';
 import {
   consumeEventsGroup,
   createLogger,
+  DEFAULT_THEME,
   type EventParts,
   lightRuleFor,
   normaliseLightsSettings,
   parseColour,
   resolveEventsConsumerName,
   type StreamEvent,
-  THEME,
 } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { IntegrationDeps, IntegrationModule, RunningIntegration } from '../types.js';
@@ -145,7 +145,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
           .catch((err) => res.status(502).json({ error: String(err.message ?? err) }));
       });
       router.post('/test', (req, res) => {
-        const colour = parseColour(req.body?.colour) ?? THEME.primary;
+        const colour = parseColour(req.body?.colour) ?? DEFAULT_THEME.primary;
         void apply({ colour, brightness: 100, mode: 'flash', seconds: 4 }).then((result) =>
           res.status(result.ok ? 200 : 502).json(result),
         );

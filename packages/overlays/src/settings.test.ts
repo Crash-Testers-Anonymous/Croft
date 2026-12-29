@@ -1,15 +1,18 @@
 import type { Database } from '@streamtool/db';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSET_LIMITS, checkAsset } from './assets.js';
 import { OVERLAY_SETTINGS } from './registry.js';
 import {
   checkValue,
+  defaultOf,
+  getSettings,
   InvalidSettingError,
   saveSettings,
   settingsSchema,
   withDefaults,
 } from './settings.js';
 import type { SettingField } from './settings-schema.js';
+import { refreshTheme } from './theme.js';
 
 const field = (f: object) => ({ key: 'k', label: 'K', ...f }) as SettingField;
 const FILE = '123e4567-e89b-12d3-a456-426614174000.mp3';
@@ -47,7 +50,7 @@ describe('stored settings', () => {
 
   it('every declared default is itself valid', () => {
     for (const fields of Object.values(OVERLAY_SETTINGS)) {
-      for (const f of fields) expect(checkValue(f, f.default)).toEqual(f.default);
+      for (const f of fields) expect(checkValue(f, defaultOf(f))).toEqual(defaultOf(f));
     }
   });
 
@@ -87,5 +90,35 @@ describe('asset checks', () => {
     const big = Buffer.alloc(ASSET_LIMITS.image + 1);
     png.copy(big);
     expect(() => checkAsset('a.png', big)).toThrow('at most 10MB');
+  });
+});
+
+describe('colours that follow the look', () => {
+  afterEach(() => refreshTheme(lookDb({})));
+
+  /** Answers every select with this stored row, and keeps what is inserted. */
+  const lookDb = (settings: Record<string, unknown>, saved: unknown[] = []) =>
+    ({
+      select: () => ({ from: () => ({ where: async () => [{ settings }] }) }),
+      insert: () => ({
+        values: (row: { settings: unknown }) => {
+          saved.push(row.settings);
+          return { onConflictDoUpdate: async () => {} };
+        },
+      }),
+    }) as unknown as Database;
+
+  it("uses the look's colour, and stores only one that was changed", async () => {
+    await refreshTheme(lookDb({ primary: '#112233' }));
+    const saved: unknown[] = [];
+    const db = lookDb({}, saved);
+    expect((await getSettings(db, 'highlight')).colour).toBe('#112233');
+    // the dashboard's form sends all fields, changed or not
+    await saveSettings(db, 'highlight', { colour: '#112233' });
+    await saveSettings(db, 'highlight', { colour: '#abcdef' });
+    expect(saved).toEqual([
+      expect.not.objectContaining({ colour: expect.anything() }),
+      expect.objectContaining({ colour: '#abcdef' }),
+    ]);
   });
 });

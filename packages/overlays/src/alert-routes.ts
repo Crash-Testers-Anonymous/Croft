@@ -12,7 +12,7 @@ import {
   updateVariant,
   VARIANT_FIELDS,
 } from './alert-variants.js';
-import { liveSettings } from './settings.js';
+import { defaultOf, liveSettings } from './settings.js';
 import { refreshViewerFilter } from './viewer-filter.js';
 import { pushSettings, pushToOverlay } from './ws-server.js';
 
@@ -29,7 +29,11 @@ export function registerAlertRoutes(
   app.get(
     '/overlays/alerts/variants',
     asyncHandler(async (_req, res) => {
-      res.json({ types: ALERT_TYPES, schema: VARIANT_FIELDS, variants: await listVariants(db) });
+      res.json({
+        types: ALERT_TYPES,
+        schema: VARIANT_FIELDS.map((f) => ({ ...f, default: defaultOf(f) })),
+        variants: await listVariants(db),
+      });
     }),
   );
 

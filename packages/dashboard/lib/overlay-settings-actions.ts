@@ -16,6 +16,7 @@ export async function saveOverlaySettings(overlay: string, formData: FormData) {
     parseSettingsForm(entry.schema, formData),
   );
   revalidatePath('/overlays');
+  revalidatePath('/look');
 }
 
 export async function uploadOverlayAsset(formData: FormData) {
@@ -26,10 +27,12 @@ export async function uploadOverlayAsset(formData: FormData) {
   upload.append('file', file, file.name);
   await overlaysApi.postForm('/overlays/assets', upload);
   revalidatePath('/overlays');
+  revalidatePath('/look');
 }
 
 export async function deleteOverlayAsset(id: number) {
   await requireRole('editor');
   await overlaysApi.del(`/overlays/assets/${Number(id)}`);
   revalidatePath('/overlays');
+  revalidatePath('/look');
 }
