@@ -10,6 +10,8 @@ import {
   POKEBALLS,
   STREAM_EVENTS_STREAM,
   securityHeaders,
+  THEME,
+  themeCss,
 } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
@@ -82,11 +84,17 @@ import { connectedOverlayNames, pushToOverlay } from './ws-server.js';
 const log = createLogger('overlays');
 
 async function injectStreamtool(html: string, overlayName: string): Promise<string> {
-  if (html.includes('/streamtool.js')) return html; // author already wired it in themselves
-  const bootstrap =
-    `<script>window.__STREAMTOOL_OVERLAY__=${JSON.stringify(overlayName)};</script>` +
-    `<script src="/streamtool.js"></script>`;
-  if (html.includes('</head>')) return html.replace('</head>', `${bootstrap}</head>`);
+  let bootstrap =
+    `<style>${themeCss()}</style>` +
+    `<script>window.__CROFT_THEME__=${JSON.stringify(THEME)};</script>`;
+  // unless the author already wired it in themselves
+  if (!html.includes('/streamtool.js')) {
+    bootstrap +=
+      `<script>window.__STREAMTOOL_OVERLAY__=${JSON.stringify(overlayName)};</script>` +
+      `<script src="/streamtool.js"></script>`;
+  }
+  // First, so that the page's own scripts and styles find it.
+  if (/<head[^>]*>/.test(html)) return html.replace(/<head[^>]*>/, (tag) => `${tag}${bootstrap}`);
   if (html.includes('<body')) return html.replace(/<body[^>]*>/, (tag) => `${tag}${bootstrap}`);
   return `${bootstrap}${html}`;
 }
@@ -766,6 +774,8 @@ export function createHttpApp(
     if (!def) return next();
     try {
       const html = await readFile(def.entry, 'utf8');
+      // The stream screens show one of these as their background. Other sites still cannot.
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
       res.type('html').send(await injectStreamtool(html, name));
     } catch {
       res.status(404).send('overlay not found');

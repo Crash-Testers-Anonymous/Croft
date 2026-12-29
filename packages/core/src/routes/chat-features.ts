@@ -1,5 +1,5 @@
 /** Dashboard API for the highlight overlay, Q&A, own badges, screen toys and the pixel canvas. */
-import { asyncHandler, parseToyParams } from '@streamtool/shared';
+import { asyncHandler, parseToyParams, THEME } from '@streamtool/shared';
 import type { Express, Response } from 'express';
 import { z } from 'zod';
 import {
@@ -25,7 +25,7 @@ const badgeSchema = z.object({
   colour: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
-    .default('#38bdf8'),
+    .default(THEME.primary),
   // A file name in the overlays asset store, never a path or an outside address.
   image: z
     .string()

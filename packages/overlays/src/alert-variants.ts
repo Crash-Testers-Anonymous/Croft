@@ -1,5 +1,7 @@
 /** Alert box variants (table alert_variants): per alert type, from an amount up. */
+
 import { alertVariants, type Database, overlayAssets } from '@streamtool/db';
+import { THEME } from '@streamtool/shared/theme';
 import { asc, eq } from 'drizzle-orm';
 import {
   assetUrl,
@@ -121,7 +123,7 @@ export const VARIANT_FIELDS: SettingField[] = [
     default: 'bounce',
     options: ['pop', 'slide', 'bounce'],
   },
-  { key: 'colour', type: 'colour', label: 'Accent colour', default: '#38bdf8' },
+  { key: 'colour', type: 'colour', label: 'Accent colour', default: THEME.primary },
 ];
 
 export interface VariantInput {

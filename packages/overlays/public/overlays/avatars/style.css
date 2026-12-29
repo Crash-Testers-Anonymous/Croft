@@ -65,8 +65,8 @@ body {
   bottom: 172px;
   left: 30px;
   font-size: 38px;
-  color: #38bdf8;
-  text-shadow: 0 0 10px #6366f1;
+  color: var(--croft-primary);
+  text-shadow: 0 0 10px var(--croft-secondary);
   animation: rise 2s ease-out forwards;
 }
 @keyframes waddle {

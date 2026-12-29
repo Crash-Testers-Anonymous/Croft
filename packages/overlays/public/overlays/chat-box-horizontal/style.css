@@ -35,7 +35,7 @@ body {
   gap: 6px;
   padding: 5px 10px;
   border-radius: 8px;
-  background: rgba(20, 20, 30, 0.65);
+  background: color-mix(in srgb, var(--croft-dark) 65%, transparent);
   color: #fff;
   font-size: 14px;
   line-height: 1.3;

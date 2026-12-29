@@ -24,7 +24,7 @@
     );
     canvas.width = margin + cell * size.width;
     canvas.height = margin + cell * size.height;
-    ctx.fillStyle = 'rgba(20, 8, 36, 0.55)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
     ctx.fillRect(margin, margin, cell * size.width, cell * size.height);
     pixels.forEach((colour, key) => {
       const [x, y] = key.split(',').map(Number);
@@ -44,7 +44,7 @@
     }
     ctx.stroke();
     if (!numbers) return;
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = streamtool.theme.accent;
     ctx.strokeStyle = '#000';
     ctx.lineWidth = 3;
     ctx.font = `bold ${Math.max(9, Math.min(18, Math.floor(cell * 0.42)))}px Arial`;

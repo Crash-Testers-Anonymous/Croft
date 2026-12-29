@@ -158,11 +158,11 @@ describe('chat feature storage', () => {
   it('paints over a pixel and clears the canvas', async () => {
     const { db } = testDb;
     const who = { platform: 'twitch', userId: 'u1' };
-    await repo.paintPixel(db, { x: 1, y: 2, colour: '#38bdf8', ...who });
-    await repo.paintPixel(db, { x: 1, y: 2, colour: '#fbbf24', ...who });
-    await repo.paintPixel(db, { x: 40, y: 2, colour: '#fbbf24', ...who });
+    await repo.paintPixel(db, { x: 1, y: 2, colour: '#ff4fa3', ...who });
+    await repo.paintPixel(db, { x: 1, y: 2, colour: '#34c759', ...who });
+    await repo.paintPixel(db, { x: 40, y: 2, colour: '#34c759', ...who });
     expect(await repo.listPixels(db, { width: 32, height: 18 })).toEqual([
-      { x: 1, y: 2, colour: '#fbbf24' },
+      { x: 1, y: 2, colour: '#34c759' },
     ]);
     await repo.clearPixels(db);
     expect(await repo.listPixels(db, { width: 32, height: 18 })).toEqual([]);

@@ -1,3 +1,4 @@
+import { THEME } from '@streamtool/shared/theme';
 import { ActionForm } from '@/components/ActionForm';
 import {
   createBadgeAction,
@@ -116,7 +117,7 @@ export default async function BadgesPage() {
               </div>
               <div className="field">
                 <label htmlFor="badge-colour">Colour</label>
-                <input id="badge-colour" name="colour" type="color" defaultValue="#38bdf8" />
+                <input id="badge-colour" name="colour" type="color" defaultValue={THEME.primary} />
               </div>
               <div className="field">
                 <label htmlFor="badge-image">Or your own image</label>

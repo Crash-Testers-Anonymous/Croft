@@ -56,6 +56,3 @@ npm run dist  --workspace @streamtool/electron-overlay          # installer for 
 ```
 
 `.github/workflows/desktop.yml` builds all three.
-
-`renderer/vendor/animated-background.iife.js` is `background` 0.2.1, copied in because
-GitHub's macOS and Windows runners cannot reach the private npm registry.

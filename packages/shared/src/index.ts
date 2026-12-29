@@ -36,6 +36,7 @@ export * from './shutdown.js';
 export * from './starter-commands.js';
 export * from './support-key.js';
 export * from './tally.js';
+export * from './theme.js';
 export * from './translation.js';
 export * from './twitch-scopes.js';
 export * from './types.js';

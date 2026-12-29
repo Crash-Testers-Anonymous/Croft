@@ -25,34 +25,34 @@
   vertical-align: middle;
 }
 
-/* neon: the theme */
+/* neon: glowing, in the theme colours */
 body[data-theme="neon"] .message {
-  background: rgba(15, 23, 42, 0.85);
-  border: 2px solid #38bdf8;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+  background: color-mix(in srgb, var(--croft-dark) 85%, transparent);
+  border: 2px solid var(--croft-primary);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--croft-primary) 70%, transparent);
 }
 
 body[data-theme="neon"] .message .name {
-  color: #fbbf24;
-  text-shadow: 0 0 6px rgba(251, 191, 36, 0.8);
+  color: var(--croft-accent);
+  text-shadow: 0 0 6px color-mix(in srgb, var(--croft-accent) 80%, transparent);
 }
 
 body[data-theme="bubble"] .message {
   background: #fff;
-  color: #221433;
+  color: var(--croft-dark);
   border-radius: 18px 18px 18px 4px;
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
 }
 
 body[data-theme="bubble"] .message .name {
-  color: #6366f1;
+  color: var(--croft-secondary);
 }
 
 body[data-theme="terminal"] .message {
   background: rgba(0, 12, 0, 0.88);
-  color: #fbbf24;
+  color: var(--croft-accent);
   border-radius: 0;
-  border-left: 3px solid #fbbf24;
+  border-left: 3px solid var(--croft-accent);
   font-family: Menlo, Consolas, monospace;
 }
 

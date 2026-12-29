@@ -42,9 +42,9 @@ export function cleanChatText(value: unknown, max: number): string {
 // --- Pixel canvas ---
 
 export const PIXEL_COLOURS: Record<string, string> = {
-  pink: '#38bdf8',
-  green: '#fbbf24',
-  purple: '#6366f1',
+  pink: '#ff4fa3',
+  green: '#34c759',
+  purple: '#af52de',
   red: '#ff3b30',
   orange: '#ff9500',
   yellow: '#ffd60a',

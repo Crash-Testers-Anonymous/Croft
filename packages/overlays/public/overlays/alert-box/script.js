@@ -115,7 +115,7 @@
     box.dataset.style = variant?.style || 'classic';
     box.dataset.layout = variant?.layout || 'side';
     box.dataset.animation = variant?.animation || 'pop';
-    box.style.setProperty('--alert-accent', variant?.colour || '#38bdf8');
+    box.style.setProperty('--alert-accent', variant?.colour || streamtool.theme.primary);
     setMedia(event, variant);
     document.getElementById('alert-title').textContent = variant?.title
       ? logic.render(variant.title, values)

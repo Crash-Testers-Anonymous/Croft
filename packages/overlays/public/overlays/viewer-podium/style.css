@@ -15,18 +15,18 @@ body {
 }
 
 .panel {
-  background: rgba(15, 23, 42, 0.92);
-  border: 3px solid #38bdf8;
+  background: color-mix(in srgb, var(--croft-dark) 92%, transparent);
+  border: 3px solid var(--croft-primary);
   border-radius: 18px;
   box-shadow:
-    0 0 24px rgba(99, 102, 241, 0.8),
-    inset 0 0 18px rgba(99, 102, 241, 0.35);
+    0 0 24px color-mix(in srgb, var(--croft-secondary) 80%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--croft-secondary) 35%, transparent);
 }
 
 .title {
   font-size: 28px;
   font-weight: 800;
-  color: #fbbf24;
+  color: var(--croft-accent);
   text-align: center;
 }
 
@@ -60,7 +60,7 @@ body {
 #title {
   font-size: 48px;
   margin-bottom: 30px;
-  text-shadow: 0 0 16px #6366f1;
+  text-shadow: 0 0 16px var(--croft-secondary);
 }
 
 #podium {
@@ -90,7 +90,7 @@ body {
 
 .value {
   font-size: 22px;
-  color: #fbbf24;
+  color: var(--croft-accent);
   text-shadow: 0 2px 8px #000;
 }
 
@@ -104,14 +104,14 @@ body {
 }
 .p1 .block {
   height: 260px;
-  border-color: #fbbf24;
+  border-color: var(--croft-accent);
 }
 .p2 .block {
   height: 190px;
 }
 .p3 .block {
   height: 140px;
-  border-color: #6366f1;
+  border-color: var(--croft-secondary);
 }
 
 .empty {
