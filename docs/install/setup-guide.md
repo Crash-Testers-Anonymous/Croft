@@ -105,8 +105,9 @@ make up
 This downloads the newest release, now and each time you run it again. To stay on
 one version, set `CROFT_VERSION=v0.14.0` (any
 [release](https://github.com/Crash-Testers-Anonymous/Croft/releases)) in `.env`
-and check out the same tag with `git checkout`. The first images are for
-`linux/amd64` only; on another processor use `make up-build`.
+and check out the same tag with `git checkout`. The images run on Intel and AMD
+(`amd64`) and on 64-bit ARM (`arm64`), such as Macs with an Apple chip. A Raspberry
+Pi with a 64-bit system should work too, but nobody has tried it yet. Versions before v0.15.0 are for `amd64` only.
 
 **To change it** (hot reload, source mounted into the containers):
 

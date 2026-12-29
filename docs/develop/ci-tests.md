@@ -29,7 +29,8 @@ images on ghcr.io, and the version of both Helm charts. An image that did not ch
 on its last build, so every image has every version. `latest` is the newest release. Nothing is
 tagged before all checks, tests and scans have passed.
 
-Every image has an SBOM and a signature. To check one:
+Every image is built twice, on an Intel/AMD and on an ARM machine, and joined into one: Docker takes
+the right half by itself. Each has an SBOM and a signature. To check one:
 
 ```bash
 cosign verify ghcr.io/crash-testers-anonymous/croft-core:v0.14.0 \
