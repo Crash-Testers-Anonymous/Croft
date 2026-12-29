@@ -10,23 +10,22 @@ if you're building one of those (`platform`/`feature` are still recorded
 but inert — see [Plugins and SDK](Plugins-and-SDK) for why).
 
 There's no shipped template directory in the repo — this walkthrough is
-built from the loader's own test fixture
-(`packages/core/src/plugins/discovery.test.ts`) and `docs/PLUGINS.md`,
-which is the current source of truth for the checksum step.
+built from the loader itself (`packages/core/src/plugins/discovery.ts`) and
+`docs/PLUGINS.md`, which explains the checksum step.
 
 ## What we're building
 
 A `dice.roll` action step: rolls an `NdM` dice expression (e.g. `2d6`) and
-sends the result to chat. Once loaded, it shows up in `GET /action-steps`
+publishes the result as an event. Once loaded, it shows up in `GET /action-steps`
 and the Dashboard's Actions editor exactly like a built-in step — nothing
 distinguishes it as third-party at that point.
 
 ## 1. Write the entry file
 
 Plugin entries are `import()`ed at runtime as plain JS — no build step
-required if you write it directly in JS, or compile your own TS first. The
-loader's test fixture uses CommonJS-style `module.exports`, which Node's
-ESM loader still accepts for a `.js` file without a `type: module` nearby:
+required if you write it directly in JS, or compile your own TS first. Write
+an ES module with a default export: the `core` image's root `package.json` has
+`"type": "module"`, so a `.js` file with `module.exports` fails to load:
 
 `plugins/dice-roll/index.js`:
 
@@ -47,7 +46,7 @@ function rollDice(expr) {
   return { total, rolls };
 }
 
-module.exports = {
+export default {
   type: 'dice.roll',
   schema: {
     type: 'object',
@@ -75,17 +74,16 @@ module.exports = {
 
 This matches the `ActionStep` interface from
 [Plugins and SDK](Plugins-and-SDK) exactly: `type`, `schema` (JSON Schema
-for `params`, renders the Dashboard's step-config form), and
+for `params`; it documents them, `core` doesn't check against it), and
 `execute(context, params)` returning `{ ok, error?, output? }`. `context`
 gives you `event` (the triggering `StreamEvent`), `getVariable`/
 `setVariable` (global or per-user), `emit` (publish a new `StreamEvent`,
 same as a connector/integration would), and `log`.
 
-To actually post to chat instead of just emitting an internal event, use
-`context.emit` with a `chat.command`-adjacent internal type your own
-downstream logic reacts to, or see `packages/core/src/plugins/builtin/chat.js`-style
-steps for the `commands.channel` outbound-command pattern if you need a
-real `chat.send`.
+`context` has no call to post to chat. The built-in `chat.send` does it by
+publishing an `OutboundCommand` on the Redis channel `streamtool:commands`
+(`sendChatMessage` in `packages/core/src/plugins/builtin/shared.ts`); a plugin
+that needs chat has to open its own Redis connection and do the same.
 
 ## 2. Write the manifest
 
@@ -93,7 +91,7 @@ real `chat.send`.
 
 ```json
 {
-  "name": "dice-roll",
+  "name": "dice.roll",
   "type": "action-step",
   "version": "1.0.0",
   "entry": "index.js",
@@ -101,7 +99,9 @@ real `chat.send`.
 }
 ```
 
-Required fields: `name`, `type`, `version`, `entry` — `entry` is resolved
+Required fields: `name`, `type`, `version`, `entry`. `name` is what an action
+uses as its `stepType`, so give it the same value as `type` in the entry file;
+the folder can have any name. `entry` is resolved
 relative to this manifest's own directory and can't escape it (no `../`).
 `checksum` is required for any `action-step` plugin — omit it and
 `loadPlugins()` refuses to load the entry (logged, not fatal to other
@@ -140,13 +140,14 @@ warned-and-loaded.
 ## 5. Verify it loaded
 
 - `core`'s startup logs should show `loaded action-step plugin` with
-  `pluginName: "dice-roll"`. A checksum mismatch/missing logs
-  `REFUSING to load "dice-roll"` instead — check that first if it's not
+  `pluginName: "dice.roll"`. A checksum mismatch/missing logs
+  `REFUSING to load "dice.roll"` instead — check that first if it's not
   showing up.
 - `GET /action-steps` (see [REST API Reference](REST-API-Reference)) should
   include the `dice.roll` manifest.
-- The Dashboard's Actions editor should offer "dice.roll" as a step type
-  when editing an action.
+- The Dashboard's Actions editor should list `dice.roll` under "available
+  types" when editing an action. Add it to the steps there as
+  `{ "stepType": "dice.roll", "params": { "expression": "2d6" } }`.
 - The Dashboard's Plugins page (`/plugins`) is read-only status — it shows
   what's in `GET /action-steps` today, not a toggle. To disable the
   plugin, remove its folder from the volume (or flip its `enabled` column
@@ -162,7 +163,7 @@ warned-and-loaded.
   of `core`'s boot (and every other plugin) proceeds normally.
 - **`action-step` and `integration` are loadable; `platform`/`feature`
   aren't yet.** A `manifest.json` with `type: "platform"`/`"feature"` gets
-  recorded into the `plugins` table (so it's visible) but never activated
+  recorded into the `plugins` table (so it's in `GET /plugins`) but never activated
   — see [Plugins and SDK](Plugins-and-SDK) for why. `type: "integration"`
   *is* loadable — same discovery mechanism, but by the `integrations`
   service, not `core` — see [Example: Custom Integration](Example-Custom-Integration).

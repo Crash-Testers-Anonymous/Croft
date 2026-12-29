@@ -3,7 +3,8 @@
 Two independent WebSocket servers in the stack — `core`'s (a general
 event/command API, Streamer.bot v0.2-compatible) and `overlays`' (purely
 for feeding browser-source overlays). They are not the same protocol and
-don't share connections.
+don't share connections. `overlays` also has a third endpoint,
+`/overlays/game-link`, for game mods: see `docs/GAME-MOD-PROTOCOL.md`.
 
 ## `core` — `/ws`
 
@@ -31,7 +32,10 @@ must authenticate before anything else works:
 ```
 
 Every request may include an `id` — echoed back in the response so you can
-correlate request/response pairs on a single connection.
+correlate request/response pairs on a single connection. A message can be at
+most 1 MB. A wrong token gives `{"status": "error"}`, and any other request
+before a successful `Auth` gives `error: "not authenticated"`; the connection
+stays open in both cases.
 
 ### Requests
 
@@ -40,7 +44,7 @@ correlate request/response pairs on a single connection.
 | `Auth` | `{ token }` | `{ status: 'ok' \| 'error', id }` |
 | `Subscribe` | `{ events: { "<source>": ["<type>", ...] } }` — use `"*"` for a type to subscribe to every type from that source | `{ status: 'ok', id }` |
 | `Unsubscribe` | same shape as `Subscribe` | `{ status: 'ok', id }` |
-| `DoAction` | `{ action: { id: <actionId> }, args?: {...} }` | `{ status: 'ok', id }` — runs the action synchronously server-side; `args` becomes the synthetic triggering event's `data` |
+| `DoAction` | `{ action: { id: <actionId> }, args?: {...} }` | `{ status: 'ok', id }` — sent when the action has finished, or at once if it has to wait in a queue; `args` becomes the synthetic triggering event's `data`. An id that doesn't exist, or a step that fails, also gives `ok`: look at Run History |
 
 Anything else returns `{ status: 'error', error: 'unknown request "..."', id }`.
 
@@ -88,15 +92,16 @@ that also uses this step, don't assume every incoming message matches the
 
 Purpose-built for browser-source overlays — no auth handshake, no
 subscribe/unsubscribe, no request/response. Each overlay name gets its own
-fixed, server-side event-type filter (see [Overlays](Overlays)).
+fixed, server-side event-type filter; a user overlay gets every event (see
+[Overlays](Overlays)).
 
 ### Connecting
 
 - `ws://<overlays host>:4007/overlays/alert-box/ws` <!-- nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- documents a LAN-only ws:// endpoint (OBS/T.I.T.S./core run without TLS on the local network) -->
 - `ws://<overlays host>:4007/overlays/user/<custom-name>/ws` <!-- nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- documents a LAN-only ws:// endpoint (OBS/T.I.T.S./core run without TLS on the local network) -->
 
-Append `?token=<OVERLAYS_TOKEN>` if that's set. Two other checks happen at
-the WS upgrade, both closing the raw socket (no JSON error, just a TCP
+Append `?token=<OVERLAYS_TOKEN>` if that's set (required in production). Two other
+checks happen at the WS upgrade, both closing the raw socket (no JSON error, just a TCP
 close) rather than accepting then erroring:
 
 - **Same-origin check**: a request with an `Origin` header that doesn't
@@ -116,14 +121,22 @@ close) rather than accepting then erroring:
 Sent once, immediately on connect.
 
 ```json
+{"kind": "settings", "settings": { /* key: value */ }, "types": { /* key: field type */ }}
+```
+The overlay's settings from the dashboard, sent on connect and after every
+change. A user overlay doesn't get this message.
+
+```json
 {"kind": "event", "event": { /* StreamEvent, minus `raw` */ }}
 ```
 Sent for every event matching this overlay's filter, or pushed directly via
 the `overlay.trigger` action step / tip-cup total updates / the dashboard's
 test-fire button. `raw` is always stripped before it reaches the browser —
-see [Architecture](Architecture) for why.
+see [Architecture](Architecture) for why. A `userId` that contains an e-mail
+address is replaced by a stable hash.
 
-There is no client → server message type — this is a push-only feed. The
+There is no client → server message type — this is a push-only feed, and
+anything a client sends is ignored. The
 `streamtool.js` helper (see [Overlays](Overlays)) is a thin wrapper around
 this exact protocol if you'd rather not hand-roll a client.
 

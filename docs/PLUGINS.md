@@ -94,13 +94,16 @@ Paste the resulting hex digest into the plugin's `manifest.json`:
 
 ```json
 {
-  "name": "my-plugin",
+  "name": "my.step",
   "type": "action-step",
   "version": "0.1.0",
   "entry": "index.js",
   "checksum": "<the sha256 hex digest here>"
 }
 ```
+
+For an `action-step`, `name` is the `stepType` you use in an action, so keep it
+the same as the `type` in the entry file.
 
 If the plugin's entry file ever changes (an update, a patch), you must
 recompute and update `checksum` — that's the point: an unexpected change
@@ -123,9 +126,9 @@ the same shape).
 This is the mechanism to reach for when you need a device or service with no
 first-party integration and no existing generic escape hatch — the built-in
 `websocket-client`/`http-poll` integrations already cover "point me at a
-plain WebSocket or HTTP endpoint with some headers," configured entirely from
-the Dashboard with no code. Write an `integration` plugin instead when you
-need actual protocol logic: parsing a bespoke message format, a non-trivial
+plain WebSocket or HTTP endpoint with some headers," with no code (headers and
+mappings are set through the REST API, see `wiki/Integrations.md`). Write an
+`integration` plugin instead when you need actual protocol logic: parsing a bespoke message format, a non-trivial
 handshake, or anything a config form can't express.
 
 `user-integrations/my-obs-clone/manifest.json`:
@@ -146,11 +149,12 @@ handshake, or anything a config form can't express.
 ```
 
 `user-integrations/my-obs-clone/index.js` — a minimal `IntegrationModule`,
-compiled to plain JS the same way any other plugin entry is (this example
-is CommonJS; `import()` also accepts a `.mjs`/ESM entry):
+compiled to plain JS the same way any other plugin entry is. It has to be an
+ES module: the images' root `package.json` has `"type": "module"`, so a `.js`
+file with `module.exports` fails to load (name it `.cjs` if you need CommonJS):
 
 ```js
-module.exports = {
+export default {
   name: 'my-obs-clone',
   configSchema: { type: 'object', properties: { url: { type: 'string' } } },
   create({ config, publish }) {
@@ -159,7 +163,8 @@ module.exports = {
       name: 'my-obs-clone',
       async enable(cfg) {
         // connect to cfg.url, wire up whatever events this device sends, and
-        // call publish({ platform: 'internal', type: 'integration.event', data: {...} })
+        // call publish({ platform: 'internal', type: 'integration.event',
+        //   source: { userId, username, displayName }, data: {...} })
         // for anything that should flow into the rest of the pipeline (triggers, overlays, etc).
         connected = true;
       },
@@ -177,8 +182,17 @@ module.exports = {
 Drop both files under `user-integrations/my-obs-clone/`, restart the
 `integrations` service (or `core` for an `action-step` plugin — neither
 service hot-reloads newly-added plugin files, only config edits to
-already-loaded ones), and it shows up in the Dashboard's Integrations page
-exactly like a built-in.
+already-loaded ones). It is then listed by `GET /integrations`. The Dashboard's
+Integrations page only has cards for the built-ins, so set the config and
+switch it on through the service's REST API:
+
+```bash
+curl -X PUT http://localhost:4004/integrations/my-obs-clone/config \
+  -H "authorization: Bearer $SERVICE_TOKEN" -H 'content-type: application/json' \
+  -d '{"enabled":true,"config":{"url":"ws://192.168.1.20:4455"}}'
+```
+
+It is applied within about 15 seconds.
 
 **Name collisions are refused, not silently shadowed.** If a plugin declares
 the same `name` as a built-in integration (or another already-loaded

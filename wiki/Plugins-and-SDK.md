@@ -17,7 +17,7 @@ interface PluginManifest {
   type: 'platform' | 'integration' | 'action-step' | 'feature';
   version: string;
   entry: string;              // path to compiled JS entry point, relative to the plugin's own dir
-  configSchema?: Record<string, unknown>;  // JSON Schema, renders the Dashboard's config form
+  configSchema?: Record<string, unknown>;  // JSON Schema describing the config; informational
   migrations?: string;        // optional path to namespaced Drizzle migrations this plugin owns
   checksum?: string;          // sha256 hex of the entry file — required for any loadable type (action-step, integration)
 }
@@ -41,7 +41,7 @@ interface Integration<TConfig = unknown> {
 
 interface ActionStep<TParams = Record<string, unknown>> {
   type: string;
-  schema: Record<string, unknown>;    // JSON Schema for params
+  schema: Record<string, unknown>;    // JSON Schema for params; informational, core doesn't validate against it
   execute(context: ActionStepContext, params: TParams): Promise<ActionStepResult>;
 }
 
@@ -59,6 +59,10 @@ interface ActionStepResult {
   output?: unknown;
 }
 ```
+
+An integration loaded by the `integrations` service implements a larger
+interface, `IntegrationModule` — see
+[Example: Custom Integration](Example-Custom-Integration).
 
 `packages/core/src/plugins/builtin.ts` is the clearest reference
 implementation for `ActionStep` — every built-in step in
@@ -116,15 +120,14 @@ logged, and the rest of startup proceeds.
 that owns its type:**
 
 1. **`core` only** — every discovered plugin (any type) is upserted into
-   the `plugins` Postgres table (`name`, `type`, `enabled`, `config`) —
-   this is what makes it show up anywhere in the Dashboard, regardless of
-   type. `enabled` seeds `true` on first sight only; a later redeploy
-   re-syncs `type` but never touches `enabled`/`config` again, so an
+   the `plugins` Postgres table (`name`, `type`, `enabled`, `config`),
+   which `GET /plugins` returns. `enabled` seeds `true` on first sight only; a
+   later redeploy re-syncs `type` but never touches `enabled`/`config` again, so an
    operator's own toggle/config can't be silently clobbered by a restart.
 2. **Type routing.** `core` only *activates* `type: "action-step"`;
    `integrations` only activates `type: "integration"`.
-   `platform`/`feature` plugins are recorded by `core` (so they're
-   visible in the Dashboard) but never activated by anything — neither
+   `platform`/`feature` plugins are recorded by `core` (so they're in
+   `GET /plugins`) but never activated by anything — neither
    service has a connector/feature slot to load them *into* yet.
 3. The plugin's checksum is verified (see below) before its entry file is
    ever imported. A missing or mismatched checksum means that one plugin is
@@ -134,13 +137,19 @@ that owns its type:**
    function }`) and is registered via `registerActionStep(manifest, entry)`
    — same registry the built-in steps use, so it shows up in `GET
    /action-steps` and the Dashboard's Actions editor exactly like a
-   first-party step. For `integration`, the default export must
+   first-party step. The registry goes by the **manifest's `name`**: that is
+   the `stepType` an action uses, so make it the same as the entry's `type`.
+   For `integration`, the default export must
    structurally match `IntegrationModule` (`{ name: string, create:
    function }`) and is merged into `integrations`' module list alongside
    the built-in `MODULES` — see `resolveModules()` in
    `packages/integrations/src/registry.ts`. **Name collisions are refused,
    not silently shadowed**: a plugin whose `name` matches a built-in (or
    another already-loaded plugin) is skipped with a loud startup error.
+
+Entry files are ES modules: write `export default { ... }`. The images' root
+`package.json` has `"type": "module"`, so a `.js` file with `module.exports`
+fails to load; name it `.cjs` if you want CommonJS.
 
 **No hot reload.** Toggling a plugin's `enabled` flag or editing its files
 only takes effect on the owning service's next restart — there's no file
@@ -151,12 +160,13 @@ watcher, no live unregister, for either type.
 `core` has *loaded*), not `GET /plugins` (the raw table of everything
 `core` has *discovered*, including inactive `platform`/`feature` entries)
 — it's explicitly a read-only status view for action-step plugins, not a
-control surface. Discovered `integration` plugins show up on the
-Integrations page instead (via `GET /integrations` against the
-`integrations` service), indistinguishable from a built-in once loaded.
-There's no enable/disable toggle for a plugin's *presence* in either UI;
-flipping one off means editing its DB row directly (or removing its folder
-from the volume and restarting the owning service).
+control surface. Loaded `integration` plugins are in `GET /integrations` of
+the `integrations` service, but the Integrations page only has cards for the
+built-ins: configure yours with `PUT /integrations/<name>/config` (see
+[Example: Custom Integration](Example-Custom-Integration)). There's no
+enable/disable toggle for a plugin's *presence* in either UI;
+flipping an action-step off means editing its DB row directly (or removing
+its folder from the volume) and restarting `core`.
 
 If you're building a third-party plugin against this repo, your options
 are:
@@ -179,7 +189,7 @@ are:
    "Path B."
 
 Check `packages/core/src/plugins/discovery.ts`,
-`packages/integrations/src/plugins.ts`, and each service's `src/index.ts`
+`packages/integrations/src/user-integrations.ts`, and each service's `src/index.ts`
 before assuming any of the above — this page summarizes; the code is the
 source of truth on drift.
 
@@ -195,7 +205,7 @@ source of truth on drift.
 - A missing plugin directory (or missing `manifest.json`) is treated as "no
   plugin here," not an error — the volume is allowed to be empty
 
-`loadPlugins()` (`core`) and `loadIntegrationPlugins()` (`integrations`)
+`loadPlugins()` (`core`) and `loadUserIntegrations()` (`integrations`)
 additionally enforce, before either will import an entry file for a
 loadable plugin of their respective type:
 
@@ -223,12 +233,12 @@ template either way:
 1. Define a `<Name>Config` interface for whatever config fields you need.
 2. Implement `enable(config)` / `disable()` / `isConnected()`.
 3. If it's webhook-driven, register a route under
-   `/integrations/<name>/webhook` (see the `kofi`/`patreon`/`streamelements`/
+   `/integrations/<name>/webhook` (see the `kofi`/`patreon`/`paypal`/
    `throne` files for the pattern — signature/token verification happens
    here, not through the shared `SERVICE_TOKEN` middleware).
-4. Normalize whatever payload you receive into a `StreamEvent` and publish
-   it — see [Architecture](Architecture) for the schema and the Redis
-   channel to publish on.
+4. Normalize whatever payload you receive into a `StreamEvent` and pass it to
+   the `publish()` your module gets — see [Architecture](Architecture) for
+   the schema.
 5. Either: write a `manifest.json` (`type: "integration"`), checksum your
    compiled entry file, and drop both into `integrations`' own
    `user-integrations/` volume (**not** `core`'s `plugins/` volume — the
@@ -237,8 +247,8 @@ template either way:
    `packages/integrations/src/integrations/index.ts` if you're vendoring
    it in. `packages/integrations/src/registry.ts` (`loadIntegrations`)
    merges both sources and loads every entry generically, decrypting its
-   config and calling `enable()` — so either one is the only place a new
-   integration needs to be listed.
+   config and calling `enable()`. A vendored-in one also needs a card in
+   `packages/dashboard/lib/integrations-schema.ts`.
 
 See [Example: Custom Integration](Example-Custom-Integration) for a
 complete, runnable version of this walkthrough covering both paths, and
