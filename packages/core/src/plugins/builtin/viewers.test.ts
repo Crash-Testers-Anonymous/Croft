@@ -123,3 +123,25 @@ describe('walkon.play', () => {
     expect(mocks.claimWalkon).not.toHaveBeenCalled();
   });
 });
+
+describe('departure.show', () => {
+  const sent = async (...args: string[]) => {
+    mocks.published.length = 0;
+    await run('departure.show', { data: { command: 'airport', args } });
+    return overlays()[0].payload;
+  };
+
+  it('puts the typed name on the board, and takes the board away on "off"', async () => {
+    expect(await sent('@Big', 'Bob')).toEqual({
+      overlay: 'airport',
+      type: 'departure.show',
+      data: { name: 'Big Bob' },
+    });
+    expect(await sent('off')).toMatchObject({ overlay: 'airport', type: 'departure.hide' });
+  });
+
+  it('shows no name when none was typed or it has a blocked word', async () => {
+    expect(await sent()).toMatchObject({ data: { name: 'Somebody' } });
+    expect(await sent('slur')).toMatchObject({ data: { name: 'Somebody' } });
+  });
+});
