@@ -21,7 +21,7 @@ import {
   publishQueueUpdate,
   toQueueSummary,
 } from './redis.js';
-import { isRemoved, startRemovedViewersPolling } from './removed-viewers.js';
+import { startRemovedViewersPolling } from './removed-viewers.js';
 import { recordHistory } from './repo.js';
 import { tellRefunds } from './song-refunds.js';
 
@@ -89,13 +89,14 @@ async function main() {
     );
   }, QUEUE_UPDATE_THROTTLE_MS);
 
+  const removedViewersTimer = await startRemovedViewersPolling(db);
+
   // Song requests stay on the public list until they are played or given up on.
   const endSong = (item: QueueItem, status: 'played' | 'rejected') => {
     const id = item.payload.songRequestId;
     if (!Number.isInteger(id)) return;
     endSongRequests(db, status, id as number)
-      // Somebody removed from everything gets the points, but no chat message.
-      .then((refunds) => (isRemoved(item.payload) ? undefined : tellRefunds(publisher, refunds)))
+      .then((refunds) => tellRefunds(publisher, refunds))
       .catch((err) =>
         log.error('could not update a song request', { itemId: item.id, error: err }),
       );
@@ -136,7 +137,6 @@ async function main() {
 
   subscribeToCommands(subscriber, queue);
   const pauseGateTimer = startPauseGatePolling(db, queue);
-  const removedViewersTimer = startRemovedViewersPolling(db);
   const chatTtsConsumer = startChatTtsConsumer(chatTtsEventsRedis, db, queue);
   chatTtsConsumer.done.catch((err) => {
     log.error('chat TTS events consumer group loop failed unrecoverably', { error: err });
