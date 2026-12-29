@@ -146,12 +146,12 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
       type: 'pokeball.party',
       data: {
         party: [
-          { ball: 'poke', pokemon: { id: 25, name: 'Pikachu' } },
-          { ball: 'great', pokemon: { id: 1, name: 'Bulbasaur' } },
-          { ball: 'ultra', pokemon: { id: 4, name: 'Charmander' } },
-          { ball: 'master', pokemon: { id: 7, name: 'Squirtle' } },
-          { ball: 'poke', pokemon: { id: 133, name: 'Eevee' } },
-          { ball: 'master', pokemon: null },
+          { ball: 'poke-ball', pokemon: { id: 25, name: 'Pikachu' } },
+          { ball: 'great-ball', pokemon: { id: 1, name: 'Bulbasaur' } },
+          { ball: 'ultra-ball', pokemon: { id: 4, name: 'Charmander' } },
+          { ball: 'master-ball', pokemon: { id: 7, name: 'Squirtle' } },
+          { ball: 'poke-ball', pokemon: { id: 133, name: 'Eevee' } },
+          { ball: 'master-ball', pokemon: null },
         ],
       },
     },

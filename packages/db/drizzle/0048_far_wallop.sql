@@ -1,1 +1,0 @@
-ALTER TABLE "pokeball_state" ADD COLUMN "ball" varchar(16) DEFAULT 'poke' NOT NULL;

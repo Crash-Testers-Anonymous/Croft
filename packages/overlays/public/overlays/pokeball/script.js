@@ -3,7 +3,7 @@
  * Pokemon, wobbles the ball and releases the new one; the others stay as they are. Empty = the
  * closed ball waits on screen.
  *   { type: 'pokeball.party', data: { party: [{ ball, pokemon: { id, name } | null }, x6] } }
- * ball is poke, great, ultra or master; its colours are in style.css.
+ * ball is an id of shared's POKEBALLS: a PokeAPI item name, or stream for the ball drawn here.
  */
 (() => {
   const SIZE = 6;
@@ -16,6 +16,7 @@
     const stage = template.content.firstElementChild.cloneNode(true);
     const sprite = stage.querySelector('.sprite');
     const nameEl = stage.querySelector('.name');
+    const halves = stage.querySelectorAll('.picture img');
     partyEl.append(stage);
     let wanted = null;
     let shownId = null;
@@ -52,7 +53,11 @@
     }
 
     return (slot) => {
-      stage.dataset.ball = slot?.ball ?? 'poke';
+      const ball = slot?.ball ?? 'stream';
+      if (ball !== stage.dataset.ball && ball !== 'stream') {
+        for (const half of halves) half.src = `/overlays/pokeball/ball/${ball}`;
+      }
+      stage.dataset.ball = ball;
       wanted = slot?.pokemon ?? null;
       animate();
     };

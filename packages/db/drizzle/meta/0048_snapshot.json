@@ -1,5 +1,5 @@
 {
-  "id": "b0b4bbda-2d90-47cd-8454-02be1f44b7e0",
+  "id": "70cd469e-7e1f-491c-96fe-47610dd0743f",
   "prevId": "c8d20511-269f-4630-848d-e010250e041e",
   "version": "7",
   "dialect": "postgresql",
@@ -4977,7 +4977,7 @@
           "type": "varchar(16)",
           "primaryKey": false,
           "notNull": true,
-          "default": "'poke'"
+          "default": "'stream'"
         }
       },
       "indexes": {},

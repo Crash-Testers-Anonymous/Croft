@@ -46,6 +46,17 @@ describe('pokeapi', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('serves the picture of a known ball only', async () => {
+    const fetch = vi.fn(async (_url: string) => new Response(new Uint8Array([4])));
+    vi.stubGlobal('fetch', fetch);
+    const api = createPokeApi(null);
+    expect(await api.getBallSprite('lajet-ball')).toEqual(Buffer.from([4]));
+    expect(fetch.mock.calls[0][0]).toMatch(/\/sprites\/items\/lajet-ball\.png$/);
+    expect(await api.getBallSprite('../pokemon/1')).toBeNull();
+    expect(await api.getBallSprite('stream')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps working when the cache itself fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(species)));
     const api = createPokeApi({

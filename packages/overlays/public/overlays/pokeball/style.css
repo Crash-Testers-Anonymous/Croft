@@ -29,39 +29,9 @@ body {
   transform-origin: 50% 100%;
 }
 
-.shell {
-  fill: #38bdf8;
-}
-
-.mark {
+.stage[data-ball="stream"] .picture,
+.stage:not([data-ball="stream"]) .drawn {
   display: none;
-}
-
-.stage[data-ball="great"] .shell {
-  fill: #2f8df5;
-}
-
-.stage[data-ball="ultra"] .shell {
-  fill: #35323d;
-}
-
-.stage[data-ball="master"] .shell {
-  fill: #7a2fd0;
-}
-
-.stage[data-ball="great"] .mark.great,
-.stage[data-ball="ultra"] .mark.ultra,
-.stage[data-ball="master"] .mark.master {
-  display: inline;
-}
-
-.lid {
-  transform-origin: 4px 50px;
-  transition: transform 0.25s ease-out;
-}
-
-.stage.open .lid {
-  transform: rotate(-70deg);
 }
 
 .stage.open .latch {
@@ -78,6 +48,37 @@ body {
 
 .button {
   animation: blink 2s ease-in-out infinite;
+}
+
+.lid {
+  transition: transform 0.25s ease-out;
+}
+
+.drawn .lid {
+  transform-origin: 4px 50px;
+}
+
+/* PokeAPI's pictures: a ball of about 19 pixels in a 30 pixel square, its seam at 57 %. */
+.picture img {
+  position: absolute;
+  left: -28px;
+  top: -30px;
+  width: 160px;
+  height: 160px;
+  image-rendering: pixelated;
+}
+
+.picture .lid {
+  clip-path: inset(0 0 43% 0);
+  transform-origin: 18% 57%;
+}
+
+.picture .base {
+  clip-path: inset(57% 0 0 0);
+}
+
+.stage.open .lid {
+  transform: rotate(-70deg);
 }
 
 .sprite {

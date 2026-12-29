@@ -7,6 +7,7 @@ import {
   asyncHandler,
   createLogger,
   createReadinessHandler,
+  POKEBALLS,
   STREAM_EVENTS_STREAM,
   securityHeaders,
 } from '@streamtool/shared';
@@ -43,7 +44,7 @@ import { registerGameOverlayRoutes } from './games.js';
 import { createNowPlaying, type NowPlaying } from './now-playing.js';
 import { registerNowPlayingRoutes } from './now-playing-routes.js';
 import {
-  BALLS,
+  getBallSprite,
   getParty,
   getSprite,
   listSpecies,
@@ -437,8 +438,8 @@ export function createHttpApp(
       if (pokemonId != null && !(Number.isInteger(pokemonId) && pokemonId > 0)) {
         return res.status(400).json({ error: 'pokemonId must be a positive integer or null' });
       }
-      if (ball !== undefined && !BALLS.includes(ball)) {
-        return res.status(400).json({ error: `ball must be one of ${BALLS.join(', ')}` });
+      if (ball !== undefined && !POKEBALLS.some((b) => b.id === ball)) {
+        return res.status(400).json({ error: 'unknown ball' });
       }
       try {
         const party = await setPartySlot(db, slot, { pokemonId, ball });
@@ -466,6 +467,15 @@ export function createHttpApp(
       const sprite = await getSprite(Number(req.params.id));
       if (!sprite) return res.status(404).json({ error: 'not found' });
       res.set('cache-control', 'public, max-age=86400').type('png').send(sprite);
+    }),
+  );
+
+  app.get(
+    '/overlays/pokeball/ball/:id',
+    asyncHandler(async (req, res) => {
+      const picture = await getBallSprite(String(req.params.id));
+      if (!picture) return res.status(404).json({ error: 'not found' });
+      res.set('cache-control', 'public, max-age=86400').type('png').send(picture);
     }),
   );
 

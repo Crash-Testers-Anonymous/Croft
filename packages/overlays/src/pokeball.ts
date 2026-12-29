@@ -16,12 +16,10 @@ export class UnknownPokemonError extends Error {}
 
 export const PARTY_SIZE = 6;
 
-export const BALLS = ['poke', 'great', 'ultra', 'master'] as const;
-export type Ball = (typeof BALLS)[number];
-
 /** One of the six places; no Pokemon is a closed ball. */
 export interface PartySlot {
-  ball: Ball;
+  /** An id of shared's POKEBALLS. */
+  ball: string;
   pokemon: Pokemon | null;
 }
 
@@ -34,13 +32,14 @@ export function usePokeCache(db: Database): void {
 
 export const listSpecies = () => api.listSpecies();
 export const getSprite = (id: number) => api.getSprite(id);
+export const getBallSprite = (id: string) => api.getBallSprite(id);
 
 export async function getParty(db: Database): Promise<PartySlot[]> {
   const rows = await db.select().from(pokeballState);
   return Array.from({ length: PARTY_SIZE }, (_, i) => {
     const row = rows.find((r) => r.id === i + 1);
     return {
-      ball: BALLS.find((b) => b === row?.ball) ?? 'poke',
+      ball: row?.ball ?? 'stream',
       pokemon: row?.pokemonId && row.name ? { id: row.pokemonId, name: row.name } : null,
     };
   });
@@ -51,7 +50,7 @@ export async function getParty(db: Database): Promise<PartySlot[]> {
 export async function setPartySlot(
   db: Database,
   slot: number,
-  change: { pokemonId?: number | null; ball?: Ball },
+  change: { pokemonId?: number | null; ball?: string },
 ): Promise<PartySlot[]> {
   const set: Partial<typeof pokeballState.$inferInsert> = {};
   if (change.ball) set.ball = change.ball;
