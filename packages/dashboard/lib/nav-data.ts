@@ -1,5 +1,5 @@
 import { schema } from '@streamtool/db';
-import { desc, eq, isNull } from 'drizzle-orm';
+import { desc, isNull } from 'drizzle-orm';
 import { unstable_cache } from 'next/cache';
 import type { NavGroup } from '@/components/Sidebar';
 import { db } from '@/lib/db';
