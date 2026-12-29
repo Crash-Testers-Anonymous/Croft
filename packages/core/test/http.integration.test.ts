@@ -484,7 +484,7 @@ describe('core http API (real Postgres via Testcontainers)', () => {
         platform: 'twitch',
         userId: 'u1',
         username: 'alice',
-        query: 'never gonna give you up',
+        query: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
       });
       expect(res.status).toBe(201);
       const body = await res.json();
