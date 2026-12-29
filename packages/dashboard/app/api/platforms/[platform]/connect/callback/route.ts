@@ -49,20 +49,28 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
       codeVerifier,
     );
 
-    await db()
+    const values = {
+      accessToken: encryptSecret(identity.accessToken),
+      refreshToken: identity.refreshToken ? encryptSecret(identity.refreshToken) : undefined,
+      externalUserId: identity.externalUserId,
+      username: identity.username,
+      grantedScopes: identity.grantedScopes,
+      connectedAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const updated = await db()
       .update(schema.platformAccounts)
-      .set({
-        accessToken: encryptSecret(identity.accessToken),
-        refreshToken: identity.refreshToken ? encryptSecret(identity.refreshToken) : undefined,
-        externalUserId: identity.externalUserId,
-        username: identity.username,
-        grantedScopes: identity.grantedScopes,
-        connectedAt: new Date(),
-        updatedAt: new Date(),
-      })
+      .set(values)
       .where(
         and(eq(schema.platformAccounts.platform, platform), eq(schema.platformAccounts.role, role)),
-      );
+      )
+      .returning({ id: schema.platformAccounts.id });
+    // The Twitch bot has no app form of its own, so its first authorization creates the row.
+    if (updated.length === 0) {
+      await db()
+        .insert(schema.platformAccounts)
+        .values({ platform, role, ...values });
+    }
 
     return NextResponse.redirect(`${origin}/platforms`);
   } catch (err) {

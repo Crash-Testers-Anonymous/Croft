@@ -20,8 +20,9 @@ export type AccountRole = 'streamer' | 'bot';
 
 interface AccountRow {
   role: AccountRole;
-  clientId: string;
-  clientSecret: string;
+  /** null on a bot row: the bot is authorized with the streamer's app (see buildAuth). */
+  clientId: string | null;
+  clientSecret: string | null;
   accessToken: string;
   refreshToken: string;
   externalUserId: string;
@@ -45,20 +46,12 @@ async function loadRow(db: Database, role: AccountRole): Promise<AccountRow | nu
     )
     .limit(1);
 
-  if (
-    !row?.oauthClientId ||
-    !row.oauthClientSecret ||
-    !row.accessToken ||
-    !row.refreshToken ||
-    !row.externalUserId
-  ) {
-    return null;
-  }
+  if (!row?.accessToken || !row.refreshToken || !row.externalUserId) return null;
 
   return {
     role,
-    clientId: decryptSecret(row.oauthClientId),
-    clientSecret: decryptSecret(row.oauthClientSecret),
+    clientId: row.oauthClientId ? decryptSecret(row.oauthClientId) : null,
+    clientSecret: row.oauthClientSecret ? decryptSecret(row.oauthClientSecret) : null,
     accessToken: decryptSecret(row.accessToken),
     refreshToken: decryptSecret(row.refreshToken),
     externalUserId: row.externalUserId,
@@ -135,7 +128,7 @@ export interface TwitchAuth {
  */
 export async function buildAuth(db: Database): Promise<TwitchAuth | null> {
   const streamerRow = await loadRow(db, 'streamer');
-  if (!streamerRow) return null;
+  if (!streamerRow?.clientId || !streamerRow.clientSecret) return null;
 
   const authProvider = new RefreshingAuthProvider({
     clientId: streamerRow.clientId,
