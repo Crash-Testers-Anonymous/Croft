@@ -4,6 +4,7 @@
  * neither the browser source nor the dashboard talks to a third party, and both are kept in
  * Postgres. No Pokemon artwork is committed to this repo.
  */
+import { POKEBALLS } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { Database } from './client.js';
 import { pokeapiCache } from './schema.js';
@@ -36,6 +37,8 @@ const spriteBaseUrl = () =>
   process.env.POKEMON_SPRITE_BASE_URL ??
   'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon';
 
+const ballBaseUrl = () => spriteBaseUrl().replace(/pokemon\/?$/, 'items');
+
 const displayName = (slug: string) =>
   slug
     .split('-')
@@ -57,7 +60,7 @@ async function fetchSpecies(): Promise<Pokemon[]> {
 /** `cache` null keeps everything in memory only. A broken cache never breaks the game. */
 export function createPokeApi(cache: PokeCache | null) {
   let species: Promise<Pokemon[]> | null = null;
-  const sprites = new Map<number, Buffer>(); // about 1 KB each, bounded by the number of Pokemon
+  const sprites = new Map<string, Buffer>(); // about 1 KB each, bounded by the Pokemon and balls
 
   const read = (key: string) => cache?.get(key).catch(() => null) ?? Promise.resolve(null);
   const write = (key: string, value: string) => cache?.set(key, value).catch(() => {});
@@ -68,6 +71,23 @@ export function createPokeApi(cache: PokeCache | null) {
     const list = await fetchSpecies();
     await write('species', JSON.stringify(list));
     return list;
+  }
+
+  async function loadPicture(key: string, url: string): Promise<Buffer | null> {
+    const cached = sprites.get(key);
+    if (cached) return cached;
+    const stored = await read(key);
+    let picture: Buffer;
+    if (stored) {
+      picture = Buffer.from(stored, 'base64');
+    } else {
+      const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      if (!res.ok) return null;
+      picture = Buffer.from(await res.arrayBuffer());
+      await write(key, picture.toString('base64'));
+    }
+    sprites.set(key, picture);
+    return picture;
   }
 
   return {
@@ -82,22 +102,13 @@ export function createPokeApi(cache: PokeCache | null) {
 
     async getSprite(id: number): Promise<Buffer | null> {
       if (!Number.isInteger(id) || id <= 0 || id > 100_000) return null;
-      const cached = sprites.get(id);
-      if (cached) return cached;
-      const stored = await read(`sprite:${id}`);
-      let sprite: Buffer;
-      if (stored) {
-        sprite = Buffer.from(stored, 'base64');
-      } else {
-        const res = await fetch(`${spriteBaseUrl()}/${id}.png`, {
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        if (!res.ok) return null;
-        sprite = Buffer.from(await res.arrayBuffer());
-        await write(`sprite:${id}`, sprite.toString('base64'));
-      }
-      sprites.set(id, sprite);
-      return sprite;
+      return loadPicture(`sprite:${id}`, `${spriteBaseUrl()}/${id}.png`);
+    },
+
+    /** The picture of a ball, by its id in shared's POKEBALLS. */
+    async getBallSprite(id: string): Promise<Buffer | null> {
+      if (id === 'stream' || !POKEBALLS.some((b) => b.id === id)) return null;
+      return loadPicture(`ball:${id}`, `${ballBaseUrl()}/${id}.png`);
     },
   };
 }

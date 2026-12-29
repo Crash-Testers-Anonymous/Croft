@@ -52,15 +52,15 @@ describe('pokeball', () => {
     const bulba = { id: 1, name: 'Bulbasaur' };
 
     expect((await setPartySlot(db, 1, { pokemonId: 1 }))[0]).toEqual({
-      ball: 'poke',
+      ball: 'stream',
       pokemon: bulba,
     });
-    expect((await setPartySlot(db, 1, { ball: 'master' }))[0]).toEqual({
-      ball: 'master',
+    expect((await setPartySlot(db, 1, { ball: 'lajet-ball' }))[0]).toEqual({
+      ball: 'lajet-ball',
       pokemon: bulba,
     });
     expect((await setPartySlot(db, 1, { pokemonId: null }))[0]).toEqual({
-      ball: 'master',
+      ball: 'lajet-ball',
       pokemon: null,
     });
   });

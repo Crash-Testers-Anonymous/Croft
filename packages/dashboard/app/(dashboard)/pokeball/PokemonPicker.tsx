@@ -1,5 +1,6 @@
 'use client';
 
+import type { PokeballKind } from '@streamtool/shared';
 import { useState, useTransition } from 'react';
 import { setPartySlot } from '@/lib/pokeball-actions';
 
@@ -13,22 +14,31 @@ export interface PartySlot {
   pokemon: Pokemon | null;
 }
 
-const BALLS = [
-  ['poke', 'Poké Ball'],
-  ['great', 'Great Ball'],
-  ['ultra', 'Ultra Ball'],
-  ['master', 'Master Ball'],
-];
+function Ball({ id, size }: { id: string; size: number }) {
+  if (id === 'stream') return <span className="pokemon-stream-ball" aria-hidden="true" />;
+  // biome-ignore lint/performance/noImgElement: tiny pixel picture, no optimizer wanted
+  return <img src={`/api/pokeball-picture/${id}`} alt="" width={size} height={size} />;
+}
 
 const PAGE = 60;
 
-export function PokemonPicker({ species, party }: { species: Pokemon[]; party: PartySlot[] }) {
+export function PokemonPicker({
+  species,
+  party,
+  balls,
+}: {
+  species: Pokemon[];
+  party: PartySlot[];
+  balls: readonly PokeballKind[];
+}) {
   const [slot, setSlot] = useState(1);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const activeId = party[slot - 1]?.pokemon?.id ?? null;
+  const currentBall = party[slot - 1]?.ball ?? 'stream';
+  const ballName = balls.find((b) => b.id === currentBall)?.name;
   const term = search.trim().toLowerCase();
   const matches = term
     ? species.filter((s) => s.name.toLowerCase().includes(term) || String(s.id) === term)
@@ -60,7 +70,7 @@ export function PokemonPicker({ species, party }: { species: Pokemon[]; party: P
         <legend>Place to change</legend>
         {[1, 2, 3, 4, 5, 6].map((n) => {
           const inside = party[n - 1]?.pokemon;
-          const ball = party[n - 1]?.ball ?? 'poke';
+          const ball = party[n - 1]?.ball ?? 'stream';
           return (
             <button
               key={n}
@@ -73,7 +83,7 @@ export function PokemonPicker({ species, party }: { species: Pokemon[]; party: P
                 // biome-ignore lint/performance/noImgElement: tiny pixel sprite, no optimizer wanted
                 <img src={`/api/pokemon-sprite/${inside.id}`} alt="" width={96} height={96} />
               ) : (
-                <span className={`pokemon-empty ball-${ball}`} aria-hidden="true" />
+                <Ball id={ball} size={96} />
               )}
               <span>
                 {n}. {inside ? inside.name : 'Empty'}
@@ -82,22 +92,26 @@ export function PokemonPicker({ species, party }: { species: Pokemon[]; party: P
           );
         })}
       </fieldset>
-      <fieldset className="pokemon-balls">
-        <legend>Ball for place {slot}</legend>
-        {BALLS.map(([ball, label]) => (
-          <button
-            key={ball}
-            type="button"
-            className="btn"
-            aria-pressed={party[slot - 1]?.ball === ball}
-            disabled={pending}
-            onClick={() => change({ ball })}
-          >
-            <span className={`pokemon-ball ball-${ball}`} aria-hidden="true" />
-            {label}
-          </button>
-        ))}
-      </fieldset>
+      {[...new Set(balls.map((b) => b.group))].map((group) => (
+        <fieldset key={group} className="pokemon-balls">
+          <legend>{group === 'Yours' ? `Ball for place ${slot}: ${ballName}` : group}</legend>
+          {balls
+            .filter((b) => b.group === group)
+            .map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                title={b.name}
+                aria-label={group === 'Hisui' ? `Hisui ${b.name}` : b.name}
+                aria-pressed={b.id === currentBall}
+                disabled={pending}
+                onClick={() => change({ ball: b.id })}
+              >
+                <Ball id={b.id} size={48} />
+              </button>
+            ))}
+        </fieldset>
+      ))}
       <div className="pokemon-toolbar">
         <input
           type="search"

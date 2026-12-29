@@ -14,14 +14,10 @@
       <img class="sprite" alt="" />
       <div class="name"></div>
       <div class="flash"></div>
-      <!-- Original artwork: a two-shell capture ball; the plain one has the stream's own colours. -->
-      <svg class="ball" viewBox="0 0 100 100" aria-hidden="true">
+      <!-- Original artwork: a two-shell capture ball in the stream's own colours. -->
+      <svg class="ball drawn" viewBox="0 0 100 100" aria-hidden="true">
         <g class="lid">
-          <path class="shell" d="M4 50a46 46 0 0 1 92 0Z" stroke="#24103a" stroke-width="4" />
-          <!-- Drawn inside the shell; style.css shows the one that belongs to the ball. -->
-          <g class="mark great"><path d="M14 27L27 15L40 43L26 46Z M86 27L73 15L60 43L74 46Z" fill="#ff4d5e" /></g>
-          <g class="mark ultra"><path d="M20 20L31 11L37 46H25Z M80 20L69 11L63 46H75Z" fill="#ffd23e" /></g>
-          <g class="mark master"><circle cx="22" cy="30" r="9" fill="#ff6ade" /><circle cx="78" cy="30" r="9" fill="#ff6ade" /><path d="M39 31V15L50 25L61 15V31" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" /></g>
+          <path d="M4 50a46 46 0 0 1 92 0Z" fill="#ff6ade" stroke="#24103a" stroke-width="4" />
           <path d="M20 34a34 34 0 0 1 22-18" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".7" />
         </g>
         <path class="base" d="M4 50a46 46 0 0 0 92 0Z" fill="#fff" stroke="#24103a" stroke-width="4" />
@@ -31,6 +27,8 @@
           <circle class="button" cx="50" cy="50" r="9" fill="#58e830" />
         </g>
       </svg>
+      <!-- A ball from the games: its picture twice, cut at the seam. -->
+      <div class="ball picture"><img class="lid" alt="" /><img class="base" alt="" /></div>
     </div>
     </template>
     <script src="/overlays/pokeball/script.js"></script>

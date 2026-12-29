@@ -1,3 +1,4 @@
+import { POKEBALLS } from '@streamtool/shared';
 import { redirect } from 'next/navigation';
 import { getCurrentUserRole } from '@/lib/authz';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
@@ -53,7 +54,7 @@ export default async function PokeballPage() {
             <h2>Party</h2>
             <span className="meta">{party.filter((s) => s.pokemon).length} of 6 out</span>
           </div>
-          <PokemonPicker species={species} party={party} />
+          <PokemonPicker species={species} party={party} balls={POKEBALLS} />
         </div>
       </div>
     </>
