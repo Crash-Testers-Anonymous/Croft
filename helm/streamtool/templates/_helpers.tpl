@@ -37,7 +37,8 @@ Fully-qualified image reference for a service. Expects .service in context.
 */}}
 {{- define "streamtool.image" -}}
 {{- $tag := .Values.image.tag | default .Chart.AppVersion -}}
-{{- printf "%s/streamtool-%s:%s" .Values.image.registry .service $tag -}}
+{{- $registry := required "image.registry is required: build and push the images to a registry of your own" .Values.image.registry -}}
+{{- printf "%s/streamtool-%s:%s" $registry .service $tag -}}
 {{- end -}}
 
 {{/*
@@ -77,8 +78,6 @@ DATABASE_URL, REDIS_URL, NODE_ENV, PORT. Expects .service and .port in context.
     secretKeyRef:
       name: {{ include "streamtool.secretName" . }}
       key: REDIS_URL
-- name: CHAT_LOGGING_ENABLED
-  value: {{ .Values.chatLogging.enabled | quote }}
 {{- end -}}
 
 {{/*

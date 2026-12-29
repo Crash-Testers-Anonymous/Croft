@@ -69,7 +69,6 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | auth.postgresPassword | string | `""` |  |
 | auth.secretsKey | string | `""` |  |
 | auth.serviceToken | string | `""` |  |
-| chatLogging.enabled | bool | `true` |  |
 | externalSecrets.enabled | bool | `false` |  |
 | externalSecrets.refreshInterval | string | `"1h"` |  |
 | externalSecrets.remoteRefKey | string | `"streamtool/production"` |  |
@@ -91,13 +90,13 @@ Self-hosted streaming bot stack — core, platform connectors, TTS, AI personas,
 | hpa.tts.targetCPUUtilizationPercentage | int | `75` |  |
 | image.pullPolicy | string | `"IfNotPresent"` |  |
 | image.pullSecrets | list | `[]` |  |
-| image.registry | string | `"registry.example.com/library"` |  |
+| image.registry | string | `""` |  |
 | image.tag | string | `""` |  |
 | ingress.annotations."cert-manager.io/cluster-issuer" | string | `"letsencrypt-prod"` |  |
 | ingress.className | string | `"traefik"` |  |
 | ingress.enabled | bool | `true` |  |
-| ingress.exposeOverlays | bool | `false` |  |
 | ingress.host | string | `"streamtool.example.com"` |  |
+| ingress.overlaysHost | string | `""` |  |
 | ingress.tls.enabled | bool | `true` |  |
 | ingress.tls.secretName | string | `"streamtool-tls"` |  |
 | migrationJob.backoffLimit | int | `2` |  |

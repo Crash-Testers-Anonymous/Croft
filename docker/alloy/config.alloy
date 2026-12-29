@@ -1,15 +1,17 @@
 // Local Grafana Alloy — receives OTLP from every streamtool service on the compose network
-// (http://alloy:4318, http://alloy:4317) and forwards to the homelab LGTM stack, carrying Basic
-// Auth centrally so individual services never need OTEL_EXPORTER_OTLP_HEADERS at all. Same role
-// Alloy plays for every other homelab client — see helm-charts/charts/grafana-stack's
-// collectionIngress — this is just a local instance of the same pattern for docker-compose dev.
+// (http://alloy:4318, http://alloy:4317) and forwards to your own Tempo, Mimir and Loki, carrying
+// Basic Auth centrally so individual services never need OTEL_EXPORTER_OTLP_HEADERS at all.
+//
+// The addresses come from ALLOY_TEMPO_URL, ALLOY_MIMIR_URL and ALLOY_LOKI_URL. There is no default:
+// one that is not set points at a closed port in this container, so nothing leaves the machine.
 //
 // Credentials come from env vars (ALLOY_BASIC_AUTH_USER/PASSWORD, set in docker-compose.yml from
 // .env) — never hardcoded here.
 
 otelcol.auth.basic "lgtm" {
   username = sys.env("ALLOY_BASIC_AUTH_USER")
-  password = sys.env("ALLOY_BASIC_AUTH_PASSWORD")
+  // An empty one is refused, and the container would keep restarting.
+  password = coalesce(sys.env("ALLOY_BASIC_AUTH_PASSWORD"), "unset")
 }
 
 otelcol.receiver.otlp "default" {
@@ -30,21 +32,21 @@ otelcol.receiver.otlp "default" {
 // itself — don't add it here, or requests double up on the path.
 otelcol.exporter.otlphttp "tempo" {
   client {
-    endpoint = "https://git.example.com"
+    endpoint = coalesce(sys.env("ALLOY_TEMPO_URL"), "http://127.0.0.1:1")
     auth     = otelcol.auth.basic.lgtm.handler
   }
 }
 
 otelcol.exporter.otlphttp "mimir" {
   client {
-    endpoint = "https://git.example.com/otlp"
+    endpoint = coalesce(sys.env("ALLOY_MIMIR_URL"), "http://127.0.0.1:1")
     auth     = otelcol.auth.basic.lgtm.handler
   }
 }
 
 otelcol.exporter.otlphttp "loki" {
   client {
-    endpoint = "https://git.example.com/otlp"
+    endpoint = coalesce(sys.env("ALLOY_LOKI_URL"), "http://127.0.0.1:1")
     auth     = otelcol.auth.basic.lgtm.handler
   }
 }

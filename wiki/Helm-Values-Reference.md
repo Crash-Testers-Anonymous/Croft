@@ -33,20 +33,17 @@ Postgres password: the chart puts it into a connection URL as it is, so use
 chart deliberately fails closed rather than deploying with an
 empty/guessable secret.
 
-Set `auth.overlaysToken` as well. The chart renders without it, but the
-`overlays` service refuses to start in production without a token.
-
 ### Optional (has a default, or blank is a valid "off" state)
 
 | Key | Default | What it's for |
 |---|---|---|
-| `image.registry` | the maintainer's private registry | **You must override this** for any deployment that isn't the maintainer's own. See [Installation: Kubernetes](Installation-Kubernetes). |
+| `image.registry` | `""` | **Required**: the registry you push the images to. See [Installation: Kubernetes](Installation-Kubernetes). |
 | `image.tag` | `""` (falls back to `Chart.AppVersion`) | Pin a specific build instead of the chart's bundled version |
 | `image.pullPolicy` | `IfNotPresent` | Set `Always` if you're iterating on `:latest` |
 | `image.pullSecrets` | `[]` | Needed if `image.registry` requires auth |
 | `namespace` | `streamtool` | Every resource goes into this namespace, whatever `--namespace` you give Helm |
 | `ingress.enabled` / `.className` / `.host` / `.annotations` / `.tls.*` | Traefik on k3s, `streamtool.example.com`, cert-manager issuer `letsencrypt-prod` | `ingress.host` almost always needs changing |
-| `ingress.exposeOverlays` | `false` | Routes `/overlays` on the same host to the overlays service. Overlay pages also load files from the root (`/streamtool.js`, `/emotes.js`, ...), which this route does not cover, so give the overlays service its own hostname instead if OBS can't reach the ClusterIP Service |
+| `ingress.overlaysHost` | `""` | Publishes the overlays service on a host name of its own, for OBS on a computer outside the cluster. Give it a DNS record; with TLS on, the certificate covers it too |
 | `postgres.internal.enabled` | `true` | Set `false` + fill `postgres.externalDatabaseUrl` to use a managed/external Postgres instead of the in-chart StatefulSet |
 | `postgres.internal.image` | `postgres:19-alpine` | |
 | `postgres.internal.storage.size` / `.storageClass` | `8Gi` / cluster default | |
@@ -59,9 +56,7 @@ Set `auth.overlaysToken` as well. The chart renders without it, but the
 | `speech.url` / `.model` / `.apiKeySecret.name` / `.apiKeySecret.key` | `""` / `localai/whisper-1` / `""` / `api-key` | Your own speech-to-text server for live captions (OpenAI transcription API). Blank `url` turns captions off. The key comes from an existing Secret |
 | `translation.model` / `.models` | `localai/qwen4:35b-a3b` / `""` | Model for chat and caption translation, and other models the dashboard may offer (comma-separated) |
 | `flipt.url` / `.environment` / `.namespace` / `.updateInterval` / `.tokenSecret.*` | `""` / `production` / `croft` / `30` / no Secret | Feature flags for the `ai` service. Blank `url` leaves every flag at its default |
-| `auth.overlaysToken` | `""` | Not enforced by the chart, but `overlays` does not start without it. See [Overlays](Overlays). |
 | `auth.oidc.realmUrl` / `.clientId` / `.clientSecret` | `""` | Optional generic OIDC SSO for the dashboard (any standards-compliant provider — Keycloak, Authentik, Auth0, Okta, Zitadel, etc.) — blank disables it entirely |
-| `chatLogging.enabled` | `true` | Passed to every service as `CHAT_LOGGING_ENABLED`, which no service reads. Turn chat logging on or off on the dashboard's Settings page |
 | `persistence.storageClass` | cluster default | Applies to all five PVCs below |
 | `persistence.overlayUser.size` | `1Gi` | Custom user-overlay uploads (`overlays` service) |
 | `persistence.sfx.size` | `2Gi` | TTS/SFX audio files (`tts` service) |
@@ -75,7 +70,7 @@ Set `auth.overlaysToken` as well. The chart renders without it, but the
 | `services.integrations.oscUdpPort` | `9000` | Container port only: neither the chart's Service nor the ingress exposes it, so reaching the OSC listener from outside the pod needs your own Service |
 | `hpa.core.enabled` / `.minReplicas` / `.maxReplicas` | `true` / `1` / `1`, hard-capped | The `core-hpa` template **refuses to render** above 1. Events arrive over a Redis Streams consumer group (see [Architecture](Architecture)), so a second pod would take part of them away from the first, while queues and WebSocket clients live in one pod's memory |
 | `hpa.tts.enabled` / `.minReplicas` / `.maxReplicas` | `false` / `1` / `1`, hard-capped | Same cap: the audio queue is in memory, so every extra pod would play everything again |
-| `migrationJob.enabled` / `.backoffLimit` / `.resources` | `false` / `2` | Runs the database migrations in a Helm hook before the upgrade. Not needed: `core` applies them when it starts. Leave it off for a first install, because the hook runs before the Secret and the in-chart Postgres exist |
+| `migrationJob.enabled` / `.backoffLimit` / `.resources` | `false` / `2` | Runs the database migrations in a Helm hook before each upgrade, and stops the upgrade if they fail. Not needed: `core` applies them when it starts |
 | `prometheusRule.enabled` / `.additionalLabels` | `false` / `{}` | Alert rules for Prometheus Operator. Needs its CRDs in the cluster; set the label your `ruleSelector` expects |
 | `externalSecrets.enabled` | `false` | See [§ External Secrets](#external-secrets-alternative) |
 
@@ -83,12 +78,12 @@ Set `auth.overlaysToken` as well. The chart renders without it, but the
 
 Every service gets a common set (`streamtool.commonEnv` in `_helpers.tpl`):
 `NODE_ENV=production`, `PORT`, `SECRETS_KEY`, `SERVICE_TOKEN`,
-`DATABASE_URL`, `REDIS_URL`, `CHAT_LOGGING_ENABLED`. On top of that:
+`DATABASE_URL`, `REDIS_URL`. On top of that:
 
 | Service | Extra env vars | From |
 |---|---|---|
 | `core` | `CORE_WS_TOKEN`, `TWITCH_URL` (computed) | `auth.coreWsToken` |
-| `dashboard` | `CORE_URL`, `AI_URL`, `INTEGRATIONS_URL` (computed), `DASHBOARD_SESSION_SECRET`, and `REALM_URL`/`CLIENT_ID`/`CLIENT_SECRET` **only if** `auth.oidc.realmUrl` is set | `auth.dashboardSessionSecret`, `auth.oidc.*` |
+| `dashboard` | `CORE_URL`, `AI_URL`, `INTEGRATIONS_URL`, `OVERLAYS_URL`, `TTS_URL`, `TIKTOK_URL` (computed), `DASHBOARD_PUBLIC_URL` and `OVERLAYS_PUBLIC_URL` (from the ingress hosts), `DASHBOARD_SESSION_SECRET`, `OVERLAYS_TOKEN`, `CORE_WS_TOKEN`, and `REALM_URL`/`CLIENT_ID`/`CLIENT_SECRET` **only if** `auth.oidc.realmUrl` is set | `ingress.*`, `auth.*` |
 | `overlays` | `OVERLAYS_TOKEN`, `TWITCH_URL`, `TTS_URL` (computed) | `auth.overlaysToken` |
 | `ai` | `OLLAMA_URL`, `TRANSLATE_MODEL`, and `TRANSLATE_MODELS`, `STT_*`, `FLIPT_*` when set | `ollama.url`, `translation.*`, `speech.*`, `flipt.*` |
 | `integrations` | (none beyond common — plus the `osc-udp` container port) | |
@@ -111,31 +106,6 @@ than setting a `values.yaml` key — this is a gap in the chart, not a
 limitation of the underlying feature (Docker Compose already wires all of
 it, see `docker-compose.yml`'s `x-common-env`).
 
-**Dashboard**: `dashboard-deployment.yaml` does not set these variables, so
-set them yourself:
-
-| Variable | Without it |
-|---|---|
-| `DASHBOARD_PUBLIC_URL` | OAuth redirect URIs are built from the request as `http://<host>`, which does not match an `https` ingress |
-| `OVERLAYS_URL`, `TTS_URL`, `TIKTOK_URL` | The defaults (`http://overlays:4007`, `http://tts:4005`, `http://tiktok:4003`) are not the chart's Service names, so the Overlays and TTS pages fail and TikTok shows no live status |
-| `OVERLAYS_TOKEN` | Overlay changes are refused, and browser source links carry no token |
-| `OVERLAYS_PUBLIC_URL` | Browser source links point to `localhost` |
-| `CORE_WS_TOKEN` | "Recent activity" on the Overview page does not update live |
-
-Work around it today with `kubectl set env` after install, or patch the
-chart:
-
-```bash
-kubectl set env -n streamtool deployment/<release>-dashboard \
-  DASHBOARD_PUBLIC_URL=https://<ingress.host> \
-  OVERLAYS_URL=http://<release>-overlays:4007 \
-  TTS_URL=http://<release>-tts:4005 \
-  TIKTOK_URL=http://<release>-tiktok:4003 \
-  OVERLAYS_PUBLIC_URL=https://<your overlays host> \
-  OVERLAYS_TOKEN=<same as auth.overlaysToken> \
-  CORE_WS_TOKEN=<same as auth.coreWsToken>
-```
-
 ## `helm/streamtool-public-api` (standalone viewer-facing API)
 
 Independent chart, independent Secret, meant to run on a separate
@@ -154,7 +124,7 @@ host/cluster from the main stack — see
 | Key | Default | What it's for |
 |---|---|---|
 | `core.url` | `https://core.example.com` | **Must be set** to the main stack's real `core` URL, even though the chart doesn't `required`-enforce it — a placeholder default will simply fail every request |
-| `image.registry` / `.repository` / `.tag` / `.pullPolicy` / `.pullSecrets` | the maintainer's private registry, `streamtool-public-api`, `""`, `IfNotPresent`, `[]` | Same override note as the main chart |
+| `image.registry` / `.repository` / `.tag` / `.pullPolicy` / `.pullSecrets` | `""` (required), `streamtool-public-api`, `""`, `IfNotPresent`, `[]` | The registry you push the image to |
 | `namespace` | `streamtool-public-api` | Every resource goes into this namespace |
 | `replicaCount` / `resources.*` / `service.port` | `1` / small / `4008` | |
 | `viewerAuth.twitchClientId` / `.twitchClientSecret` | `""` | A **separate**, viewer-scoped (identity-only) Twitch Developer app — not the streamer's broadcaster app from the main stack. Blank means Twitch viewer login doesn't work, everything else still does. |
@@ -187,10 +157,7 @@ contents are the source of truth instead. `auth.oidc.realmUrl` and
 secrets and still come from `values.yaml`.
 
 In the main chart, `DATABASE_URL` and `REDIS_URL` come from the store too, so
-`postgres.externalDatabaseUrl` and `redis.externalUrl` have no effect. The
-`ExternalSecret` does not fetch `POSTGRES_PASSWORD`, which the in-chart
-Postgres needs: use an external Postgres with
-`postgres.internal.enabled: false`.
+`postgres.externalDatabaseUrl` and `redis.externalUrl` have no effect.
 
 Main chart's remote key set: `SECRETS_KEY`, `SERVICE_TOKEN`,
 `CORE_WS_TOKEN`, `OVERLAYS_TOKEN`, `DASHBOARD_SESSION_SECRET`,

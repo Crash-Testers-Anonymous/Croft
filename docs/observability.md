@@ -212,9 +212,9 @@ provider, and it only runs when `OTEL_ENABLED=true`.
 ### Pointing an OTel Collector at these services
 
 Docker Compose has a Grafana Alloy collector of its own, the `alloy` service,
-and every service sends to it by default. Where it forwards to is written in
-`docker/alloy/config.alloy`: **change the three endpoints there to your own
-Tempo, Mimir and Loki** before you turn `OTEL_ENABLED` on. It signs in to them
+and every service sends to it by default. It forwards to the addresses in
+`ALLOY_TEMPO_URL`, `ALLOY_MIMIR_URL` and `ALLOY_LOKI_URL`; without them the data
+goes nowhere. It signs in to them
 with `ALLOY_BASIC_AUTH_USER`/`ALLOY_BASIC_AUTH_PASSWORD`, and its own page is
 at `http://localhost:12345`. To leave it out, set
 `OTEL_EXPORTER_OTLP_ENDPOINT`.
@@ -435,12 +435,13 @@ the loop the other way.
 
 Copy `.env.example` to `.env`, fill in the required secrets
 (`SECRETS_KEY`/`SERVICE_TOKEN`/`CORE_WS_TOKEN`/etc. — see comments inline).
-Put the addresses of your Tempo, Mimir and Loki in
-`docker/alloy/config.alloy` (Compose does not pass per-signal endpoints from
-`.env`), then turn every signal on:
+Add the addresses of your Tempo, Mimir and Loki and turn every signal on:
 
 ```
 OTEL_ENABLED=true
+ALLOY_TEMPO_URL=https://tempo.<your-domain>
+ALLOY_MIMIR_URL=https://mimir.<your-domain>/otlp
+ALLOY_LOKI_URL=https://loki.<your-domain>/otlp
 # only if your stack needs auth
 ALLOY_BASIC_AUTH_USER=
 ALLOY_BASIC_AUTH_PASSWORD=
