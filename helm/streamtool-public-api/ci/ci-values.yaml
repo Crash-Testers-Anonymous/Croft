@@ -1,4 +1,6 @@
 # Render-only values for CI (lint / helm template). Not real credentials.
+image:
+  registry: registry.example.com
 core:
   serviceToken: ci-render-only
 viewerAuth:

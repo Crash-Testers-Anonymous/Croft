@@ -73,8 +73,7 @@ kubectl exec -n streamtool deploy/streamtool-core -- node packages/db/dist/migra
 
 On Kubernetes you can also set `migrationJob.enabled: true`: the migrations
 then run as a Job before each `helm upgrade`, and a failure stops the
-upgrade. Leave it off for the first install with the in-chart Postgres,
-which does not exist yet at that point.
+upgrade.
 
 **If a migration fails:**
 
@@ -245,6 +244,48 @@ bucket (rclone/mc, or a sidecar like
 [pgbackrest](https://pgbackrest.org/)) is the straightforward DIY path —
 not shipped, but nothing about this schema/deployment prevents it.
 
+### Moving an older database to a new major version
+
+The bundled Postgres does not convert data of an older major version. It leaves
+the data alone and stops with "there appears to be PostgreSQL data in ...". To
+move over, dump the data with the old version and load it into the new one.
+Compose, for data written by version 17 (`cat` the volume's `PG_VERSION` file if
+you are not sure which version it was):
+
+```bash
+docker compose down
+docker run -d --name old-db -v streamtool_postgres-data:/var/lib/postgresql/data postgres:17-alpine
+docker exec old-db pg_dump --clean --if-exists -U streamtool streamtool > croft.sql
+docker rm -f old-db
+
+# Look at croft.sql first: the next line deletes the old data.
+docker volume rm streamtool_postgres-data
+
+docker compose up -d postgres
+docker compose exec -T postgres psql -U streamtool streamtool < croft.sql
+docker compose up -d
+```
+
+With the chart's own Postgres, the volume is the `<release>-postgres` PVC. Make
+the dump **before** you upgrade to a chart version with a newer major version,
+while the old one still runs:
+
+```bash
+kubectl exec -n streamtool <release>-postgres-0 -- \
+  pg_dump --clean --if-exists -U streamtool streamtool > croft.sql
+
+# Look at croft.sql first: these lines delete the old data.
+kubectl scale -n streamtool statefulset/<release>-postgres --replicas=0
+kubectl delete -n streamtool pvc/<release>-postgres
+
+helm upgrade <release> helm/streamtool -n streamtool -f <your values>
+kubectl exec -i -n streamtool <release>-postgres-0 -- psql -U streamtool streamtool < croft.sql
+```
+
+If the new version is installed already and Postgres does not start, set
+`postgres.internal.image` back to the old major version first. For version 17
+and older that needs the chart from before the volume moved, too.
+
 ## Platform reconnect failures
 
 **Twitch/YouTube — refresh token revoked or expired:** both platforms'
@@ -316,8 +357,7 @@ debugging session rather than guessing from logs alone — see
 [Architecture § Observability](Architecture#observability) and
 `docs/observability.md`'s "Debugging a real issue: correlating signals"
 and "Local dev quick-start" sections for the full walkthrough. Short
-version (Compose; set the addresses in `docker/alloy/config.alloy` to your own
-first):
+version (Compose; set the `ALLOY_*_URL` addresses to your own first):
 
 ```bash
 OTEL_ENABLED=true

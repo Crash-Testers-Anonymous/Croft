@@ -6,7 +6,8 @@
 namespace: streamtool
 
 image:
-  registry: hub.myhosted.site/library
+  # Required: the registry you push the images to, for example ghcr.io/you.
+  registry: ""
   # Per-service repository names default to "streamtool-<service>" via
   # _helpers.tpl; override image.tag to pin a release instead of the
   # chart's appVersion default.
@@ -24,16 +25,17 @@ ingress:
   tls:
     enabled: true
     secretName: streamtool-tls
-  # The overlays service is meant to be loaded as an OBS browser source. If
-  # OBS runs on a different machine than the cluster, enable this to reach it
-  # over the same ingress host at /overlays instead of relying on network-level
-  # access to the ClusterIP service.
-  exposeOverlays: false
+  # The overlays service is meant to be loaded as an OBS browser source. Set a
+  # host name of its own, for example overlays.example.com, to reach it from a
+  # machine outside the cluster. Blank = not published.
+  overlaysHost: ""
 
 # --- Postgres ---
 postgres:
   internal:
     enabled: true
+    # A newer major version does not read the data of an older one: see "Moving an older database
+    # to a new major version" in the runbooks before you change it.
     image: postgres:19-alpine
     storage:
       size: 8Gi
@@ -128,11 +130,6 @@ externalSecrets:
   # DASHBOARD_SESSION_SECRET, POSTGRES_PASSWORD, CLIENT_SECRET, and
   # DATABASE_URL/REDIS_URL when using external Postgres/Redis).
   remoteRefKey: streamtool/production
-
-# --- Chat logging toggle ---
-# Forwarded to every connector as CHAT_LOGGING_ENABLED.
-chatLogging:
-  enabled: true
 
 # --- Persistence ---
 persistence:
@@ -283,10 +280,9 @@ hpa:
 
 # --- DB migration Job (opt-in) ---
 # Runs `node dist/migrate.js` from packages/db (drizzle-orm's migrator, applying
-# anything under packages/db/drizzle/) as a pre-install/pre-upgrade Helm hook, using
+# anything under packages/db/drizzle/) as a pre-upgrade Helm hook, using
 # the core service's image since it already bundles packages/db. Off by default —
-# migrations are still expected to be run manually (`npm run db:migrate`) unless you
-# opt in here. When enabled, the hook blocks the rest of the release from rolling out
+# core applies pending migrations when it starts anyway. When enabled, the hook blocks the rest of the release from rolling out
 # until it exits 0, and Helm deletes the completed/failed Job before the next install
 # or upgrade so re-running never collides with a stale Job name.
 migrationJob:

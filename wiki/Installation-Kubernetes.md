@@ -10,9 +10,8 @@ Two charts, in `helm/`:
 ## Prerequisites
 
 - A Kubernetes cluster and Helm 3
-- A container registry you control — the chart's default `image.registry`
-  is the maintainer's own private Harbor instance, and **must be
-  overridden**
+- A container registry you control. `image.registry` has no default: the
+  chart does not render without it
 
 ## 1. Push images to your own registry
 
@@ -50,10 +49,8 @@ Use hex, not base64, for the Postgres password: the chart puts it into a
 connection URL as it is. The chart installs into its own `namespace` value
 (default `streamtool`), so set that too if you use another namespace.
 
-The dashboard needs a few variables the chart does not set yet, or it cannot
-reach `overlays`, `tts` and `tiktok` and shows the wrong OAuth redirect
-URIs. Add them after the install — see
-[Known gaps](Helm-Values-Reference#known-gaps).
+To load overlays in OBS on a computer outside the cluster, also set
+`ingress.overlaysHost` to a second host name.
 
 For anything beyond a quick test, put those secrets in a values file (or
 wire up `externalSecrets.enabled` against your own secret store — the chart
@@ -76,8 +73,7 @@ kubectl exec -n streamtool deploy/streamtool-core -- \
 ```
 
 `migrationJob.enabled: true` runs them in a Helm hook before each upgrade
-instead, so a failed migration stops the rollout. Leave it off for the first
-install: the hook runs before the chart's Secret and Postgres exist.
+instead, so a failed migration stops the rollout.
 
 ## Things worth knowing before you deploy
 
