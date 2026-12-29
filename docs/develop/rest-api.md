@@ -134,6 +134,12 @@ Points games, prize wheels and screen games. `:game` under `/games` is
 | POST | `/screen-games/catch/spawn` | 409 if the game is off or one is already out |
 | PUT | `/screen-games/:game/settings` | |
 | POST | `/screen-games/blocks` | `body: { platform, viewer }` |
+| GET | `/voice/triggers` | the voice triggers |
+| POST | `/voice/triggers` | adds one — `body: { name, mode: 'anywhere' \| 'word' \| 'exact', words: [{ value, forms }], exceptions?, cooldownSeconds?, enabled?, actionId }` |
+| PUT | `/voice/triggers/:id` | changes one — the whole body again |
+| DELETE | `/voice/triggers/:id` | deletes one |
+| POST | `/voice/test` | which triggers a sentence would run — `body: { text }` |
+| POST | `/voice/heard` | runs them |
 | POST | `/viewers/remove` | takes a viewer off everything Croft shows or says — `body: { platform, userId?, username? }`; undone by deleting their block |
 | DELETE | `/screen-games/blocks/:id` | |
 

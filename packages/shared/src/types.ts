@@ -109,7 +109,9 @@ export type EventType =
   // EventType union can't enumerate in advance.
   | 'websocket.client.message'
   | 'http.poll.change'
-  | 'crowdcontrol.effect';
+  | 'crowdcontrol.effect'
+  // Something the streamer said (core's voice.ts). Never stored.
+  | 'voice.heard';
 
 export interface StreamEventSource {
   userId: string;

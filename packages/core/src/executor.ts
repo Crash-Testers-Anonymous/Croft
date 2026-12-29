@@ -11,6 +11,7 @@ import {
   type PartOptions,
   recordActionStepFailure,
   type StreamEvent,
+  withHeard,
 } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -145,6 +146,10 @@ async function runSteps(
     // chat.rotate keeps its place in the list per step.
     if (step.stepType === 'chat.rotate') {
       params = { ...params, _actionId: frame.actionId, _step: `${frame.path}${index}` };
+    }
+    // Only here: for other events params are used as written. Custom code reads event.data instead.
+    if (context.event.type === 'voice.heard' && step.stepType !== 'code.execute') {
+      params = withHeard(params, context.event.data as { word: string; said: string });
     }
     // Lets the service that carries out a dispatched step report a failure into this run.
     if (state.runId && REPORTING_STEPS.has(step.stepType)) {

@@ -35,6 +35,7 @@ import { registerSongQueueRoutes } from './routes/songqueue.js';
 import { registerStreamRoutes } from './routes/stream.js';
 import { registerTwitchToolRoutes } from './routes/twitch-tools.js';
 import { registerVariableRoutes } from './routes/variables.js';
+import { registerVoiceRoutes } from './routes/voice.js';
 import type { TwitchToolsService } from './twitch-tools/index.js';
 
 const log = createLogger('core');
@@ -88,6 +89,7 @@ export function createHttpApp(deps: ExecutorDeps, twitchTools?: TwitchToolsServi
   registerRunRoutes(app, deps);
   registerGameEffectRoutes(app, deps);
   registerScreenGameRoutes(app, deps);
+  registerVoiceRoutes(app, deps);
   registerGameRoutes(app, deps);
   if (twitchTools) registerTwitchToolRoutes(app, twitchTools);
   registerChatFeatureRoutes(app, deps);

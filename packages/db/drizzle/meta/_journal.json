@@ -372,6 +372,13 @@
       "when": 1798574619333,
       "tag": "0052_powerful_marten_broadcloak",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798577068857,
+      "tag": "0053_green_rawhide_kid",
+      "breakpoints": true
     }
   ]
 }

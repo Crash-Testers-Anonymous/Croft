@@ -41,4 +41,5 @@ export * from './theme.js';
 export * from './translation.js';
 export * from './twitch-scopes.js';
 export * from './types.js';
+export * from './voice.js';
 export * from './youtube-url.js';

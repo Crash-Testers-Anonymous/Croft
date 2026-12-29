@@ -9,12 +9,13 @@ import { MicSession } from '@/lib/mic-session';
 const MAX_WAITING = 3;
 const HISTORY = 8;
 
-export function Microphone() {
+/** `captions`: also on the overlay. Voice triggers listen either way. */
+export function Microphone({ captions = true }: { captions?: boolean }) {
   const [state, setState] = useState<'off' | 'starting' | 'on'>('off');
   const [level, setLevel] = useState(0);
   const [sensitivity, setSensitivity] = useState(SEGMENTER_DEFAULTS.threshold);
   const [error, setError] = useState('');
-  const [lines, setLines] = useState<{ id: number; text: string }[]>([]);
+  const [lines, setLines] = useState<{ id: number; text: string; heard: string }[]>([]);
   const mic = useRef(new MicSession());
   const segmenter = useRef<UtteranceSegmenter | null>(null);
   const request = useRef(new AbortController());
@@ -22,40 +23,46 @@ export function Microphone() {
   const waiting = useRef(0);
   const nextId = useRef(0);
 
-  const send = useCallback((wav: ArrayBuffer) => {
-    if (waiting.current >= MAX_WAITING) {
-      setError('Speech-to-text is falling behind: skipped a sentence.');
-      return;
-    }
-    waiting.current++;
-    const generation = mic.current.current();
-    const spoken = Date.now();
-    queue.current = queue.current.then(async () => {
-      // Stop drops what is still waiting; a sentence that is seconds old is not worth showing.
-      const dropped = () => generation !== mic.current.current();
-      try {
-        if (dropped() || Date.now() - spoken > CAPTION_MAX_AGE_MS) return;
-        const res = await fetch('/api/captions/audio', {
-          method: 'POST',
-          headers: { 'content-type': 'audio/wav' },
-          body: wav,
-          signal: request.current.signal,
-        });
-        const body = await res.json().catch(() => ({}));
-        if (dropped()) return;
-        if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-        setError(body.dropped ? 'Speech-to-text is too slow: skipped a sentence.' : '');
-        if (body.text) {
-          const id = nextId.current++;
-          setLines((old) => [{ id, text: body.text }, ...old].slice(0, HISTORY));
-        }
-      } catch (err) {
-        if (!dropped()) setError((err as Error).message);
-      } finally {
-        waiting.current--;
+  const send = useCallback(
+    (wav: ArrayBuffer) => {
+      if (waiting.current >= MAX_WAITING) {
+        setError('Speech-to-text is falling behind: skipped a sentence.');
+        return;
       }
-    });
-  }, []);
+      waiting.current++;
+      const generation = mic.current.current();
+      const spoken = Date.now();
+      queue.current = queue.current.then(async () => {
+        // Stop drops what is still waiting; a sentence that is seconds old is not worth showing.
+        const dropped = () => generation !== mic.current.current();
+        try {
+          if (dropped() || Date.now() - spoken > CAPTION_MAX_AGE_MS) return;
+          const res = await fetch(`/api/captions/audio${captions ? '' : '?show=0'}`, {
+            method: 'POST',
+            headers: { 'content-type': 'audio/wav' },
+            body: wav,
+            signal: request.current.signal,
+          });
+          const body = await res.json().catch(() => ({}));
+          if (dropped()) return;
+          if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+          setError(body.dropped ? 'Speech-to-text is too slow: skipped a sentence.' : '');
+          if (body.text) {
+            const id = nextId.current++;
+            const heard = (body.heard ?? [])
+              .map((h: { name: string; word: string }) => `${h.name}: ${h.word}`)
+              .join(', ');
+            setLines((old) => [{ id, text: body.text, heard }, ...old].slice(0, HISTORY));
+          }
+        } catch (err) {
+          if (!dropped()) setError((err as Error).message);
+        } finally {
+          waiting.current--;
+        }
+      });
+    },
+    [captions],
+  );
 
   const stop = useCallback(() => {
     mic.current.stop();
@@ -118,7 +125,11 @@ export function Microphone() {
           };
         },
       );
-      if (started) setState('on');
+      if (started) {
+        setState('on');
+        // Wakes the speech server up, which can take it many seconds, before the first real sentence.
+        send(encodeWav(new Float32Array(8000), 16_000));
+      }
     } catch (err) {
       setState('off');
       setError(`Microphone: ${(err as Error).message}`);
@@ -129,7 +140,7 @@ export function Microphone() {
     <div className="form-card">
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12 }}>
         <button type="button" className="btn primary" onClick={state === 'off' ? start : stop}>
-          {state === 'off' ? 'Start captions' : 'Stop captions'}
+          {state === 'off' ? 'Start' : 'Stop'} {captions ? 'captions' : 'listening'}
         </button>
         <meter
           min={0}
@@ -157,7 +168,7 @@ export function Microphone() {
             if (segmenter.current) segmenter.current.options.threshold = value;
           }}
         />
-        <div className="hint">Raise it if background noise produces captions.</div>
+        <div className="hint">Raise it if background noise is heard as speech.</div>
       </div>
       {error ? (
         <div className="callout danger" role="alert">
@@ -166,7 +177,10 @@ export function Microphone() {
       ) : null}
       <ul>
         {lines.map((line) => (
-          <li key={line.id}>{line.text}</li>
+          <li key={line.id}>
+            {line.text}
+            {line.heard ? <span className="pill live"> {line.heard}</span> : null}
+          </li>
         ))}
       </ul>
     </div>

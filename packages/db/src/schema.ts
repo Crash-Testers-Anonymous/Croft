@@ -1618,6 +1618,20 @@ export const obsToyRestores = pgTable(
 // --- Captions, translation, now playing and room lights ---
 // Singletons (id = 1), like the other config tables.
 
+/** Words the streamer says and the action they run (packages/shared/src/voice.ts). */
+export const voiceTriggers = pgTable('voice_triggers', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 100 }).notNull(),
+  enabled: boolean('enabled').default(true).notNull(),
+  /** 'anywhere' | 'word' | 'exact' */
+  mode: varchar('mode', { length: 16 }).notNull(),
+  words: jsonb('words').$type<Array<{ value: string; forms: string[] }>>().notNull(),
+  /** Never counted, nor any word inside them. */
+  exceptions: jsonb('exceptions').$type<string[]>().default([]).notNull(),
+  cooldownSeconds: integer('cooldown_seconds').default(0).notNull(),
+  actionId: integer('action_id').references(() => actions.id, { onDelete: 'set null' }),
+});
+
 export const speechConfig = pgTable('speech_config', {
   id: integer('id').primaryKey(),
   settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),

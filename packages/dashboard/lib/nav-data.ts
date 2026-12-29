@@ -115,6 +115,7 @@ const getNavGroupsUncached = async (): Promise<NavGroup[]> => {
         { href: '/badges', label: 'Chat Badges', icon: 'rewards' },
         { href: '/toys', label: 'Screen Toys', icon: 'overlays' },
         { href: '/captions', label: 'Captions', icon: 'tts' },
+        { href: '/voice', label: 'Voice Triggers', icon: 'tts' },
         { href: '/lights', label: 'Room Lights', icon: 'integrations' },
         { href: '/now-playing', label: 'Now Playing', icon: 'overlays' },
       ],
