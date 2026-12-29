@@ -46,7 +46,8 @@ export const BUILTIN_EVENT_TYPES: Record<string, EventType[] | '*'> = {
   'chat-box-horizontal': ['chat.message', 'chat.command'],
   'first-time-chatter': ['chat.message', 'chat.command'],
   'tts-player': [], // the TTS/SFX/media queue's audio sink — fed by tts-player.ts, not StreamEvents
-  pokeball: [], // the active Pokemon, set from the dashboard (pokeball.ts)
+  pokeball: [], // the party of six, set from the dashboard (pokeball.ts)
+  airport: [], // the departures board, driven by the departure.show step
   'media-request': [], // driven entirely by overlay.trigger commands, not StreamEvents
   counter: [], // same — driven by counter.increment/decrement/reset action steps' overlay.trigger
   bingo: [], // same — driven entirely by game.bingo_mark/game.bingo_new's overlay.trigger pushes
@@ -141,7 +142,20 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
       },
     },
     'emote-wall': { type: 'chat.message', data: {} },
-    pokeball: { type: 'pokeball.active', data: { pokemon: { id: 25, name: 'Pikachu' } } },
+    pokeball: {
+      type: 'pokeball.party',
+      data: {
+        party: [
+          { id: 25, name: 'Pikachu' },
+          { id: 1, name: 'Bulbasaur' },
+          { id: 4, name: 'Charmander' },
+          { id: 7, name: 'Squirtle' },
+          { id: 133, name: 'Eevee' },
+          null,
+        ],
+      },
+    },
+    airport: { type: 'departure.show', data: { name: 'TestUser' } },
     'heart-rate': { type: 'heartrate.update', data: { bpm: 92 } },
     'tip-cup': { type: 'tip-cup.update', data: { total: 42, goal: 100, unitLabel: '$' } },
     counter: { type: 'counter.update', data: { counterId: 0, name: 'Deaths', value: 7 } },
@@ -574,6 +588,31 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
       options: ['bottom-right', 'bottom-left', 'top-right', 'top-left'],
     },
     { key: 'sound', type: 'switch', label: 'Stamp sound', default: true },
+  ],
+  airport: [
+    {
+      key: 'title',
+      type: 'text',
+      label: 'Headline',
+      default: 'This is not an airport',
+      maxLength: 60,
+    },
+    {
+      key: 'subtitle',
+      type: 'text',
+      label: 'Line below it',
+      default: 'No need to announce your departure',
+      maxLength: 100,
+    },
+    {
+      key: 'destinations',
+      type: 'list',
+      label: 'Destinations',
+      hint: 'One is picked at random. Up to 16 letters each.',
+      default: ['ANYWHERE ELSE', 'NOBODY ASKED', 'TOUCHING GRASS', 'THE VOID', 'BACK BY TUESDAY'],
+      maxItems: 30,
+    },
+    { key: 'seconds', type: 'number', label: 'Seconds on screen', default: 12, min: 5, max: 60 },
   ],
   lurkers: [
     { key: 'title', type: 'text', label: 'List title', default: 'Lurking', maxLength: 40 },
