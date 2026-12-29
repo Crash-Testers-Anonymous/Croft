@@ -14,14 +14,14 @@ import { subscribeToCommands } from './commands.js';
 import { createHttpApp } from './http.js';
 import { startPauseGatePolling } from './pause-gate.js';
 import { createAudioResolver } from './playback.js';
-import { PlaybackQueue, type QueueState } from './queue.js';
+import { PlaybackQueue, type QueueItem, type QueueState } from './queue.js';
 import {
   createRedisClient,
   createRedisClients,
   publishQueueUpdate,
   toQueueSummary,
 } from './redis.js';
-import { recordHistory } from './repo.js';
+import { endSongRequest, recordHistory } from './repo.js';
 
 const log = createLogger('tts');
 const PORT = Number(process.env.PORT ?? 4005);
@@ -87,9 +87,19 @@ async function main() {
     );
   }, QUEUE_UPDATE_THROTTLE_MS);
 
+  // Song requests stay on the public list until they are played or given up on.
+  const endSong = (item: QueueItem, status: 'played' | 'rejected') => {
+    if (item.payload.songRequestId === undefined) return;
+    endSongRequest(db, status, item.payload.songRequestId).catch((err) =>
+      log.error('could not update a song request', { itemId: item.id, error: err }),
+    );
+  };
+  await endSongRequest(db, 'rejected');
+
   const queue = new PlaybackQueue({
     resolveAudio: createAudioResolver(db, publisher),
     onHistory: (item) => {
+      endSong(item, 'played');
       void recordHistory(db, item.type, item.payload).catch((err) =>
         log.error('failed to record queue history', { itemId: item.id, error: err }),
       );
@@ -98,7 +108,9 @@ async function main() {
       setTtsQueueDepth(state.pending.length);
       throttledPublish(toQueueSummary(state));
     },
+    onRemoved: (item) => endSong(item, 'rejected'),
     onError: (item, err) => {
+      endSong(item, 'rejected');
       recordTtsPlaybackFailure(item.type);
       log.error('failed to resolve audio for queue item', {
         itemType: item.type,
@@ -107,6 +119,7 @@ async function main() {
       });
     },
     onDropped: (item) => {
+      endSong(item, 'rejected');
       log.warn('queue full — dropped item', {
         itemType: item.type,
         itemId: item.id,

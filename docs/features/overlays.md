@@ -290,9 +290,8 @@ REST endpoints:
 
 - `GET /overlays/queue/state` — the current queue + max size, the overlay's
   own initial-load snapshot
-- Live updates arrive via `overlay.trigger` pushes from `queue.join`/
-  `queue.manage`. Changes made on the dashboard's Queue page are not pushed;
-  they show with the next chat change or a refresh
+- Live updates arrive via `overlay.trigger` pushes, after a change in chat or
+  on the dashboard's Queue page
 
 ## `bingo` / `raffle` / `poll`
 
@@ -306,9 +305,9 @@ Reference](action-steps.md) for exact params on the
 dashboard's **Bingo**/**Raffles**/**Polls** pages for authoring a phrase pool
 and starting/closing a raffle or poll.
 
-A raffle or poll that you start, close or cancel on the dashboard page is not
-pushed to an overlay that is already open, and nothing is said in chat: refresh
-the browser source, or use the action steps.
+A raffle or poll that you start, close or cancel on the dashboard page updates
+an open overlay and is announced in chat, like the action steps do. One with a
+duration closes by itself.
 
 - `GET /overlays/bingo/board` — `{ squares: Array<{text, marked} | null> }`,
   25 entries, index 12 (dead-center) is always `null` (the free square).

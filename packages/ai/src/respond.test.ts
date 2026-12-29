@@ -152,36 +152,23 @@ describe('dispatchReply', () => {
     expect(publishCommand).not.toHaveBeenCalled();
   });
 
-  it('dispatches a tts.speak command when speak is set and a voiceProfileId exists', async () => {
+  it('reads the text aloud when speak is set', async () => {
     const publishCommand = vi.spyOn(redis, 'publishCommand').mockResolvedValue();
-    const persona = fakePersona({
-      triggerConfig: { speak: true },
-      voiceProfileId: 'voice-1',
-    });
+    const persona = fakePersona({ triggerConfig: { speak: true } });
 
     await dispatchReply({} as Redis, persona, 'speak this', 'twitch');
 
     expect(publishCommand).toHaveBeenCalledWith(expect.anything(), {
       target: 'tts',
       type: 'tts.speak',
-      payload: { text: 'speak this', voiceProfileId: 'voice-1' },
+      payload: { text: 'speak this' },
     });
-  });
-
-  it('does not dispatch tts.speak when speak is set but no voiceProfileId is configured', async () => {
-    const publishCommand = vi.spyOn(redis, 'publishCommand').mockResolvedValue();
-    const persona = fakePersona({ triggerConfig: { speak: true }, voiceProfileId: null });
-
-    await dispatchReply({} as Redis, persona, 'speak this', 'twitch');
-
-    expect(publishCommand).not.toHaveBeenCalled();
   });
 
   it('dispatches both chat.send and tts.speak when both are configured', async () => {
     const publishCommand = vi.spyOn(redis, 'publishCommand').mockResolvedValue();
     const persona = fakePersona({
       triggerConfig: { respondInChat: true, speak: true },
-      voiceProfileId: 'voice-2',
     });
 
     await dispatchReply({} as Redis, persona, 'both', 'youtube');

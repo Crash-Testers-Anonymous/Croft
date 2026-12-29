@@ -86,12 +86,8 @@ export async function dispatchReply(
       commands.push({ target, type: 'chat.send', payload: { text, message: text } });
     }
   }
-  if (config.speak && persona.voiceProfileId) {
-    commands.push({
-      target: 'tts',
-      type: 'tts.speak',
-      payload: { text, voiceProfileId: persona.voiceProfileId },
-    });
+  if (config.speak) {
+    commands.push({ target: 'tts', type: 'tts.speak', payload: { text } });
   }
 
   await Promise.all(commands.map((command) => publishCommand(publisher, command)));

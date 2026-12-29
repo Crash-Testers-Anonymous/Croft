@@ -1661,7 +1661,7 @@ describe('automod.manage', () => {
       {},
     );
     expect(lastChatMessage()).toBe(
-      'Value for repeated_chars must be "<minLength>,<threshold>" (e.g. "15,50").',
+      'Value for repeated_chars must be "<minLength>,<threshold>", for example 15,10.',
     );
   });
 

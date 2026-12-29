@@ -261,7 +261,7 @@ hpa:
     # (docs/develop/redis-streams.md), scaling core past one replica still
     # duplicates every command and breaks single-tenant invariants (scheduler
     # locks serialize Postgres-side, but the command fan-out plays once per
-    # pod). See docs/ENGINEERING-REVIEW-2026-08-07.md H1/H2. The template
+    # pod). See the engineering review of 2026-08-07 H1/H2. The template
     # (core-hpa.yaml) hard-fails the render if you do.
     maxReplicas: 1
     targetCPUUtilizationPercentage: 75
@@ -272,7 +272,7 @@ hpa:
     # during a raid/command burst means the same audio plays once per
     # replica. DO NOT enable this or raise maxReplicas above 1 until tts
     # moves off process-local queueing — the template (tts-hpa.yaml) hard-
-    # fails the render if you do. See docs/ENGINEERING-REVIEW-2026-08-07.md H1.
+    # fails the render if you do. See the engineering review of 2026-08-07 H1.
     enabled: false
     minReplicas: 1
     maxReplicas: 1
@@ -294,7 +294,7 @@ migrationJob:
   # attempts before the Job (and the release) is marked failed.
   backoffLimit: 2
 
-# --- Alerting (opt-in, M9 in docs/ENGINEERING-REVIEW-2026-08-07.md) ---
+# --- Alerting (opt-in, M9 in the engineering review of 2026-08-07) ---
 # This chart never bundles Prometheus/Grafana itself (BYO backend, see docs/operate/observability.md) —
 # these rules only render if you're both running Prometheus Operator AND set enabled: true, since
 # the PrometheusRule CRD doesn't exist otherwise and the release would fail to install. The same

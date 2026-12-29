@@ -12,7 +12,7 @@ optional: with no `AI_BASE_URL` (or `OLLAMA_URL`) set, `ai` still starts
 |---|---|
 | `systemPrompt` | The persona's character/instructions |
 | `ollamaModel` | Model name to request (works for OpenAI-compatible endpoints too — set it to whatever model string your endpoint expects) |
-| `voiceProfileId` | Has to be set before `speak` (below) does anything. The dashboard has no field for it, and TTS speaks with its default voice whatever the value |
+| `voiceProfileId` | Stored, but not used yet: text is read in the default TTS voice. |
 | `memoryScope` | `global` (one shared conversation), `per-user` (a bucket per viewer), or `session` (the default; resets when the `ai` service restarts, not when a stream starts) |
 | `triggerConfig` | What makes this persona respond — see below |
 | `cooldownMs` | Minimum gap between this persona's replies, commentary included |
@@ -31,7 +31,7 @@ A JSON object. Everything is off unless it is in there:
 | `eventCommentary` | Event types to comment on, e.g. `["raid", "subscribe"]`, or `"all"` |
 | `platforms` | Only react to these platforms |
 | `respondInChat` | `true`: posts the text in the chat it came from (not possible on TikTok) |
-| `speak` | `true`: sends the text to TTS; needs `voiceProfileId` |
+| `speak` | `true`: reads the text aloud, in the default TTS voice |
 | `moderationAssist` | See below; set by its own checkbox |
 
 Without `respondInChat` or `speak` a persona generates text that goes nowhere.

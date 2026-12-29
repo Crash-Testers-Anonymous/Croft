@@ -1,5 +1,5 @@
 {{- /*
-Opt-in PrometheusRule (M9 in docs/ENGINEERING-REVIEW-2026-08-07.md). Off by default since it
+Opt-in PrometheusRule (M9 in the engineering review of 2026-08-07). Off by default since it
 requires Prometheus Operator's CRDs to be installed in the cluster — rendering this
 unconditionally would break `helm install` on any cluster that doesn't run Prometheus Operator,
 which this chart has no way to detect at template time. Set prometheusRule.enabled: true once

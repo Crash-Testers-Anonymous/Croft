@@ -99,8 +99,10 @@ export async function saveIntegrationCredential(
   integrationName: string,
   config: Record<string, unknown>,
 ): Promise<void> {
-  const stored: Record<string, unknown> = { ...config };
-  if (typeof stored.apiKey === 'string') stored.apiKey = encryptSecret(stored.apiKey);
+  // An empty field means "leave it as it is": a saved key is never shown, so it cannot be sent back.
+  const given = Object.fromEntries(Object.entries(config).filter(([, value]) => value !== ''));
+  if (typeof given.apiKey === 'string') given.apiKey = encryptSecret(given.apiKey);
+  const stored = { ...(await getIntegrationConfig(db, integrationName)), ...given };
   await db
     .insert(schema.integrations)
     .values({ name: integrationName, enabled: true, config: stored })
@@ -108,6 +110,27 @@ export async function saveIntegrationCredential(
       target: schema.integrations.name,
       set: { config: stored, enabled: true, updatedAt: new Date() },
     });
+}
+
+// --- Song requests ---
+
+/** Takes a song request off the list. Without an id: every one that still waits, because the queue
+ * is in memory and starts empty. */
+export async function endSongRequest(
+  db: Database,
+  status: 'played' | 'rejected',
+  id?: unknown,
+): Promise<void> {
+  if (id !== undefined && !Number.isInteger(id)) return;
+  await db
+    .update(schema.songRequests)
+    .set({ status })
+    .where(
+      and(
+        eq(schema.songRequests.status, 'queued'),
+        id === undefined ? undefined : eq(schema.songRequests.id, id as number),
+      ),
+    );
 }
 
 // --- Voice profiles (per platform+userId) ---

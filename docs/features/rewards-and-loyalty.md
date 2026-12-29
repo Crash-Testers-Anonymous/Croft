@@ -57,7 +57,7 @@ chat command (`redeem.command` — see
 [Built-in Chat Commands](chat-commands.md)), or `public-api`'s
 `POST /store/:itemId/redeem`. Every redemption is logged in
 `redemptionLog` with a `pending`/`fulfilled`/`rejected` status. Rejecting one
-only changes that status; it does not give the points back.
+that is pending gives the points back, once.
 
 ## Song requests
 
@@ -68,19 +68,20 @@ Two front doors onto the same request list (`addSongRequest`/
   step) — always free (cost `0`), no cooldown of its own beyond whatever
   cooldown you set on the trigger itself.
 - **`core`'s `/songqueue` REST endpoints** (consumed by `public-api` for a
-  viewer-facing, non-chat front end) — a request here is only added to the
-  list, it is not played by itself. It costs
+  viewer-facing, non-chat front end) — it has to be a YouTube link. It costs
   `SONG_REQUEST_COST` points (`0` by default) and is rate-limited by
   `SONG_REQUEST_COOLDOWN_MS`, using the same cooldown-acquire mechanism as
   triggers.
 
-A chat request plays through the same `media.play` command as the action step
+A request plays through the same `media.play` command as the action step
 (`tts` service, fetches via `yt-dlp`) — see
 [Action Steps Reference](action-steps.md) for why that step also
 fires an overlay trigger alongside the audio queue. Mods can skip whatever's
 playing with `!skipsong` (`song.skip` → `queue.skip`), once you have added that
-command — see [Built-in Chat Commands](chat-commands.md). Requests are not
-marked as played, so the list and the position the bot names keep growing.
+command — see [Built-in Chat Commands](chat-commands.md). A request leaves
+the list once it has played. One that is skipped before it starts, can't be
+fetched or is still waiting when `tts` restarts is marked `rejected`; points
+paid for it are not given back.
 
 ## Channel points (Twitch)
 

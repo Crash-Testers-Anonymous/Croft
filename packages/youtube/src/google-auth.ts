@@ -40,6 +40,8 @@ export interface YoutubeAccountConfig {
   refreshToken: string;
   externalUserId: string | null;
   username: string | null;
+  /** When it was signed in last: a new sign-in brings a new token. */
+  connectedAt: Date | null;
 }
 
 export class GoogleAccountAuth {
@@ -78,6 +80,10 @@ export class GoogleAccountAuth {
     return this.account.externalUserId;
   }
 
+  get connectedAt(): number | undefined {
+    return this.account.connectedAt?.getTime();
+  }
+
   get label(): string {
     return this.account.username ?? `youtube:${this.account.role}`;
   }
@@ -105,6 +111,7 @@ export async function loadGoogleAccounts(db: Database): Promise<GoogleAccountAut
         refreshToken: decryptSecret(row.refreshToken),
         externalUserId: row.externalUserId,
         username: row.username,
+        connectedAt: row.connectedAt,
       }),
     );
   }

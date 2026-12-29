@@ -1,0 +1,1 @@
+ALTER TABLE "redemption_log" ADD COLUMN "cost" integer;

@@ -17,7 +17,7 @@ marked `?` are optional.
 
 | Type | Params | What it does |
 |---|---|---|
-| `chat.send` | `message: string`, `platform?: string \| 'all'` | Sends a chat message via the target platform's connector (defaults to the triggering event's platform; `'all'` means Twitch and YouTube, not Kick). TikTok has no way to send chat, so nothing arrives there. An event with no chat platform, such as a timer, needs `platform` |
+| `chat.send` | `message: string`, `platform?: string \| 'all'` | Sends a chat message via the target platform's connector (defaults to the triggering event's platform; `'all'` means Twitch, YouTube and Kick). TikTok has no way to send chat, so nothing arrives there. An event with no chat platform, such as a timer, needs `platform` |
 | `chat.help` | `platform?: string \| 'all'` | Lists the enabled commands (without those of screen games that are off), derived live from every action's trigger (backs `!commands`) |
 | `websocket.broadcast` | `payload: any` | Sends `payload` to every authenticated client on core's WS server, regardless of subscription — see [WebSocket API](../develop/websocket-api.md) |
 | `variable.get` | `scope: 'global' \| 'user'`, `key: string` | Reads a stored variable, returned as `output` |
@@ -38,11 +38,11 @@ marked `?` are optional.
 | `game.votekick` | `platform?: string \| 'all'` | `!votekick <user>` — records a vote (deduped per voter, TTL'd to the configurable window); once the configurable threshold is reached, dispatches a real `mod.timeout` and announces the pass. Refuses a vote against the connected streamer account |
 | `game.bingo_new` | `platform?: string \| 'all'` | `!bingonew` — mod/broadcaster-only. Draws a fresh 5x5 board (free center square) from the streamer-authored phrase pool; replies with an error if the pool has fewer than 24 phrases |
 | `game.bingo_mark` | `platform?: string \| 'all'` | `!bingo <n>` — mod/broadcaster-only. Marks square `n`, checks for a completed row/column/diagonal, announces + fires `overlay.trigger` (`name: 'bingo'`) on a win |
-| `raffle.create` | `name?, winnerCount?, subMultiplier?, entryCost?, durationSeconds?, winnerMessage?` | Opens a raffle (only one open at a time), announces it and pushes `overlay.trigger` `raffle.open` to the `raffle` overlay — backs `!rafflenew`. The time only shows on the overlay; a raffle stays open until it is closed. The Dashboard's Raffles page does not use this step: it says nothing in chat and does not update an open overlay |
+| `raffle.create` | `name?, winnerCount?, subMultiplier?, entryCost?, durationSeconds?, winnerMessage?` | Opens a raffle (only one open at a time), announces it and pushes `overlay.trigger` `raffle.open` to the `raffle` overlay — backs `!rafflenew`. With a time it closes and draws by itself when that is over. The Dashboard's Raffles page does the same, in every connected chat |
 | `raffle.enter` | none | Enters the triggering user into the open raffle — backs `!enter`; pushes `raffle.update` with the new entry count |
 | `raffle.close` | none | Draws weighted winner(s) from current entries and announces them (backs `!raffleend`), pushes `raffle.winner` then `raffle.close` to the overlay |
 | `raffle.cancel` | none | Cancels the open raffle without drawing (backs `!rafflecancel`), pushes `raffle.cancel`. Entry costs are not given back |
-| `poll.create` | `question?, options?: string[], subMultiplier?, durationSeconds?` | Opens a poll (needs ≥2 options, only one open at a time), announces it and pushes `poll.open` — backs `!pollnew`. Like a raffle, it stays open until it is closed, and the Dashboard's Polls page does not use this step |
+| `poll.create` | `question?, options?: string[], subMultiplier?, durationSeconds?` | Opens a poll (needs ≥2 options, only one open at a time), announces it and pushes `poll.open` — backs `!pollnew`. With a time it closes by itself, like a raffle, and the Dashboard's Polls page does the same |
 | `poll.vote` | none | Records the triggering user's vote for the option number given as a chat arg — backs `!vote <n>`; pushes `poll.update` with new vote totals |
 | `poll.close` | none | Closes the open poll and announces the result (backs `!pollend`), pushes `poll.close` with final totals and winning option index(es) |
 | `poll.cancel` | none | Cancels the open poll without a result (backs `!pollcancel`), pushes `poll.cancel` |

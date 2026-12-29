@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
  * mismatch. `new Date(x).toLocaleString()` called directly in a page/component's render body
  * (the pattern this replaces, used to be inlined at ~10 call sites across the dashboard) runs
  * BOTH during SSR (in whatever timezone the server container has — this deployment's containers
- * default to UTC, see M7 in docs/ENGINEERING-REVIEW-2026-08-07.md) and during the client's first
+ * default to UTC, see M7 in the engineering review of 2026-08-07) and during the client's first
  * render (in the browser's actual local timezone) — same code, two different environments,
  * two different strings, which is exactly React's definition of a hydration mismatch. Caught
  * live: "hiding activity from before 8/6/2026, 9:01:01 AM" (server, UTC) vs "8/6/2026, 4:01:01

@@ -50,9 +50,8 @@ The go-live fields of `bluesky` and `mastodon` are `template`, `link`,
 
 The webhook receivers (`kofi`, `patreon`, `paypal`, `throne`) check the sender
 themselves rather than requiring the shared `SERVICE_TOKEN` — see
-[REST API Reference](../develop/rest-api.md) for the exact auth carve-out. They
-don't look at the checkbox of their card: to stop events from such a service,
-remove the webhook there.
+[REST API Reference](../develop/rest-api.md) for the exact auth carve-out. With
+their card switched off they answer 404 and take nothing in.
 
 **Config changes apply live, no restart needed.** The `integrations`
 service polls its DB config table every ~15s and, on a diff, cycles the
@@ -80,24 +79,18 @@ connect to public addresses, not to your own network.
   republishes them as `websocket.client.message` `StreamEvent`s (the
   streamer-configured "logical" event type lives in
   `data.eventType`/`data.instanceName` since this covers an open set of
-  services). It needs a `mapping`: without one, incoming messages are ignored.
+  services). Without a `mapping`, every message arrives as it is, with the
+  event type `message`.
 - **Generic HTTP poll** (`http-poll`) — name, URL, interval (at least 5
   seconds) and a JSONPath expression (e.g. `$.items`) for the value to watch
   in a polled endpoint. Publishes `http.poll.change` events when that value
   changes.
 
-The Integrations page has a list with an add form for each, but only with the
-fields above. It doesn't switch the connector itself on, and it can't set a
-mapping, a header or a diff strategy. Do that once through the
+The Integrations page has a list with an add form for each, with the fields
+above. A mapping, a header or a diff strategy can only be set through the
 [REST API](../develop/rest-api.md):
 
 ```bash
-# switch the connector on (same for http-poll)
-curl -X PUT http://localhost:4004/integrations/websocket-client/config \
-  -H "authorization: Bearer $SERVICE_TOKEN" -H 'content-type: application/json' \
-  -d '{"enabled":true}'
-
-# add an instance with a mapping
 curl -X POST http://localhost:4004/integrations/websocket-client/instances \
   -H "authorization: Bearer $SERVICE_TOKEN" -H 'content-type: application/json' \
   -d '{"name":"race-timer","url":"wss://example.com/socket",
@@ -113,10 +106,10 @@ curl -X POST http://localhost:4004/integrations/websocket-client/instances \
   `pollIntervalMs` and `diffStrategy` (`any-change`, `numeric-increase` or
   `new-array-item`).
 
-An instance added this way starts at once if the connector is on. One that you
-add, switch or remove on the Integrations page is only picked up when the
-`integrations` service restarts. The same goes for a DonorDrive fundraiser
-added after the first.
+An instance that you add, switch or remove is picked up within seconds, without
+a restart. The same goes for a DonorDrive fundraiser. Both connectors are on by
+themselves; `PUT /integrations/<name>/config` with `{"enabled":false}` switches
+one off.
 
 ## Writing a new integration
 

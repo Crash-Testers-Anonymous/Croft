@@ -14,6 +14,7 @@
 import { YOUTUBE_TITLE_MAX } from '@streamtool/shared/youtube-title';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
+import { isCron } from './cron.js';
 
 /** Returns Express-shaped middleware that parses `req.body` against `schema`, replacing it with
  * the validated/defaulted result on success or responding 400 with Zod's own error detail on
@@ -67,12 +68,11 @@ export const updateActionTriggerSchema = z.object({
   conditionTree: z.record(z.string(), z.unknown()).nullable().optional(),
   cooldownMs: z.number().int().min(0).optional(),
   cooldownScope: z.enum(['global', 'per-user']).optional(),
-  channelPointCost: z.number().int().nullable().optional(),
   // Only required/used when triggerType === 'timer' — kept optional at the schema level (a
   // conditional cross-field requirement isn't worth a .superRefine here) since the handler
   // already only reads these inside the `triggerType === 'timer'` branch.
   intervalMs: z.number().int().positive().nullable().optional(),
-  cronExpr: z.string().nullable().optional(),
+  cronExpr: z.string().max(128).refine(isCron, 'not a cron expression').nullable().optional(),
 });
 
 export const testFireSchema = z.object({

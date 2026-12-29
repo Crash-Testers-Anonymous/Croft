@@ -74,8 +74,21 @@ async function readJsonCapped(response: Response): Promise<unknown> {
   return JSON.parse(text);
 }
 
+const settingsOf = (row: InstanceRow) =>
+  JSON.stringify([
+    row.id,
+    row.url,
+    row.method,
+    row.headers,
+    row.pollIntervalMs,
+    row.jsonPath,
+    row.diffStrategy,
+  ]);
+
 function create(deps: IntegrationDeps): RunningIntegration {
   const timers = new Map<string, NodeJS.Timeout>();
+  /** The settings each timer was started with, to leave it alone while they stay the same. */
+  const started = new Map<string, string>();
   const inFlight = new Set<string>();
   let running = false;
 
@@ -138,12 +151,14 @@ function create(deps: IntegrationDeps): RunningIntegration {
     const intervalMs = Math.max(MIN_POLL_MS, row.pollIntervalMs);
     const timer = setInterval(() => void poll(row), intervalMs);
     timers.set(row.name, timer);
+    started.set(row.name, settingsOf(row));
   }
 
   function stopInstance(name: string) {
     const timer = timers.get(name);
     if (timer) clearInterval(timer);
     timers.delete(name);
+    started.delete(name);
   }
 
   async function reconcile() {
@@ -152,7 +167,9 @@ function create(deps: IntegrationDeps): RunningIntegration {
     for (const name of [...timers.keys()]) {
       if (!wanted.has(name)) stopInstance(name);
     }
-    for (const row of rows) startInstance(row);
+    for (const row of rows) {
+      if (started.get(row.name) !== settingsOf(row)) startInstance(row);
+    }
   }
 
   return {
@@ -165,6 +182,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
       running = false;
       for (const name of [...timers.keys()]) stopInstance(name);
     },
+    refresh: reconcile,
     isConnected() {
       return running && timers.size > 0;
     },
@@ -220,5 +238,6 @@ function create(deps: IntegrationDeps): RunningIntegration {
 
 export const httpPollModule: IntegrationModule = {
   name: 'http-poll',
+  instances: true,
   create,
 };
