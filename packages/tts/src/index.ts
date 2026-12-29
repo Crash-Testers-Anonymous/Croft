@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { closeDb, createDb, waitForSchema } from '@streamtool/db';
+import { closeDb, createDb, endSongRequests, waitForSchema } from '@streamtool/db';
 import {
   createLogger,
   initOtel,
@@ -21,8 +21,9 @@ import {
   publishQueueUpdate,
   toQueueSummary,
 } from './redis.js';
-import { startRemovedViewersPolling } from './removed-viewers.js';
-import { endSongRequest, recordHistory } from './repo.js';
+import { isRemoved, startRemovedViewersPolling } from './removed-viewers.js';
+import { recordHistory } from './repo.js';
+import { tellRefunds } from './song-refunds.js';
 
 const log = createLogger('tts');
 const PORT = Number(process.env.PORT ?? 4005);
@@ -90,12 +91,16 @@ async function main() {
 
   // Song requests stay on the public list until they are played or given up on.
   const endSong = (item: QueueItem, status: 'played' | 'rejected') => {
-    if (item.payload.songRequestId === undefined) return;
-    endSongRequest(db, status, item.payload.songRequestId).catch((err) =>
-      log.error('could not update a song request', { itemId: item.id, error: err }),
-    );
+    const id = item.payload.songRequestId;
+    if (!Number.isInteger(id)) return;
+    endSongRequests(db, status, id as number)
+      // Somebody removed from everything gets the points, but no chat message.
+      .then((refunds) => (isRemoved(item.payload) ? undefined : tellRefunds(publisher, refunds)))
+      .catch((err) =>
+        log.error('could not update a song request', { itemId: item.id, error: err }),
+      );
   };
-  await endSongRequest(db, 'rejected');
+  await tellRefunds(publisher, await endSongRequests(db, 'rejected'));
 
   const queue = new PlaybackQueue({
     resolveAudio: createAudioResolver(db, publisher),

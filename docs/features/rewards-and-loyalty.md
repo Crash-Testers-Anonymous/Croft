@@ -80,8 +80,9 @@ fires an overlay trigger alongside the audio queue. Mods can skip whatever's
 playing with `!skipsong` (`song.skip` → `queue.skip`), once you have added that
 command — see [Built-in Chat Commands](chat-commands.md). A request leaves
 the list once it has played. One that is skipped before it starts, can't be
-fetched or is still waiting when `tts` restarts is marked `rejected`; points
-paid for it are not given back.
+fetched or is still waiting when `tts` restarts is marked `rejected`: points
+paid for it go back, once, and the viewer is told in chat. A song that is
+skipped while it plays keeps its price.
 
 ## Channel points (Twitch)
 

@@ -303,7 +303,7 @@ export async function addSongRequest(
     }
     const [request] = await tx
       .insert(songRequests)
-      .values({ platform, userId, username, query })
+      .values({ platform, userId, username, query, cost })
       .returning({ id: songRequests.id });
     recordSongRequest(platform);
     const queue = await tx

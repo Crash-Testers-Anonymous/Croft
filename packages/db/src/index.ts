@@ -3,6 +3,7 @@ export * from './pokeapi.js';
 export * from './redemptions.js';
 export * from './schema.js';
 export * from './screen-blocks.js';
+export * from './song-requests.js';
 export * from './stream-heartbeat.js';
 export * from './stream-timers.js';
 export * from './theme.js';
