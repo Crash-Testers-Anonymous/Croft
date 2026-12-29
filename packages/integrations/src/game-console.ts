@@ -1,5 +1,5 @@
 /**
- * Carries out game effect operations on games with a server console (docs/GAME-EFFECTS.md): the
+ * Carries out game effect operations on games with a server console (docs/features/game-effects.md): the
  * Minecraft integration or one of the servers of the generic RCON integration. core has already
  * built and checked every command; this only sends them and compares the replies.
  */

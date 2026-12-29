@@ -23,7 +23,7 @@
  * the only one THIS file invents) is a standard OTel SDK-autoconfiguration
  * variable that `@opentelemetry/sdk-node`'s `NodeSDK` constructor already
  * reads on its own when constructed with no explicit `traceExporter`/
- * `metricReaders` — see docs/observability.md for the full list
+ * `metricReaders` — see docs/operate/observability.md for the full list
  * (OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_PROTOCOL,
  * OTEL_SERVICE_NAME, OTEL_RESOURCE_ATTRIBUTES, etc.). Verified against
  * @opentelemetry/sdk-node's own create-from-env.ts / sdk.ts source, not
@@ -50,7 +50,7 @@
  * patch them. Verified empirically, not assumed (see otel-preload.ts's own
  * header comment for the timing test). The reliable fix, and Node/OTel's
  * own documented answer to this, is preloading via `--import` (NODE_OPTIONS)
- * — see otel-preload.ts and docs/observability.md. Each service's
+ * — see otel-preload.ts and docs/operate/observability.md. Each service's
  * `initOtel()` call in its own index.ts is kept as a best-effort fallback
  * (still gets the SDK/resource/custom-metrics pipeline running even
  * without the preload flag), but full http/express/pg/ioredis span
@@ -109,7 +109,7 @@ export async function initOtel(serviceName?: string): Promise<void> {
   // args reads the same standard OTEL_EXPORTER_OTLP_ENDPOINT / OTEL_EXPORTER_OTLP_LOGS_ENDPOINT /
   // OTEL_EXPORTER_OTLP_HEADERS env vars as the trace/metric exporters (see this file's header
   // comment on "no custom env var names") — Loki's OTLP ingest is the target, see
-  // docs/observability.md. logger.ts's emitOtelLogRecord bridges every structured log line here
+  // docs/operate/observability.md. logger.ts's emitOtelLogRecord bridges every structured log line here
   // once this LoggerProvider is registered; before this runs it's a no-op, same as metrics.
   const loggerProvider = new LoggerProvider({
     ...(serviceName ? { resource: resourceFromAttributes({ 'service.name': serviceName }) } : {}),
@@ -129,7 +129,7 @@ export async function initOtel(serviceName?: string): Promise<void> {
       new HttpInstrumentation(),
       new ExpressInstrumentation(),
       // Covers "PostgreSQL pool usage and wait time" via query spans/duration — see
-      // docs/observability.md for the caveat that pool-level (idle/waiting count) metrics
+      // docs/operate/observability.md for the caveat that pool-level (idle/waiting count) metrics
       // aren't something this instrumentation exposes; only query-level spans/timings are.
       new PgInstrumentation(),
       // Covers "Redis subscriber status and reconnects" via command spans; connection-level

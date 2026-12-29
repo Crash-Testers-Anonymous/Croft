@@ -299,7 +299,7 @@ describe('publishCommand / subscribeToCommands', () => {
 
   it('subscribes to COMMANDS_CHANNEL and forwards every command with no target filtering', () => {
     // Generic — each service's own commands.ts/index.ts filters to its own target, matching
-    // twitch/tts/integrations' existing pattern (see docs/redis-streams-migration.md Phase 0).
+    // twitch/tts/integrations' existing pattern (see docs/develop/redis-streams.md Phase 0).
     const redis = fakeRedis();
     const onCommand = vi.fn();
     subscribeToCommands(redis as never, onCommand);

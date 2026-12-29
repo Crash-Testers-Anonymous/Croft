@@ -1,5 +1,5 @@
 /**
- * What a failure does to an event (docs/redis-streams-migration.md section 4), with the real
+ * What a failure does to an event (docs/develop/redis-streams.md section 4), with the real
  * handlers of core, overlays and integrations on real Postgres and Valkey: nothing is lost, and
  * nothing is shown, posted or paid twice.
  */

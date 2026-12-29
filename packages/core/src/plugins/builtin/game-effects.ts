@@ -1,5 +1,5 @@
 /**
- * Game effects (docs/GAME-EFFECTS.md) as action steps:
+ * Game effects (docs/features/game-effects.md) as action steps:
  *
  *   `game.effect`       backs `!effect` (the menu line) and `!effect <name> [value]`. With
  *                       `params.effect` set it asks for that one, for use in your own actions.

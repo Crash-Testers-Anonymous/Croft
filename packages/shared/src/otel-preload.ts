@@ -23,7 +23,7 @@
  * — that still gets OTLP export of custom metrics (metrics.ts) and the SDK's own resource/traces
  * pipeline running, but will NOT reliably auto-instrument http/express/pg/ioredis spans, since by
  * then those modules are already loaded. Full auto-instrumentation coverage requires this file
- * via NODE_OPTIONS — see docs/observability.md.
+ * via NODE_OPTIONS — see docs/operate/observability.md.
  */
 import { initOtel } from './otel.js';
 

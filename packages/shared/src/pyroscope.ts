@@ -6,7 +6,7 @@
  *
  * WHY a separate switch from OTEL_ENABLED rather than folding into it: profiling has a real,
  * distinct CPU/memory overhead (continuous wall-clock + heap sampling) that a metrics/tracing
- * operator may not want even if they're fine with OTLP export — see docs/observability.md.
+ * operator may not want even if they're fine with OTLP export — see docs/operate/observability.md.
  * `PYROSCOPE_ENABLED` follows the same "checked first, dynamic import only if true" shape as
  * `OTEL_ENABLED` in otel.ts.
  */
@@ -29,7 +29,7 @@ export async function initPyroscope(serviceName: string): Promise<void> {
   // PYROSCOPE_SERVER_ADDRESS is this file's one invented env var (mirrors OTEL_EXPORTER_OTLP_ENDPOINT's
   // role for otel.ts) since @pyroscope/nodejs has no standard env-based autoconfiguration of its
   // own to defer to. PYROSCOPE_BASIC_AUTH_USER/PASSWORD cover the nginx basic-auth in front of
-  // the collection endpoint (see docs/observability.md and .env.example) — left undefined when
+  // the collection endpoint (see docs/operate/observability.md and .env.example) — left undefined when
   // unset, which the SDK treats as "no auth header sent".
   Pyroscope.init({
     appName: serviceName,

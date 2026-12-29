@@ -10,7 +10,8 @@
       "!**/generated",
       "!**/drizzle",
       "!**/renderer/vendor",
-      "!**/animated-background.iife.js"
+      "!**/animated-background.iife.js",
+      "!docs/develop/openapi.json"
     ]
   },
   "formatter": {

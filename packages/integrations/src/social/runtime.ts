@@ -69,7 +69,7 @@ export function startSocial(
     groupName: process.env.INTEGRATIONS_EVENTS_CONSUMER_GROUP ?? 'integrations-consumers',
     consumerName: resolveEventsConsumerName('INTEGRATIONS_CONSUMER_NAME'),
     logger: log,
-    // Safe to repeat: docs/redis-streams-migration.md section 4. A chat line is not tried again, so
+    // Safe to repeat: docs/develop/redis-streams.md section 4. A chat line is not tried again, so
     // one that a moderator removed in the meantime is never sent.
     onEvent: async (event: StreamEvent, parts) => {
       if (event.type !== 'chat.message' && event.type !== 'chat.command') {

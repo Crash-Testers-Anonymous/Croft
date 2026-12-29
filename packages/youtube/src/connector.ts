@@ -124,7 +124,7 @@ export class YoutubeConnector implements PlatformConnector<YoutubeConnectorConfi
     this.publisher = new Redis(redisUrl);
     this.commandsSubscriber = new Redis(redisUrl);
 
-    // publishEvent now comes from @streamtool/shared (docs/redis-streams-migration.md Phase 0/1)
+    // publishEvent now comes from @streamtool/shared (docs/develop/redis-streams.md Phase 0/1)
     // — dual-writes PUBLISH streamtool:events and XADD streamtool:events:stream, replacing this
     // connector's own inline id/timestamp-stamping closure that used to only PUBLISH.
     const publish = async (event: Omit<StreamEvent, 'id' | 'timestamp'>): Promise<void> => {

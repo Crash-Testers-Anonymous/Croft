@@ -57,7 +57,7 @@ const MAX_CONCURRENT_EVENTS = Number(process.env.CORE_MAX_CONCURRENT_EVENTS ?? 3
 // both of which mount onto /repo/plugins — the core container's WORKDIR (see its Dockerfile).
 const PLUGINS_DIR = process.env.PLUGINS_DIR ?? path.join(process.cwd(), 'plugins');
 
-// --- Redis Streams consumer-group tunables (docs/redis-streams-migration.md Phase 2) ---
+// --- Redis Streams consumer-group tunables (docs/develop/redis-streams.md Phase 2) ---
 // intEnv (from @streamtool/shared) is the shared validate-and-fall-back-on-garbage-input env
 // parser — a blank/non-numeric env var falls back to the default instead of producing NaN and
 // silently breaking the consumer loop (e.g. `BLOCK NaN` from a bad CORE_EVENTS_BLOCK_MS would be
@@ -138,7 +138,7 @@ async function main() {
   const eventLimiter = new ConcurrencyLimiter(MAX_CONCURRENT_EVENTS);
   const storage = new StorageQueue();
 
-  // Game effects (docs/GAME-EFFECTS.md): reads the normal events next to the action engine, and is the
+  // Game effects (docs/features/game-effects.md): reads the normal events next to the action engine, and is the
   // only reader of guest streamers' events. start() also carries on what a restart interrupted.
   const effectsEngine = gameEffects(db, publisher);
   const guestEventsRedis = createRedisClient();

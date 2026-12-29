@@ -2,7 +2,7 @@ import { createLogger } from '@streamtool/shared';
 import type { Redis } from 'ioredis';
 
 // createRedisClients / publishEvent / publishCommand / subscribeToCommands moved to
-// @streamtool/shared as part of docs/redis-streams-migration.md's Phase 0 (the wrapper used to be
+// @streamtool/shared as part of docs/develop/redis-streams.md's Phase 0 (the wrapper used to be
 // duplicated independently across every service's own redis.ts). Re-exported here so this file's
 // other consumers (executor.ts, index.ts, plugins/builtin.ts, plugins/dispatch.ts, http.ts) don't
 // need an import-path change on top of everything else in this diff.
@@ -13,7 +13,7 @@ import type { Redis } from 'ioredis';
 // @streamtool/shared) and consumeEventsGroup as the STREAM_EVENTS_STREAM consumer-group read
 // loop. As of Phase 3, every other consumer (overlays, ai, tts) has also switched to their own
 // consumeEventsGroup-backed consumer group — there is no pub/sub-based subscribeToEvents left
-// anywhere in the codebase; see docs/redis-streams-migration.md Phase 3.
+// anywhere in the codebase; see docs/develop/redis-streams.md Phase 3.
 export {
   COMMANDS_CHANNEL,
   type ConsumeEventsGroupHandle,

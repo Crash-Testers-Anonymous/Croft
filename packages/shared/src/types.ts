@@ -118,7 +118,7 @@ export interface StreamEventSource {
   avatarUrl?: string;
 }
 
-/** Set only on events of a guest streamer's channel (game effects, docs/GAME-EFFECTS.md). Those go to
+/** Set only on events of a guest streamer's channel (game effects, docs/features/game-effects.md). Those go to
  * GUEST_EVENTS_STREAM, never to STREAM_EVENTS_STREAM: nothing but game effects may react to them. */
 export interface StreamEventChannel {
   kind: 'guest';
@@ -150,7 +150,7 @@ export type UserLevel =
 /** Redis Stream every StreamEvent is XADDed to. Every consumer (core, overlays, ai, tts's
  * chat-TTS) reads this via its own Streams consumer group — see @streamtool/shared's
  * consumeEventsGroup. Previously dual-written alongside a `streamtool:events` pub/sub channel
- * during the Streams migration (docs/redis-streams-migration.md Phases 1–2); that channel and
+ * during the Streams migration (docs/develop/redis-streams.md Phases 1–2); that channel and
  * its readers are gone as of Phase 3 — this stream is the only event transport now. */
 export const STREAM_EVENTS_STREAM = 'streamtool:events:stream';
 
