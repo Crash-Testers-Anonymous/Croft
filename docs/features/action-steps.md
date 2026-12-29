@@ -171,6 +171,7 @@ and `moment.mark` do show in Run History.
 | `obs.raw` | `integrations` | Any OBS WebSocket request (`requestType`, `requestData`). Only the owner can add it in the dashboard |
 | `vtubestudio.command` | `integrations` | VTube Studio command. `command` is `TriggerHotkey`, `InjectParameterData`, `SetCurrentModel` or `MoveModel`, next to that request's own fields |
 | `voicemod.command` | `integrations` | Voicemod command. `command` is `selectVoice`, `unloadVoice`, `toggleVoiceChanger` or `playSound` |
+| `soundboard.play` / `soundboard.stop` / `soundboard.mute` | `integrations` | Plays a `sound` of the Soundboard app by its id, stops all of them, or mutes it (`muted: true` or `false`; without it: switches) |
 | `minecraft.command` | `integrations` | Runs a raw `command` on the Minecraft server over RCON |
 | `liveprofessor.command` | `integrations` | LiveProfessor `action`: `RecallGlobalSnapshotByIndex` (`index`), `RecallGlobalSnapshotByName` (`name`), `RecallNextGlobalSnapshot`, `RecallPreviousGlobalSnapshot`, `RecallViewSet` (`index`), `RecallCue` (`cueNumber`, `listNumber`), `CueListFireNext`, `CueListFirePrevious`, `CueListStepUp`, `CueListStepDown`, `CueListGoToTop`, `CueListStopAll`, `BypassSelectedPlugin`, `EnableSelectedPlugin` |
 | `x32.command` | `integrations` | Behringer/Midas X32 `action` on the console named in `mixer`: `ChannelMute`, `ChannelUnmute`, `ChannelFader`, `MainMute`, `MainUnmute`, `MainFader`, `SceneRecall`, `CueRecall`, `SnippetRecall`, with `channel`, `level` or `index` |

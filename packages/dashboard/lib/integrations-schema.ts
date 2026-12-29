@@ -165,6 +165,20 @@ export const INTEGRATION_TYPES: IntegrationTypeSchema[] = [
     ],
   },
   {
+    name: 'soundboard',
+    label: 'Soundboard',
+    hint: 'The Soundboard app on a PC, for sounds with an audio output of their own. In the app, press "Copy connection address" and paste it here. If the name of the computer in it is not found, put its IP address there.',
+    fields: [
+      {
+        key: 'address',
+        label: 'Connection address',
+        type: 'password',
+        secret: true,
+        placeholder: 'ws://computer:7575/?token=...',
+      },
+    ],
+  },
+  {
     name: 'minecraft',
     label: 'Minecraft (RCON)',
     hint: 'Run server commands from stream events — e.g. whitelist a channel-point redeemer, or announce a raid in-game. Requires enable-rcon=true and an rcon.password set in your server.properties.',

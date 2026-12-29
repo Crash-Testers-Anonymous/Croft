@@ -23,6 +23,7 @@ import { paypalModule } from './paypal.js';
 import { pulsoidModule } from './pulsoid.js';
 import { rconModule } from './rcon.js';
 import { blueskyModule, mastodonModule } from './social.js';
+import { soundboardModule } from './soundboard.js';
 import { streamElementsModule } from './streamelements.js';
 import { throneModule } from './throne.js';
 import { titsModule } from './tits.js';
@@ -43,6 +44,7 @@ export const MODULES: IntegrationModule[] = [
   vtubeStudioModule,
   titsModule,
   voicemodModule,
+  soundboardModule,
   oscModule,
   midiModule,
   discordModule,
