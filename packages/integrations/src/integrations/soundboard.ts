@@ -15,7 +15,7 @@ const ANSWER_MS = 5_000;
 const SILENCE_MS = 65_000;
 
 function create(deps: IntegrationDeps): RunningIntegration {
-  const address = String((deps.config as { address?: string }).address ?? '').trim();
+  let address = '';
   let socket: WebSocket | null = null;
   let running = false;
   /** The app sends its state to whoever has the right token, and to nobody else. */
@@ -24,6 +24,12 @@ function create(deps: IntegrationDeps): RunningIntegration {
   let silence: NodeJS.Timeout | undefined;
   let lastId = 0;
   const waiting = new Map<string, (result: ActionStepResult) => void>();
+
+  function gone(): void {
+    socket = null;
+    accepted = false;
+    for (const done of waiting.values()) done({ ok: false, error: 'the soundboard went away' });
+  }
 
   function connect(): void {
     const ws = new WebSocket(address, { maxPayload: 1024 * 1024, handshakeTimeout: 10_000 });
@@ -42,7 +48,7 @@ function create(deps: IntegrationDeps): RunningIntegration {
       } catch {
         return;
       }
-      if (message?.event) accepted = true;
+      if (message?.event && socket === ws) accepted = true;
       waiting.get(String(message?.id))?.(
         message.status === 'ok' ? { ok: true } : { ok: false, error: String(message.error) },
       );
@@ -51,9 +57,9 @@ function create(deps: IntegrationDeps): RunningIntegration {
     ws.on('error', (err) => log.warn('soundboard connection failed', { error: err.message }));
     ws.on('close', () => {
       clearTimeout(silence);
-      accepted = false;
-      if (socket === ws) socket = null;
-      for (const done of waiting.values()) done({ ok: false, error: 'the soundboard went away' });
+      // One that was replaced meanwhile has nothing to say any more.
+      if (socket !== ws) return;
+      gone();
       if (running) retry = setTimeout(connect, RECONNECT_MS);
     });
   }
@@ -82,6 +88,8 @@ function create(deps: IntegrationDeps): RunningIntegration {
   return {
     name: 'soundboard',
     async enable() {
+      // Read here: a change on the dashboard switches this off and on again.
+      address = String((deps.config as { address?: string }).address ?? '').trim();
       if (!/^wss?:\/\//.test(address)) return;
       running = true;
       connect();
@@ -89,7 +97,9 @@ function create(deps: IntegrationDeps): RunningIntegration {
     async disable() {
       running = false;
       clearTimeout(retry);
-      socket?.terminate();
+      const old = socket;
+      gone();
+      old?.terminate();
     },
     isConnected: () => accepted,
     async handleCommand(type, payload) {

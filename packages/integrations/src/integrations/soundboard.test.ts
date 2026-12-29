@@ -82,3 +82,22 @@ it('ends what waits for an answer when the app goes away', async () => {
     error: 'the soundboard is not connected',
   });
 });
+
+it('takes a new address when it is changed on the dashboard, with one connection', async () => {
+  const { port } = app.address() as AddressInfo;
+  // The registry changes this same object, then switches the integration off and on.
+  const config = { address: `ws://127.0.0.1:${port}/?token=wrong` };
+  board = soundboardModule.create({ config } as unknown as IntegrationDeps);
+  await board.enable({});
+  await vi.waitFor(() => expect(app.clients.size).toBe(1));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  config.address = `ws://127.0.0.1:${port}/?token=right`;
+  await board.disable();
+  await board.enable({});
+  for (let i = 0; i < 50 && !board.isConnected(); i++) await new Promise(setImmediate);
+  await vi.advanceTimersByTimeAsync(6_000); // past the moment a lost connection is tried again
+  vi.useRealTimers();
+  await vi.waitFor(() => expect(board.isConnected()).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(app.clients.size).toBe(1);
+});
