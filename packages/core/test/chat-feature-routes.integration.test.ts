@@ -98,7 +98,7 @@ describe('chat feature routes', () => {
     const created = await call('POST', '/chat-badges', {
       name: 'Regular',
       symbol: 'star',
-      colour: '#39ff14',
+      colour: '#34c759',
     });
     expect(created.status).toBe(200);
     expect((await call('POST', '/chat-badges', { name: 'Regular' })).status).toBe(409);

@@ -50,7 +50,10 @@
     svg.setAttribute('viewBox', '0 0 24 24');
     var path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', SYMBOLS[badge.symbol] || SYMBOLS.star);
-    path.setAttribute('fill', /^#[0-9a-fA-F]{6}$/.test(badge.colour) ? badge.colour : '#ff1493');
+    path.setAttribute(
+      'fill',
+      /^#[0-9a-fA-F]{6}$/.test(badge.colour) ? badge.colour : streamtool.theme.primary,
+    );
     svg.appendChild(path);
     el.appendChild(svg);
     return el;

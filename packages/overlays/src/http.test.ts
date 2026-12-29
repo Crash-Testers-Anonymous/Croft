@@ -173,3 +173,45 @@ describe('overlays http auth (C9 — fail-closed OVERLAYS_TOKEN)', () => {
     }
   });
 });
+
+describe('theme', () => {
+  const page = async (url: string) => {
+    vi.resetModules();
+    const { server, baseUrl } = await bootApp();
+    try {
+      const res = await fetch(`${baseUrl}${url}`);
+      return { html: await res.text(), frame: res.headers.get('x-frame-options') };
+    } finally {
+      await closeServer(server);
+    }
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.doUnmock('./discovery.js');
+  });
+
+  it("gives every overlay the host's colours, before its own styles", async () => {
+    vi.stubEnv('THEME_PRIMARY', '#123456');
+    const { html, frame } = await page('/overlays/boss');
+    expect(html).toContain('--croft-primary:#123456');
+    expect(html).toContain('"primary":"#123456"');
+    expect(html.indexOf('--croft-primary:')).toBeLessThan(html.indexOf('style.css'));
+    expect(frame).toBe('DENY');
+  });
+
+  it('lets only our own pages show a custom overlay, as the background of the screens', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'streamtool-theme-test-'));
+    const entry = join(dir, 'index.html');
+    writeFileSync(entry, '<html><head></head><body>mine</body></html>');
+    vi.doMock('./discovery.js', async (original) => ({
+      ...(await original<typeof import('./discovery.js')>()),
+      getUserOverlay: () => ({ name: 'mine', type: 'user', dir, entry, hasAssets: true }),
+    }));
+    const { html, frame } = await page('/overlays/user/mine');
+    expect(html).toContain('mine</body>');
+    expect(html).toContain('--croft-primary:');
+    expect(frame).toBe('SAMEORIGIN');
+    rmSync(dir, { recursive: true });
+  });
+});

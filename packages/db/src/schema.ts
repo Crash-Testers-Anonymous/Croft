@@ -1556,7 +1556,7 @@ export const chatBadges = pgTable('chat_badges', {
   id: serial('id').primaryKey(),
   name: varchar('name', { length: 40 }).notNull().unique(),
   symbol: varchar('symbol', { length: 16 }).default('star').notNull(),
-  colour: varchar('colour', { length: 7 }).default('#ff1493').notNull(),
+  colour: varchar('colour', { length: 7 }).default('#38bdf8').notNull(),
   /** Uploaded image asset (file name), used instead of the symbol when set. */
   image: varchar('image', { length: 255 }),
 });

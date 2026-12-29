@@ -15,24 +15,18 @@
   var rotateTimer = null;
   var reload = null;
   var previewTimer = null;
-  var backgroundScript = false;
 
+  /** The host's own page when there is one (a custom overlay), else the plain one in style.css. */
   function background(on) {
-    if (on && !backgroundScript) {
-      backgroundScript = true;
-      const script = document.createElement('script');
-      script.src = '/overlays/screens/stream-background.iife.js';
-      document.head.appendChild(script);
-    }
-    if (on && !backgroundEl.firstChild) {
-      const el = document.createElement('stream-background');
-      el.setAttribute('show-annotations', 'false');
-      el.setAttribute('show-spinner', 'false');
-      el.setAttribute('show-avatar', 'false');
-      backgroundEl.appendChild(el);
-    } else if (!on) {
-      backgroundEl.replaceChildren();
-    }
+    var own = on && /^[a-z0-9_-]+$/i.test(settings.background || '') ? settings.background : '';
+    backgroundEl.className = on && !own ? 'plain' : '';
+    if (backgroundEl.dataset.own === own) return;
+    backgroundEl.dataset.own = own;
+    backgroundEl.replaceChildren();
+    if (!own) return;
+    var frame = document.createElement('iframe');
+    frame.src = `/overlays/user/${own}${location.search}`;
+    backgroundEl.appendChild(frame);
   }
 
   function tick() {

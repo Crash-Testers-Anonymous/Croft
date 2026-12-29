@@ -138,7 +138,7 @@
       delay: (i / data.count) * data.seconds * 0.5,
       speed: height / (2.5 + Math.random() * 1.5),
       phase: Math.random() * Math.PI * 2,
-      colour: Math.random() < 0.7 ? '#e0115f' : '#ff1493',
+      colour: Math.random() < 0.7 ? '#e0115f' : '#ff4f81',
     }));
     [523, 659, 784].forEach((f, i) => {
       tone(f, f, 0.5, 'sine', i * 0.18);

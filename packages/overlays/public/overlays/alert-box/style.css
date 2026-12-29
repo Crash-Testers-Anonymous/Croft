@@ -8,7 +8,7 @@ body {
   /* Overridable via ?text=<hex> and ?bg=<hex> — see script.js's applyQueryCustomization(),
      which sets these two custom properties from the URL before anything renders. */
   --alert-text: #fff;
-  --alert-bg: rgba(20, 20, 30, 0.85);
+  --alert-bg: color-mix(in srgb, var(--croft-dark) 85%, transparent);
   color: var(--alert-text);
 }
 
@@ -84,11 +84,11 @@ body {
 }
 
 .alert-box[data-style="neon"] {
-  background: rgba(18, 8, 32, 0.92);
+  background: color-mix(in srgb, var(--croft-dark) 92%, transparent);
   border: 4px solid var(--alert-accent);
   box-shadow:
     0 0 24px var(--alert-accent),
-    inset 0 0 24px rgba(157, 78, 255, 0.45);
+    inset 0 0 24px color-mix(in srgb, var(--croft-secondary) 45%, transparent);
 }
 
 .alert-box[data-style="neon"] .alert-title {
@@ -99,7 +99,7 @@ body {
 
 .alert-box[data-style="neon"] .alert-message {
   font-size: 24px;
-  color: #39ff14;
+  color: var(--croft-accent);
   opacity: 1;
 }
 

@@ -40,7 +40,7 @@ export function checkValue(field: SettingField, value: unknown): unknown {
     case 'colour':
       return typeof value === 'string' && COLOUR_RE.test(value)
         ? value
-        : fail('must be a colour like #ff1493');
+        : fail('must be a colour like #38bdf8');
     case 'choice':
       return typeof value === 'string' && field.options.includes(value)
         ? value

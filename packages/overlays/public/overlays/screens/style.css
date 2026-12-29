@@ -14,6 +14,48 @@ body {
   inset: 0;
 }
 
+#background iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* Two soft lights that drift slowly over a dark page. Only moved, not repainted: cheap for OBS. */
+#background.plain {
+  overflow: hidden;
+  background: var(--croft-dark);
+}
+
+#background.plain::before,
+#background.plain::after {
+  content: "";
+  position: absolute;
+  width: 90vmax;
+  height: 90vmax;
+  border-radius: 50%;
+  opacity: 0.45;
+  animation: drift 40s ease-in-out infinite alternate;
+}
+
+#background.plain::before {
+  left: -30vmax;
+  top: -40vmax;
+  background: radial-gradient(closest-side, var(--croft-primary), transparent);
+}
+
+#background.plain::after {
+  right: -30vmax;
+  bottom: -40vmax;
+  background: radial-gradient(closest-side, var(--croft-secondary), transparent);
+  animation-direction: alternate-reverse;
+}
+
+@keyframes drift {
+  to {
+    transform: translate(25vmax, 15vmax);
+  }
+}
+
 main {
   position: fixed;
   inset: 0;
@@ -31,10 +73,10 @@ main {
   gap: 24px;
   min-width: 620px;
   padding: 40px 48px;
-  border: 3px solid #9d4bff;
+  border: 3px solid var(--croft-secondary);
   border-radius: 32px;
-  background: rgba(22, 8, 40, 0.86);
-  box-shadow: 0 0 40px rgba(157, 75, 255, 0.6);
+  background: color-mix(in srgb, var(--croft-dark) 86%, transparent);
+  box-shadow: 0 0 40px color-mix(in srgb, var(--croft-secondary) 60%, transparent);
 }
 
 h1 {
@@ -45,8 +87,8 @@ h1 {
   letter-spacing: 0.06em;
   overflow-wrap: anywhere;
   text-shadow:
-    0 0 18px #ff2bd6,
-    0 0 4px #160828;
+    0 0 18px var(--croft-primary),
+    0 0 4px var(--croft-dark);
 }
 
 #clock {
@@ -54,16 +96,16 @@ h1 {
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  color: #39ff14;
-  text-shadow: 0 0 24px rgba(57, 255, 20, 0.6);
+  color: var(--croft-accent);
+  text-shadow: 0 0 24px color-mix(in srgb, var(--croft-accent) 60%, transparent);
 }
 
 #social {
   max-width: 900px;
   padding: 12px 36px;
-  border: 3px solid #9d4bff;
+  border: 3px solid var(--croft-secondary);
   border-radius: 999px;
-  background: rgba(22, 8, 40, 0.88);
+  background: color-mix(in srgb, var(--croft-dark) 88%, transparent);
   font-size: 34px;
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -107,18 +149,18 @@ li {
   flex: none;
   padding: 10px 16px;
   border-radius: 12px;
-  border-left: 5px solid #ff2bd6;
-  background: rgba(22, 8, 40, 0.86);
+  border-left: 5px solid var(--croft-primary);
+  background: color-mix(in srgb, var(--croft-dark) 86%, transparent);
   font-size: 24px;
   overflow-wrap: anywhere;
 }
 
 #events li {
-  border-left-color: #39ff14;
+  border-left-color: var(--croft-accent);
 }
 
 li b {
-  color: #ff7ae6;
+  color: color-mix(in srgb, var(--croft-primary) 75%, #fff);
   margin-right: 8px;
 }
 

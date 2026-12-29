@@ -1,4 +1,5 @@
 import type { EventType } from '@streamtool/shared';
+import { THEME } from '@streamtool/shared/theme';
 import type { SettingField } from './settings-schema.js';
 import {
   STREAM_INFO_EVENT_TYPES,
@@ -196,9 +197,9 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         winner: 1,
         prize: 'Hydrate',
         slices: [
-          { label: 'Nothing', weight: 2, color: '#ff2e93' },
-          { label: 'Hydrate', weight: 1, color: '#39ff14' },
-          { label: 'Stretch', weight: 1, color: '#9d4edd' },
+          { label: 'Nothing', weight: 2, color: THEME.primary },
+          { label: 'Hydrate', weight: 1, color: THEME.accent },
+          { label: 'Stretch', weight: 1, color: THEME.secondary },
         ],
       },
     },
@@ -263,8 +264,8 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         endsAt: null,
         phase: 'playing',
         category: 'Test',
-        question: 'Which colour is in the house look?',
-        options: ['Hot pink', 'Beige', 'Taupe', 'Khaki'],
+        question: 'Which animal is the fastest on land?',
+        options: ['Cheetah', 'Horse', 'Hare', 'Lion'],
         answered: 0,
       },
     },
@@ -389,7 +390,7 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
       },
     },
     'screen-toys': { type: 'toy.play', data: { toy: 'tomatoes', count: 12, seconds: 6 } },
-    'pixel-canvas': { type: 'pixel.set', data: { x: 3, y: 2, colour: '#ff1493' } },
+    'pixel-canvas': { type: 'pixel.set', data: { x: 3, y: 2, colour: THEME.primary } },
     captions: {
       type: 'captions.line',
       data: { text: 'This is a test caption.', translation: 'Esto es un subtítulo de prueba.' },
@@ -661,7 +662,7 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
       label: 'Q&A open (!ask collects questions)',
       default: false,
     },
-    { key: 'colour', type: 'colour', label: 'Accent colour', default: '#ff1493' },
+    { key: 'colour', type: 'colour', label: 'Accent colour', default: THEME.primary },
     {
       key: 'position',
       type: 'choice',
@@ -701,7 +702,12 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
   captions: [
     { key: 'fontSize', type: 'number', label: 'Text size (px)', default: 40, min: 16, max: 96 },
     { key: 'colour', type: 'colour', label: 'Caption colour', default: '#ffffff' },
-    { key: 'translationColour', type: 'colour', label: 'Translation colour', default: '#39ff14' },
+    {
+      key: 'translationColour',
+      type: 'colour',
+      label: 'Translation colour',
+      default: THEME.accent,
+    },
     {
       key: 'position',
       type: 'choice',
@@ -716,7 +722,7 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
     { key: 'showChat', type: 'switch', label: 'Show chat translations', default: true },
   ],
   'now-playing': [
-    { key: 'accent', type: 'colour', label: 'Accent colour', default: '#ff1493' },
+    { key: 'accent', type: 'colour', label: 'Accent colour', default: THEME.primary },
     {
       key: 'position',
       type: 'choice',

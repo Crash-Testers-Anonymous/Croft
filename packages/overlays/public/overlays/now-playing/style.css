@@ -1,5 +1,5 @@
 :root {
-  --accent: #ff1493;
+  --accent: var(--croft-primary);
 }
 
 html,
@@ -45,8 +45,8 @@ body.top-right {
   padding: 14px 24px 14px 14px;
   border: 3px solid var(--accent);
   border-radius: 18px;
-  background: rgba(20, 8, 32, 0.9);
-  box-shadow: 0 0 24px rgba(138, 43, 226, 0.6);
+  background: color-mix(in srgb, var(--croft-dark) 90%, transparent);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--croft-secondary) 60%, transparent);
   color: #fff;
 }
 
@@ -81,7 +81,7 @@ body.top-right {
 #vinyl {
   border-radius: 50%;
   background:
-    radial-gradient(circle, #140820 0 5%, #39ff14 6% 22%, transparent 23%),
+    radial-gradient(circle, var(--croft-dark) 0 5%, var(--croft-accent) 6% 22%, transparent 23%),
     repeating-radial-gradient(circle, #111 0 3px, #2b2b2b 4px 5px);
   animation: spin 4s linear infinite;
 }

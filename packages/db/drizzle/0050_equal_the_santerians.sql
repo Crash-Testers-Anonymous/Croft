@@ -1,0 +1,1 @@
+ALTER TABLE "chat_badges" ALTER COLUMN "colour" SET DEFAULT '#38bdf8';

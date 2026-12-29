@@ -21,8 +21,8 @@ body {
   letter-spacing: 6px;
   text-align: center;
   text-shadow:
-    0 0 24px #ff1493,
-    6px 6px 0 #2a0a45;
+    0 0 24px var(--croft-primary),
+    6px 6px 0 var(--croft-dark);
 }
 
 /* bad connection */
@@ -30,7 +30,12 @@ body {
   position: fixed;
   left: -10%;
   width: 120%;
-  background: repeating-linear-gradient(90deg, #111 0 40px, #555 40px 90px, #8a2be2 90px 96px);
+  background: repeating-linear-gradient(
+    90deg,
+    #111 0 40px,
+    #555 40px 90px,
+    var(--croft-secondary) 90px 96px
+  );
 }
 
 .connection {
@@ -51,7 +56,7 @@ body {
   height: 90px;
   margin: 0 auto 18px;
   border: 12px solid rgba(255, 255, 255, 0.2);
-  border-top-color: #39ff14;
+  border-top-color: var(--croft-accent);
   border-radius: 50%;
   animation: spin 0.9s linear infinite;
 }
@@ -70,10 +75,10 @@ body {
   position: absolute;
   width: 640px;
   height: 640px;
-  border: 30px solid #39ff14;
+  border: 30px solid var(--croft-accent);
   border-right-color: transparent;
   border-radius: 50%;
-  filter: drop-shadow(0 0 20px #39ff14);
+  filter: drop-shadow(0 0 20px var(--croft-accent));
 }
 
 .roll .big {
@@ -88,9 +93,9 @@ body {
   width: 400px;
   padding: 26px 26px 40px;
   border-radius: 22px 22px 70px 22px;
-  background: linear-gradient(160deg, #6a2bb8, #2a0a45);
-  border: 4px solid #ff1493;
-  box-shadow: 0 0 34px rgba(255, 20, 147, 0.7);
+  background: linear-gradient(160deg, var(--croft-secondary), var(--croft-dark));
+  border: 4px solid var(--croft-primary);
+  box-shadow: 0 0 34px color-mix(in srgb, var(--croft-primary) 70%, transparent);
   animation: rise 0.5s ease-out;
 }
 
@@ -100,7 +105,7 @@ body {
   width: 100%;
   aspect-ratio: 160 / 144;
   image-rendering: pixelated;
-  border: 14px solid #1b0b2e;
+  border: 14px solid var(--croft-dark);
   border-radius: 10px;
   box-sizing: border-box;
   background: #e0f8cf;
@@ -108,7 +113,7 @@ body {
 
 .brand {
   margin: 12px 0;
-  color: #39ff14;
+  color: var(--croft-accent);
   font-weight: 800;
   letter-spacing: 3px;
   text-align: center;
@@ -125,8 +130,8 @@ body {
   width: 80px;
   height: 80px;
   background:
-    linear-gradient(#12071f, #12071f) center / 100% 28px no-repeat,
-    linear-gradient(#12071f, #12071f) center / 28px 100% no-repeat;
+    linear-gradient(var(--croft-dark), var(--croft-dark)) center / 100% 28px no-repeat,
+    linear-gradient(var(--croft-dark), var(--croft-dark)) center / 28px 100% no-repeat;
 }
 
 .buttons {
@@ -134,13 +139,13 @@ body {
   height: 44px;
   margin-right: 66px;
   border-radius: 50%;
-  background: #ff1493;
-  box-shadow: 58px -20px 0 #39ff14;
+  background: var(--croft-primary);
+  box-shadow: 58px -20px 0 var(--croft-accent);
 }
 
 /* wasted */
 .shade {
-  background: rgba(30, 10, 45, 0.55);
+  background: color-mix(in srgb, var(--croft-dark) 55%, transparent);
   backdrop-filter: grayscale(1);
   animation: fade 1.2s ease-out;
 }
@@ -153,8 +158,8 @@ body {
   transform: translateY(-50%);
   padding: 30px 0;
   background: rgba(0, 0, 0, 0.7);
-  border-top: 4px solid #39ff14;
-  border-bottom: 4px solid #39ff14;
+  border-top: 4px solid var(--croft-accent);
+  border-bottom: 4px solid var(--croft-accent);
   animation: fade 1.6s ease-in;
 }
 

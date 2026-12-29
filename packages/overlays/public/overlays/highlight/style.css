@@ -1,5 +1,5 @@
 :root {
-  --accent: #ff1493;
+  --accent: var(--croft-primary);
 }
 
 html,
@@ -33,7 +33,7 @@ body[data-position="middle"] #stage {
   padding: 26px 36px;
   border: 4px solid var(--accent);
   border-radius: 22px;
-  background: rgba(20, 8, 36, 0.92);
+  background: color-mix(in srgb, var(--croft-dark) 92%, transparent);
   box-shadow: 0 0 34px var(--accent);
   color: #fff;
   animation: pop 0.35s ease-out;
@@ -54,7 +54,7 @@ body[data-position="middle"] #stage {
 }
 
 .name {
-  color: #39ff14;
+  color: var(--croft-accent);
 }
 
 .text {

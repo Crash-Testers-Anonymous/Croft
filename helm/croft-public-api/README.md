@@ -60,6 +60,10 @@ Standalone viewer-facing points/leaderboard/song-request API — deployable on a
 | resources.requests.cpu | string | `"50m"` |  |
 | resources.requests.memory | string | `"96Mi"` |  |
 | service.port | int | `4008` |  |
+| theme.accent | string | `""` |  |
+| theme.dark | string | `""` |  |
+| theme.primary | string | `""` |  |
+| theme.secondary | string | `""` |  |
 | trustProxy | bool | `true` |  |
 | viewerAuth.sessionSecret | string | `""` |  |
 | viewerAuth.sessionTtlSeconds | int | `604800` |  |

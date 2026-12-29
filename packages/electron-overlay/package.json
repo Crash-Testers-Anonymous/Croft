@@ -5,8 +5,8 @@
   "private": true,
   "description": "Transparent, always-on-top desktop windows for Croft overlay URLs",
   "author": {
-    "name": "Crash Testers Anonymous",
-    "email": "noreply@crashtestersanonymous.com"
+    "name": "Croft",
+    "email": "noreply@users.noreply.github.com"
   },
   "homepage": "https://github.com/Crash-Testers-Anonymous/Croft",
   "type": "module",
@@ -24,7 +24,7 @@
     "typescript": "^5.7.3"
   },
   "build": {
-    "appId": "fyi.ctz.streamtool.overlay",
+    "appId": "io.github.crash-testers-anonymous.croft-overlay",
     "productName": "Croft Overlay",
     "directories": {
       "output": "release"

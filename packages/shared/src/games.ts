@@ -5,6 +5,7 @@
  *
  * Points are play money with no cash value. Every game is off until a streamer switches it on.
  */
+import { THEME } from './theme.js';
 
 export const GAME_IDS = [
   'wheel',
@@ -240,8 +241,15 @@ export interface WheelEntry {
   actionId: number | null;
 }
 
-/** The house colours, cycled for entries without their own. */
-export const WHEEL_COLORS = ['#ff2e93', '#39ff14', '#9d4edd', '#ff6ec7', '#1ee6a8', '#6a1bd1'];
+/** Cycled for entries without a colour of their own. */
+export const WHEEL_COLORS = [
+  THEME.primary,
+  THEME.accent,
+  THEME.secondary,
+  '#f472b6',
+  '#34d399',
+  '#fb923c',
+];
 export const MAX_WHEEL_ENTRIES = 60;
 export const MAX_WHEEL_LABEL = 40;
 export const WHEEL_SOURCES = ['entries', 'raffle'] as const;

@@ -36,7 +36,7 @@ Each field has `key`, `label`, optional `hint`, `type` and `default`.
 | `file` | `accept`: `image`, `sound` or `video`; `default: ''` | asset URL, or `''` |
 
 Give every field a default that keeps the overlay harmless. A URL parameter with the same name
-overrides the dashboard value (`?seconds=8&colour=ff1493`; lists are comma separated, file fields
+overrides the dashboard value (`?seconds=8&colour=ff4fa3`; lists are comma separated, file fields
 cannot be overridden). Do not use `token` as a key.
 
 ## Files

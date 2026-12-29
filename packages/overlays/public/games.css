@@ -1,11 +1,11 @@
 /* Shared look of the points game overlays. Transparent page, readable at 1080p. */
 :root {
-  --pink: #ff2e93;
-  --green: #39ff14;
-  --purple: #9d4edd;
-  --dark: rgba(18, 8, 30, 0.92);
+  --primary: var(--croft-primary);
+  --accent: var(--croft-accent);
+  --secondary: var(--croft-secondary);
+  --dark: color-mix(in srgb, var(--croft-dark) 92%, transparent);
   --text: #ffffff;
-  --muted: #d9c9ee;
+  --muted: color-mix(in srgb, var(--croft-secondary) 25%, #fff);
 }
 
 * {
@@ -47,19 +47,19 @@ body {
   padding: 24px 32px;
   text-align: center;
   background: var(--dark);
-  border: 3px solid var(--pink);
+  border: 3px solid var(--primary);
   border-radius: 20px;
   box-shadow:
-    0 0 24px rgba(255, 46, 147, 0.55),
-    inset 0 0 30px rgba(157, 78, 221, 0.3);
+    0 0 24px color-mix(in srgb, var(--croft-primary) 55%, transparent),
+    inset 0 0 30px color-mix(in srgb, var(--croft-secondary) 30%, transparent);
 }
 
 h1 {
   margin: 0 0 12px;
   font-size: 40px;
   font-weight: 900;
-  color: var(--pink);
-  text-shadow: 0 0 12px rgba(255, 46, 147, 0.7);
+  color: var(--primary);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--croft-primary) 70%, transparent);
   overflow-wrap: anywhere;
 }
 
@@ -77,19 +77,19 @@ h1 {
 }
 
 .win {
-  color: var(--green);
-  text-shadow: 0 0 14px rgba(57, 255, 20, 0.6);
+  color: var(--accent);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--croft-accent) 60%, transparent);
 }
 
 .lose {
-  color: var(--pink);
+  color: var(--primary);
 }
 
 .timer {
   font-size: 28px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: var(--green);
+  color: var(--accent);
 }
 
 .list {
