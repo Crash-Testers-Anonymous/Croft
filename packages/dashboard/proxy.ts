@@ -48,8 +48,8 @@ function applySecurityHeaders(headers: Headers, nonce: string, path = '') {
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set(
     'Permissions-Policy',
-    // Only the captions page listens, and only for our own origin.
-    `camera=(), microphone=${path === '/captions' ? '(self)' : '()'}, geolocation=(), payment=(), usb=(), interest-cohort=()`,
+    // Only the pages that listen, and only for our own origin.
+    `camera=(), microphone=${path === '/captions' || path === '/voice' ? '(self)' : '()'}, geolocation=(), payment=(), usb=(), interest-cohort=()`,
   );
 }
 

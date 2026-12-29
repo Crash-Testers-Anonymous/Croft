@@ -5721,6 +5721,386 @@
         }
       }
     },
+    "/core/voice/heard": {
+      "servers": [
+        {
+          "url": "http://core:4000"
+        }
+      ],
+      "post": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-post--voice-heard",
+        "summary": "runs them",
+        "description": "runs them",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
+    "/core/voice/test": {
+      "servers": [
+        {
+          "url": "http://core:4000"
+        }
+      ],
+      "post": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-post--voice-test",
+        "summary": "which triggers a sentence would run",
+        "description": "which triggers a sentence would run — `body: { text }`",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
+    "/core/voice/triggers": {
+      "servers": [
+        {
+          "url": "http://core:4000"
+        }
+      ],
+      "get": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-get--voice-triggers",
+        "summary": "the voice triggers",
+        "description": "the voice triggers",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-post--voice-triggers",
+        "summary": "adds one",
+        "description": "adds one — `body: { name, mode: 'anywhere' | 'word' | 'exact', words: [{ value, forms }], exceptions?, cooldownSeconds?, enabled?, actionId }`",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "enabled": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "anywhere",
+                      "word",
+                      "exact"
+                    ]
+                  },
+                  "words": {
+                    "minItems": 1,
+                    "maxItems": 2000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "forms": {
+                          "minItems": 1,
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          }
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "forms"
+                      ]
+                    }
+                  },
+                  "exceptions": {
+                    "default": [],
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "cooldownSeconds": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3600
+                  },
+                  "actionId": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "mode",
+                  "words",
+                  "actionId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
+    "/core/voice/triggers/{id}": {
+      "servers": [
+        {
+          "url": "http://core:4000"
+        }
+      ],
+      "put": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-put--voice-triggers-id-",
+        "summary": "changes one",
+        "description": "changes one — the whole body again",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "enabled": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "anywhere",
+                      "word",
+                      "exact"
+                    ]
+                  },
+                  "words": {
+                    "minItems": 1,
+                    "maxItems": 2000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "forms": {
+                          "minItems": 1,
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          }
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "forms"
+                      ]
+                    }
+                  },
+                  "exceptions": {
+                    "default": [],
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "cooldownSeconds": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3600
+                  },
+                  "actionId": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "mode",
+                  "words",
+                  "actionId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-delete--voice-triggers-id-",
+        "summary": "deletes one",
+        "description": "deletes one",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
     "/core/wheels": {
       "servers": [
         {

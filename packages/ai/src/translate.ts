@@ -194,6 +194,8 @@ async function addTranslation(
 export function caption(
   deps: SpeechDeps & { stt: SttConfig },
   wav: Buffer,
+  /** False for the voice triggers page, which only wants the text. */
+  show = true,
 ): Promise<{ text: string; dropped?: boolean }> {
   if (pendingCaptions >= MAX_PENDING_CAPTIONS) {
     return Promise.reject(new CaptionBusyError('speech-to-text is falling behind'));
@@ -207,6 +209,7 @@ export function caption(
     const text = await transcribe(deps.stt, wav, config.spokenLanguage);
     if (!text) return { text: '' };
     if (stale()) return { text: '', dropped: true };
+    if (!show) return { text };
     const line = { id: randomUUID(), text };
     await toOverlay(deps.publisher, 'captions.line', { ...line, translation: '' });
     const { engine } = deps;

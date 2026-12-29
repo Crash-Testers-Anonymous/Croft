@@ -36,6 +36,7 @@ export const sidebar = [
       ['Chat commands', 'features/chat-commands'],
       ['Overlays', 'features/overlays'],
       ['Your own look', 'features/theme'],
+      ['Voice triggers', 'features/voice-triggers'],
       ['Rewards and loyalty', 'features/rewards-and-loyalty'],
       ['Game queue', 'features/game-queue'],
       ['Game effects', 'features/game-effects'],

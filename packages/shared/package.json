@@ -37,6 +37,7 @@
     "./starter-commands": "./dist/starter-commands.js",
     "./theme": "./dist/theme.js",
     "./twitch-scopes": "./dist/twitch-scopes.js",
+    "./voice": "./dist/voice.js",
     "./types": "./dist/types.js",
     "./youtube-title": "./dist/youtube-title.js",
     "./youtube-url": "./dist/youtube-url.js"

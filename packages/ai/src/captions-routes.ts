@@ -44,7 +44,7 @@ export function registerCaptionRoutes(app: Express, deps: SpeechDeps): void {
       }
       if (!isWav(req.body)) return res.status(400).json({ error: 'a WAV recording is required' });
       try {
-        res.json(await caption({ ...deps, stt }, req.body));
+        res.json(await caption({ ...deps, stt }, req.body, req.query.show !== '0'));
       } catch (err) {
         if (err instanceof CaptionBusyError) return res.status(429).json({ error: err.message });
         log.error('speech-to-text failed', { error: err });
