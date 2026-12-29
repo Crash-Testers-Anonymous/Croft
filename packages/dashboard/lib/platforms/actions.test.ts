@@ -4,6 +4,7 @@
  * disconnectAccount must null out both tokens (not just one) so a disabled/removed account can't
  * keep acting via a stale refresh token.
  */
+import { schema } from '@streamtool/db';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { requireRoleMock, dbMock, revalidatePathMock, encryptSecretMock } = vi.hoisted(() => ({
@@ -22,15 +23,11 @@ vi.mock('@streamtool/shared', async (importOriginal) => {
 
 type Row = Record<string, unknown>;
 
-function fakeDb(existingRow: Row | undefined = undefined) {
+function fakeDb() {
   const updateCalls: { values: Row }[] = [];
   const insertCalls: { values: Row }[] = [];
-  const selectChain = {
-    from: () => selectChain,
-    where: () => Promise.resolve(existingRow ? [existingRow] : []),
-  };
+  const conflicts: { target: unknown; set: Row }[] = [];
   return {
-    select: () => selectChain,
     update: () => ({
       set: (values: Row) => {
         updateCalls.push({ values });
@@ -40,11 +37,16 @@ function fakeDb(existingRow: Row | undefined = undefined) {
     insert: () => ({
       values: (values: Row) => {
         insertCalls.push({ values });
-        return Promise.resolve();
+        return {
+          onConflictDoUpdate: async (c: { target: unknown; set: Row }) => {
+            conflicts.push(c);
+          },
+        };
       },
     }),
     updateCalls,
     insertCalls,
+    conflicts,
   };
 }
 
@@ -87,16 +89,21 @@ describe('saveOAuthApp', () => {
     });
   });
 
-  it('updates an existing row rather than inserting a duplicate', async () => {
-    const fake = fakeDb({ id: 9 });
+  it('updates the account that already has this platform and role', async () => {
+    const fake = fakeDb();
     dbMock.mockReturnValue(fake);
     const { saveOAuthApp } = await import('./actions');
     await saveOAuthApp('youtube', 'bot', formData({ clientId: 'cid', clientSecret: 'csecret' }));
-    expect(fake.updateCalls[0].values).toMatchObject({
-      oauthClientId: 'enc(cid)',
-      oauthClientSecret: 'enc(csecret)',
-    });
-    expect(fake.insertCalls).toHaveLength(0);
+    expect(fake.conflicts).toEqual([
+      {
+        target: [schema.platformAccounts.platform, schema.platformAccounts.role],
+        set: {
+          oauthClientId: 'enc(cid)',
+          oauthClientSecret: 'enc(csecret)',
+          updatedAt: expect.any(Date),
+        },
+      },
+    ]);
   });
 
   it('only sets botUsername when explicitly given', async () => {

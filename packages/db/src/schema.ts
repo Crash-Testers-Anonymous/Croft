@@ -352,26 +352,30 @@ export const integrations = pgTable('integrations', {
  * All four secret columns are encrypted with packages/shared's crypto util
  * before being written here.
  */
-export const platformAccounts = pgTable('platform_accounts', {
-  id: serial('id').primaryKey(),
-  platform: varchar('platform', { length: 32 }).notNull(), // 'twitch' | 'youtube' | 'tiktok'
-  role: varchar('role', { length: 16 }).notNull(), // 'streamer' | 'bot'
-  oauthClientId: text('oauth_client_id'),
-  oauthClientSecret: text('oauth_client_secret'),
-  accessToken: text('access_token'),
-  refreshToken: text('refresh_token'),
-  externalUserId: varchar('external_user_id', { length: 255 }),
-  username: varchar('username', { length: 255 }),
-  /** Scopes Twitch actually granted this token; null until read. */
-  grantedScopes: jsonb('granted_scopes').$type<string[]>(),
-  connectedAt: timestamp('connected_at', { withTimezone: true }),
-  // Lets a streamer stop a connected account from being acted on (chat/EventSub/commands)
-  // without re-running OAuth to reconnect it later — connectors treat a disabled row exactly
-  // like "no account connected" (see each platform's loadRow/loadYoutubeAccounts/
-  // loadTikTokAccount), but the stored tokens/config are left untouched.
-  enabled: boolean('enabled').default(true).notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const platformAccounts = pgTable(
+  'platform_accounts',
+  {
+    id: serial('id').primaryKey(),
+    platform: varchar('platform', { length: 32 }).notNull(), // 'twitch' | 'youtube' | 'tiktok'
+    role: varchar('role', { length: 16 }).notNull(), // 'streamer' | 'bot'
+    oauthClientId: text('oauth_client_id'),
+    oauthClientSecret: text('oauth_client_secret'),
+    accessToken: text('access_token'),
+    refreshToken: text('refresh_token'),
+    externalUserId: varchar('external_user_id', { length: 255 }),
+    username: varchar('username', { length: 255 }),
+    /** Scopes Twitch actually granted this token; null until read. */
+    grantedScopes: jsonb('granted_scopes').$type<string[]>(),
+    connectedAt: timestamp('connected_at', { withTimezone: true }),
+    // Lets a streamer stop a connected account from being acted on (chat/EventSub/commands)
+    // without re-running OAuth to reconnect it later — connectors treat a disabled row exactly
+    // like "no account connected" (see each platform's loadRow/loadYoutubeAccounts/
+    // loadTikTokAccount), but the stored tokens/config are left untouched.
+    enabled: boolean('enabled').default(true).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('platform_accounts_platform_role_idx').on(t.platform, t.role)],
+);
 
 // --- Loyalty / watch-time / rewards store (Phase 2/10/14) ---
 
@@ -814,12 +818,13 @@ export const creditsConfig = pgTable('credits_config', {
 
 // --- Pokeball overlay ---
 
-/** The one Pokemon the pokeball overlay is showing (single row, id 1); a null pokemon_id means
- * the ball is closed. */
+/** The pokeball overlay's party: the row id is the ball (1 to 6). No row or a null pokemon_id
+ * means that ball is closed. */
 export const pokeballState = pgTable('pokeball_state', {
   id: serial('id').primaryKey(),
   pokemonId: integer('pokemon_id'),
   name: varchar('name', { length: 64 }),
+  ball: varchar('ball', { length: 16 }).default('stream').notNull(), // an id of shared's POKEBALLS
 });
 
 // --- Auto-moderation rule engine (Tier 3 D3) ---

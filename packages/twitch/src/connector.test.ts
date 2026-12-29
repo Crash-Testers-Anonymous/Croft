@@ -7,8 +7,10 @@ import type { Database } from '@streamtool/db';
 import { TWITCH_SCOPES } from '@streamtool/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { checkUserMod, chatOptions } = vi.hoisted(() => ({
+const { checkUserMod, chatOptions, running } = vi.hoisted(() => ({
   checkUserMod: vi.fn(),
+  /** What is running now; a failed connection must leave nothing behind. */
+  running: { eventSub: 0, reconciler: 0, chatFails: false },
   chatOptions: [] as { isAlwaysMod?: boolean }[],
 }));
 
@@ -34,14 +36,22 @@ vi.mock('./auth.js', () => ({
 vi.mock('./scopes.js', () => ({ syncGrantedScopes: async () => () => false }));
 vi.mock('./eventsub.js', () => ({
   EventSubClient: class {
-    connect() {}
-    disconnect() {}
+    connect() {
+      running.eventSub++;
+    }
+    disconnect() {
+      running.eventSub--;
+    }
   },
 }));
 vi.mock('./reconcile.js', () => ({
   StreamReconciler: class {
-    start() {}
-    stop() {}
+    start() {
+      running.reconciler++;
+    }
+    stop() {
+      running.reconciler--;
+    }
   },
 }));
 vi.mock('./guests.js', () => ({
@@ -56,7 +66,9 @@ vi.mock('./chat.js', () => ({
     constructor(options: { isAlwaysMod?: boolean }) {
       chatOptions.push(options);
     }
-    connect() {}
+    connect() {
+      if (running.chatFails) throw new Error('no chat');
+    }
     disconnect() {}
   },
 }));
@@ -68,6 +80,7 @@ describe('connecting with a separate bot account', () => {
 
   beforeEach(() => {
     chatOptions.length = 0;
+    Object.assign(running, { eventSub: 0, reconciler: 0, chatFails: false });
     connector = new TwitchConnector();
   });
   afterEach(() => connector.disconnect());
@@ -85,6 +98,14 @@ describe('connecting with a separate bot account', () => {
     checkUserMod.mockResolvedValue(true);
     await connect();
     expect(chatOptions[0]?.isAlwaysMod).toBe(true);
+  });
+
+  it('stops everything it started when connecting fails, so retries do not pile up', async () => {
+    checkUserMod.mockResolvedValue(true);
+    running.chatFails = true;
+    await connect();
+    expect(connector.isConnected()).toBe(false);
+    expect(running).toMatchObject({ eventSub: 0, reconciler: 0 });
   });
 
   it('asks the streamer for the scope the moderator check needs', () => {

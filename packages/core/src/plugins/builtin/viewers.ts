@@ -1,5 +1,6 @@
 /**
- * Viewer features: checkin.claim, lurk.start, lurk.return, rank.show, walkon.play. Their seeded
+ * Viewer features: checkin.claim, lurk.start, lurk.return, rank.show, walkon.play, departure.show
+ * (!airport, for somebody announcing that they leave). Except for !airport, their seeded
  * actions start disabled (the dashboard's Viewers page turns them on).
  */
 import {
@@ -188,6 +189,24 @@ export function registerViewerSteps(deps: BuiltinStepDeps): void {
       const then = next ? ` Next: ${next.name} at ${next.at}.` : ' That is the top rank!';
       await reply(publisher, event, `${name}, ${have} (${value} ${unit}).${then}`);
       return { ok: true, output: { value, rank: rank?.name ?? null } };
+    },
+  });
+
+  registerActionStep(manifest('departure.show'), {
+    type: 'departure.show',
+    schema: { type: 'object', properties: {} },
+    async execute(context) {
+      const { args } = context.event.data as { args?: unknown };
+      const typed = Array.isArray(args) ? args.join(' ').trim().replace(/^@/, '') : '';
+      if (typed.toLowerCase() === 'off') {
+        await show(publisher, 'airport', 'departure.hide', {});
+        return { ok: true };
+      }
+      const [settings, words] = await Promise.all([getViewerSettings(db), getBlockedWords(db)]);
+      const hidden = isHiddenViewer(settings, words, typed, typed, '');
+      const name = typed && !hidden ? typed.slice(0, 25) : 'Somebody';
+      await show(publisher, 'airport', 'departure.show', { name });
+      return { ok: true };
     },
   });
 

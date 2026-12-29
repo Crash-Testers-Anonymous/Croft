@@ -1,41 +1,61 @@
 'use client';
 
+import type { PokeballKind } from '@streamtool/shared';
 import { useState, useTransition } from 'react';
-import { setActivePokemon } from '@/lib/pokeball-actions';
+import { setPartySlot } from '@/lib/pokeball-actions';
 
 interface Pokemon {
   id: number;
   name: string;
 }
 
+export interface PartySlot {
+  ball: string;
+  pokemon: Pokemon | null;
+}
+
+function Ball({ id, size }: { id: string; size: number }) {
+  if (id === 'stream') return <span className="pokemon-stream-ball" aria-hidden="true" />;
+  // biome-ignore lint/performance/noImgElement: tiny pixel picture, no optimizer wanted
+  return <img src={`/api/pokeball-picture/${id}`} alt="" width={size} height={size} />;
+}
+
 const PAGE = 60;
 
 export function PokemonPicker({
   species,
-  activeId,
+  party,
+  balls,
 }: {
   species: Pokemon[];
-  activeId: number | null;
+  party: PartySlot[];
+  balls: readonly PokeballKind[];
 }) {
+  const [slot, setSlot] = useState(1);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  const activeId = party[slot - 1]?.pokemon?.id ?? null;
+  const currentBall = party[slot - 1]?.ball ?? 'stream';
+  const ballName = balls.find((b) => b.id === currentBall)?.name;
   const term = search.trim().toLowerCase();
   const matches = term
     ? species.filter((s) => s.name.toLowerCase().includes(term) || String(s.id) === term)
     : species;
 
-  function pick(id: number | null) {
+  function change(what: Parameters<typeof setPartySlot>[1]) {
     setError(null);
     startTransition(async () => {
       try {
-        await setActivePokemon(id);
+        await setPartySlot(slot, what);
       } catch {
-        setError("Couldn't change the Pokemon. Check your role and that overlays is running.");
+        setError("Couldn't save that. Check your role and that overlays is running.");
       }
     });
   }
+
+  const pick = (pokemonId: number | null) => change({ pokemonId });
 
   return (
     <form
@@ -46,6 +66,52 @@ export function PokemonPicker({
         if (term && matches[0]) pick(matches[0].id);
       }}
     >
+      <fieldset className="pokemon-party">
+        <legend>Place to change</legend>
+        {[1, 2, 3, 4, 5, 6].map((n) => {
+          const inside = party[n - 1]?.pokemon;
+          const ball = party[n - 1]?.ball ?? 'stream';
+          return (
+            <button
+              key={n}
+              type="button"
+              className={n === slot ? 'pokemon-tile active' : 'pokemon-tile'}
+              aria-pressed={n === slot}
+              onClick={() => setSlot(n)}
+            >
+              {inside ? (
+                // biome-ignore lint/performance/noImgElement: tiny pixel sprite, no optimizer wanted
+                <img src={`/api/pokemon-sprite/${inside.id}`} alt="" width={96} height={96} />
+              ) : (
+                <Ball id={ball} size={96} />
+              )}
+              <span>
+                {n}. {inside ? inside.name : 'Empty'}
+              </span>
+            </button>
+          );
+        })}
+      </fieldset>
+      {[...new Set(balls.map((b) => b.group))].map((group) => (
+        <fieldset key={group} className="pokemon-balls">
+          <legend>{group === 'Yours' ? `Ball for place ${slot}: ${ballName}` : group}</legend>
+          {balls
+            .filter((b) => b.group === group)
+            .map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                title={b.name}
+                aria-label={group === 'Hisui' ? `Hisui ${b.name}` : b.name}
+                aria-pressed={b.id === currentBall}
+                disabled={pending}
+                onClick={() => change({ ball: b.id })}
+              >
+                <Ball id={b.id} size={48} />
+              </button>
+            ))}
+        </fieldset>
+      ))}
       <div className="pokemon-toolbar">
         <input
           type="search"
@@ -60,7 +126,7 @@ export function PokemonPicker({
           disabled={activeId === null || pending}
           onClick={() => pick(null)}
         >
-          Recall
+          Empty place {slot}
         </button>
       </div>
       {error ? (

@@ -1064,6 +1064,11 @@ to copy. Twitch only; YouTube and Kick chat can vote too.
 Add `/overlays/ad-break` in OBS for the countdown. Actions can trigger on the
 events `ad.warning`, `ad.begin` and `ad.end`. Twitch only.
 
+**This is not an airport** (`/overlays/airport`). When somebody announces that they
+are leaving, a mod types `!airport name` and a departures board sends them off.
+`!airport off` takes it away early. Headline and destinations are on the Overlays
+page.
+
 **Panic button** (Panic Button page, or `!panic` / `!panic off` for mods once
 you switch `!panic` on under Actions). Mutes alerts and TTS, turns on Shield
 Mode and lists strangers from the wave: accounts that followed or posted the

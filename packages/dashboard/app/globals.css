@@ -1117,6 +1117,69 @@ td.num {
   min-width: 0;
 }
 
+.pokemon-party {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.pokemon-party legend {
+  margin-bottom: 8px;
+}
+
+.pokemon-stream-ball {
+  width: 30px;
+  height: 30px;
+  border: 2px solid #0f172a;
+  border-radius: 50%;
+  background: linear-gradient(#38bdf8 44%, #0f172a 44% 56%, #fff 56%);
+}
+
+.pokemon-tile .pokemon-stream-ball {
+  width: 58px;
+  height: 58px;
+  margin: 17px;
+}
+
+.pokemon-balls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+}
+
+.pokemon-balls button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: #0f172a;
+  cursor: pointer;
+}
+
+.pokemon-balls button:hover,
+.pokemon-balls button:focus-visible {
+  border-color: #38bdf8;
+}
+
+.pokemon-balls button[aria-pressed="true"] {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 2px #6366f1;
+}
+
+.pokemon-balls img {
+  image-rendering: pixelated;
+}
+
 .pokemon-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
