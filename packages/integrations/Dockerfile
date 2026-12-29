@@ -20,6 +20,21 @@ RUN npm run build --workspace @streamtool/shared \
 RUN npm prune --omit=dev \
  && rm -rf node_modules/sentry \
  && mkdir -p packages/integrations/node_modules
+# @julusian/midi has a prebuilt addon for Alpine on Intel/AMD, not on ARM: there it is compiled here.
+# The compiler stays in this stage.
+ARG TARGETARCH
+ARG PYTHON3_VERSION=3.14.11-r0
+ARG MAKE_VERSION=4.4.1-r4
+ARG GXX_VERSION=15.2.0-r5
+ARG ALSA_LIB_DEV_VERSION=1.2.15.3-r0
+ARG LINUX_HEADERS_VERSION=7.0.0-r1
+RUN if [ "$TARGETARCH" = arm64 ]; then \
+      apk add --no-cache "python3=${PYTHON3_VERSION}" "make=${MAKE_VERSION}" "g++=${GXX_VERSION}" \
+        "alsa-lib-dev=${ALSA_LIB_DEV_VERSION}" "linux-headers=${LINUX_HEADERS_VERSION}" \
+      && node /usr/local/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js rebuild \
+           --directory node_modules/@julusian/midi \
+      && find node_modules/@julusian/midi/build -type f ! -path '*/build/Release/midi.node' -delete; \
+    fi
 
 FROM node:26.15.1-alpine3.24 AS runtime
 # Security fixes the node image does not carry yet (Trivy HIGH): busybox
@@ -50,6 +65,9 @@ COPY --from=build --chown=streamtool:nodejs /repo/packages/db ./packages/db
 COPY --from=build --chown=streamtool:nodejs /repo/packages/integrations/dist ./packages/integrations/dist
 COPY --from=build --chown=streamtool:nodejs /repo/packages/integrations/node_modules ./packages/integrations/node_modules
 COPY --from=build --chown=streamtool:nodejs /repo/packages/integrations/package.json ./packages/integrations/
+
+# A missing native addon only shows when somebody uses MIDI: find out now.
+RUN node -e "import('@julusian/midi')"
 
 # Numeric uid so Kubernetes runAsNonRoot can verify it without a passwd lookup.
 USER 1001
