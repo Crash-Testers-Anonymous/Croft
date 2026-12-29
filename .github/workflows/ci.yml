@@ -162,7 +162,8 @@ jobs:
             org.opencontainers.image.licenses=AGPL-3.0-only
       - run: scripts/ci/tool.sh trivy
       - name: Scan
-        run: trivy image "$IMAGE" --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --no-progress
+        # Without the platform it looks for an amd64 image, on ARM machines too.
+        run: trivy image "$IMAGE" --platform "linux/${{ matrix.arch }}" --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed --no-progress
 
   release:
     needs: [plan, check, test, image]
