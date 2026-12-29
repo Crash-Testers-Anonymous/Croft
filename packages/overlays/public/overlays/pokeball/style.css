@@ -29,6 +29,32 @@ body {
   transform-origin: 50% 100%;
 }
 
+.shell {
+  fill: #38bdf8;
+}
+
+.mark {
+  display: none;
+}
+
+.stage[data-ball="great"] .shell {
+  fill: #2f8df5;
+}
+
+.stage[data-ball="ultra"] .shell {
+  fill: #35323d;
+}
+
+.stage[data-ball="master"] .shell {
+  fill: #7a2fd0;
+}
+
+.stage[data-ball="great"] .mark.great,
+.stage[data-ball="ultra"] .mark.ultra,
+.stage[data-ball="master"] .mark.master {
+  display: inline;
+}
+
 .lid {
   transform-origin: 4px 50px;
   transition: transform 0.25s ease-out;

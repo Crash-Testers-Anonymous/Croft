@@ -1130,13 +1130,57 @@ td.num {
   margin-bottom: 8px;
 }
 
-.pokemon-empty {
+.pokemon-empty,
+.pokemon-ball {
   width: 48px;
   height: 48px;
   margin: 24px;
   border: 3px solid #6366f1;
   border-radius: 50%;
-  background: linear-gradient(#38bdf8 46%, #0f172a 46% 54%, #fff 54%);
+  background:
+    linear-gradient(transparent 46%, #0f172a 46% 54%, #fff 54%),
+    linear-gradient(90deg, var(--shell));
+}
+
+.pokemon-ball {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-width: 2px;
+}
+
+.ball-poke {
+  --shell: #38bdf8 0 100%;
+}
+
+.ball-great {
+  --shell: #2f8df5 16%, #ff4d5e 16% 36%, #2f8df5 36% 64%, #ff4d5e 64% 84%, #2f8df5 84%;
+}
+
+.ball-ultra {
+  --shell: #35323d 20%, #ffd23e 20% 36%, #35323d 36% 64%, #ffd23e 64% 80%, #35323d 80%;
+}
+
+.ball-master {
+  --shell: #7a2fd0 0 100%;
+}
+
+.pokemon-balls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.pokemon-balls legend {
+  margin-bottom: 8px;
+}
+
+.pokemon-balls .btn[aria-pressed="true"] {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 2px #6366f1;
 }
 
 .pokemon-grid {

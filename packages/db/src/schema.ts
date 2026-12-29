@@ -824,6 +824,7 @@ export const pokeballState = pgTable('pokeball_state', {
   id: serial('id').primaryKey(),
   pokemonId: integer('pokemon_id'),
   name: varchar('name', { length: 64 }),
+  ball: varchar('ball', { length: 16 }).default('poke').notNull(), // poke | great | ultra | master
 });
 
 // --- Auto-moderation rule engine (Tier 3 D3) ---

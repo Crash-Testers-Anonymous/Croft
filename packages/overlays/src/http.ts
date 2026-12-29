@@ -43,6 +43,7 @@ import { registerGameOverlayRoutes } from './games.js';
 import { createNowPlaying, type NowPlaying } from './now-playing.js';
 import { registerNowPlayingRoutes } from './now-playing-routes.js';
 import {
+  BALLS,
   getParty,
   getSprite,
   listSpecies,
@@ -426,15 +427,21 @@ export function createHttpApp(
     '/overlays/pokeball/active',
     requireToken,
     asyncHandler(async (req, res) => {
-      const { slot, pokemonId: id } = req.body ?? {};
+      const { slot, pokemonId, ball } = req.body ?? {};
       if (!(Number.isInteger(slot) && slot >= 1 && slot <= PARTY_SIZE)) {
         return res.status(400).json({ error: `slot must be 1 to ${PARTY_SIZE}` });
       }
-      if (id !== null && !(Number.isInteger(id) && id > 0)) {
+      if (pokemonId === undefined && ball === undefined) {
+        return res.status(400).json({ error: 'pokemonId or ball is required' });
+      }
+      if (pokemonId != null && !(Number.isInteger(pokemonId) && pokemonId > 0)) {
         return res.status(400).json({ error: 'pokemonId must be a positive integer or null' });
       }
+      if (ball !== undefined && !BALLS.includes(ball)) {
+        return res.status(400).json({ error: `ball must be one of ${BALLS.join(', ')}` });
+      }
       try {
-        const party = await setPartySlot(db, slot, id);
+        const party = await setPartySlot(db, slot, { pokemonId, ball });
         pushToOverlay('pokeball', 'pokeball.party', { party });
         res.json({ party });
       } catch (err) {

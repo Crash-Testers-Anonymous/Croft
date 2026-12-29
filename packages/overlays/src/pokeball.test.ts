@@ -15,8 +15,8 @@ function fakeDb() {
     select: () => ({ from: async () => [...rows.values()] }),
     insert: () => ({
       values: (v: { id: number }) => ({
-        onConflictDoUpdate: async () => {
-          rows.set(v.id, v);
+        onConflictDoUpdate: async ({ set }: { set: Record<string, unknown> }) => {
+          rows.set(v.id, rows.has(v.id) ? { ...rows.get(v.id), ...set } : v);
         },
       }),
     }),
@@ -34,12 +34,35 @@ describe('pokeball', () => {
     const { db } = fakeDb();
     const mime = { id: 122, name: 'Mr Mime' };
     const bulba = { id: 1, name: 'Bulbasaur' };
+    const inside = async () => (await getParty(db)).map((s) => s.pokemon);
 
-    expect(await getParty(db)).toEqual([null, null, null, null, null, null]);
-    await setPartySlot(db, 1, 122);
-    expect(await setPartySlot(db, 6, 1)).toEqual([mime, null, null, null, null, bulba]);
-    expect(await setPartySlot(db, 1, null)).toEqual([null, null, null, null, null, bulba]);
-    await expect(setPartySlot(db, 2, 999)).rejects.toThrow(UnknownPokemonError);
+    expect(await inside()).toEqual([null, null, null, null, null, null]);
+    await setPartySlot(db, 1, { pokemonId: 122 });
+    await setPartySlot(db, 6, { pokemonId: 1 });
+    expect(await inside()).toEqual([mime, null, null, null, null, bulba]);
+    await setPartySlot(db, 1, { pokemonId: null });
+    expect(await inside()).toEqual([null, null, null, null, null, bulba]);
+    await expect(setPartySlot(db, 2, { pokemonId: 999 })).rejects.toThrow(UnknownPokemonError);
+  });
+
+  it('keeps the kind of ball and the Pokemon apart', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(species)));
+    const { setPartySlot } = await import('./pokeball.js');
+    const { db } = fakeDb();
+    const bulba = { id: 1, name: 'Bulbasaur' };
+
+    expect((await setPartySlot(db, 1, { pokemonId: 1 }))[0]).toEqual({
+      ball: 'poke',
+      pokemon: bulba,
+    });
+    expect((await setPartySlot(db, 1, { ball: 'master' }))[0]).toEqual({
+      ball: 'master',
+      pokemon: bulba,
+    });
+    expect((await setPartySlot(db, 1, { pokemonId: null }))[0]).toEqual({
+      ball: 'master',
+      pokemon: null,
+    });
   });
 
   it('retries the species list after a failed fetch', async () => {
