@@ -1,3 +1,20 @@
+### Version 0.13.1
+
+- Merge pull request #85 from Crash-Testers-Anonymous/fix/STREAM-118-behaviour
+- test: poll entries are picked up while it runs
+- fix: make unused settings work and fix platform bugs
+- Merge pull request #84 from Crash-Testers-Anonymous/feat/STREAM-121-docs-site
+- Merge pull request #83 from Crash-Testers-Anonymous/fix/STREAM-114-hosting
+- docs: the docs website inside the dashboard (STREAM-121)
+- chore: merge the hosting fixes (STREAM-121)
+- docs: load an older database over the new tables (STREAM-117)
+- docs: move an older database on Kubernetes (STREAM-117)
+- docs: one docs folder with a website and API docs (STREAM-121)
+- fix: a new install works and keeps to itself (STREAM-114)
+- Merge pull request #82 from Crash-Testers-Anonymous/docs/STREAM-113-docs-and-wiki
+- docs: leave the example login empty (STREAM-113)
+- docs: bring docs and wiki up to date with the code (STREAM-113)
+
 ### Version 0.13.0
 
 - Merge pull request #81 from Crash-Testers-Anonymous/fix/STREAM-109-twitch-reliability
