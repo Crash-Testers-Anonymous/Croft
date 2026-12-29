@@ -185,7 +185,7 @@ them in the Twitch console): `chat:read`, `chat:edit`,
 `moderator:manage:chat_settings`, `moderator:manage:announcements`,
 `user:read:follows`, `bits:read`, `channel:read:subscriptions`,
 `channel:read:goals`, `channel:read:hype_train`, `moderator:read:chatters`,
-`channel:moderate`. That's what enables EventSub,
+`channel:moderate`, `moderation:read`. That's what enables EventSub,
 chat, moderation actions, predictions/polls, and channel point redemptions.
 
 ## 5. Connect YouTube
