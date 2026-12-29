@@ -187,12 +187,15 @@ describe('theme', () => {
   };
 
   afterEach(() => {
-    vi.unstubAllEnvs();
+    vi.doUnmock('./theme.js');
     vi.doUnmock('./discovery.js');
   });
 
   it("gives every overlay the host's colours, before its own styles", async () => {
-    vi.stubEnv('THEME_PRIMARY', '#123456');
+    vi.doMock('./theme.js', () => ({
+      currentTheme: () => ({ primary: '#123456' }),
+      refreshTheme: vi.fn(),
+    }));
     const { html, frame } = await page('/overlays/boss');
     expect(html).toContain('--croft-primary:#123456');
     expect(html).toContain('"primary":"#123456"');

@@ -1,9 +1,9 @@
 import { schema } from '@streamtool/db';
 import {
+  DEFAULT_THEME,
   LIGHT_EVENTS,
   type LightEventKey,
   normaliseLightsSettings,
-  THEME,
 } from '@streamtool/shared';
 import { eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
@@ -243,7 +243,7 @@ export default async function LightsPage() {
                 id="lights_test"
                 name="colour"
                 type="color"
-                defaultValue={THEME.primary}
+                defaultValue={DEFAULT_THEME.primary}
                 style={{ width: 72, height: 36, padding: 2 }}
               />
             </div>

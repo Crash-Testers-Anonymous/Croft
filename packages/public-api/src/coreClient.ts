@@ -4,6 +4,7 @@
  * the repo-wide SERVICE_TOKEN. Never import @streamtool/db here: this
  * service is designed to run with no network path to Postgres/Redis at all.
  */
+import type { Theme } from '@streamtool/shared/theme';
 import { config } from './config.js';
 
 // core is reachable over the cluster network, not the public internet — tighter than the 10s
@@ -99,6 +100,7 @@ export const coreApi = {
     return result.item ? { ...result, item: publicItem(result.item) } : result;
   },
   getSongQueue: () => cachedGet('/songqueue'),
+  getTheme: () => cachedGet<Theme>('/theme'),
   submitSongRequest: (platform: string, userId: string, username: string, query: string) =>
     requestOrBusinessError('POST', '/songqueue', { platform, userId, username, query }),
   // --- Game effects ---

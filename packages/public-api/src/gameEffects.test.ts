@@ -7,6 +7,7 @@ vi.hoisted(() => {
 });
 const core = vi.hoisted(() => ({
   getEffects: vi.fn(),
+  getTheme: vi.fn(async () => ({ primary: '#123456' })),
   askEffect: vi.fn(),
   readInvite: vi.fn(),
   acceptInvite: vi.fn(),

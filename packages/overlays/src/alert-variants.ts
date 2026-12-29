@@ -1,11 +1,11 @@
 /** Alert box variants (table alert_variants): per alert type, from an amount up. */
 
 import { alertVariants, type Database, overlayAssets } from '@streamtool/db';
-import { THEME } from '@streamtool/shared/theme';
 import { asc, eq } from 'drizzle-orm';
 import {
   assetUrl,
   checkValue,
+  defaultOf,
   InvalidSettingError,
   type Settings,
   withDefaults,
@@ -123,7 +123,7 @@ export const VARIANT_FIELDS: SettingField[] = [
     default: 'bounce',
     options: ['pop', 'slide', 'bounce'],
   },
-  { key: 'colour', type: 'colour', label: 'Accent colour', default: THEME.primary },
+  { key: 'colour', type: 'colour', label: 'Accent colour', default: 'theme:primary' },
 ];
 
 export interface VariantInput {
@@ -152,7 +152,7 @@ export function checkVariant(input: Record<string, unknown>): VariantInput {
   const config = Object.fromEntries(
     VARIANT_FIELDS.map((f) => [
       f.key,
-      Object.hasOwn(raw, f.key) ? checkValue(f, raw[f.key]) : f.default,
+      Object.hasOwn(raw, f.key) ? checkValue(f, raw[f.key]) : defaultOf(f),
     ]),
   );
   // Only `gift` mixes units; 100 coins and 100 memberships are very different gifts.

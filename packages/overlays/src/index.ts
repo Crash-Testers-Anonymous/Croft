@@ -29,6 +29,7 @@ import { startScreenFilterPolling } from './screen-filter.js';
 import { liveSettings, settingsSchema } from './settings.js';
 import { enqueueShoutout, tickShoutouts } from './shoutout.js';
 import { startSupportTracker } from './support-tracker.js';
+import { refreshTheme } from './theme.js';
 import { markSessionStart } from './tip-cup.js';
 import { TTS_PLAYER_OVERLAY, toPlayerItem } from './tts-player.js';
 import { filterFxData, recordBlock, startViewerFilter } from './viewer-filter.js';
@@ -116,6 +117,7 @@ async function main() {
   await initPyroscope('overlays');
   const db = createDb();
   await waitForSchema(db);
+  await refreshTheme(db);
   usePokeCache(db);
   const { eventsConsumerRedis, commandsSubscriber, healthRedis } = createRedisClients();
 

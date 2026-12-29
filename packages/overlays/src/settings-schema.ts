@@ -14,6 +14,7 @@ export type SettingField = BaseField &
   (
     | { type: 'text'; default: string; maxLength?: number }
     | { type: 'number'; default: number; min?: number; max?: number; integer?: boolean }
+    /** The default may be a colour of the host's look: `theme:primary`. */
     | { type: 'colour'; default: string }
     | { type: 'choice'; default: string; options: string[] }
     | { type: 'switch'; default: boolean }

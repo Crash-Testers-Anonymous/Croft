@@ -5382,6 +5382,32 @@
         }
       }
     },
+    "/core/theme": {
+      "servers": [
+        {
+          "url": "http://core:4000"
+        }
+      ],
+      "get": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-get--theme",
+        "summary": "the host's colours: primary, secondary, accent, dark",
+        "description": "the host's colours: `primary`, `secondary`, `accent`, `dark`",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
     "/core/toys/play": {
       "servers": [
         {

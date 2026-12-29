@@ -1,5 +1,6 @@
+import { THEME_SETTINGS } from '@streamtool/db';
 import type { EventType } from '@streamtool/shared';
-import { THEME } from '@streamtool/shared/theme';
+import { DEFAULT_THEME } from '@streamtool/shared/theme';
 import type { SettingField } from './settings-schema.js';
 import {
   STREAM_INFO_EVENT_TYPES,
@@ -196,9 +197,9 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
         winner: 1,
         prize: 'Hydrate',
         slices: [
-          { label: 'Nothing', weight: 2, color: THEME.primary },
-          { label: 'Hydrate', weight: 1, color: THEME.accent },
-          { label: 'Stretch', weight: 1, color: THEME.secondary },
+          { label: 'Nothing', weight: 2, color: DEFAULT_THEME.primary },
+          { label: 'Hydrate', weight: 1, color: DEFAULT_THEME.accent },
+          { label: 'Stretch', weight: 1, color: DEFAULT_THEME.secondary },
         ],
       },
     },
@@ -389,7 +390,7 @@ export const DEFAULT_TEST_EVENTS: Record<string, { type: string; data: Record<st
       },
     },
     'screen-toys': { type: 'toy.play', data: { toy: 'tomatoes', count: 12, seconds: 6 } },
-    'pixel-canvas': { type: 'pixel.set', data: { x: 3, y: 2, colour: THEME.primary } },
+    'pixel-canvas': { type: 'pixel.set', data: { x: 3, y: 2, colour: DEFAULT_THEME.primary } },
     captions: {
       type: 'captions.line',
       data: { text: 'This is a test caption.', translation: 'Esto es un subtítulo de prueba.' },
@@ -438,6 +439,48 @@ function gameOverlaySettings(showSeconds: number): SettingField[] {
  * docs/develop/overlay-settings.md.
  */
 export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
+  // Not an overlay: the dashboard's "Your look" page. See theme.ts and docs/features/theme.md.
+  [THEME_SETTINGS]: [
+    { key: 'primary', type: 'colour', label: 'Main colour', default: DEFAULT_THEME.primary },
+    { key: 'secondary', type: 'colour', label: 'Second colour', default: DEFAULT_THEME.secondary },
+    {
+      key: 'accent',
+      type: 'colour',
+      label: 'Colour that jumps out: numbers, winners, progress',
+      default: DEFAULT_THEME.accent,
+    },
+    { key: 'dark', type: 'colour', label: 'Behind text', default: DEFAULT_THEME.dark },
+    {
+      key: 'logo',
+      type: 'file',
+      accept: 'image',
+      label: 'Logo on the starting soon, BRB and ending screens',
+      default: '',
+    },
+    {
+      key: 'backgroundImage',
+      type: 'file',
+      accept: 'image',
+      label: 'Background of those screens: a picture',
+      default: '',
+      hint: 'With none of the three you get a plain moving background in your colours.',
+    },
+    {
+      key: 'backgroundVideo',
+      type: 'file',
+      accept: 'video',
+      label: 'Or a video, played without sound in a loop',
+      default: '',
+    },
+    {
+      key: 'backgroundOverlay',
+      type: 'text',
+      label: 'Or a web page: the name of a custom overlay',
+      default: '',
+      maxLength: 64,
+      hint: 'For animated backgrounds. Add it on the Overlays page first, or put its folder on the overlay volume.',
+    },
+  ],
   // Points games.
   wheel: gameOverlaySettings(8),
   boss: gameOverlaySettings(8),
@@ -667,7 +710,7 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
       label: 'Q&A open (!ask collects questions)',
       default: false,
     },
-    { key: 'colour', type: 'colour', label: 'Accent colour', default: THEME.primary },
+    { key: 'colour', type: 'colour', label: 'Accent colour', default: 'theme:primary' },
     {
       key: 'position',
       type: 'choice',
@@ -739,7 +782,7 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
       key: 'translationColour',
       type: 'colour',
       label: 'Translation colour',
-      default: THEME.accent,
+      default: 'theme:accent',
     },
     {
       key: 'position',
@@ -755,7 +798,7 @@ export const OVERLAY_SETTINGS: Record<string, SettingField[]> = {
     { key: 'showChat', type: 'switch', label: 'Show chat translations', default: true },
   ],
   'now-playing': [
-    { key: 'accent', type: 'colour', label: 'Accent colour', default: THEME.primary },
+    { key: 'accent', type: 'colour', label: 'Accent colour', default: 'theme:primary' },
     {
       key: 'position',
       type: 'choice',

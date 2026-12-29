@@ -1,4 +1,4 @@
-import { THEME } from '@streamtool/shared/theme';
+import { DEFAULT_THEME, type Theme } from '@streamtool/shared/theme';
 import { ActionForm } from '@/components/ActionForm';
 import {
   createBadgeAction,
@@ -27,6 +27,7 @@ const SYMBOLS = ['star', 'crown', 'heart', 'trophy', 'flame', 'gem'];
 const PLATFORMS = ['twitch', 'youtube', 'tiktok', 'kick'];
 
 export default async function BadgesPage() {
+  const theme = await core.get<Theme>('/theme').catch(() => DEFAULT_THEME);
   let badges: Badge[] = [];
   let grants: Grant[] = [];
   let images: { id: number; name: string; fileName: string; kind: string }[] = [];
@@ -117,7 +118,7 @@ export default async function BadgesPage() {
               </div>
               <div className="field">
                 <label htmlFor="badge-colour">Colour</label>
-                <input id="badge-colour" name="colour" type="color" defaultValue={THEME.primary} />
+                <input id="badge-colour" name="colour" type="color" defaultValue={theme.primary} />
               </div>
               <div className="field">
                 <label htmlFor="badge-image">Or your own image</label>

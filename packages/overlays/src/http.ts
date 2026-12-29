@@ -10,7 +10,6 @@ import {
   POKEBALLS,
   STREAM_EVENTS_STREAM,
   securityHeaders,
-  THEME,
   themeCss,
 } from '@streamtool/shared';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
@@ -69,6 +68,7 @@ import { registerSettingsRoutes } from './settings-routes.js';
 import { currentShoutout, enqueueShoutout, finishShoutout, tickShoutouts } from './shoutout.js';
 import { addFriend, findPeople, listFriends, removeFriend } from './shoutout-friends.js';
 import { registerStreamInfoRoutes } from './stream-info-routes.js';
+import { currentTheme } from './theme.js';
 import {
   aggregateFinancialEvents,
   currentPeriodKey,
@@ -85,8 +85,8 @@ const log = createLogger('overlays');
 
 async function injectStreamtool(html: string, overlayName: string): Promise<string> {
   let bootstrap =
-    `<style>${themeCss()}</style>` +
-    `<script>window.__CROFT_THEME__=${JSON.stringify(THEME)};</script>`;
+    `<style>${themeCss(currentTheme())}</style>` +
+    `<script>window.__CROFT_THEME__=${JSON.stringify(currentTheme())};</script>`;
   // unless the author already wired it in themselves
   if (!html.includes('/streamtool.js')) {
     bootstrap +=

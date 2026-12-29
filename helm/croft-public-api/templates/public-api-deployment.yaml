@@ -77,12 +77,6 @@ spec:
               value: production
             - name: PORT
               value: {{ .Values.service.port | quote }}
-            {{- range $name, $value := .Values.theme }}
-            {{- with $value }}
-            - name: THEME_{{ upper $name }}
-              value: {{ . | quote }}
-            {{- end }}
-            {{- end }}
             - name: CORE_URL
               value: {{ .Values.core.url | quote }}
             - name: SERVICE_TOKEN

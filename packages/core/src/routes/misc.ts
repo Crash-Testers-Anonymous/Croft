@@ -4,7 +4,7 @@
  * the engineering review of 2026-08-07's Recommended Refactors). Pure relocation, no logic
  * changes — see routes/actions.ts's own doc comment for the full split rationale.
  */
-import { plugins } from '@streamtool/db';
+import { loadTheme, plugins } from '@streamtool/db';
 import { asyncHandler } from '@streamtool/shared';
 import type { Express } from 'express';
 import { LOGGED_EVENT_TYPES } from '../event-log.js';
@@ -12,6 +12,13 @@ import type { ExecutorDeps } from '../executor.js';
 import { listActionStepManifests } from '../plugins/registry.js';
 
 export function registerMiscRoutes(app: Express, deps: ExecutorDeps): void {
+  app.get(
+    '/theme',
+    asyncHandler(async (_req, res) => {
+      res.json(await loadTheme(deps.db));
+    }),
+  );
+
   // --- Event log ---
 
   // The full set of event types that ever get written to the `events` table — see
