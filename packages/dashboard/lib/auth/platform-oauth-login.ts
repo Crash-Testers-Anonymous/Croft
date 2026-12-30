@@ -169,9 +169,9 @@ export async function completeLoginCallback(
  * the bootstrap case (no owner exists yet) — the very first account this install ever creates
  * should be the connected streamer, not an arbitrary Twitch/YouTube login. Once an owner exists,
  * this check no longer applies to subsequent logins: any Twitch/YouTube identity may create a
- * new account (see newTwitchRole; noaccess for YouTube), gated instead by the allowNew*Logins
- * toggle below — see the design doc for why this replaced the old "every login must be the
- * streamer" hard gate.
+ * new account (mod for the channel's Twitch mods, else noaccess), gated instead by the
+ * allowNew*Logins toggle below — see the design doc for why this replaced the old "every login
+ * must be the streamer" hard gate.
  */
 async function assertIdentityIsStreamer(
   provider: LoginProvider,
@@ -196,20 +196,17 @@ async function newLoginsAllowed(provider: LoginProvider): Promise<boolean> {
   return value !== false;
 }
 
-/**
- * The channel's own mods and its broadcaster don't have to wait for approval. The broadcaster gets
- * editor, not owner: an editor can connect the channel's Twitch account, and would become owner by
- * connecting their own.
- */
-async function newTwitchRole(identity: LoginIdentity): Promise<'editor' | 'mod' | 'noaccess'> {
-  const channelId = (await getStreamerAccount('twitch'))?.externalUserId;
-  if (!channelId) return 'noaccess';
-  if (identity.id === channelId) return 'editor';
-  return (await identity.moderates?.(channelId)) ? 'mod' : 'noaccess';
-}
-
 export async function findOrLinkUserByIdentity(provider: LoginProvider, identity: LoginIdentity) {
   const column = provider === 'twitch' ? schema.users.twitchUserId : schema.users.youtubeUserId;
+  const channelId =
+    provider === 'twitch' ? (await getStreamerAccount('twitch'))?.externalUserId : undefined;
+  // The broadcaster is the owner, whatever that account signs in with otherwise. Only the owner can
+  // change who the broadcaster is (platforms/[platform]/connect/callback).
+  if (channelId && identity.id === channelId) {
+    const [owner] = await db().select().from(schema.users).where(eq(schema.users.role, 'owner'));
+    if (owner) return owner;
+  }
+
   const [existing] = await db().select().from(schema.users).where(eq(column, identity.id));
   if (existing) return existing;
 
@@ -235,12 +232,14 @@ export async function findOrLinkUserByIdentity(provider: LoginProvider, identity
       `New account creation via ${provider === 'twitch' ? 'Twitch' : 'YouTube'} sign-in is currently disabled for this installation — ask an owner to enable it on the Users page, or to create you a local account.`,
     );
   }
+  // The channel's own mods don't have to wait for approval.
+  const isMod = channelId ? await identity.moderates?.(channelId) : false;
   const values =
     provider === 'twitch'
       ? {
           username: identity.username,
           twitchUserId: identity.id,
-          role: await newTwitchRole(identity),
+          role: isMod ? ('mod' as const) : ('noaccess' as const),
         }
       : { username: identity.username, youtubeUserId: identity.id, role: 'noaccess' as const };
   const [created] = await db().insert(schema.users).values(values).returning();

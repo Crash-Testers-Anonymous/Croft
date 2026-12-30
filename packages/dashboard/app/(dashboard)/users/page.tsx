@@ -40,9 +40,10 @@ export default async function UsersPage() {
           Owner-only. Everyone who signs in gets a role — <b>editor</b> can configure everything
           except users/settings, <b>mod</b> handles day-to-day chat ops (commands, rewards,
           loyalty), <b>viewer</b> is read-only, and <b>noaccess</b> can&apos;t see the dashboard at
-          all until promoted here. A new Twitch login gets <b>editor</b> for the broadcaster,{' '}
-          <b>mod</b> for the channel&apos;s mods and <b>noaccess</b> for anyone else. Someone who
-          stops being a mod on Twitch keeps their role until you change it here.
+          all until promoted here. The broadcaster&apos;s Twitch login opens the owner account. A
+          new Twitch login gets <b>mod</b> for the channel&apos;s mods and <b>noaccess</b> for
+          anyone else. Someone who stops being a mod on Twitch keeps their role until you change it
+          here.
         </p>
 
         {error ? (

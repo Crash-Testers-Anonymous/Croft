@@ -1,5 +1,6 @@
 import { schema } from '@streamtool/db';
 import { encryptSecret } from '@streamtool/shared';
+import { and, eq } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/authz';
@@ -38,7 +39,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
     // same table, so it needs the identical gate. The browser completing this redirect still
     // carries the dashboard's own session cookie (same-browser round trip to the OAuth
     // provider and back), so requireRole works here exactly as it would on a normal request.
-    await requireRole('editor');
+    const user = await requireRole('editor');
     const redirectUri = `${origin}/api/platforms/${platform}/connect/callback`;
     const identity = await completeConnectCallback(
       platform as ConnectPlatform,
@@ -47,6 +48,23 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
       redirectUri,
       codeVerifier,
     );
+
+    // Signing in with this Twitch account opens the owner account (findOrLinkUserByIdentity), so an
+    // editor may only reconnect the one that is there.
+    if (platform === 'twitch' && role === 'streamer' && user.role !== 'owner') {
+      const [connected] = await db()
+        .select({ externalUserId: schema.platformAccounts.externalUserId })
+        .from(schema.platformAccounts)
+        .where(
+          and(
+            eq(schema.platformAccounts.platform, 'twitch'),
+            eq(schema.platformAccounts.role, 'streamer'),
+          ),
+        );
+      if (connected?.externalUserId !== identity.externalUserId) {
+        throw new Error('Only the owner can connect a different Twitch account.');
+      }
+    }
 
     const values = {
       accessToken: encryptSecret(identity.accessToken),
