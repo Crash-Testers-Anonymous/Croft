@@ -169,7 +169,7 @@ and `moment.mark` do show in Run History.
 |---|---|---|
 | `obs.command` | `integrations` | OBS WebSocket command. `action` is one of `SetCurrentProgramScene`, `SetSceneItemEnabled`, `SetSourceFilterEnabled`, `SetInputMute`, `ToggleInputMute`, `SetInputVolume`, `SetText`, `RestartMedia`, `SaveReplayBuffer`, `CreateRecordChapter`, `StartStream`, `StopStream`, `StartRecord`, `StopRecord`, next to that request's own fields |
 | `obs.raw` | `integrations` | Any OBS WebSocket request (`requestType`, `requestData`). Only the owner can add it in the dashboard |
-| `vtubestudio.command` | `integrations` | VTube Studio command. `command` is `TriggerHotkey`, `InjectParameterData`, `SetCurrentModel` or `MoveModel`, next to that request's own fields |
+| `vtubestudio.command` | `integrations` | VTube Studio command. `command` is `TriggerHotkey`, `InjectParameterData`, `SetCurrentModel`, `MoveModel` or `SetExpression` (`expressionFile`, `active`; for a face that has to go off again), next to that request's own fields |
 | `voicemod.command` | `integrations` | Voicemod command. `command` is `selectVoice`, `unloadVoice`, `toggleVoiceChanger` or `playSound` |
 | `soundboard.play` / `soundboard.stop` / `soundboard.mute` | `integrations` | Plays a `sound` of the Soundboard app by its id, stops all of them, or mutes it (`muted: true` or `false`; without it: switches) |
 | `minecraft.command` | `integrations` | Runs a raw `command` on the Minecraft server over RCON |
