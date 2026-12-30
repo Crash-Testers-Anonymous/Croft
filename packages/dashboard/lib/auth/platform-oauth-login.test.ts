@@ -2,7 +2,8 @@
  * Coverage for the Twitch/YouTube login flow. The streamer-identity check (S1's original fix)
  * only applies to the bootstrap case — the very first account this install ever creates must be
  * the connected streamer, not an arbitrary Twitch/YouTube login. Once an owner exists, a
- * never-seen identity creates its own new 'noaccess' account instead of linking onto (or being
+ * never-seen identity creates its own new account ('noaccess', unless Twitch says it is the
+ * broadcaster or a mod) instead of linking onto (or being
  * blocked as an impersonator of) the existing owner — gated instead by the allowNew*Logins
  * per-provider toggle. See findOrLinkUserByIdentity in platform-oauth-login.ts.
  *
@@ -11,7 +12,7 @@
  * implementation is expected to issue, which also documents (and pins) the
  * query plan itself.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Row = Record<string, unknown>;
 
@@ -35,7 +36,7 @@ interface FakeChain {
   ): Promise<TResult1 | TResult2>;
 }
 
-function fakeDb(queue: Row[][]) {
+function fakeDb(queue: Row[][], inserted: Row[] = []) {
   let i = 0;
   const next = () => {
     if (i >= queue.length) throw new Error(`fakeDb: no queued response for query #${i}`);
@@ -46,7 +47,10 @@ function fakeDb(queue: Row[][]) {
     from: () => chain,
     where: () => chain,
     limit: terminal,
-    values: () => chain,
+    values: (v) => {
+      inserted.push(v);
+      return chain;
+    },
     set: () => chain,
     returning: terminal,
     // biome-ignore lint/suspicious/noThenProperty: intentional thenable fake — mimics drizzle's chainable query builder for tests
@@ -144,6 +148,7 @@ describe('findOrLinkUserByIdentity', () => {
       fakeDb([
         [], // existing user lookup by twitchUserId -> none (this identity not linked yet)
         [{ id: 1, username: 'existing-owner' }], // any-user lookup -> an owner already exists
+        [streamerAccountRow()], // getStreamerAccount -> somebody else
         [{ id: 2, username: 'a-mod', twitchUserId: 'mod-twitch-id', role: 'noaccess' }], // insert, not update
       ]),
     );
@@ -185,5 +190,78 @@ describe('findOrLinkUserByIdentity', () => {
     });
 
     expect(user).toMatchObject({ id: 1, twitchUserId: STREAMER_TWITCH_ID });
+  });
+});
+
+describe('role of a new Twitch account', () => {
+  beforeEach(() => {
+    dbMock.mockReset();
+    dashboardSettingsMock.mockReset().mockResolvedValue({});
+  });
+
+  async function roleFor(id: string, moderates?: (channelId: string) => Promise<boolean>) {
+    const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
+    const inserted: Row[] = [];
+    dbMock.mockReturnValue(
+      fakeDb([[], [{ id: 1 }], [streamerAccountRow()], [{ id: 2 }]], inserted),
+    );
+    await findOrLinkUserByIdentity('twitch', { id, username: 'someone', moderates });
+    return inserted[0].role;
+  }
+
+  // Not owner: an editor can connect the channel's Twitch account, and could make themselves owner.
+  it('is editor for the broadcaster', async () => {
+    expect(await roleFor(STREAMER_TWITCH_ID, async () => false)).toBe('editor');
+  });
+
+  it('is mod for a moderator of the channel', async () => {
+    expect(await roleFor('mod-id', async (channel) => channel === STREAMER_TWITCH_ID)).toBe('mod');
+  });
+
+  it('is noaccess for anyone else', async () => {
+    expect(await roleFor('viewer-id', async () => false)).toBe('noaccess');
+  });
+
+  it('makes no account when Twitch does not answer', async () => {
+    await expect(
+      roleFor('mod-id', async () => {
+        throw new Error('Twitch moderator lookup failed');
+      }),
+    ).rejects.toThrow('Twitch moderator lookup failed');
+  });
+});
+
+describe('moderatesChannel', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const page = (ids: string[], cursor?: string) =>
+    Response.json({
+      data: ids.map((broadcaster_id) => ({ broadcaster_id })),
+      pagination: { cursor },
+    });
+
+  it('looks through every page', async () => {
+    const { moderatesChannel } = await import('./platform-oauth-login');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(page(['1'], 'next'))
+      .mockResolvedValueOnce(page(['2']));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await moderatesChannel('token', 'client', 'me', '2')).toBe(true);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('user_id=me');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('after=next');
+  });
+
+  it('is false when the channel is on no page', async () => {
+    const { moderatesChannel } = await import('./platform-oauth-login');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(page(['1'])));
+    expect(await moderatesChannel('token', 'client', 'me', '2')).toBe(false);
+  });
+
+  it('throws when Twitch refuses', async () => {
+    const { moderatesChannel } = await import('./platform-oauth-login');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('', { status: 401 })));
+    await expect(moderatesChannel('token', 'client', 'me', '2')).rejects.toThrow('lookup failed');
   });
 });
