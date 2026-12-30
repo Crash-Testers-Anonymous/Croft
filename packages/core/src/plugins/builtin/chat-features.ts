@@ -194,7 +194,7 @@ export function registerChatFeatureSteps(deps: BuiltinStepDeps): void {
       if (!toy) return { ok: false, error: `unknown toy "${String(params.toy)}"` };
       // An overlay cannot touch OBS sources; these two ask the OBS integration to.
       const obs =
-        toy.toy === 'barrel-roll' && toy.sceneName && toy.sourceName
+        toy.toy === 'barrel-roll' && toy.sourceName
           ? { action: 'ToyBarrelRoll', sceneName: toy.sceneName, sourceName: toy.sourceName }
           : toy.toy === 'game-boy' && toy.sourceName
             ? { action: 'ToyCamera', sourceName: toy.sourceName }

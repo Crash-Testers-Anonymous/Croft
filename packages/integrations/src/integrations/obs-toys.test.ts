@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   barrelRoll,
+  barrelRollEverywhere,
   cameraFrames,
   centreOf,
   type RestoreStore,
@@ -174,6 +175,44 @@ describe('the saved position', () => {
     obs.call.mockRejectedValueOnce(Object.assign(new Error('No source'), { code: 600 }));
     await restoreSources(obs, store);
     expect(rows.size).toBe(0);
+  });
+});
+
+describe('barrelRollEverywhere', () => {
+  const inScenes = (scenes: Record<string, string[]>) => {
+    const obs = fakeObs();
+    const real = obs.call.getMockImplementation();
+    obs.call.mockImplementation(async (request: string, data: unknown) => {
+      if (request === 'GetSceneList') {
+        return { scenes: Object.keys(scenes).map((sceneName) => ({ sceneName })) } as never;
+      }
+      if (request === 'GetSceneItemList') {
+        const { sceneName } = data as { sceneName: string };
+        return { sceneItems: scenes[sceneName].map((sourceName) => ({ sourceName })) } as never;
+      }
+      return real?.(request, data) as never;
+    });
+    return obs;
+  };
+
+  it('turns the source in each scene that has it, and puts all of them back', async () => {
+    const obs = inScenes({ Left: ['Cam'], Right: ['Game', 'Cam'], Ending: ['Game'] });
+    const { rows, store } = fakeStore();
+    await barrelRollEverywhere(obs, 'Cam', store, sleep);
+    const moves = obs.calls.filter((c) => c.request === 'SetSceneItemTransform');
+    expect(new Set(moves.map((m) => m.data.sceneName))).toEqual(new Set(['Left', 'Right']));
+    for (const scene of ['Left', 'Right']) {
+      const last = moves.filter((m) => m.data.sceneName === scene).at(-1);
+      expect(last?.data.sceneItemTransform).toEqual(home);
+    }
+    expect(rows.size).toBe(0);
+  });
+
+  it('says so when no scene has it', async () => {
+    const obs = inScenes({ Left: ['Game'] });
+    await expect(barrelRollEverywhere(obs, 'Cam', fakeStore().store, sleep)).rejects.toThrow(
+      'no scene has the source "Cam"',
+    );
   });
 });
 

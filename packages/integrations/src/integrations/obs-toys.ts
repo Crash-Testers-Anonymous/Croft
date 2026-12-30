@@ -131,6 +131,32 @@ export async function barrelRoll(
   }
 }
 
+/** Rolls a source in every scene that has it, all at once: it turns wherever it is on screen. */
+export async function barrelRollEverywhere(
+  obs: ObsCaller,
+  sourceName: string,
+  store: RestoreStore,
+  sleep: Sleep = realSleep,
+): Promise<void> {
+  const { scenes } = (await obs.call('GetSceneList')) as { scenes: { sceneName: string }[] };
+  const targets: SourceTarget[] = [];
+  for (const { sceneName } of scenes) {
+    const { sceneItems } = (await obs.call('GetSceneItemList', { sceneName })) as {
+      sceneItems: { sourceName: string }[];
+    };
+    if (sceneItems.some((item) => item.sourceName === sourceName)) {
+      targets.push({ sceneName, sourceName });
+    }
+  }
+  if (targets.length === 0) throw new Error(`no scene has the source "${sourceName}"`);
+  // Every roll puts its own source back, so all of them finish before a failure is told.
+  const rolls = await Promise.allSettled(
+    targets.map((target) => barrelRoll(obs, target, store, sleep)),
+  );
+  const failed = rolls.find((roll) => roll.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
 export async function cameraFrames(
   obs: ObsCaller,
   target: { sourceName: string; seconds: number },

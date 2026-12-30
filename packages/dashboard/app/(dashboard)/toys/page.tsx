@@ -75,8 +75,9 @@ export default async function ToysPage() {
             </p>
             <p>
               <code>{'{"toy":"barrel-roll","sceneName":"Live","sourceName":"Game"}'}</code> also
-              turns that OBS source. <code>{'{"toy":"game-boy","sourceName":"Camera"}'}</code> puts
-              that camera on the handheld screen.
+              turns that OBS source; without a scene name it turns everywhere.{' '}
+              <code>{'{"toy":"game-boy","sourceName":"Camera"}'}</code> puts that camera on the
+              handheld screen.
             </p>
             <p className="hint">
               Both need the OBS integration connected; without it you still get the on-screen

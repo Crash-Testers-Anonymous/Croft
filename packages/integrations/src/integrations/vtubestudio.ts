@@ -239,6 +239,8 @@ function create(deps: IntegrationDeps): RunningIntegration {
     InjectParameterData: 'InjectParameterDataRequest',
     SetCurrentModel: 'ModelLoadRequest',
     MoveModel: 'MoveModelRequest',
+    // On or off for sure, where a hotkey only switches to the other one.
+    SetExpression: 'ExpressionActivationRequest',
   };
 
   return {
@@ -267,6 +269,10 @@ function create(deps: IntegrationDeps): RunningIntegration {
         const requestData = { ...payload };
         delete requestData.command;
         const output = await send(requestType, requestData);
+        // VTS answers a refusal ("no such expression") like anything else, with an error in it.
+        if (output.errorID !== undefined) {
+          return { ok: false, error: `VTube Studio: ${output.message ?? output.errorID}` };
+        }
         return { ok: true, output };
       } catch (err) {
         return { ok: false, error: (err as Error).message };
