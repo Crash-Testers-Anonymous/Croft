@@ -1163,6 +1163,132 @@
         }
       }
     },
+    "/core/channel-rewards": {
+      "servers": [
+        {
+          "url": "http://core:4000"
+        }
+      ],
+      "get": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-get--channel-rewards",
+        "summary": "the Twitch channel-point rewards Croft made",
+        "description": "the Twitch channel-point rewards Croft made",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-post--channel-rewards",
+        "summary": "",
+        "description": "`body: { title, cost, prompt?, backgroundColor?, enabled?, cooldownSeconds?, autoFulfill? }`. Switched off and completed by itself unless you say otherwise",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
+    "/core/channel-rewards/{id}": {
+      "servers": [
+        {
+          "url": "http://core:4000"
+        }
+      ],
+      "put": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-put--channel-rewards-id-",
+        "summary": "",
+        "description": "`body: { enabled }`",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "core"
+        ],
+        "operationId": "core-delete--channel-rewards-id-",
+        "summary": "removes it on Twitch too",
+        "description": "removes it on Twitch too",
+        "security": [
+          {
+            "service": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
     "/core/chat-badges": {
       "servers": [
         {
@@ -10132,7 +10258,7 @@
         ],
         "operationId": "twitch-post--rewards",
         "summary": "creates via Twitch's Helix API, then stores locally",
-        "description": "creates via Twitch's Helix API, then stores locally — `body: { title, cost, prompt?, isUserInputRequired?, backgroundColor?, linkedActionId? }`",
+        "description": "creates via Twitch's Helix API, then stores locally — `body: { title, cost, prompt?, isUserInputRequired?, backgroundColor?, enabled?, cooldownSeconds?, autoFulfill?, linkedActionId? }`. Refused by Twitch: 502 with its reason",
         "security": [
           {
             "service": []

@@ -1,11 +1,25 @@
 /** Dashboard API for the Twitch features (packages/core/src/twitch-tools). */
 import { asyncHandler } from '@streamtool/shared';
 import type { Express, Request, Response } from 'express';
-import { ZodError } from 'zod';
+import { ZodError, z } from 'zod';
 import { ToolError } from '../twitch-tools/common.js';
 import type { TwitchToolsService } from '../twitch-tools/index.js';
 import { getSettings, SETTINGS_SCHEMAS, saveSettings } from '../twitch-tools/settings.js';
 import { TwitchError } from '../twitch-tools/twitch-api.js';
+
+/** Twitch's own limits, so a typo gets a clear answer before Twitch is asked. */
+const channelReward = z.object({
+  title: z.string().trim().min(1, 'Give the reward a title.').max(45, 'A title has 45 characters.'),
+  cost: z.number().int().min(1, 'It has to cost at least 1 point.'),
+  prompt: z.string().trim().max(200, 'A description has 200 characters.').optional(),
+  backgroundColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i, 'A colour looks like #FF4FD8.')
+    .optional(),
+  enabled: z.boolean().default(false),
+  cooldownSeconds: z.number().int().min(0).max(604_800, 'A cooldown is 7 days at most.').default(0),
+  autoFulfill: z.boolean().default(true),
+});
 
 /** Turns a refusal or a Twitch failure into a message the dashboard can show. */
 function handle(run: (req: Request, res: Response) => Promise<unknown>) {
@@ -146,5 +160,30 @@ export function registerTwitchToolRoutes(app: Express, tools: TwitchToolsService
   app.post(
     '/temp-vips/:id/extend',
     handle(async (req) => tools.vip.extend(Number(req.params.id), Number(req.body?.minutes))),
+  );
+
+  // --- Channel-point rewards (STREAM-148) ---
+
+  app.get(
+    '/channel-rewards',
+    handle(async () => ({
+      rewards: await tools.twitch.rewards(),
+      scope: await tools.hasScope('channel:manage:redemptions'),
+    })),
+  );
+  app.post(
+    '/channel-rewards',
+    handle(async (req) => tools.twitch.createReward(channelReward.parse(req.body))),
+  );
+  app.put(
+    '/channel-rewards/:id',
+    handle(async (req) => {
+      if (typeof req.body?.enabled !== 'boolean') throw new ToolError('Say on or off.');
+      return tools.twitch.setRewardEnabled(Number(req.params.id), req.body.enabled);
+    }),
+  );
+  app.delete(
+    '/channel-rewards/:id',
+    handle(async (req) => tools.twitch.deleteReward(Number(req.params.id))),
   );
 }

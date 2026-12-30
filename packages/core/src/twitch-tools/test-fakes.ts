@@ -29,5 +29,9 @@ export function fakeTwitch() {
     addVip: vi.fn().mockResolvedValue(undefined),
     removeVip: vi.fn().mockResolvedValue(undefined),
     setRedemption: vi.fn().mockResolvedValue(undefined),
+    rewards: vi.fn().mockResolvedValue([]),
+    createReward: vi.fn(),
+    setRewardEnabled: vi.fn(),
+    deleteReward: vi.fn().mockResolvedValue(undefined),
   };
 }

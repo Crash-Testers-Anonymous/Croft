@@ -142,3 +142,30 @@ export async function saveVipSettingsAction(formData: FormData) {
     }),
   );
 }
+
+const REWARDS = '/rewards';
+
+export async function createChannelRewardAction(formData: FormData) {
+  await requireRole('editor');
+  await run(REWARDS, () =>
+    core.post('/channel-rewards', {
+      title: String(formData.get('title') ?? ''),
+      cost: Number(formData.get('cost')),
+      prompt: String(formData.get('prompt') ?? '').trim() || undefined,
+      cooldownSeconds: Number(formData.get('cooldownSeconds')),
+      autoFulfill: formData.get('autoFulfill') !== null,
+    }),
+  );
+}
+
+export async function deleteChannelRewardAction(id: number) {
+  await requireRole('editor');
+  await run(REWARDS, () => core.del(`/channel-rewards/${id}`));
+}
+
+/** No redirect: the switch itself goes back when this fails. */
+export async function toggleChannelRewardAction(id: number, enabled: boolean) {
+  await requireRole('editor');
+  await core.put(`/channel-rewards/${id}`, { enabled });
+  revalidatePath(REWARDS);
+}

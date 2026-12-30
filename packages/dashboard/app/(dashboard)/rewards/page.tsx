@@ -7,8 +7,24 @@ import { toggleRewardItem } from '@/lib/actions-shared';
 import { core } from '@/lib/core';
 import { db } from '@/lib/db';
 import { createRewardItem, deleteRewardItem, markRedemption } from '@/lib/rewards-actions';
+import {
+  createChannelRewardAction,
+  deleteChannelRewardAction,
+  toggleChannelRewardAction,
+} from '@/lib/twitch-tools-actions';
 
-export default async function RewardsPage() {
+interface ChannelRewards {
+  scope: boolean;
+  rewards: { id: number; title: string; cost: number; prompt: string | null; enabled: boolean }[];
+}
+
+export default async function RewardsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const { error: refused } = await searchParams;
+  let channel: ChannelRewards | null = null;
   let items: (typeof schema.redemptionStoreItems.$inferSelect)[] = [];
   let recent: (typeof schema.redemptionLog.$inferSelect)[] = [];
   let error: string | null = null;
@@ -30,6 +46,12 @@ export default async function RewardsPage() {
     actions = await core.get('/actions');
   } catch {
     // Action linking is optional — leave the picker empty if core is unreachable.
+  }
+
+  try {
+    channel = await core.get('/channel-rewards');
+  } catch {
+    // Without the Twitch service the store below still works.
   }
 
   const nameById = new Map(items.map((i) => [i.id, i.name]));
@@ -164,6 +186,113 @@ export default async function RewardsPage() {
                     </td>
                   </tr>
                 ) : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="section">
+          <div className="section-head">
+            <h2>Twitch channel points</h2>
+            <span className="meta">rewards on Twitch itself — new ones start hidden</span>
+          </div>
+          {refused ? (
+            <div className="callout danger">
+              <div>{refused}</div>
+            </div>
+          ) : null}
+          {channel && !channel.scope ? (
+            <div className="callout warn">
+              <div>Reconnect Twitch on the Platforms page to allow channel-point rewards.</div>
+            </div>
+          ) : null}
+          <ActionForm action={createChannelRewardAction} className="form-card">
+            <div className="field-row">
+              <div className="field">
+                <label htmlFor="c1_Title">Title</label>
+                <input id="c1_Title" name="title" required maxLength={45} />
+              </div>
+              <div className="field">
+                <label htmlFor="c2_Cost">Cost (channel points)</label>
+                <input id="c2_Cost" name="cost" type="number" min={1} required />
+              </div>
+              <div className="field">
+                <label htmlFor="c3_Cooldown">Cooldown (seconds)</label>
+                <input
+                  id="c3_Cooldown"
+                  name="cooldownSeconds"
+                  type="number"
+                  min={0}
+                  max={604800}
+                  defaultValue={60}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="c4_Prompt">Description for viewers</label>
+              <input id="c4_Prompt" name="prompt" maxLength={200} />
+            </div>
+            <label className="field">
+              <input
+                type="checkbox"
+                className="checkbox-toggle"
+                name="autoFulfill"
+                defaultChecked
+              />{' '}
+              Complete by itself (otherwise each one waits for you on Twitch)
+            </label>
+            <button type="submit" className="btn primary">
+              Create on Twitch
+            </button>
+          </ActionForm>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>reward</th>
+                  <th>cost</th>
+                  <th />
+                  <th>status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {channel?.rewards.map((reward) => (
+                  <tr key={reward.id}>
+                    <td>
+                      <b>{reward.title}</b>
+                      {reward.prompt ? <div className="card-kind">{reward.prompt}</div> : null}
+                    </td>
+                    <td className="num mono">{reward.cost}</td>
+                    <td>
+                      <ActionForm action={deleteChannelRewardAction.bind(null, reward.id)}>
+                        <button
+                          type="submit"
+                          className="link-btn"
+                          style={{ color: 'var(--danger)' }}
+                        >
+                          Remove
+                        </button>
+                      </ActionForm>
+                    </td>
+                    <td>
+                      <Toggle
+                        id={reward.id}
+                        defaultOn={reward.enabled}
+                        action={toggleChannelRewardAction}
+                        label={`Show ${reward.title} on Twitch`}
+                      />
+                    </td>
+                  </tr>
+                ))}
+                {channel?.rewards.length ? null : (
+                  <tr>
+                    <td colSpan={4} className="empty-note">
+                      {channel
+                        ? 'No Twitch rewards made here yet.'
+                        : 'The Twitch service did not answer.'}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
