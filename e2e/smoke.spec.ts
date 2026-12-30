@@ -54,6 +54,30 @@ test('first-run setup creates the owner account and logs in', async ({ page }) =
   await expect(page.getByText('e2e-owner')).toBeVisible();
 });
 
+test('someone waiting for approval can sign out', async ({ page }) => {
+  const signIn = async (username: string) => {
+    await page.goto('/login');
+    await page.locator('#username').fill(username);
+    await page.locator('#password').fill('e2e-test-password-123');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.waitForURL('/');
+  };
+  await signIn('e2e-owner');
+  await page.goto('/users');
+  await page.locator('#username').fill('e2e-waiting');
+  await page.locator('#password').fill('e2e-test-password-123');
+  await page.locator('#role').selectOption('noaccess');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('cell', { name: 'e2e-waiting' })).toBeVisible();
+  await page.context().clearCookies();
+
+  await signIn('e2e-waiting');
+  await expect(page.getByText('pending approval')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL('/login');
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+});
+
 test.describe('authenticated pages render without a server error', () => {
   test.describe.configure({ mode: 'serial' });
 

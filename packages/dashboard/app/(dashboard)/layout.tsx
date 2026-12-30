@@ -31,6 +31,11 @@ export default async function DashboardLayout({ children }: { children: ReactNod
                 An existing owner needs to grant you access on the Users page before you can use the
                 dashboard.
               </p>
+              <form action="/api/auth/logout" method="post" style={{ marginTop: 12 }}>
+                <button type="submit" className="btn">
+                  Sign out
+                </button>
+              </form>
             </div>
           </div>
         </main>

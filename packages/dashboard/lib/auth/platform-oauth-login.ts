@@ -15,18 +15,49 @@ import { db } from '@/lib/db';
 
 export type LoginProvider = 'twitch' | 'youtube';
 
+export interface LoginIdentity {
+  id: string;
+  username: string;
+  /** Twitch: is this person a moderator of that channel? */
+  moderates?(channelId: string): Promise<boolean>;
+}
+
 interface ProviderSpec {
   authorizeUrl: string;
   tokenUrl: string;
   scope: string;
-  fetchIdentity(accessToken: string, clientId: string): Promise<{ id: string; username: string }>;
+  fetchIdentity(accessToken: string, clientId: string): Promise<LoginIdentity>;
+}
+
+/** Asked with the person's own token (user:read:moderated_channels), so the streamer's isn't needed. */
+export async function moderatesChannel(
+  accessToken: string,
+  clientId: string,
+  userId: string,
+  channelId: string,
+): Promise<boolean> {
+  let after: string | undefined;
+  do {
+    const params = new URLSearchParams({ user_id: userId, first: '100' });
+    if (after) params.set('after', after);
+    const res = await fetch(`https://api.twitch.tv/helix/moderation/channels?${params}`, {
+      headers: { authorization: `Bearer ${accessToken}`, 'client-id': clientId },
+    });
+    if (!res.ok) throw new Error('Twitch moderator lookup failed — try again.');
+    const body = await res.json();
+    if (body.data?.some((c: { broadcaster_id: string }) => c.broadcaster_id === channelId)) {
+      return true;
+    }
+    after = body.pagination?.cursor;
+  } while (after);
+  return false;
 }
 
 const SPECS: Record<LoginProvider, ProviderSpec> = {
   twitch: {
     authorizeUrl: 'https://id.twitch.tv/oauth2/authorize',
     tokenUrl: 'https://id.twitch.tv/oauth2/token',
-    scope: 'user:read:email',
+    scope: 'user:read:email user:read:moderated_channels',
     async fetchIdentity(accessToken, clientId) {
       const res = await fetch('https://api.twitch.tv/helix/users', {
         headers: { authorization: `Bearer ${accessToken}`, 'client-id': clientId },
@@ -35,7 +66,11 @@ const SPECS: Record<LoginProvider, ProviderSpec> = {
       const body = await res.json();
       const user = body.data?.[0];
       if (!user) throw new Error('Twitch identity lookup returned no user');
-      return { id: user.id, username: user.login };
+      return {
+        id: user.id,
+        username: user.login,
+        moderates: (channelId) => moderatesChannel(accessToken, clientId, user.id, channelId),
+      };
     },
   },
   youtube: {
@@ -134,8 +169,9 @@ export async function completeLoginCallback(
  * the bootstrap case (no owner exists yet) — the very first account this install ever creates
  * should be the connected streamer, not an arbitrary Twitch/YouTube login. Once an owner exists,
  * this check no longer applies to subsequent logins: any Twitch/YouTube identity may create a
- * new (noaccess-by-default) account, gated instead by the allowNew*Logins toggle below — see the
- * design doc for why this replaced the old "every login must be the streamer" hard gate.
+ * new account (see newTwitchRole; noaccess for YouTube), gated instead by the allowNew*Logins
+ * toggle below — see the design doc for why this replaced the old "every login must be the
+ * streamer" hard gate.
  */
 async function assertIdentityIsStreamer(
   provider: LoginProvider,
@@ -160,10 +196,19 @@ async function newLoginsAllowed(provider: LoginProvider): Promise<boolean> {
   return value !== false;
 }
 
-export async function findOrLinkUserByIdentity(
-  provider: LoginProvider,
-  identity: { id: string; username: string },
-) {
+/**
+ * The channel's own mods and its broadcaster don't have to wait for approval. The broadcaster gets
+ * editor, not owner: an editor can connect the channel's Twitch account, and would become owner by
+ * connecting their own.
+ */
+async function newTwitchRole(identity: LoginIdentity): Promise<'editor' | 'mod' | 'noaccess'> {
+  const channelId = (await getStreamerAccount('twitch'))?.externalUserId;
+  if (!channelId) return 'noaccess';
+  if (identity.id === channelId) return 'editor';
+  return (await identity.moderates?.(channelId)) ? 'mod' : 'noaccess';
+}
+
+export async function findOrLinkUserByIdentity(provider: LoginProvider, identity: LoginIdentity) {
   const column = provider === 'twitch' ? schema.users.twitchUserId : schema.users.youtubeUserId;
   const [existing] = await db().select().from(schema.users).where(eq(column, identity.id));
   if (existing) return existing;
@@ -192,7 +237,11 @@ export async function findOrLinkUserByIdentity(
   }
   const values =
     provider === 'twitch'
-      ? { username: identity.username, twitchUserId: identity.id, role: 'noaccess' as const }
+      ? {
+          username: identity.username,
+          twitchUserId: identity.id,
+          role: await newTwitchRole(identity),
+        }
       : { username: identity.username, youtubeUserId: identity.id, role: 'noaccess' as const };
   const [created] = await db().insert(schema.users).values(values).returning();
   return created;

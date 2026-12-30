@@ -140,6 +140,11 @@ sidebar automatically for the owner) lets you:
   such toggle — it's assumed to be a trusted IdP you already control access
   to directly via its own client/realm configuration.
 
+A new Twitch login of the broadcaster gets `editor`, and one of the channel's
+mods gets `mod`, without waiting for approval. Croft asks Twitch only when it
+makes the account: someone who stops being a mod keeps the role until the owner
+changes it, and an account that already exists keeps the role it has.
+
 Roles, most→least privileged:
 
 | Role | Access |
@@ -148,7 +153,7 @@ Roles, most→least privileged:
 | `editor` | Everything except the Users and Settings pages. Raw OBS requests in an action can only be added by the owner. |
 | `mod` | Day-to-day chat ops only — Commands, Rewards Store, Loyalty, Counters, Auto-Moderation, Game Queue, Check-in & Ranks, Highlight & Q&A, Chat Badges, Screen Toys; starting and stopping the Subathon, Raid Out, Panic Button, Temporary VIP; pausing Game Effects. Other pages are read-only or not open to them. |
 | `viewer` | Read-only. Run History and some configuration pages (Overlays, Alerts, Captions, ...) are not open to them. |
-| `noaccess` | Signed in, but sees a "pending approval" screen instead of the dashboard. This is the default for any account auto-created by a new Twitch/YouTube/OIDC login — an owner has to promote it on the Users page before that person can do anything. |
+| `noaccess` | Signed in, but sees a "pending approval" screen instead of the dashboard. This is the default for an account auto-created by a new YouTube/OIDC login, or by a Twitch login of someone who is not the broadcaster or a mod — an owner has to promote it on the Users page before that person can do anything. |
 
 Next: [Connecting Twitch](../connect/twitch.md), [Connecting YouTube](../connect/youtube.md),
 [Connecting Kick](../connect/kick.md), [Connecting TikTok](../connect/tiktok.md),
