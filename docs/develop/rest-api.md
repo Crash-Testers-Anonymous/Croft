@@ -180,6 +180,10 @@ Twitch tools. A refusal gives 409 and a failure at Twitch 502, both with an
 | GET | `/temp-vips` | |
 | POST | `/temp-vips/:id/remove` | |
 | POST | `/temp-vips/:id/extend` | `body: { minutes }` |
+| GET | `/channel-rewards` | the Twitch channel-point rewards Croft made |
+| POST | `/channel-rewards` | `body: { title, cost, prompt?, backgroundColor?, enabled?, cooldownSeconds?, autoFulfill? }`. Switched off and completed by itself unless you say otherwise |
+| PUT | `/channel-rewards/:id` | `body: { enabled }` |
+| DELETE | `/channel-rewards/:id` | removes it on Twitch too |
 
 Game effects:
 
@@ -216,7 +220,7 @@ connected yet.
 |---|---|---|
 | GET | `/health`, `/ready` | public |
 | GET | `/rewards` | Twitch channel-point rewards this install manages |
-| POST | `/rewards` | creates via Twitch's Helix API, then stores locally — `body: { title, cost, prompt?, isUserInputRequired?, backgroundColor?, linkedActionId? }` |
+| POST | `/rewards` | creates via Twitch's Helix API, then stores locally — `body: { title, cost, prompt?, isUserInputRequired?, backgroundColor?, enabled?, cooldownSeconds?, autoFulfill?, linkedActionId? }`. Refused by Twitch: 502 with its reason |
 | PUT | `/rewards/:id` | `body: { title?, cost?, prompt?, enabled?, backgroundColor?, linkedActionId? }` |
 | DELETE | `/rewards/:id` | |
 | POST | `/rewards/:id/redemptions/:redemptionId` | `body.status`: `fulfilled` fulfills the redemption, anything else refunds it |

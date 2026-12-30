@@ -18,7 +18,7 @@ import type { ApiClient } from '@twurple/api';
 import { eq } from 'drizzle-orm';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import * as api from './api.js';
-import { createToolsRouter } from './tools-routes.js';
+import { createToolsRouter, twitchErrorMessage } from './tools-routes.js';
 
 const log = createLogger('twitch');
 
@@ -103,6 +103,9 @@ export function createHttpApp(deps: HttpDeps): Express {
         prompt: req.body.prompt,
         isUserInputRequired: req.body.isUserInputRequired,
         backgroundColor: req.body.backgroundColor,
+        enabled: req.body.enabled,
+        cooldownSeconds: req.body.cooldownSeconds,
+        autoFulfill: req.body.autoFulfill,
       });
       const [row] = await deps.db
         .insert(schema.twitchChannelPointRewards)
@@ -207,7 +210,11 @@ export function createHttpApp(deps: HttpDeps): Express {
   // an unhandled rejection from any route above would terminate the process.
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     log.error('http request failed', { error: err });
-    if (!res.headersSent) {
+    const status = Number((err as { statusCode?: unknown } | null)?.statusCode);
+    if (!res.headersSent && status >= 400 && status < 500) {
+      // Twitch said no, for example to a second reward with the same title: pass on its reason.
+      res.status(502).json({ error: twitchErrorMessage(err) });
+    } else if (!res.headersSent) {
       res.status(500).json({ error: 'internal error' });
     }
   });

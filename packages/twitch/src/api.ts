@@ -250,6 +250,11 @@ export async function createReward(
     prompt?: string;
     isUserInputRequired?: boolean;
     backgroundColor?: string;
+    enabled?: boolean;
+    /** Seconds before anyone can redeem it again; Twitch greys it out until then. */
+    cooldownSeconds?: number;
+    /** Redemptions count as done at once instead of waiting in the queue. */
+    autoFulfill?: boolean;
   },
 ): Promise<HelixCustomReward> {
   return api.channelPoints.createCustomReward(broadcasterId, {
@@ -258,6 +263,9 @@ export async function createReward(
     prompt: fields.prompt,
     userInputRequired: fields.isUserInputRequired,
     backgroundColor: fields.backgroundColor,
+    isEnabled: fields.enabled,
+    globalCooldown: fields.cooldownSeconds || undefined,
+    autoFulfill: fields.autoFulfill,
   });
 }
 

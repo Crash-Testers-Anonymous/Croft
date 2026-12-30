@@ -21,6 +21,25 @@ export interface LiveChannel {
   viewers: number;
 }
 
+/** A channel-point reward that Croft made on Twitch. */
+export interface ChannelReward {
+  id: number;
+  title: string;
+  cost: number;
+  prompt: string | null;
+  enabled: boolean;
+}
+
+export interface NewChannelReward {
+  title: string;
+  cost: number;
+  prompt?: string;
+  backgroundColor?: string;
+  enabled?: boolean;
+  cooldownSeconds?: number;
+  autoFulfill?: boolean;
+}
+
 export interface TwitchTools {
   followedLive(): Promise<LiveChannel[]>;
   findUser(login: string): Promise<{ id: string; login: string; name: string } | null>;
@@ -42,6 +61,10 @@ export interface TwitchTools {
     redemptionId: string,
     status: 'fulfilled' | 'canceled',
   ): Promise<void>;
+  rewards(): Promise<ChannelReward[]>;
+  createReward(reward: NewChannelReward): Promise<ChannelReward>;
+  setRewardEnabled(id: number, enabled: boolean): Promise<ChannelReward>;
+  deleteReward(id: number): Promise<void>;
 }
 
 /** `answered` is false when we never heard back, so the call may or may not have happened. */
@@ -62,10 +85,10 @@ export function httpTwitchTools(
   token = process.env.SERVICE_TOKEN,
   fetchImpl: typeof fetch = fetch,
 ): TwitchTools {
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
     let res: Response;
     try {
-      res = await fetchImpl(`${baseUrl}/tools${path}`, {
+      res = await fetchImpl(`${baseUrl}${path}`, {
         method,
         headers: {
           'content-type': 'application/json',
@@ -86,6 +109,8 @@ export function httpTwitchTools(
     return json as T;
   }
 
+  const call = <T>(method: string, path: string, body?: unknown) =>
+    request<T>(method, `/tools${path}`, body);
   const id = encodeURIComponent;
   return {
     followedLive: () => call('GET', '/followed-live'),
@@ -111,5 +136,9 @@ export function httpTwitchTools(
     removeVip: async (userId) => void (await call('DELETE', `/vips/${id(userId)}`)),
     setRedemption: async (rewardId, redemptionId, status) =>
       void (await call('POST', '/redemptions', { rewardId, redemptionId, status })),
+    rewards: () => request('GET', '/rewards'),
+    createReward: (reward) => request('POST', '/rewards', reward),
+    setRewardEnabled: (rewardId, enabled) => request('PUT', `/rewards/${rewardId}`, { enabled }),
+    deleteReward: async (rewardId) => void (await request('DELETE', `/rewards/${rewardId}`)),
   };
 }
