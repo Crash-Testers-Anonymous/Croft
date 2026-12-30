@@ -14,7 +14,7 @@ import type {
 } from '../types.js';
 import { buildObsRequest } from './obs-requests.js';
 import { restoreStore } from './obs-toy-store.js';
-import { barrelRoll, cameraFrames, restoreSources } from './obs-toys.js';
+import { barrelRoll, barrelRollEverywhere, cameraFrames, restoreSources } from './obs-toys.js';
 
 const log = createLogger('integrations');
 
@@ -132,7 +132,11 @@ function create(deps: IntegrationDeps): RunningIntegration {
     const sourceName = String(payload.sourceName ?? '');
     const run =
       action === 'ToyBarrelRoll'
-        ? restoring.then(() => barrelRoll(obs, { sceneName, sourceName }, store))
+        ? restoring.then(() =>
+            sceneName
+              ? barrelRoll(obs, { sceneName, sourceName }, store)
+              : barrelRollEverywhere(obs, sourceName, store),
+          )
         : cameraFrames(obs, { sourceName, seconds: Number(payload.seconds) }, (image) =>
             publishCommand(deps.redis, {
               target: 'overlays',

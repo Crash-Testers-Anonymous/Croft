@@ -1274,7 +1274,7 @@ outbound HTTPS from the overlays service; `PRONOUNS_API_URL` points it elsewhere
 command) with the step `toy.play`, for example `{"toy":"tomatoes","count":20}`. Toys: `tomatoes`,
 `roses`, `bad-connection`, `barrel-roll`, `game-boy` (a handheld camera), `wasted`. All art and
 sound is drawn and synthesised by Croft. With the OBS integration connected, `barrel-roll` also turns
-a source (`sceneName` and `sourceName`) and `game-boy` shows a camera (`sourceName`). That starts
+a source (`sourceName`, in one `sceneName` or in every scene) and `game-boy` shows a camera (`sourceName`). That starts
 when the toy starts on screen, so the overlay has to be open. A turned source is put back where it
 was, also after OBS or Croft restarted in the middle.
 

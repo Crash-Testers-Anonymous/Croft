@@ -102,7 +102,7 @@ marked `?` are optional.
 | `qna.ask` | none | `!ask <question>`, or a channel point reward's text — adds a question while Q&A is open |
 | `qna.next` | none | Shows the next question on the `highlight` overlay |
 | `pixel.paint` | none | `!pixel <column> <row> <colour>`, or a channel point reward's text — paints while the canvas is open. `!pixel clear` is for mods |
-| `toy.play` | `toy: 'tomatoes' \| 'roses' \| 'bad-connection' \| 'barrel-roll' \| 'game-boy' \| 'wasted'`, `count?` (1-50, default 12), `seconds?` (2-30, default 6), `title?`, `sceneName?`, `sourceName?` | Plays a toy on the `screen-toys` overlay. With OBS connected, `barrel-roll` turns the named source and `game-boy` shows the named camera |
+| `toy.play` | `toy: 'tomatoes' \| 'roses' \| 'bad-connection' \| 'barrel-roll' \| 'game-boy' \| 'wasted'`, `count?` (1-50, default 12), `seconds?` (2-30, default 6), `title?`, `sceneName?`, `sourceName?` | Plays a toy on the `screen-toys` overlay. With OBS connected, `barrel-roll` turns the named source, in `sceneName` or without it in every scene that has it, and `game-boy` shows the named camera |
 | `badge.grant` / `badge.revoke` | `badge: string`, `from?: 'sender' \| 'argument'` | Gives or takes one of your own chat badges, for the viewer who triggered it or the one named after the command |
 | `checkin.claim` | none | Daily check-in for `!checkin` or the channel point reward named on the Check-in & Ranks page |
 | `lurk.start` / `lurk.return` | none | Lists a viewer as lurking (`!lurk`); welcomes them back on their next message |
