@@ -31,7 +31,7 @@ beforeEach(async () => {
     config: { url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`, authToken: 'x' },
     publish: vi.fn(),
   } as never);
-  await vts.enable();
+  await vts.enable({} as never);
   await vi.waitFor(() => expect(vts.isConnected()).toBe(true));
 });
 afterEach(async () => {
