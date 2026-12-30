@@ -2,10 +2,10 @@
  * Coverage for the Twitch/YouTube login flow. The streamer-identity check (S1's original fix)
  * only applies to the bootstrap case — the very first account this install ever creates must be
  * the connected streamer, not an arbitrary Twitch/YouTube login. Once an owner exists, a
- * never-seen identity creates its own new account ('noaccess', unless Twitch says it is the
- * broadcaster or a mod) instead of linking onto (or being
+ * never-seen identity creates its own new account ('mod' for the channel's mods, else
+ * 'noaccess') instead of linking onto (or being
  * blocked as an impersonator of) the existing owner — gated instead by the allowNew*Logins
- * per-provider toggle. See findOrLinkUserByIdentity in platform-oauth-login.ts.
+ * per-provider toggle. The broadcaster always gets the owner account. See findOrLinkUserByIdentity in platform-oauth-login.ts.
  *
  * db() is faked with an ordered response queue rather than a real drizzle
  * instance — each test asserts the exact sequence of queries the
@@ -92,9 +92,11 @@ describe('findOrLinkUserByIdentity', () => {
     const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
     dbMock.mockReturnValue(
       fakeDb([
+        [streamerAccountRow()], // getStreamerAccount -> matches identity
+        [], // owner lookup -> none yet
         [], // existing user lookup by twitchUserId -> none
         [], // any-user lookup -> no existing account at all
-        [streamerAccountRow()], // getStreamerAccount -> matches identity
+        [streamerAccountRow()], // the bootstrap check
         [{ id: 1, username: 'streamer', twitchUserId: STREAMER_TWITCH_ID, role: 'owner' }], // insert
       ]),
     );
@@ -116,6 +118,7 @@ describe('findOrLinkUserByIdentity', () => {
     const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
     dbMock.mockReturnValue(
       fakeDb([
+        [streamerAccountRow()], // getStreamerAccount -> somebody else
         [], // existing user lookup -> none
         [], // any-user lookup -> no existing account at all (bootstrap case)
         [streamerAccountRow()], // getStreamerAccount -> configured, but for a different id
@@ -131,6 +134,7 @@ describe('findOrLinkUserByIdentity', () => {
     const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
     dbMock.mockReturnValue(
       fakeDb([
+        [], // getStreamerAccount -> not configured at all
         [], // existing user lookup -> none
         [], // any-user lookup -> no existing account at all (bootstrap case)
         [], // getStreamerAccount -> not configured at all
@@ -146,9 +150,9 @@ describe('findOrLinkUserByIdentity', () => {
     const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
     dbMock.mockReturnValue(
       fakeDb([
+        [streamerAccountRow()], // getStreamerAccount -> somebody else
         [], // existing user lookup by twitchUserId -> none (this identity not linked yet)
         [{ id: 1, username: 'existing-owner' }], // any-user lookup -> an owner already exists
-        [streamerAccountRow()], // getStreamerAccount -> somebody else
         [{ id: 2, username: 'a-mod', twitchUserId: 'mod-twitch-id', role: 'noaccess' }], // insert, not update
       ]),
     );
@@ -166,6 +170,7 @@ describe('findOrLinkUserByIdentity', () => {
     dashboardSettingsMock.mockResolvedValue({ allowNewTwitchLogins: false });
     dbMock.mockReturnValue(
       fakeDb([
+        [streamerAccountRow()], // getStreamerAccount -> somebody else
         [], // existing user lookup -> none
         [{ id: 1, username: 'existing-owner' }], // any-user lookup -> an owner already exists
       ]),
@@ -176,20 +181,26 @@ describe('findOrLinkUserByIdentity', () => {
     ).rejects.toThrow('currently disabled for this installation');
   });
 
-  it('returns the already-linked user without re-checking streamer identity', async () => {
+  it('returns the account a mod already has, with the role it has', async () => {
     const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
-    dbMock.mockReturnValue(
-      fakeDb([
-        [{ id: 1, username: 'streamer', twitchUserId: STREAMER_TWITCH_ID }], // existing lookup -> hit
-      ]),
+    const existing = { id: 3, username: 'a-mod', twitchUserId: 'mod-id', role: 'viewer' };
+    dbMock.mockReturnValue(fakeDb([[streamerAccountRow()], [existing]]));
+
+    expect(await findOrLinkUserByIdentity('twitch', { id: 'mod-id', username: 'a-mod' })).toEqual(
+      existing,
     );
+  });
 
-    const user = await findOrLinkUserByIdentity('twitch', {
-      id: STREAMER_TWITCH_ID,
-      username: 'streamer',
-    });
+  // Also when their Twitch login has an account of its own, or new Twitch logins are off.
+  it('opens the owner account for the broadcaster', async () => {
+    const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
+    dashboardSettingsMock.mockResolvedValue({ allowNewTwitchLogins: false });
+    const owner = { id: 1, username: 'sso-owner', twitchUserId: null, role: 'owner' };
+    dbMock.mockReturnValue(fakeDb([[streamerAccountRow()], [owner]]));
 
-    expect(user).toMatchObject({ id: 1, twitchUserId: STREAMER_TWITCH_ID });
+    expect(
+      await findOrLinkUserByIdentity('twitch', { id: STREAMER_TWITCH_ID, username: 'streamer' }),
+    ).toEqual(owner);
   });
 });
 
@@ -203,16 +214,11 @@ describe('role of a new Twitch account', () => {
     const { findOrLinkUserByIdentity } = await import('./platform-oauth-login');
     const inserted: Row[] = [];
     dbMock.mockReturnValue(
-      fakeDb([[], [{ id: 1 }], [streamerAccountRow()], [{ id: 2 }]], inserted),
+      fakeDb([[streamerAccountRow()], [], [{ id: 1 }], [{ id: 2 }]], inserted),
     );
     await findOrLinkUserByIdentity('twitch', { id, username: 'someone', moderates });
     return inserted[0].role;
   }
-
-  // Not owner: an editor can connect the channel's Twitch account, and could make themselves owner.
-  it('is editor for the broadcaster', async () => {
-    expect(await roleFor(STREAMER_TWITCH_ID, async () => false)).toBe('editor');
-  });
 
   it('is mod for a moderator of the channel', async () => {
     expect(await roleFor('mod-id', async (channel) => channel === STREAMER_TWITCH_ID)).toBe('mod');
