@@ -8010,6 +8010,156 @@
         }
       }
     },
+    "/overlays/overlays/pokeball/clear": {
+      "servers": [
+        {
+          "url": "http://overlays:4007"
+        }
+      ],
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "operationId": "overlays-post--overlays-pokeball-clear",
+        "summary": "token",
+        "description": "token — empties all six places, the kinds of ball stay",
+        "security": [
+          {
+            "overlays": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
+    "/overlays/overlays/pokeball/sets": {
+      "servers": [
+        {
+          "url": "http://overlays:4007"
+        }
+      ],
+      "get": {
+        "tags": [
+          "overlays"
+        ],
+        "operationId": "overlays-get--overlays-pokeball-sets",
+        "summary": "token",
+        "description": "token — saved parties; `body: { name }` saves the current one, over a set with the same name",
+        "security": [
+          {
+            "overlays": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "operationId": "overlays-post--overlays-pokeball-sets",
+        "summary": "token",
+        "description": "token — saved parties; `body: { name }` saves the current one, over a set with the same name",
+        "security": [
+          {
+            "overlays": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
+    "/overlays/overlays/pokeball/sets/{id}": {
+      "servers": [
+        {
+          "url": "http://overlays:4007"
+        }
+      ],
+      "delete": {
+        "tags": [
+          "overlays"
+        ],
+        "operationId": "overlays-delete--overlays-pokeball-sets-id-",
+        "summary": "token",
+        "description": "token",
+        "security": [
+          {
+            "overlays": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
+    "/overlays/overlays/pokeball/sets/{id}/load": {
+      "servers": [
+        {
+          "url": "http://overlays:4007"
+        }
+      ],
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "operationId": "overlays-post--overlays-pokeball-sets-id-load",
+        "summary": "token",
+        "description": "token — puts a saved set on screen",
+        "security": [
+          {
+            "overlays": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the description."
+          }
+        }
+      }
+    },
     "/overlays/overlays/pokeball/species": {
       "servers": [
         {

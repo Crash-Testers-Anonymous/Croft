@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { getCurrentUserRole } from '@/lib/authz';
 import { overlayPublicUrl, overlaysApi } from '@/lib/overlays';
 import { type PartySlot, PokemonPicker } from './PokemonPicker';
+import { type SavedSet, SavedSets } from './SavedSets';
 
 interface Pokemon {
   id: number;
@@ -16,14 +17,17 @@ export default async function PokeballPage() {
 
   let species: Pokemon[] = [];
   let party: PartySlot[] = [];
+  let sets: SavedSet[] = [];
   let error: string | null = null;
   try {
-    const [list, state] = await Promise.all([
+    const [list, state, saved] = await Promise.all([
       overlaysApi.get<Pokemon[]>('/overlays/pokeball/species'),
       overlaysApi.get<{ party: PartySlot[] }>('/overlays/pokeball/state'),
+      overlaysApi.get<SavedSet[]>('/overlays/pokeball/sets'),
     ]);
     species = list;
     party = state.party;
+    sets = saved;
   } catch (err) {
     error = err instanceof Error ? err.message : 'Could not reach the overlays service.';
   }
@@ -49,6 +53,13 @@ export default async function PokeballPage() {
             </div>
           </div>
         ) : null}
+        <div className="section">
+          <div className="section-head">
+            <h2>Saved sets</h2>
+            <span className="meta">{sets.length} saved</span>
+          </div>
+          <SavedSets sets={sets} partyEmpty={!party.some((s) => s.pokemon)} />
+        </div>
         <div className="section">
           <div className="section-head">
             <h2>Party</h2>
