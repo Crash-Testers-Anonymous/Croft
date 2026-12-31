@@ -1242,7 +1242,7 @@ td.num {
   background: var(--surface-2);
   border: 2px solid transparent;
   border-radius: 12px;
-  color: #fff;
+  color: var(--text);
   font: inherit;
   font-size: 12px;
   cursor: pointer;

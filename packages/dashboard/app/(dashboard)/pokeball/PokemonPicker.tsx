@@ -1,7 +1,7 @@
 'use client';
 
 import type { PokeballKind } from '@streamtool/shared';
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { setPartySlot } from '@/lib/pokeball-actions';
 
 interface Pokemon {
@@ -33,6 +33,8 @@ export function PokemonPicker({
 }) {
   const [slot, setSlot] = useState(1);
   const [search, setSearch] = useState('');
+  const [shown, setShown] = useState(PAGE);
+  const grid = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -118,7 +120,11 @@ export function PokemonPicker({
           aria-label="Search by name or number"
           placeholder="Search by name or number, Enter picks the first"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setShown(PAGE);
+            grid.current?.scrollTo(0, 0);
+          }}
         />
         <button
           type="button"
@@ -134,8 +140,18 @@ export function PokemonPicker({
           {error}
         </div>
       ) : null}
-      <div className="pokemon-grid">
-        {matches.slice(0, PAGE).map((s) => (
+      <div
+        ref={grid}
+        className="pokemon-grid"
+        onScroll={(e) => {
+          const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
+          // Two box heights early, so the next ones are there before the end is.
+          if (shown < matches.length && scrollHeight - scrollTop < clientHeight * 3) {
+            setShown(shown + PAGE);
+          }
+        }}
+      >
+        {matches.slice(0, shown).map((s) => (
           <button
             key={s.id}
             type="button"
@@ -155,7 +171,7 @@ export function PokemonPicker({
       <p className="hint">
         {matches.length === 0
           ? 'No match.'
-          : `Showing ${Math.min(PAGE, matches.length)} of ${matches.length}.`}
+          : `${matches.length} Pokemon${shown < matches.length ? ', scroll for more' : ''}.`}
       </p>
     </form>
   );
