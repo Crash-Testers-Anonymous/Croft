@@ -16,6 +16,13 @@ export const OUTSIDE_HEADER = 'x-croft-outside';
 /** Where a request goes, or null when it is the dashboard's own. */
 export function passOnTo(url: { pathname: string; search: string }): URL | null {
   const { pathname, search } = url;
+  // The Croft Heart app. The integrations service checks its key.
+  if (pathname === '/api/heart-rate') {
+    return new URL(
+      '/integrations/heartrate/webhook',
+      process.env.INTEGRATIONS_URL ?? 'http://integrations:4004',
+    );
+  }
   const service = OVERLAYS.test(pathname)
     ? (process.env.OVERLAYS_URL ?? 'http://overlays:4007')
     : VIEWERS.test(pathname)

@@ -10,6 +10,7 @@ export type Platform =
   | 'tiktok'
   | 'streamelements'
   | 'pulsoid'
+  | 'heartrate'
   | 'kofi'
   | 'patreon'
   | 'paypal'

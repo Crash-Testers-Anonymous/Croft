@@ -10,6 +10,7 @@ import type { IntegrationModule } from '../types.js';
 import { crowdcontrolModule } from './crowdcontrol.js';
 import { discordModule } from './discord.js';
 import { donorDriveModule } from './donordrive.js';
+import { heartRateModule } from './heartrate.js';
 import { homeAssistantModule } from './homeassistant.js';
 import { httpPollModule } from './http-poll.js';
 import { kofiModule } from './kofi.js';
@@ -40,6 +41,7 @@ export const MODULES: IntegrationModule[] = [
   throneModule,
   donorDriveModule,
   pulsoidModule,
+  heartRateModule,
   obsModule,
   vtubeStudioModule,
   titsModule,
