@@ -33,3 +33,10 @@ it('passes the pages of viewers on when there is a public API', () => {
   expect(to('/guest/abc')).toBe('http://p:4008/guest/abc');
   expect(to('/menu')).toBeNull(); // not /me
 });
+
+it('passes the heart rate app on, and nothing else of that service', () => {
+  vi.stubEnv('INTEGRATIONS_URL', 'http://i:4004');
+  expect(to('/api/heart-rate')).toBe('http://i:4004/integrations/heartrate/webhook');
+  expect(to('/api/heart-rate/x')).toBeNull();
+  expect(to('/integrations/kofi/webhook')).toBeNull();
+});

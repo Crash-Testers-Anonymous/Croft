@@ -16,7 +16,7 @@ Each has a fixed, server-side event-type filter (so a chatty overlay like
 | `chat-box-horizontal` | `/overlays/chat-box-horizontal` | same feed as `chat-box`, horizontal ticker-style layout instead of a vertical list, as a separate overlay to switch between rather than a toggle |
 | `first-time-chatter` | `/overlays/first-time-chatter` | chat.message, chat.command (only reacts when `data.isFirstTimeChatter` is true) |
 | `media-request` | `/overlays/media-request` | none via events — driven entirely by `overlay.trigger` action-step commands |
-| `heart-rate` | `/overlays/heart-rate` | heartrate.update (Pulsoid integration) |
+| `heart-rate` | `/overlays/heart-rate` | heartrate.update (the [Croft Heart app](integrations.md#heart-rate-without-pulsoid), or Pulsoid) |
 | `sub-train` | `/overlays/sub-train` | hypetrain.begin/progress/end/cooldown, subscribe, subscribe.gift |
 | `emote-wall` | `/overlays/emote-wall` | chat.message |
 | `tip-cup` | `/overlays/tip-cup` | cheer, subscribe, subscribe.gift, superchat, gift, donation |

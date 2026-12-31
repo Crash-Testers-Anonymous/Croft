@@ -69,6 +69,20 @@ connection) — the actual underlying error message, not just a generic
 "disconnected," pulled from the integration's own `lastError()`. Integrations
 that don't report one only show "not connected".
 
+## Heart rate without Pulsoid
+
+The [Croft Heart app](https://github.com/Crash-Testers-Anonymous/croft-heart)
+reads a Bluetooth heart rate sensor on your computer and sends it to Croft, for
+the `heart-rate` overlay. No account is needed.
+
+1. On the Integrations page, under **Heart rate**, choose **Make a connect code**.
+2. Paste the code into the app. It holds the address of your Croft and a key that
+   can only send a heart rate.
+3. Pick your sensor in the app.
+
+A new code replaces the old one. The app posts `{"bpm": 92}` to `/api/heart-rate`
+with the header `Authorization: Bearer <key>`, so another program can do the same.
+
 ## Generic connectors
 
 For anything not in the built-in list, two generic connectors cover most

@@ -1,7 +1,9 @@
 import { schema } from '@streamtool/db';
 import { ActionForm } from '@/components/ActionForm';
+import { ResultForm } from '@/components/ResultForm';
 import { Toggle } from '@/components/Toggle';
 import { db } from '@/lib/db';
+import { newHeartRateCode, removeHeartRateApp } from '@/lib/heart-rate-actions';
 import {
   createDonorDriveInstance,
   createHttpPollInstance,
@@ -34,6 +36,8 @@ export default async function IntegrationsPage() {
     error = err instanceof Error ? err.message : 'Database unreachable';
   }
   const liveStatus = await fetchIntegrationStatuses();
+  const heartOn = integrations.some((i) => i.name === 'heartrate' && i.enabled);
+  const heartLive = liveStatus.get('heartrate')?.connected;
 
   return (
     <>
@@ -175,6 +179,42 @@ export default async function IntegrationsPage() {
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        <div className="section" id="heart-rate">
+          <div className="section-head">
+            <h2>Heart rate</h2>
+            <span className="meta">
+              {heartOn ? (heartLive ? 'receiving' : 'waiting for the app') : 'off'}
+            </span>
+          </div>
+          <div className="form-card" style={{ maxWidth: 640 }}>
+            <p className="hint" style={{ margin: '0 0 12px' }}>
+              The{' '}
+              <a
+                href="https://github.com/Crash-Testers-Anonymous/croft-heart"
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--accent)' }}
+              >
+                Croft Heart app
+              </a>{' '}
+              reads a Bluetooth heart rate sensor on your computer and sends it here for the
+              heart-rate overlay. No Pulsoid needed.
+            </p>
+            <ResultForm action={newHeartRateCode}>
+              <button type="submit" className="btn primary">
+                {heartOn ? 'New code, the old one stops working' : 'Make a connect code'}
+              </button>
+            </ResultForm>
+            {heartOn ? (
+              <ResultForm action={removeHeartRateApp}>
+                <button type="submit" className="link-btn" style={{ marginTop: 10 }}>
+                  Disconnect the app
+                </button>
+              </ResultForm>
+            ) : null}
           </div>
         </div>
 
