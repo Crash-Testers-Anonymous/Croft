@@ -197,10 +197,21 @@ the dashboard, add this to the browser source's URL:
 The URL already has a `?token=`, so write `&rows=2`. The party itself is saved
 and survives a restart.
 
+Under **Saved sets** on the same page you keep a party per game: type a name and
+save, **Load** puts all six places (balls included) back, and **Delete** removes
+the set. Saving under a name that exists replaces that set. **Clear party**
+empties all six places at once, for a new randomizer run; saved sets stay.
+
 - `GET /overlays/pokeball/state` — the party
 - `POST /overlays/pokeball/active` (requires token) — change one place:
   `{ slot, pokemonId?, ball? }`. `slot` is 1 to 6, `pokemonId: null` recalls,
   and at least one of `pokemonId` and `ball` is needed
+- `POST /overlays/pokeball/clear` (requires token) — empty all six places; the
+  kinds of ball stay
+- `GET`/`POST /overlays/pokeball/sets` (requires token) — the saved sets;
+  `POST { name }` saves the current party, over a set with the same name
+- `POST /overlays/pokeball/sets/:id/load`, `DELETE /overlays/pokeball/sets/:id`
+  (require token)
 - `GET /overlays/pokeball/species` — the names to pick from
 
 Names come from [PokeAPI](https://pokeapi.co) and sprites from

@@ -831,6 +831,16 @@ export const pokeballState = pgTable('pokeball_state', {
   ball: varchar('ball', { length: 16 }).default('stream').notNull(), // an id of shared's POKEBALLS
 });
 
+/** Parties saved under a name, such as the game they are for. */
+export const pokeballSets = pgTable('pokeball_sets', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 64 }).notNull().unique(),
+  /** The six places in order, balls included. */
+  party: jsonb('party')
+    .$type<{ ball: string; pokemon: { id: number; name: string } | null }[]>()
+    .notNull(),
+});
+
 // --- Auto-moderation rule engine (Tier 3 D3) ---
 
 /**

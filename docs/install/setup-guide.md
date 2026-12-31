@@ -1062,6 +1062,8 @@ source; add the ones you use in OBS with the URL shown on that page.
   **Recall** closes the ball again; a place without a Pokemon shows a closed ball.
 - There are 38 balls from the games, and the **Stream Ball** drawn by Croft, which every place
   starts with.
+- Save the party under a game's name in **Saved sets** and load it again later. **Clear party**
+  empties all six places, for example for a new randomizer run.
 - The balls line up to fit the browser source: wide for a row, tall for a stack.
 
 ## 23. Points games and the prize wheel

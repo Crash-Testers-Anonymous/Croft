@@ -1120,13 +1120,21 @@ td.num {
 /* Pokeball page picker. */
 .pokemon-picker .pokemon-toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
 }
 
-.pokemon-picker input[type="search"] {
-  flex: 1;
+.pokemon-picker .pokemon-toolbar input {
+  flex: 1 1 200px;
   min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
 }
 
 .pokemon-party {
@@ -1140,6 +1148,32 @@ td.num {
 
 .pokemon-party legend {
   margin-bottom: 8px;
+}
+
+.pokemon-sets {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pokemon-sets li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pokemon-set-party {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  min-height: 48px;
+}
+
+.pokemon-set-party img {
+  image-rendering: pixelated;
 }
 
 .pokemon-stream-ball {

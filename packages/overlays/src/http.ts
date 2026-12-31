@@ -46,11 +46,17 @@ import { createNowPlaying, type NowPlaying } from './now-playing.js';
 import { registerNowPlayingRoutes } from './now-playing-routes.js';
 import { outsideNeedsToken } from './outside.js';
 import {
+  clearParty,
+  deleteSet,
   getBallSprite,
   getParty,
   getSprite,
+  listSets,
   listSpecies,
+  loadSet,
   PARTY_SIZE,
+  SET_NAME_MAX,
+  saveSet,
   setPartySlot,
   UnknownPokemonError,
 } from './pokeball.js';
@@ -461,6 +467,60 @@ export function createHttpApp(
         }
         throw err;
       }
+    }),
+  );
+
+  app.post(
+    '/overlays/pokeball/clear',
+    requireToken,
+    asyncHandler(async (_req, res) => {
+      const party = await clearParty(db);
+      pushToOverlay('pokeball', 'pokeball.party', { party });
+      res.json({ party });
+    }),
+  );
+
+  app.get(
+    '/overlays/pokeball/sets',
+    requireToken,
+    asyncHandler(async (_req, res) => {
+      res.json(await listSets(db));
+    }),
+  );
+
+  app.post(
+    '/overlays/pokeball/sets',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      if (!name || name.length > SET_NAME_MAX) {
+        return res.status(400).json({ error: `name must be 1 to ${SET_NAME_MAX} characters` });
+      }
+      res.json(await saveSet(db, name));
+    }),
+  );
+
+  app.post(
+    '/overlays/pokeball/sets/:id/load',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      const party = Number.isInteger(id) ? await loadSet(db, id) : null;
+      if (!party) return res.status(404).json({ error: 'not found' });
+      pushToOverlay('pokeball', 'pokeball.party', { party });
+      res.json({ party });
+    }),
+  );
+
+  app.delete(
+    '/overlays/pokeball/sets/:id',
+    requireToken,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!(Number.isInteger(id) && (await deleteSet(db, id)))) {
+        return res.status(404).json({ error: 'not found' });
+      }
+      res.status(204).end();
     }),
   );
 

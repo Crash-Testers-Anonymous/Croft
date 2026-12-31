@@ -371,6 +371,10 @@ OBS browser sources load it directly, same reasoning as `tts`'s `/audio/`.
 | GET | `/overlays/shoutout/people?q=` | token — find someone to add |
 | GET | `/overlays/pokeball/state` | the six places |
 | POST | `/overlays/pokeball/active` | token — `body: { slot, pokemonId?, ball? }`: `slot` is 1 to 6, `pokemonId: null` empties the ball, at least one of the two is needed |
+| POST | `/overlays/pokeball/clear` | token — empties all six places, the kinds of ball stay |
+| GET/POST | `/overlays/pokeball/sets` | token — saved parties; `body: { name }` saves the current one, over a set with the same name |
+| POST | `/overlays/pokeball/sets/:id/load` | token — puts a saved set on screen |
+| DELETE | `/overlays/pokeball/sets/:id` | token |
 | GET | `/overlays/pokeball/species` | |
 | GET | `/overlays/pokeball/sprite/:id`, `/overlays/pokeball/ball/:id` | PNG pictures |
 | GET | `/overlays/counter/value?id=<n>` | one counter, 404 if it doesn't exist |
