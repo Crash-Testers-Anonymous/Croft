@@ -94,7 +94,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16.16-alpine3.24
+        image: postgres:19.0-alpine3.24
         env: {POSTGRES_USER: e2e, POSTGRES_PASSWORD: e2e, POSTGRES_DB: e2e}
         ports: ['5432:5432']
       valkey:
